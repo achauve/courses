@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Planche — vue semaine</title>
+    <!--
+      Planche de revue : toutes les variantes de la vue semaine côte à côte.
+      Chaque cadre est la même page (semaine.html) à largeur réelle (375 ou 1280 px),
+      avec des paramètres d'URL différents.
+    -->
+    <link rel="stylesheet" href="tokens.css">
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 2.5rem 2rem 4rem;
+        background: var(--secondary);
+        color: var(--foreground);
+        font-family: var(--typeface-sans);
+        line-height: 1.5;
+      }
+      h1, h2 { font-family: var(--typeface-display); font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+      h1 { font-size: 2.25rem; line-height: 2.5rem; }
+      h2 { font-size: 1.5rem; line-height: 2rem; margin-top: 3.5rem; }
+      p { margin: 0.5rem 0 0; max-width: 46rem; color: var(--muted-foreground); }
+      a { color: var(--primary); font-weight: 600; text-underline-offset: 3px; }
+      a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      code { font: 0.875em ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-top: 1rem; }
+      .row { display: flex; gap: 2rem; margin-top: 1.25rem; padding-bottom: 1rem; overflow-x: auto; }
+      figure { flex: none; margin: 0; }
+      figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.5rem; font-size: 0.875rem; font-weight: 600; }
+      figcaption a { font-weight: 500; white-space: nowrap; }
+      iframe { display: block; border: 0; background: var(--background); }
+      .phone iframe { width: 375px; height: 760px; border-radius: 1.75rem; box-shadow: 0 0 0 8px var(--foreground), var(--elevation-md); margin: 8px; }
+      .desktop iframe { width: 1280px; height: 880px; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--input), var(--elevation-md); margin: 1px; }
+    </style>
+  </head>
+  <body>
+    <h1>Vue semaine — planche de revue</h1>
+    <p>
+      Maquettes statiques du ticket #3. Chaque cadre affiche <code>semaine.html</code> à sa largeur réelle :
+      375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
+      le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème et l'état de synchronisation.
+    </p>
+    <div class="links">
+      <a href="semaine.html">Vue semaine seule</a>
+      <a href="fondations.html">Fondations : couleurs, typographie, composants</a>
+    </div>
+
+    <h2>Mobile — 375&nbsp;px</h2>
+    <p>Sept jours à partir d'aujourd'hui. Le ruban du haut reste visible au défilement : deux points par jour, déjeuner puis dîner, pleins quand le repas est prévu.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Thème clair <a href="semaine.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light" title="Vue semaine, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Thème sombre <a href="semaine.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark" title="Vue semaine, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2>Desktop — 1280&nbsp;px</h2>
+    <p>La semaine devient une table : un jour par ligne, déjeuner et dîner en colonnes. La navigation passe dans une barre latérale.</p>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Thème clair <a href="semaine.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light" title="Vue semaine, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Thème sombre <a href="semaine.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark" title="Vue semaine, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2>États de synchronisation</h2>
+    <p>
+      En nominal, un simple nuage coché. Pendant une synchro, l'icône tourne sans rien déplacer.
+      Hors ligne et en erreur, un bandeau explique ce qu'il advient des modifications, et les plats
+      modifiés portent une petite flèche «&nbsp;en attente d'envoi&nbsp;».
+    </p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Synchro en cours <a href="semaine.html?theme=light&amp;etat=synchro">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;etat=synchro" title="Vue semaine, synchronisation en cours" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Hors ligne <a href="semaine.html?theme=light&amp;etat=hors-ligne">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;etat=hors-ligne" title="Vue semaine, hors ligne" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Erreur (sombre) <a href="semaine.html?theme=dark&amp;etat=erreur">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark&amp;etat=erreur" title="Vue semaine, erreur de synchronisation, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Hors ligne — desktop <a href="semaine.html?theme=light&amp;etat=hors-ligne">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;etat=hors-ligne" title="Vue semaine, desktop, hors ligne" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2>Deux repas, un seul, aucun</h2>
+    <p>
+      Chaque jour peut avoir un déjeuner, un dîner, les deux ou aucun. Un créneau sans repas est un état normal :
+      il est dit sobrement («&nbsp;Rien de prévu&nbsp;»), sans appel à l'action, et le «&nbsp;+&nbsp;» reste disponible en retrait.
+      La semaine d'exemple contient les quatre cas ; sur desktop, ils sont tous visibles dans le cadre plus haut.
+    </p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Déjeuner seul, dîner seul <a href="semaine.html?theme=light#lun-21">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light#lun-21" title="Vue semaine, mobile, jours avec un seul repas" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun repas (vendredi) <a href="semaine.html?theme=light#jeu-24">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light#jeu-24" title="Vue semaine, mobile, jour sans repas" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Thème sombre <a href="semaine.html?theme=dark#lun-21">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark#lun-21" title="Vue semaine, mobile, jours avec un seul repas, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+  </body>
+</html>
