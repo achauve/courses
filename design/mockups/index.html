@@ -34,7 +34,7 @@
       figcaption a { font-weight: 500; white-space: nowrap; }
       iframe { display: block; border: 0; background: var(--background); }
       .phone iframe { width: 375px; height: 760px; border-radius: 1.75rem; box-shadow: 0 0 0 8px var(--foreground), var(--elevation-md); margin: 8px; }
-      .desktop iframe { width: 1280px; height: 800px; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--input), var(--elevation-md); margin: 1px; }
+      .desktop iframe { width: 1280px; height: 880px; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--input), var(--elevation-md); margin: 1px; }
     </style>
   </head>
   <body>
@@ -42,7 +42,7 @@
     <p>
       Maquettes statiques du ticket #3. Chaque cadre affiche <code>semaine.html</code> à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
-      le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état et le nombre de créneaux.
+      le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème et l'état de synchronisation.
     </p>
     <div class="links">
       <a href="semaine.html">Vue semaine seule</a>
@@ -50,7 +50,7 @@
     </div>
 
     <h2>Mobile — 375&nbsp;px</h2>
-    <p>Sept jours à partir d'aujourd'hui. Le ruban du haut reste visible au défilement : un point par créneau, plein si le repas est prévu.</p>
+    <p>Sept jours à partir d'aujourd'hui. Le ruban du haut reste visible au défilement : deux points par jour, déjeuner puis dîner, pleins quand le repas est prévu.</p>
     <div class="row">
       <figure class="phone">
         <figcaption>Thème clair <a href="semaine.html?theme=light">Ouvrir</a></figcaption>
@@ -63,7 +63,7 @@
     </div>
 
     <h2>Desktop — 1280&nbsp;px</h2>
-    <p>La semaine devient une table : un jour par ligne, un créneau par colonne. La navigation passe dans une barre latérale.</p>
+    <p>La semaine devient une table : un jour par ligne, déjeuner et dîner en colonnes. La navigation passe dans une barre latérale.</p>
     <div class="row">
       <figure class="desktop">
         <figcaption>Thème clair <a href="semaine.html?theme=light">Ouvrir</a></figcaption>
@@ -104,35 +104,24 @@
       </figure>
     </div>
 
-    <h2>De 1 à 4 créneaux par jour</h2>
+    <h2>Deux repas, un seul, aucun</h2>
     <p>
-      L'hypothèse actuelle est déjeuner + dîner. La même structure tient avec un seul créneau comme avec quatre :
-      une ligne de plus par jour sur mobile, une colonne de plus sur desktop.
+      Chaque jour peut avoir un déjeuner, un dîner, les deux ou aucun. Un créneau sans repas est un état normal :
+      il est dit sobrement («&nbsp;Rien de prévu&nbsp;»), sans appel à l'action, et le «&nbsp;+&nbsp;» reste disponible en retrait.
+      La semaine d'exemple contient les quatre cas ; sur desktop, ils sont tous visibles dans le cadre plus haut.
     </p>
     <div class="row">
       <figure class="phone">
-        <figcaption>1 créneau <a href="semaine.html?theme=light&amp;creneaux=1">Ouvrir</a></figcaption>
-        <iframe src="semaine.html?theme=light&amp;creneaux=1" title="Vue semaine, mobile, 1 créneau par jour" loading="lazy"></iframe>
+        <figcaption>Déjeuner seul, dîner seul <a href="semaine.html?theme=light#lun-21">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light#lun-21" title="Vue semaine, mobile, jours avec un seul repas" loading="lazy"></iframe>
       </figure>
       <figure class="phone">
-        <figcaption>3 créneaux <a href="semaine.html?theme=light&amp;creneaux=3">Ouvrir</a></figcaption>
-        <iframe src="semaine.html?theme=light&amp;creneaux=3" title="Vue semaine, mobile, 3 créneaux par jour" loading="lazy"></iframe>
+        <figcaption>Aucun repas (vendredi) <a href="semaine.html?theme=light#jeu-24">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light#jeu-24" title="Vue semaine, mobile, jour sans repas" loading="lazy"></iframe>
       </figure>
       <figure class="phone">
-        <figcaption>4 créneaux <a href="semaine.html?theme=light&amp;creneaux=4">Ouvrir</a></figcaption>
-        <iframe src="semaine.html?theme=light&amp;creneaux=4" title="Vue semaine, mobile, 4 créneaux par jour" loading="lazy"></iframe>
-      </figure>
-    </div>
-    <div class="row">
-      <figure class="desktop">
-        <figcaption>4 créneaux — desktop <a href="semaine.html?theme=light&amp;creneaux=4">Ouvrir</a></figcaption>
-        <iframe src="semaine.html?theme=light&amp;creneaux=4" title="Vue semaine, desktop, 4 créneaux par jour" loading="lazy"></iframe>
-      </figure>
-    </div>
-    <div class="row">
-      <figure class="desktop">
-        <figcaption>1 créneau — desktop <a href="semaine.html?theme=light&amp;creneaux=1">Ouvrir</a></figcaption>
-        <iframe src="semaine.html?theme=light&amp;creneaux=1" title="Vue semaine, desktop, 1 créneau par jour" loading="lazy"></iframe>
+        <figcaption>Thème sombre <a href="semaine.html?theme=dark#lun-21">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark#lun-21" title="Vue semaine, mobile, jours avec un seul repas, thème sombre" loading="lazy"></iframe>
       </figure>
     </div>
   </body>

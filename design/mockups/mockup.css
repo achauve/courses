@@ -59,9 +59,8 @@ button {
 }
 
 /* ---------------------------------------------------------------- Variantes
- * Pilotées par des attributs sur <html> (voir le script en tête de page) :
- *   data-etat      a-jour | synchro | hors-ligne | erreur
- *   data-creneaux  1 | 2 | 3 | 4
+ * Pilotées par un attribut sur <html> (voir maquette.js) :
+ *   data-etat  a-jour | synchro | hors-ligne | erreur
  */
 
 html:not([data-etat="a-jour"]) [data-show="a-jour"],
@@ -71,21 +70,6 @@ html:not([data-etat="erreur"]) [data-show="erreur"],
 html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]) [data-show="en-attente"] {
   display: none !important;
 }
-
-html[data-creneaux="1"] [data-slot="dejeuner"],
-html:not([data-creneaux="3"]):not([data-creneaux="4"]) [data-slot="petit-dejeuner"],
-html:not([data-creneaux="4"]) [data-slot="gouter"],
-html:not([data-creneaux="1"]) [data-count="1"],
-html:not([data-creneaux="2"]) [data-count="2"],
-html:not([data-creneaux="3"]) [data-count="3"],
-html:not([data-creneaux="4"]) [data-count="4"] {
-  display: none !important;
-}
-
-html[data-creneaux="1"] { --slots: 1; }
-html[data-creneaux="2"] { --slots: 2; }
-html[data-creneaux="3"] { --slots: 3; }
-html[data-creneaux="4"] { --slots: 4; }
 
 /* -------------------------------------------------------------------- Coque */
 
@@ -189,6 +173,10 @@ html[data-creneaux="4"] { --slots: 4; }
 
 .iconbtn--add:hover::before {
   background: color-mix(in srgb, var(--today-border) 55%, transparent);
+}
+
+.iconbtn--quiet {
+  color: var(--muted-foreground);
 }
 
 .iconbtn--warning {
@@ -402,15 +390,21 @@ html[data-creneaux="4"] { --slots: 4; }
   color: var(--muted-foreground);
 }
 
+/* Deux points par jour : déjeuner à gauche, dîner à droite.
+   Plein = repas prévu ; à peine visible = rien de prévu (état normal). */
 .dot {
   width: 0.375rem;
   height: 0.375rem;
-  border: 1.5px solid currentColor;
   border-radius: 50%;
+  background: var(--border);
 }
 
 .dot--on {
   background: currentColor;
+}
+
+.daypill--today .dot:not(.dot--on) {
+  background: color-mix(in srgb, currentColor 30%, transparent);
 }
 
 .daypill--today,
@@ -527,40 +521,17 @@ html[data-creneaux="4"] { --slots: 4; }
   text-transform: uppercase;
 }
 
-.meal--empty .meal__head {
-  margin-right: 0;
-  padding-block: 0.375rem;
-}
-
+/* Créneau sans repas : un état normal, dit sobrement, sans appel à l'action.
+   Le « + » reste disponible, en retrait. */
 .meal--empty .meal__label {
-  flex: 0 0 7.75rem;
+  flex: 0 0 5.25rem;
 }
 
-.add-dish {
-  display: inline-flex;
+.meal__none {
   flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  min-height: 2.75rem;
-  padding: 0 0.75rem;
-  border: 1.5px dashed var(--input);
-  border-radius: var(--radius);
-  background: none;
   color: var(--muted-foreground);
   font-size: 0.875rem;
-  font-weight: 500;
-  transition: background var(--motion-fast) var(--motion-ease);
-}
-
-.add-dish:hover {
-  background: var(--accent);
-  color: var(--foreground);
-}
-
-.add-dish .icon {
-  width: 1rem;
-  height: 1rem;
+  line-height: 1.25rem;
 }
 
 .dishes {
@@ -614,8 +585,8 @@ html[data-creneaux="4"] { --slots: 4; }
   border-bottom: 2px dotted color-mix(in srgb, var(--muted-foreground) 40%, transparent);
 }
 
-/* Créneau étroit (3–4 créneaux sur desktop, très petits écrans) :
-   les étiquettes passent sous le nom, sans points de conduite. */
+/* Créneau étroit (très petits écrans) : les étiquettes passent sous le nom,
+   sans points de conduite. */
 @container (max-width: 18rem) {
   .dish__tags {
     flex-wrap: wrap;
@@ -900,7 +871,7 @@ html[data-creneaux="4"] { --slots: 4; }
     margin-top: 0.25rem;
   }
 
-  .page-sub [data-count]::before {
+  .page-sub span + span::before {
     content: "·";
     margin-right: 0.5rem;
   }
@@ -942,7 +913,7 @@ html[data-creneaux="4"] { --slots: 4; }
 
   .week__cols {
     display: grid;
-    grid-template-columns: var(--daycol) repeat(var(--slots, 2), minmax(0, 1fr));
+    grid-template-columns: var(--daycol) repeat(2, minmax(0, 1fr));
     background: var(--muted);
   }
 
@@ -994,7 +965,7 @@ html[data-creneaux="4"] { --slots: 4; }
 
   .day__meals {
     display: grid;
-    grid-template-columns: repeat(var(--slots, 2), minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .meal {
@@ -1021,7 +992,7 @@ html[data-creneaux="4"] { --slots: 4; }
     white-space: nowrap;
   }
 
-  .meal .iconbtn--add {
+  .meal .iconbtn {
     grid-row: 1;
     grid-column: 2;
   }
@@ -1032,23 +1003,12 @@ html[data-creneaux="4"] { --slots: 4; }
     padding: 0;
   }
 
-  .meal--empty {
-    padding-right: 1rem;
-  }
-
-  .add-dish {
-    grid-column: 1 / -1;
-    border-color: transparent;
-    justify-content: flex-start;
-    margin-left: -0.5rem;
-    padding: 0 0.5rem;
-  }
-
-  /* Sur desktop, le créneau vide reste discret et se révèle au survol ou au focus */
-  .add-dish:hover,
-  .add-dish:focus-visible,
-  .day--today .add-dish {
-    border-color: var(--input);
+  .meal__none {
+    display: flex;
+    grid-row: 1;
+    grid-column: 1;
+    align-items: center;
+    min-height: 2.75rem;
   }
 }
 

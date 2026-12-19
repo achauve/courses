@@ -16,18 +16,23 @@ Ce dossier ne contient que du HTML et du CSS statiques : aucun build, aucune dé
 
 Double-cliquez sur `index.html` : tout se charge depuis le dossier.
 
-Dans `semaine.html`, le bouton « Maquette » en bas à droite change le thème, l'état de synchronisation et le nombre de créneaux par jour. Les mêmes variantes s'obtiennent par l'URL :
+Dans `semaine.html`, le bouton « Maquette » en bas à droite change le thème et l'état de synchronisation. Les mêmes variantes s'obtiennent par l'URL :
 
 ```
-semaine.html?theme=dark&etat=hors-ligne&creneaux=4
+semaine.html?theme=dark&etat=hors-ligne
 ```
 
 - `theme` : `light`, `dark` (par défaut, celui du système)
 - `etat` : `a-jour`, `synchro`, `hors-ligne`, `erreur`
-- `creneaux` : `1` à `4`
 - `outils=0` masque le bouton « Maquette »
 
 Le panneau d'aperçu de l'application Claude n'affiche pas les cadres de `index.html` (il ne charge pas les iframes) : ouvrez la planche dans un navigateur, ou ouvrez `semaine.html` directement et utilisez le bouton « Maquette ».
+
+## Décisions du client prises en compte
+
+- **Créneaux : déjeuner et/ou dîner.** Deux créneaux fixes par jour, chacun facultatif : un jour peut avoir un déjeuner seul, un dîner seul, les deux, ou aucun repas. Pas de petit-déjeuner, pas de créneaux configurables.
+- **Un créneau non planifié est un état normal**, pas un manque à combler.
+- Interface en français.
 
 ## Principes
 
@@ -35,7 +40,7 @@ Le panneau d'aperçu de l'application Claude n'affiche pas les cadres de `index.
 2. **Chaleureux et sobre.** Fond papier, encre brune, une seule couleur de marque (terre cuite). Les titres sont en serif, le reste dans la police du système. Pas de dégradés, pas d'illustrations, des ombres rares et teintées de brun.
 3. **Le téléphone d'abord, d'une main.** Navigation en bas de l'écran, cibles d'au moins 44 px, rien d'essentiel au survol. Le desktop réorganise le même contenu, il n'en ajoute pas.
 4. **Aujourd'hui saute aux yeux.** Le jour courant est le seul bloc teinté de l'écran.
-5. **Un repas vide est une invitation, pas une erreur.** Les créneaux vides restent visibles et cliquables, sans attirer plus l'œil que les repas prévus.
+5. **Un créneau sans repas est un état normal.** Il se dit sobrement (« Rien de prévu »), sans pointillés ni appel à l'action. L'interface ne compte pas les créneaux vides et ne suggère jamais qu'il manque quelque chose ; ajouter un plat reste possible, en retrait.
 6. **Le hors-ligne est une situation normale.** En magasin, le réseau manque souvent : l'interface le dit calmement (ambre, jamais rouge) et précise ce que deviennent les modifications. Le rouge est réservé aux vraies erreurs.
 7. **La couleur ne porte jamais seule une information.** Catégories et états ont toujours une icône et un libellé.
 
@@ -169,29 +174,38 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 
 ## La vue semaine
 
-Sept jours glissants à partir d'aujourd'hui. Même structure aux deux largeurs : jour → créneaux → plats.
+Sept jours glissants à partir d'aujourd'hui. Même structure aux deux largeurs : jour → déjeuner et dîner → plats.
 
 ### Mobile (< 1024 px)
 
-- **En-tête** : titre, période, compteur de repas planifiés. À droite, l'état de synchronisation et le compte. L'en-tête défile avec la page.
-- **Ruban de semaine** : sept pastilles, collées en haut au défilement. Chaque pastille montre un point par créneau, plein si le repas est prévu : on voit d'un coup d'œil ce qu'il reste à planifier. Un appui fait défiler jusqu'au jour.
+- **En-tête** : titre, période, nombre de repas prévus (un simple total, sans objectif à atteindre). À droite, l'état de synchronisation et le compte. L'en-tête défile avec la page.
+- **Ruban de semaine** : sept pastilles, collées en haut au défilement. Chaque pastille montre deux points, déjeuner puis dîner : plein si le repas est prévu, à peine visible sinon. On voit d'un coup d'œil quels jours sont occupés. Un appui fait défiler jusqu'au jour.
 - **Un jour = une carte.** Le jour courant est teinté, bordé, avec la pastille « Aujourd'hui ».
 - **Un créneau** : son intitulé en petites capitales, un bouton « + » pour ajouter un plat, puis les plats.
 - **Un plat** : une ligne cliquable de 44 px au moins — nom, points de conduite, étiquettes calées à droite. Si la place manque, les étiquettes passent sous le nom.
-- **Un créneau vide** : une seule ligne, l'intitulé et un bouton en pointillés « Ajouter un plat ».
+- **Un créneau sans repas** : une seule ligne — l'intitulé, la mention « Rien de prévu » et un « + » en retrait (gris, sans fond teinté).
 - **Navigation** : quatre onglets en bas (Semaine, Plats, Courses, Historique), l'onglet actif sur une pastille teintée, un compteur d'articles sur Courses.
 
 ### Desktop (≥ 1024 px)
 
 - **Navigation** dans une barre latérale de 240 px : marque, quatre entrées, puis l'état de synchronisation et le compte en pied.
-- **La semaine devient une table** : un jour par ligne, un créneau par colonne. Les intitulés de créneau passent en en-têtes de colonnes. Le jour courant est une ligne teintée avec un filet terre cuite à gauche.
+- **La semaine devient une table** : un jour par ligne, deux colonnes (déjeuner, dîner). Les intitulés de créneau passent en en-têtes de colonnes. Le jour courant est une ligne teintée avec un filet terre cuite à gauche.
 - Les sept jours tiennent presque sans défilement sur un écran de 800 px de haut.
-- Les créneaux vides sont plus discrets que sur mobile (texte seul, contour au survol ou au focus), sauf dans le jour courant.
+- Un créneau sans repas affiche la même mention « Rien de prévu » et le même « + » en retrait que sur mobile.
 - Un raccourci « Liste de courses » dans l'en-tête, avec le nombre d'articles.
 
-### De 1 à 4 créneaux
+### Les quatre cas d'un jour
 
-Le nombre de créneaux est une variable (`--slots` dans la maquette) : une section de plus par jour sur mobile, une colonne de plus sur desktop. À 3 ou 4 colonnes, les cellules deviennent étroites : les étiquettes passent sous le nom du plat et les points de conduite disparaissent (requête de conteneur à 18 rem dans `mockup.css`).
+| Cas | Dans la semaine d'exemple | Rendu |
+| --- | --- | --- |
+| Déjeuner et dîner | Samedi, dimanche, mercredi | Deux créneaux avec leurs plats, deux points pleins dans le ruban |
+| Déjeuner seul | Lundi | Le dîner affiche « Rien de prévu » |
+| Dîner seul | Mardi, jeudi | Le déjeuner affiche « Rien de prévu » |
+| Aucun repas | Vendredi | Deux lignes « Rien de prévu » : la carte (ou la ligne de table) reste, plus courte |
+
+Les deux créneaux restent toujours affichés, dans le même ordre : la position d'un repas ne change jamais, et on peut ajouter un plat à n'importe quel créneau sans étape intermédiaire.
+
+Sur très petit écran, quand un créneau fait moins de 18 rem de large, les étiquettes passent sous le nom du plat et les points de conduite disparaissent (requête de conteneur dans `mockup.css`).
 
 ### Correspondance avec shadcn/ui
 
@@ -229,6 +243,7 @@ Règles :
 - Focus clavier visible : anneau de 2 px `--ring`, décalé de 2 px.
 - Structure : `h1` page, `h2` jour, `h3` créneau. Sur desktop, l'intitulé du créneau reste dans le DOM (masqué visuellement) pour les lecteurs d'écran.
 - Chaque bouton « + » a un libellé complet (« Ajouter un plat au dîner de mardi »).
+- Les points du ruban sont décoratifs ; chaque pastille porte un texte pour lecteur d'écran (« dîner prévu », « aucun repas prévu »).
 - La maquette contient les deux navigations (onglets et barre latérale) ; l'une est en `display: none` selon la largeur. L'application peut n'en rendre qu'une.
 
 ## Intégration Tailwind v4 + shadcn/ui
@@ -309,37 +324,35 @@ Notes pour l'intégration :
 - `--input` est plus foncé que dans le thème shadcn par défaut : il sert de contour à des zones cliquables et doit atteindre 3:1. Pour un simple filet, utiliser `--border`.
 - Fraunces avec `next/font/google` : `Fraunces({ subsets: ["latin"], variable: "--font-fraunces" })`.
 - Le point de bascule mobile → desktop est `lg` (1024 px). Entre 640 et 1023 px, la mise en page mobile est centrée sur 640 px de large.
-- Le seuil « créneau étroit » repose sur une requête de conteneur (`@container`, variante `@max-[18rem]:` de Tailwind).
+- Le repli des étiquettes sur très petit écran repose sur une requête de conteneur (`@container`, variante `@max-[18rem]:` de Tailwind).
 
 ## Partis pris à valider
 
 1. **Identité** : papier chaud et terre cuite, titres en serif (Fraunces), thème sombre brun plutôt que gris.
 2. **Points de conduite** entre le nom du plat et ses catégories.
 3. **Desktop en table** (un jour par ligne, un créneau par colonne) plutôt qu'un calendrier à sept colonnes : les noms de plats ont la place de tenir sur une ligne, et l'ordre de lecture est le même que sur mobile.
-4. **Ruban de semaine** collant sur mobile, avec ses points de remplissage.
+4. **Ruban de semaine** collant sur mobile, avec deux points par jour (déjeuner, dîner).
 5. **Catégories en étiquettes colorées avec icône**, et l'affectation des teintes proposée plus haut.
 6. **Hors ligne en ambre, sans rien bloquer** ; aucun message pendant une synchro normale.
-7. **Créneaux vides discrets sur desktop**, en pointillés sur mobile.
+7. **Créneau sans repas** : la mention « Rien de prévu » et un « + » en retrait, identiques sur mobile et desktop ; les deux créneaux restent toujours affichés, même pour un jour sans repas.
 8. **Raccourci « Liste de courses »** dans l'en-tête desktop et compteur d'articles sur l'onglet Courses.
 9. **« Demain »** indiqué à côté du deuxième jour.
 
 ## Questions ouvertes
 
-1. **Créneaux** : combien, lesquels, et sont-ils réglables par le foyer ? La maquette suppose déjeuner + dîner et tient de 1 à 4.
-2. **Catégories** : liste fixe ou libre ? Une seule ou plusieurs par plat ? « Rapide / Normal / Long » semblent s'exclure, « Froid » se cumule. « Végé » est une invention de la maquette pour montrer un plat à deux étiquettes.
-3. **Au-delà de sept jours** : peut-on préparer la semaine suivante (pour les courses du week-end) ? Et revoir hier sans passer par l'Historique ?
-4. **Repas volontairement sans plat** (restaurant, invitation, restes) : faut-il un état « rien à prévoir », distinct de « vide » ? Sans lui, le compteur « 9 repas sur 14 » ne sera jamais complet.
-5. **Convives et portions** : le nombre de personnes par repas influe-t-il sur les quantités de la liste de courses ?
-6. **Liste de courses** : quels jours couvre-t-elle, et que compte la pastille (articles restants à acheter ?) ?
-7. **Nom de l'application** : « Menus & courses » est provisoire. « Courses » seul se confondrait avec l'onglet du même nom.
-8. **Compte et réglages** sur mobile : la maquette les place derrière l'avatar, en haut à droite. Faut-il montrer qui des deux a modifié un repas ?
-9. **Conflits de synchronisation** : si les deux comptes modifient le même repas hors ligne, quelle règle, et faut-il le signaler ?
-10. **Ordre des plats** dans un repas (entrée, plat, dessert) : libre, réordonnable ?
-11. **Thème** : suit-il le système, ou faut-il un réglage manuel ?
+1. **Catégories** : liste fixe ou libre ? Une seule ou plusieurs par plat ? « Rapide / Normal / Long » semblent s'exclure, « Froid » se cumule. « Végé » est une invention de la maquette pour montrer un plat à deux étiquettes.
+2. **Au-delà de sept jours** : peut-on préparer la semaine suivante (pour les courses du week-end) ? Et revoir hier sans passer par l'Historique ?
+3. **Convives et portions** : le nombre de personnes par repas influe-t-il sur les quantités de la liste de courses ?
+4. **Liste de courses** : quels jours couvre-t-elle, et que compte la pastille (articles restants à acheter ?) ?
+5. **Nom de l'application** : « Menus & courses » est provisoire. « Courses » seul se confondrait avec l'onglet du même nom.
+6. **Compte et réglages** sur mobile : la maquette les place derrière l'avatar, en haut à droite. Faut-il montrer qui des deux a modifié un repas ?
+7. **Conflits de synchronisation** : si les deux comptes modifient le même repas hors ligne, quelle règle, et faut-il le signaler ?
+8. **Ordre des plats** dans un repas (entrée, plat, dessert) : libre, réordonnable ?
+9. **Thème** : suit-il le système, ou faut-il un réglage manuel ?
 
 ## Ce qui a été vérifié
 
-- Rendu dans Chromium à 375 px et 1280 px, thèmes clair et sombre, quatre états, 1 à 4 créneaux.
+- Rendu dans Chromium à 375 px et 1280 px, thèmes clair et sombre, quatre états de synchronisation, les quatre cas de jour (deux repas, déjeuner seul, dîner seul, aucun).
 - Ouverture directe en `file://` dans Chrome, sans serveur : styles, variantes par URL et planche fonctionnent.
 - Aucun débordement horizontal à 375 px. Cibles interactives mesurées par script.
 - Contrastes calculés sur les valeurs des tokens.

@@ -4,7 +4,6 @@
  * Applique les variantes de la maquette sur <html> :
  *   thème     classe .dark                 ?theme=light|dark (défaut : système)
  *   état      data-etat="…"                ?etat=a-jour|synchro|hors-ligne|erreur
- *   créneaux  data-creneaux="1…4"          ?creneaux=1|2|3|4
  *
  * et ajoute un petit panneau « Maquette » pour en changer à la main.
  * Le panneau est masqué quand la page est dans une iframe (planche index.html)
@@ -16,12 +15,10 @@
   var groups = [
     { key: "theme", label: "Thème", options: [["light", "Clair"], ["dark", "Sombre"]] },
     { key: "etat", label: "État", options: [["a-jour", "À jour"], ["synchro", "Synchro"], ["hors-ligne", "Hors ligne"], ["erreur", "Erreur"]] },
-    { key: "creneaux", label: "Créneaux / jour", options: [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
   ];
   var state = {
     theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     etat: root.dataset.etat || "a-jour",
-    creneaux: root.dataset.creneaux || "2",
   };
   groups.forEach(function (g) {
     var v = params.get(g.key);
@@ -31,7 +28,6 @@
   function apply() {
     root.classList.toggle("dark", state.theme === "dark");
     root.dataset.etat = state.etat;
-    root.dataset.creneaux = state.creneaux;
   }
   apply();
 
@@ -41,6 +37,15 @@
     var s = document.createElement("style");
     s.textContent = "html{scrollbar-width:none}html::-webkit-scrollbar{display:none}";
     document.head.appendChild(s);
+    // Et il s'ouvre directement sur le jour visé par l'ancre (#lun-21), sans animation
+    // et sans faire défiler la planche elle-même.
+    window.addEventListener("load", function () {
+      var target = location.hash && document.getElementById(location.hash.slice(1));
+      if (!target) return;
+      var strip = document.querySelector(".daystrip");
+      var offset = strip && strip.offsetHeight ? strip.offsetHeight + 8 : 16;
+      window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - offset, behavior: "instant" });
+    });
   }
   if (framed || params.get("outils") === "0") return;
 
