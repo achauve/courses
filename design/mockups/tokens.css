@@ -1,0 +1,148 @@
+/*
+ * Design tokens — source de vérité.
+ *
+ * Les noms suivent la convention shadcn/ui (--background, --primary, …) : ce
+ * fichier peut être collé tel quel dans `app/globals.css`, suivi du bloc
+ * `@theme inline` donné dans design/README.md. Les tokens hors couleurs
+ * (--typeface-*, --elevation-*, --motion-*) portent volontairement d'autres
+ * noms que les variables de thème de Tailwind pour éviter toute collision.
+ *
+ * Thème clair sur :root, thème sombre sur .dark (convention shadcn/next-themes).
+ * .light permet de forcer le thème clair dans une zone (planches de design).
+ *
+ * Tous les couples texte/fond utilisés dans les maquettes sont conformes
+ * WCAG AA (≥ 4,5:1) — ratios détaillés dans design/README.md.
+ */
+
+:root,
+.light {
+  color-scheme: light;
+
+  /* Surfaces */
+  --background: #f8f3ea; /* papier */
+  --foreground: #2b2119; /* encre brune */
+  --card: #fffcf6;
+  --card-foreground: #2b2119;
+  --popover: #fffcf6;
+  --popover-foreground: #2b2119;
+
+  /* Marque : terre cuite */
+  --primary: #a64b25;
+  --primary-foreground: #fff9f2;
+
+  /* Neutres chauds */
+  --secondary: #ede4d5; /* lin */
+  --secondary-foreground: #2b2119;
+  --muted: #efe8db;
+  --muted-foreground: #655748;
+  --accent: #f4e4d4; /* survol, élément actif de navigation */
+  --accent-foreground: #2b2119;
+
+  /* Traits */
+  --border: #e3d9c8; /* séparateurs décoratifs */
+  --input: #94836f; /* contour de champ ou de zone cliquable, ≥ 3:1 */
+  --ring: #a64b25;
+
+  /* Jour courant */
+  --today: #fae9da;
+  --today-foreground: #2b2119;
+  --today-border: #d9a483;
+
+  /* États */
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --destructive-soft: #fce4df;
+  --success: #3d6b35;
+  --success-foreground: #ffffff;
+  --success-soft: #e4eddb;
+  --warning: #8a5300;
+  --warning-foreground: #ffffff;
+  --warning-soft: #fbebc6;
+
+  /* Étiquettes de catégories de plats : fond + texte */
+  --tag-sage: #e2ebd6;
+  --tag-sage-foreground: #34552d;
+  --tag-sand: #ece3d3;
+  --tag-sand-foreground: #594b3c;
+  --tag-clay: #f6dccd;
+  --tag-clay-foreground: #8b3a17;
+  --tag-sky: #dce7ec;
+  --tag-sky-foreground: #2d5466;
+  --tag-plum: #ecdde8;
+  --tag-plum-foreground: #6a3960;
+  --tag-honey: #f8e6b8;
+  --tag-honey-foreground: #6e4d00;
+
+  /* Ombres : teintées brun, jamais noires */
+  --elevation-sm: 0 1px 2px rgb(74 48 24 / 0.06);
+  --elevation-md: 0 1px 2px rgb(74 48 24 / 0.05), 0 6px 16px rgb(74 48 24 / 0.07);
+
+  /* Rayons — shadcn dérive sm/md/lg/xl de --radius */
+  --radius: 0.75rem;
+
+  /* Typographie. Dans l'application, Fraunces est servie par next/font. */
+  --typeface-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino,
+    "Book Antiqua", Georgia, serif;
+  --typeface-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+
+  /* Mouvement */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #1a1612;
+  --foreground: #f3ebdf;
+  --card: #241f19;
+  --card-foreground: #f3ebdf;
+  --popover: #241f19;
+  --popover-foreground: #f3ebdf;
+
+  --primary: #e5906a;
+  --primary-foreground: #2b1408;
+
+  --secondary: #312a22;
+  --secondary-foreground: #f3ebdf;
+  --muted: #2d271f;
+  --muted-foreground: #b7aa99;
+  --accent: #3a2d22;
+  --accent-foreground: #f3ebdf;
+
+  --border: #3b332a;
+  --input: #7d6f60;
+  --ring: #e5906a;
+
+  --today: #33251b;
+  --today-foreground: #f3ebdf;
+  --today-border: #8a5637;
+
+  --destructive: #ef8377;
+  --destructive-foreground: #2b0f0b;
+  --destructive-soft: #3d1f1a;
+  --success: #a3c795;
+  --success-foreground: #14240f;
+  --success-soft: #24321e;
+  --warning: #e8b95b;
+  --warning-foreground: #2b1e00;
+  --warning-soft: #3a2d10;
+
+  --tag-sage: #2a3824;
+  --tag-sage-foreground: #b5d3a7;
+  --tag-sand: #3a3228;
+  --tag-sand-foreground: #d9cbb8;
+  --tag-clay: #45291b;
+  --tag-clay-foreground: #f0ae8c;
+  --tag-sky: #21343d;
+  --tag-sky-foreground: #a9cfe0;
+  --tag-plum: #3b2637;
+  --tag-plum-foreground: #ddb3d4;
+  --tag-honey: #3d3012;
+  --tag-honey-foreground: #ebcb7a;
+
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-md: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px rgb(0 0 0 / 0.35);
+}
