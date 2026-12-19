@@ -49,7 +49,7 @@ Ceux du ticket : fonctionnement hors ligne réel, gestion des conflits, sécurit
 | Conflits | Règle écrite par nous, côté serveur | Règle écrite par nous, côté serveur | Règle écrite par nous | Serveur fait autorité | Résolus côté client ; par défaut le serveur gagne | Fournis (fusion par propriété) | Fusion automatique |
 | Tient dans Vercel seul | **Oui** | Non : service à part | Non : conteneur à part | Non : conteneur à part | Oui (réplication HTTP) | Oui (service hébergé par l'éditeur) | Non : serveur WebSocket permanent |
 | Données dans notre Postgres, en tables lisibles | Oui | Oui | Oui | Oui | Oui | **Non** (Azure, États-Unis) | Non (blobs binaires) |
-| Authentification | Session de l'application, sans contrainte | JWT à émettre pour le service | Proxy par nos routes | Cookie ou jeton transmis | Session de l'application | Code par email intégré, ou jeton émis par nous | À écrire soi-même |
+| Authentification (détail au § 4.5) | Session de l'application, sans contrainte | JWT à émettre pour le service | Proxy par nos routes | Cookie ou jeton transmis | Session de l'application | Code par email intégré, ou jeton émis par nous | À écrire soi-même |
 | Coût mensuel pour ce foyer | 0 € | 0 € avec désactivation après inactivité, sinon dès 49 $ + Postgres payant | Hébergement du conteneur | 30 $ (Cloud Zero) ou conteneur | 0 € (stockages rapides : 1 188 $/an) | 0 € (≤ 3 utilisateurs) | Hébergement du serveur |
 | Maturité au 2026-12-19 | Dexie 4.4.7, très diffusé | SDK web GA, service 1.31 | Racheté, cloud fermé, client en RC | GA depuis mars 2026 | v17, un mainteneur | Lancé en 2024, peu diffusé | Yjs stable ; automerge-repo 3.0 sorti la veille |
 | Code à écrire et à maintenir | Client + serveur de synchro | Endpoint d'écriture + règles de synchro | Écritures, file hors ligne, proxy | — | Endpoints de réplication + résolution | Très peu | Serveur, auth, projection vers SQL |
@@ -147,6 +147,27 @@ Ces moteurs lisent le journal de réplication de Postgres et le diffusent aux cl
 | Evolu | Actif ; le relais ne stocke que du chiffré [45] | Pas de données relationnelles côté serveur |
 | Supabase | Pas d'offre de synchro hors ligne propre ; renvoie vers PowerSync, Electric, Zero [45] | Rien à évaluer |
 
+### 4.5 Authentification : intégration du lien magique, option par option
+
+Le choix de #6 fixe le point de départ : **l'application possède l'authentification**. Elle envoie le lien magique par l'API de Resend, vérifie la liste blanche de deux adresses et pose un cookie de session sur son propre domaine. Chaque option est évaluée sur quatre questions : comment cette session autorise la synchro, où vivent les règles d'accès, ce qui se passe hors ligne quand la session a expiré ou ne peut pas être revalidée, et si l'outil impose son propre système d'authentification.
+
+| Option | Comment la session autorise la synchro | Où vivent les règles d'accès | Session expirée ou non revalidable hors ligne | Impose son authentification ? Lien magique via Resend possible ? |
+|---|---|---|---|---|
+| **A. Dexie + synchro maison** | Le cookie de session part directement avec les requêtes vers nos routes de synchro, sur le même domaine. Aucun jeton supplémentaire. | Dans notre API : liste blanche vérifiée à chaque requête, chaque mutation validée. | Lecture et écriture locales inchangées. La synchro se met en pause sur un refus, la file est conservée, l'envoi reprend après reconnexion (§ 6.3). | Non. Oui, sans adaptation. |
+| **B. PowerSync** | Une de nos routes vérifie la session puis émet un **JWT de courte durée** pour le service (5 à 60 minutes recommandées, 24 h au plus), signé par une clé asymétrique publiée en JWKS, avec l'identifiant utilisateur en `sub` [27][46]. Les écritures vont à notre API avec le cookie, pas au service [46]. | Lecture : règles de synchro du service, filtrées par l'utilisateur du jeton. Écriture : notre API. Deux endroits à tenir cohérents. | Hors ligne, les écritures restent dans la file d'envoi [46]. Le jeton du service est distinct de la session de l'application [46]. Le comportement quand notre route ne peut plus fournir de jeton n'est pas documenté : à tester. | Non : Supabase Auth est proposé mais facultatif. Oui, au prix d'une paire de clés et d'une route d'émission de jetons à maintenir. |
+| **B. ElectricSQL** | Nos routes servent de proxy : elles vérifient le cookie et fixent côté serveur la table et le filtre demandés ; le secret d'Electric ne quitte pas le serveur [31]. | Dans le proxy pour la lecture, dans notre API pour l'écriture. | Sur un refus, le client peut réessayer avec de nouveaux en-têtes [31]. La tenue hors ligne dépend de TanStack DB, encore en RC : non vérifiée. | Non. Oui. |
+| **B. Zero** | `zero-cache` transmet les cookies à nos routes de lecture et d'écriture ; il doit tourner sur un sous-domaine et le cookie doit porter un attribut `Domain` [49]. | Dans nos routes. | Sur un refus, le client se déconnecte et passe en état « authentification requise » [49]. Sans objet de toute façon : pas d'écritures hors ligne. | Non. Oui. |
+| **C. RxDB, réplication HTTP** | Comme l'option A : cookie de session vers nos endpoints. | Dans notre API. | Lecture et écriture locales inchangées ; la reprise après un refus est à écrire nous-mêmes. | Non. Oui. |
+| **C. RxDB, plugin Supabase** | Le client parle directement à Supabase avec la clé publique ; l'accès repose sur des règles par ligne du type `auth.uid() = user_id` [37]. | Dans Supabase (sécurité par lignes). | Non documenté. | **Oui en pratique : Supabase Auth** (déduction : la page n'indique aucun moyen de présenter une session externe). Le lien magique reste possible, mais **émis par Supabase Auth** et non par notre application ; ses emails peuvent passer par Resend en SMTP ou par un hook d'envoi [47]. |
+| **C. Dexie Cloud** | Deux modes. *Intégré* : code à usage unique par email, géré par Dexie Cloud. *Personnalisé* : le client appelle une de nos routes avec le cookie ; elle vérifie la session puis demande un jeton à Dexie Cloud de serveur à serveur, avec un identifiant et un secret [40][50]. | Dans Dexie Cloud (espaces, membres, rôles) ; en mode personnalisé, notre serveur décide qui obtient un jeton. | Jeton de rafraîchissement de longue durée lié à une clé non exportable ; l'authentification « dure des mois » [40]. Le cas d'un rafraîchissement impossible n'est pas documenté. | **Oui en mode intégré**, qui remplace notre lien magique par son propre code (expéditeur et personnalisation de l'envoi non vérifiés). **Non en mode personnalisé** : le lien magique via Resend reste la seule connexion. |
+| **C. CRDT** | Le client envoie un jeton, validé dans une fonction que nous écrivons (`onAuthenticate` pour Hocuspocus) [48]. Le serveur WebSocket étant sur un autre hôte, notre application doit émettre ce jeton à partir de la session (déduction). Automerge n'a pas d'authentification par utilisateur, seulement une politique par pair [43]. | À écrire entièrement. | Lecture et écriture locales inchangées ; la reconnexion est à écrire. | Non. Oui, mais tout est à construire. |
+
+**Ce qu'il faut en retenir.**
+- Aucun moteur n'empêche le lien magique via Resend. Deux chemins déplacent toutefois l'authentification hors de notre application : le plugin Supabase de RxDB (Supabase Auth devient le système de connexion) et le mode intégré de Dexie Cloud (code par email de l'éditeur).
+- Tous les moteurs à service séparé ajoutent un **second mécanisme** à côté du cookie : un jeton à émettre (PowerSync, CRDT, Dexie Cloud personnalisé), un proxy (Electric) ou un cookie partagé avec un sous-domaine (Zero).
+- L'option A, comme RxDB en HTTP, n'ajoute rien : la session issue du lien magique est la seule autorisation, et les règles d'accès sont à un seul endroit.
+- Pour toutes les options, l'usage hors ligne avec une session expirée repose sur le même principe : les données locales restent accessibles, seul l'échange avec le serveur attend la reconnexion. Seule l'option A nous laisse maîtres de ce comportement de bout en bout ; pour PowerSync et Dexie Cloud, le cas limite n'est pas documenté.
+
 ## 5. Décision recommandée
 
 **Option A : Dexie côté client, API de synchro maison dans les route handlers Next.js, Postgres chez Neon.**
@@ -217,11 +238,13 @@ sequenceDiagram
 
 ### 6.3 Sur l'authentification (#10)
 
-- **Aucune contrainte de la synchro sur la méthode.** Les routes de synchro utilisent la session de l'application ; le lien magique convient.
-- **Session longue et glissante** (par exemple 90 jours, renouvelée à chaque synchro) : on ne peut pas se reconnecter en magasin sans réseau.
-- **Ouverture hors ligne sans vérification serveur.** L'application et les données locales doivent s'ouvrir sans appel réseau. Le contrôle d'accès réel se fait au moment de la synchro, côté serveur, à chaque requête, contre la liste blanche.
-- **Session expirée avec des modifications en attente.** La file est conservée ; l'application demande une reconnexion au retour du réseau, puis envoie. On ne jette jamais des écritures locales sur une erreur d'authentification.
-- **Déconnexion.** Elle efface la base locale, après avertissement s'il reste des modifications non envoyées.
+- **La session du lien magique est la seule autorisation.** Le lien magique, envoyé par l'API de Resend, aboutit à un cookie de session sur le domaine de l'application. Ce cookie accompagne les requêtes vers les routes de synchro ; il n'y a ni jeton supplémentaire ni règle d'accès ailleurs que dans notre API (comparaison avec les autres options au § 4.5).
+- **Contrôle d'accès à chaque requête.** Le serveur vérifie la session et l'appartenance à la liste blanche à chaque `push` et `pull`. Retirer une adresse de la liste coupe la synchro dès la requête suivante.
+- **Session longue et glissante** (par exemple 90 jours, renouvelée à chaque synchro). Se reconnecter demande du réseau et l'accès à sa messagerie : c'est impossible en magasin.
+- **Ouverture hors ligne sans vérification serveur.** Le cookie n'est pas lisible par le code de la page et ne peut pas être revalidé sans réseau. L'application enregistre donc localement, à la connexion, un marqueur « connecté sur cet appareil ». Hors ligne, ce marqueur suffit à ouvrir l'application et la base locale ; aucun écran ne dépend d'un appel au serveur.
+- **Session expirée ou non revalidable.** L'application ne se verrouille pas : lecture et écriture locales continuent. Au premier refus du serveur, la synchro passe à l'état « reconnexion requise », affiché dans l'interface, et la file de mutations est conservée. Après une nouvelle connexion par lien magique, l'envoi reprend là où il s'était arrêté. On ne jette jamais des écritures locales sur une erreur d'authentification.
+- **Limite assumée.** Un appareil dont la session est expirée ou révoquée garde sa copie locale lisible jusqu'à la déconnexion ou l'effacement des données du site. Acceptable pour un foyer ; c'est le prix de l'usage hors ligne.
+- **Déconnexion.** Elle efface la base locale et le marqueur, après avertissement s'il reste des modifications non envoyées.
 - **Données locales non chiffrées.** IndexedDB n'est pas chiffré par l'application ; la protection est le verrouillage de l'appareil. Acceptable pour des menus et des listes de courses, à confirmer (§ 8).
 - **Point d'attention : lien magique et PWA installée sur iPhone.** Le stockage d'une application installée sur l'écran d'accueil est isolé de celui de Safari [17]. Un lien magique ouvert depuis l'application Mail s'ouvrira dans le navigateur, pas dans l'application installée, qui resterait déconnectée. Parade recommandée : l'email contient aussi **un code à usage unique** à saisir dans l'application. À vérifier sur un iPhone réel dans #10.
 - **Protection des routes de synchro.** Cookie de session `HttpOnly`, `Secure`, `SameSite=Lax`, vérification de l'origine sur les requêtes d'écriture, validation de chaque mutation côté serveur (le client n'est jamais cru sur parole).
@@ -281,6 +304,7 @@ sequenceDiagram
 - Il n'a pas été vérifié que les limites de Neon via la Marketplace Vercel sont identiques à celles de Neon en direct, ni ce qui se passe exactement en cas de dépassement du quota gratuit.
 - La page tarifs de PowerSync est incohérente sur le délai de désactivation de l'offre gratuite (une ou deux semaines).
 - La disponibilité de la réplication logique sur l'offre gratuite de Supabase n'a pas été confirmée ; elle est sans objet pour l'option A.
+- Authentification : le comportement de PowerSync quand la route d'émission de jetons échoue, celui de Dexie Cloud quand le jeton ne peut pas être rafraîchi, l'expéditeur des codes de connexion intégrés de Dexie Cloud et l'emplacement du réglage Supabase qui ferme les inscriptions ne sont pas documentés sur les pages consultées.
 - Le format de stockage de Dexie Cloud dans son Postgres et l'accès SQL en auto-hébergement ne sont pas documentés sur les pages consultées.
 
 ## 10. Sources
@@ -343,3 +367,11 @@ Toutes consultées le 2026-12-19.
 43. Automerge — <https://github.com/automerge/automerge-repo/releases>, <https://automerge.org/docs/reference/subduction/networking/>, <https://automerge.org/docs/reference/subduction/sync-policy/>, <https://automerge.org/docs/cookbook/modeling-data/>
 44. Jazz, retour d'expérience sur le tout-CRDT — <https://jazz.tools/blog/what-we-learned-from-classic-jazz>
 45. Autres moteurs — <https://replicache.dev/>, <https://supabase.com/blog/triplit-joins-supabase>, <https://instantdb.com/essays/instant_team_joins_openai>, <https://jazz.tools/docs>, <https://docs.livestore.dev/>, <https://www.evolu.dev/>, <https://supabase.com/partners/powersync>
+
+**Authentification (§ 4.5)**
+
+46. PowerSync, intégration côté client et jetons — <https://docs.powersync.com/configuration/app-backend/client-side-integration>
+47. Supabase Auth, SMTP personnalisé et hook d'envoi ; Resend en SMTP pour Supabase — <https://supabase.com/docs/guides/auth/auth-smtp>, <https://supabase.com/docs/guides/auth/auth-hooks/send-email-hook>, <https://resend.com/docs/send-with-supabase-smtp>
+48. Hocuspocus, hook `onAuthenticate` — <https://tiptap.dev/docs/hocuspocus/server/hooks>
+49. Zero, authentification — <https://zero.rocicorp.dev/docs/auth>
+50. Dexie Cloud, `fetchTokens` et configuration — <https://dexie.org/cloud/docs/db.cloud.configure()>
