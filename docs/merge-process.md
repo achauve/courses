@@ -44,6 +44,8 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis la pr
 - Mises à jour mineures et correctives : groupées dans une seule PR par semaine, mergeables dès que la CI est verte.
 - Mises à jour majeures : une PR par dépendance. Si la CI est rouge, la PR n'est ni mergée ni corrigée par le PR MERGER ; le chef de projet ouvre un ticket de migration ou demande d'ignorer cette version (`@dependabot ignore this major version`).
 - Pour remettre une PR Dependabot à jour avec `main`, commenter `@dependabot rebase` plutôt que de pousser sur sa branche.
+- Une mise à jour majeure durablement incompatible est écartée par une règle `ignore` ciblée et commentée dans `.github/dependabot.yml`, à retirer quand le blocage est levé. Seule règle en place : TypeScript 7 et suivants, parce que typescript-eslint (amené par `eslint-config-next`) ne prend en charge que TypeScript `<6.1.0` et fait échouer `pnpm lint`.
+- Ne pas regrouper les mises à jour majeures dans une même PR : une seule dépendance incompatible bloquerait toutes les autres.
 
 ## Protection de `main` proposée
 

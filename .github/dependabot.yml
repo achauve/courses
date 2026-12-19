@@ -12,11 +12,23 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # Minor and patch updates land in one weekly PR. Major updates are left out
+    # of the group on purpose: each one gets its own PR, so a breaking major
+    # never holds back the other updates.
     groups:
       minor-and-patch:
         update-types:
           - minor
           - patch
+    ignore:
+      # typescript-eslint (pulled in by eslint-config-next) refuses to start
+      # with TypeScript 7 and declares the peer range ">=4.8.4 <6.1.0", so
+      # `pnpm lint` fails on any TypeScript 7 update (see PR #23).
+      # Remove this rule once typescript-eslint supports TypeScript 7:
+      # https://github.com/typescript-eslint/typescript-eslint/issues/10940
+      - dependency-name: typescript
+        versions:
+          - ">=7.0.0"
 
   # Actions pinned by commit SHA in .github/workflows
   - package-ecosystem: github-actions
