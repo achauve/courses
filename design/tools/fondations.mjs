@@ -72,6 +72,10 @@ ${groups.map(([t, list]) => `        <h4>${t}</h4>
           <button class="chip chip--new" type="button">${icon('plus')}Nouvelle catégorie</button>
         </div>
         <div class="line">
+          <button class="storebtn" type="button">${icon('store')}<span class="storebtn__name">Supermarché</span>${icon('chevron-down')}</button>
+          <button class="storebtn storebtn--none" type="button">${icon('store')}<span class="storebtn__name">Sans magasin</span>${icon('chevron-down')}</button>
+        </div>
+        <div class="line">
           <span class="flag">${icon('copy')}Conflit · Alex, 18/12 à 19:42</span>
         </div>
 

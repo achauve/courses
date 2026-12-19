@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-etat="a-jour" data-vue="modifier" data-vues="modifier:Modifier|nouveau:Nouveau|categorie:Nouvelle catégorie|reordonner:Glisser|deplacer:Menu déplacer|suppression:Supprimer|conflit:Doublon">
+<html lang="fr" data-etat="a-jour" data-vue="modifier" data-vues="modifier:Modifier|nouveau:Nouveau|categorie:Nouvelle catégorie|reordonner:Glisser|deplacer:Menu déplacer|magasin:Magasin|suppression:Supprimer|conflit:Doublon">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,10 +7,11 @@
     <!--
       Formulaire de plat, par-dessus la liste des plats : plein écran sur mobile,
       boîte de dialogue sur desktop. Nom, catégories (plusieurs possibles, création
-      à la volée), ingrédients en texte libre (ajout, modification, suppression,
-      ordre), suppression du plat, fiche d'un doublon né d'un conflit.
+      à la volée), ingrédients en texte libre avec leur magasin par défaut (ajout,
+      modification, suppression, ordre, choix et création d'un magasin), suppression
+      du plat, fiche d'un doublon né d'un conflit.
 
-        ?vue=modifier|nouveau|categorie|reordonner|deplacer|suppression|conflit
+        ?vue=modifier|nouveau|categorie|reordonner|deplacer|magasin|suppression|conflit
         ?theme=light|dark
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -27,6 +28,7 @@
       html:not([data-vue="nouveau"]) [data-vue-only="nouveau"],
       html:not([data-vue="categorie"]) [data-vue-only="categorie"],
       html:not([data-vue="reordonner"]) [data-vue-only="reordonner"],
+      html:not([data-vue="magasin"]) [data-vue-only="magasin"],
       html:not([data-vue="deplacer"]) [data-vue-only="deplacer"],
       html:not([data-vue="conflit"]) [data-vue-only="conflit"],
       html:not([data-vue="suppression"]) [data-vue-only="suppression"] {
@@ -319,41 +321,48 @@
 
           <div class="field" role="group" aria-labelledby="modifier-ingredients">
             <span class="label" id="modifier-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes de terre : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Crème fraîche : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Lait : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Ail : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin de Noix de muscade : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Beurre : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
                 <span class="icon icon-plus" aria-hidden="true"></span>
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
           </div>
@@ -399,12 +408,13 @@
 
           <div class="field" role="group" aria-labelledby="nouveau-ingredients">
             <span class="label" id="nouveau-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
 
               <li class="ingredient ingredient--new">
                 <span class="icon icon-plus" aria-hidden="true"></span>
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
           </div>
@@ -451,41 +461,48 @@
 
           <div class="field" role="group" aria-labelledby="categorie-ingredients">
             <span class="label" id="categorie-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes de terre : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Crème fraîche : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Lait : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Ail : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin de Noix de muscade : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Beurre : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
                 <span class="icon icon-plus" aria-hidden="true"></span>
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
           </div>
@@ -531,41 +548,48 @@
 
           <div class="field" role="group" aria-labelledby="reordonner-ingredients">
             <span class="label" id="reordonner-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes de terre : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Crème fraîche : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--dragging">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Ail" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Ail : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Lait" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Lait : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin de Noix de muscade : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Beurre : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
                 <span class="icon icon-plus" aria-hidden="true"></span>
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
           </div>
@@ -578,6 +602,112 @@
       <footer class="sheet__foot">
         <button class="btn btn--outline" type="button">Annuler</button>
         <button class="btn btn--primary" type="submit" form="reordonner-form">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="magasin"></div>
+    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="magasin-titre" data-vue-only="magasin">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="magasin-titre">Modifier le plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="magasin-form">
+          <div class="field">
+            <label class="label" for="magasin-nom">Nom</label>
+            <input class="input" id="magasin-nom" type="text" value="Gratin dauphinois" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="magasin-cats">
+            <span class="label" id="magasin-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="magasin-ingredients">
+            <span class="label" id="magasin-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes de terre : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-expanded="true" aria-label="Magasin de Crème fraîche : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
+                <div class="scrim scrim--local"></div>
+                <div class="storepick" role="dialog" aria-modal="true" aria-labelledby="magasin-magasin">
+                  <span class="sheet__grabber" aria-hidden="true"></span>
+                  <div class="storepick__head">
+                    <h3 class="sheet__title" id="magasin-magasin">Magasin</h3>
+                    <p class="sheet__sub">Crème fraîche</p>
+                  </div>
+                  <div role="radiogroup" aria-labelledby="magasin-magasin">
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-ban" aria-hidden="true"></span>Sans magasin</button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-store" aria-hidden="true"></span>Marché</button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="true"><span class="icon icon-store" aria-hidden="true"></span>Supermarché<span class="icon icon-check menu__check" aria-hidden="true"></span></button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-store" aria-hidden="true"></span>Boucherie</button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-store" aria-hidden="true"></span>Magasin bio</button>
+                  </div>
+                  <div class="inline-create storepick__new">
+                    <input class="input" type="text" placeholder="Nouveau magasin" aria-label="Nom du nouveau magasin" autocomplete="off" enterkeyhint="done">
+                    <button class="btn btn--outline" type="button">Ajouter</button>
+                  </div>
+                </div>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Lait : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Ail : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin de Noix de muscade : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Beurre : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              </li>
+            </ul>
+          </div>
+
+          <div class="dangerzone">
+            <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer ce plat</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="magasin-form">Enregistrer</button>
       </footer>
     </section>
 
@@ -611,26 +741,30 @@
 
           <div class="field" role="group" aria-labelledby="deplacer-ingredients">
             <span class="label" id="deplacer-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes de terre : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Crème fraîche : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Lait : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail" aria-haspopup="menu" aria-expanded="true"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Ail : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
                 <div class="menu" role="menu" aria-label="Déplacer Ail">
                   <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-up" aria-hidden="true"></span>Monter</button>
@@ -640,16 +774,19 @@
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin de Noix de muscade : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Beurre : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
                 <span class="icon icon-plus" aria-hidden="true"></span>
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
           </div>
@@ -703,12 +840,13 @@
 
           <div class="field" role="group" aria-labelledby="conflit-ingredients">
             <span class="label" id="conflit-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
 
               <li class="ingredient ingredient--new">
                 <span class="icon icon-plus" aria-hidden="true"></span>
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
           </div>

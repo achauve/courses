@@ -36,7 +36,7 @@ semaine.html?etat=hors-ligne
 | Page | Valeurs de `vue` (la première est celle par défaut) |
 | --- | --- |
 | `plats.html` | `liste`, `filtre`, `aucun`, `vide`, `conflit` |
-| `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `suppression`, `conflit` |
+| `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `magasin`, `suppression`, `conflit` |
 | `categories.html` | `liste`, `edition`, `suppression` |
 | `ajout-plat.html` | `choix`, `recherche`, `aucun`, `creation`, `detail`, `retire` |
 | `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
@@ -60,6 +60,7 @@ node design/tools/build.mjs
 - **Créneaux : déjeuner et/ou dîner.** Deux créneaux fixes par jour, chacun facultatif : un jour peut avoir un déjeuner seul, un dîner seul, les deux, ou aucun repas. Pas de petit-déjeuner, pas de créneaux configurables.
 - **Un créneau non planifié est un état normal**, pas un manque à combler.
 - **Ingrédients en texte libre**, sans quantité ni unité : une ligne par ingrédient.
+- **Chaque ingrédient porte un magasin par défaut**, facultatif, choisi parmi les magasins du foyer ou créé à la volée. La liste de courses sera découpée par magasin (ticket #27, comme la gestion des magasins).
 - **Catégories modifiables par le foyer**, plusieurs par plat. Jeu initial : Rapide, Normal, Long, Froid.
 - **Connexion par lien magique et code à usage unique**, deux adresses autorisées, pas d'inscription, pas de mot de passe.
 - **Le foyer utilise des iPhone**, avec l'application installée sur l'écran d'accueil : zones sûres respectées, champs à 16 px (pas de zoom à la saisie), code de connexion saisissable dans l'application.
@@ -228,6 +229,7 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Retour, lien vers un écran | `ArrowLeft`, `ChevronRight` |
 | Catégories, modifier, supprimer | `Tags`, `Pencil`, `Trash2` |
 | Poignée d'ingrédient, monter, descendre | `GripVertical`, `ArrowUp`, `ArrowDown` |
+| Magasin d'un ingrédient, ouvrir le choix | `Store`, `ChevronDown` |
 | Conflit (doublon) | `Copy` |
 | Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
 | Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
@@ -287,10 +289,26 @@ Un seul formulaire pour créer et modifier ([`plat.html`](mockups/plat.html)). I
 - **Nom** : seul champ obligatoire.
 - **Catégories** : une puce par catégorie, on en active autant qu'on veut, ou aucune. Une puce active est pleine et cochée. « Nouvelle catégorie » ouvre un champ sur place : la catégorie créée est cochée pour ce plat et disponible pour tous les autres ; sa couleur et son pictogramme se règlent plus tard dans l'écran Catégories.
 - **Ingrédients** : une ligne par ingrédient, en texte libre, sans quantité ni unité. Chaque ligne est un champ modifiable sur place, avec une poignée à gauche et une croix à droite. La dernière ligne, en pointillés, sert à ajouter : Entrée valide et passe à la suivante, ce qui permet d'enchaîner la saisie au clavier du téléphone.
+- **Magasin d'un ingrédient** : voir ci-dessous.
 - **Ordre des ingrédients** : on glisse une ligne par sa poignée (la ligne se soulève, les autres lui font de la place). Un appui simple sur la poignée ouvre un menu « Monter / Descendre » : le glissement n'est jamais le seul moyen (WCAG 2.5.7). Au clavier : Espace pour saisir la ligne, flèches pour la déplacer.
 - **Supprimer une ligne** est immédiat : rien n'est écrit tant qu'on n'a pas enregistré.
 - **Enregistrer** écrit toutes les modifications d'un coup. Fermer avec des modifications non enregistrées demande confirmation (non maquetté : même boîte que la suppression, « Quitter sans enregistrer ? »).
 - **Supprimer le plat** : en bas du formulaire, en rouge discret. Une confirmation nomme le plat et dit ce que la suppression entraîne (les repas à venir où il est prévu).
+
+### Magasin d'un ingrédient
+
+Chaque ligne d'ingrédient porte un magasin par défaut, facultatif ([`plat.html?vue=magasin`](mockups/plat.html?vue=magasin)). C'est lui qui rangera l'ingrédient dans la bonne section de la liste de courses.
+
+- **Sur mobile, le libellé garde toute la largeur** ; le magasin est une ligne discrète sous le champ (icône, nom, chevron), haute de 44 px. Deux champs côte à côte à 375 px laisseraient une dizaine de caractères à chacun. **Sur desktop**, le magasin est à droite du libellé, sur la même ligne.
+- **Une nouvelle ligne reprend le magasin de la précédente.** La ligne d'ajout l'affiche avant même la saisie : on voit où ira l'ingrédient, et on n'y touche que quand le magasin change. Saisir une série revient donc à taper un libellé, Entrée, le suivant ; en saisissant magasin par magasin, on choisit une fois par magasin. La première ligne d'un nouveau plat est « Sans magasin ».
+- **Le magasin n'est jamais sur le chemin de la saisie** : Entrée dans un libellé passe au libellé suivant, pas au magasin. Au clavier, le magasin suit son libellé dans l'ordre de tabulation.
+- **Choisir** : un appui sur le magasin ouvre la liste des magasins du foyer, précédée de « Sans magasin » ; un appui choisit et referme. Panneau du bas sur mobile (les choix sous le pouce), menu ancré à la ligne sur desktop. Changer le magasin d'une ligne ne modifie pas les lignes déjà saisies.
+- **Créer un magasin à la volée** : le champ « Nouveau magasin », en bas de cette liste. Le magasin créé est choisi pour la ligne et proposé ensuite pour tous les ingrédients, de tous les plats.
+- **Sans magasin** s'écrit en gris, sans insister : c'est un état normal. L'ingrédient ira dans une section à part de la liste de courses.
+- **En lecture** (fiche d'un plat depuis la semaine), le magasin est écrit à droite de chaque ingrédient.
+- **Déplacer une ligne** emporte son magasin.
+
+Renommer, supprimer et ordonner les magasins se fera dans l'écran de gestion des magasins (ticket #27). Les magasins des maquettes (Marché, Supermarché, Boucherie, Magasin bio) sont des exemples.
 
 ## Catégories
 
@@ -313,7 +331,7 @@ Depuis la vue semaine ([`ajout-plat.html`](mockups/ajout-plat.html)). Le « + »
 - **Sélection multiple** : chaque plat est une case à cocher sur toute la largeur de la ligne. Le bouton du pied compte (« Ajouter 2 plats ») ; la sélection est conservée quand on change de recherche ou de filtre. Sans sélection, le bouton est désactivé et dit quoi faire.
 - **Création à la volée** : sous les résultats, « Créer « … » » reprend le texte cherché ; sans résultat, c'est l'action principale. Le formulaire de plat s'ouvre avec le nom rempli, et son bouton devient « Créer et ajouter » : le plat rejoint le carnet et le repas en un geste.
 - Un plat déjà présent dans le repas apparaît coché et non modifiable dans cette liste (non maquetté : le repas d'exemple est vide). Un même plat ne figure qu'une fois par repas.
-- **Fiche d'un plat du repas** : toucher un plat dans la semaine ouvre sa fiche (catégories, ingrédients en lecture), avec « Modifier le plat » et « Retirer du déjeuner ».
+- **Fiche d'un plat du repas** : toucher un plat dans la semaine ouvre sa fiche (catégories, ingrédients en lecture avec leur magasin), avec « Modifier le plat » et « Retirer du déjeuner ».
 - **Retirer** est immédiat, sans confirmation : un message temporaire l'annonce et propose « Annuler » pendant quelques secondes. Le plat reste dans le carnet.
 
 ## Connexion
@@ -371,6 +389,7 @@ Le compteur de conflits est global : il est maquetté sur l'écran Plats seuleme
 | `.pickrow` | `Checkbox` dont le libellé occupe toute la ligne |
 | `.otp` | `InputOTP` |
 | `.empty` | `Empty` |
+| `.storebtn`, `.storepick` | Bouton `ghost` (mobile) ou `outline` (desktop) ouvrant un `Drawer` sur mobile et un `Popover` sur desktop, avec un `RadioGroup` et un `Input` de création. Un `Select` natif ne convient pas : il ne permet pas de créer un magasin |
 | `.ingredient` | Ligne propre à l'application ; glissement avec `dnd-kit` (tri vertical, capteurs pointeur et clavier) |
 | `.tabbar`, `.sidebar`, `.fab` | Composants propres à l'application |
 
@@ -416,6 +435,7 @@ Autres états des nouveaux écrans :
 - **Panneaux et boîtes de dialogue** : `role="dialog"` ou `alertdialog`, `aria-modal`, titre relié par `aria-labelledby`. Le focus y est enfermé puis rendu à l'élément d'origine à la fermeture ; Échap ferme ; le fond est inerte. Les composants shadcn/ui (Radix, Vaul) le font.
 - **Champs** : un libellé visible relié à chaque champ ; l'aide et l'erreur reliées par `aria-describedby` ; l'erreur en `role="alert"`, avec une icône et un texte, jamais la couleur seule.
 - **Puces et cases** : `aria-pressed` pour les puces, `role="checkbox"` pour les lignes à cocher, `role="radio"` pour les teintes et pictogrammes, avec un nom accessible pour chaque teinte (« Sauge », « Miel »…).
+- **Magasin d'un ingrédient** : le bouton nomme sa ligne et sa valeur (« Magasin de Crème fraîche : Supermarché »), les choix sont des `role="radio"` ; le magasin est écrit en toutes lettres, jamais porté par une couleur.
 - **Glissement** : toujours doublé d'un menu « Monter / Descendre » et d'une commande au clavier ; annoncer le déplacement dans une région `aria-live` (« Ail, position 3 sur 6 »).
 - **Messages temporaires** : `role="status"`, affichés assez longtemps pour être lus et actionnés (au moins 6 secondes), et l'action « Annuler » reste accessible au clavier.
 - **iPhone** : zones sûres respectées en haut et en bas (`env(safe-area-inset-*)`), y compris dans les panneaux ; champs à 16 px ; types de clavier adaptés (`inputmode="email"`, `numeric`, touche Entrée « suivant » ou « rechercher »).
@@ -531,6 +551,7 @@ Présentés avec le ticket #3, sans objection : catégories en étiquettes color
 10. **Connexion en deux temps**, adresse puis code à six chiffres en six cases, avec une explication propre à l'iPhone. Le refus d'une adresse est dit clairement (« Cette adresse n'est pas autorisée ») : avec deux adresses privées, un message neutre gênerait plus qu'il ne protégerait.
 11. **Session expirée : l'application ne se verrouille pas.** Bandeau ambre « Reconnexion requise », bouton « Se reconnecter », et la possibilité de remettre à plus tard.
 12. **Bouton flottant « Nouveau plat »** sur mobile, seul bouton flottant de l'application.
+13. **Magasin d'un ingrédient : sous le libellé sur mobile, à côté sur desktop**, et **chaque nouvelle ligne reprend le magasin de la précédente**. Le choix se fait dans un panneau du bas (mobile) ou un menu (desktop), où l'on peut aussi créer un magasin. Un ingrédient peut rester sans magasin.
 
 ## Questions ouvertes
 
@@ -563,11 +584,16 @@ Tranchées depuis le ticket #3 : les **catégories** (libres, plusieurs par plat
 | 16 | **Adresse non autorisée** : message explicite (demandé par le ticket) ou message neutre « si cette adresse est autorisée, un code vient de partir » ? | Explicite. |
 | 17 | **Liste des conflits à trier** : où mène le compteur quand il y a plusieurs conflits, dans des écrans différents ? | Un écran « Conflits à trier » qui les liste tous, à maquetter avec le ticket de synchronisation. En attendant, le compteur mène au premier doublon. |
 | 18 | **Quitter le formulaire avec des modifications non enregistrées.** | Une confirmation « Quitter sans enregistrer ? ». |
+| 19 | **Magasin proposé pour une nouvelle ligne** : celui de la ligne précédente, ou celui déjà donné au même ingrédient dans un autre plat (« Lait » → Supermarché) ? | Celui de la ligne précédente : prévisible, et visible avant la saisie. La mémoire par ingrédient pourra s'ajouter si la saisie reste trop lente. |
+| 20 | **Même ingrédient, deux plats, deux magasins différents** : une ligne ou deux dans la liste de courses ? | Deux lignes, une par magasin : on ne regroupe qu'à magasin égal. À confirmer avec le ticket #27. |
+| 21 | **Ingrédient sans magasin** : où apparaît-il dans la liste de courses ? | Dans une section « Sans magasin », en fin de liste. À confirmer avec le ticket #27. |
+| 22 | **Magasins de départ** : le foyer part-il d'une liste préremplie ? | Non : il crée les siens à la première saisie. Les noms des maquettes sont des exemples. |
+| 23 | **Supprimer un magasin** utilisé par des ingrédients : que deviennent-ils ? | Ils passent « Sans magasin », après une confirmation qui dit combien sont concernés. À maquetter avec le ticket #27. |
 
 ## Ce qui a été vérifié
 
 - Rendu dans Chromium à 375 px et 1280 px, thèmes clair et sombre, de chaque écran de chaque maquette (`vue`) et des cinq états de synchronisation.
-- Mesure par script sur 78 combinaisons page × écran × état × thème, aux deux largeurs : aucune cible interactive sous 44 × 44 px, aucun débordement horizontal.
+- Mesure par script sur 80 combinaisons page × écran × état × thème, aux deux largeurs : aucune cible interactive sous 44 × 44 px, aucun débordement horizontal.
 - Contrastes calculés sur les valeurs des tokens, pour tous les couples texte / fond et contour / fond utilisés par les nouveaux écrans, dans les deux thèmes.
 - Ouverture directe en `file://` dans Chrome, sans serveur : styles, variantes par URL et planche fonctionnent. Aucune requête réseau.
 - Bloc `@theme` compilé avec Tailwind 4.3 (ticket #3).

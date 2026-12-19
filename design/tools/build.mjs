@@ -52,6 +52,14 @@ const PICTO_LABELS = {
 };
 const PICTOS = ["zap", "clock", "hourglass", "snowflake", "leaf", "flame", "star", "users", "soup"];
 
+// Magasins du foyer. Chaque ingrédient peut porter un magasin par défaut (décision client).
+const STORES = {
+  marche: "Marché",
+  supermarche: "Supermarché",
+  boucherie: "Boucherie",
+  bio: "Magasin bio",
+};
+
 // Mention de conflit, au format proposé par l'ADR 0001 (§ 6.2).
 const CONFLICT = "Alex, 18/12 à 19:42";
 
@@ -61,7 +69,8 @@ const DISHES = [
   { name: "Bûche glacée", cats: ["froid"], ingredients: ["Bûche glacée (à commander)"] },
   { name: "Chapon rôti aux marrons", cats: ["long"], ingredients: ["Chapon", "Marrons", "Beurre", "Échalotes", "Bouillon de volaille", "Thym"] },
   { name: "Croque-monsieur", cats: ["rapide"], ingredients: ["Pain de mie", "Jambon blanc", "Emmental râpé", "Beurre", "Lait", "Farine"] },
-  { name: "Gratin dauphinois", cats: ["long", "vege"], ingredients: ["Pommes de terre", "Crème fraîche", "Lait", "Ail", "Noix de muscade", "Beurre"] },
+  // Seul plat dont la maquette montre les magasins, ligne par ligne (null : sans magasin).
+  { name: "Gratin dauphinois", cats: ["long", "vege"], ingredients: ["Pommes de terre", "Crème fraîche", "Lait", "Ail", "Noix de muscade", "Beurre"], stores: ["marche", "supermarche", "supermarche", "marche", null, "supermarche"] },
   // Doublon né d'un conflit : le nom choisi par l'autre personne, fiche seule (ADR 0001, § 6.2).
   { name: "Gratin dauphinois de mamie", cats: [], ingredients: [], conflict: CONFLICT },
   { name: "Huîtres", cats: ["froid"], ingredients: ["Huîtres", "Citrons", "Pain de seigle", "Beurre demi-sel"] },
@@ -363,29 +372,56 @@ const catChip = (key, pressed) => {
   const c = CATS[key];
   return `<button class="chip" type="button" aria-pressed="${pressed}">${icon(pressed ? "check" : c.icon)}${c.label}</button>`;
 };
-const ingredientRow = (text, index, state) => `              <li class="ingredient${state === "dragging" ? " ingredient--dragging" : ""}">
+const storeButton = (label, store, open = false) =>
+  `<button class="storebtn${store ? "" : " storebtn--none"}" type="button" aria-haspopup="dialog"${open ? ' aria-expanded="true"' : ""} aria-label="${label} : ${store ? STORES[store] : "aucun"}">${icon("store")}<span class="storebtn__name">${store ? STORES[store] : "Sans magasin"}</span>${icon("chevron-down")}</button>`;
+
+// Choix du magasin d'une ligne : panneau du bas sur mobile, menu ancré à la ligne sur desktop.
+const storePicker = (id, text, store) => `
+                <div class="scrim scrim--local"></div>
+                <div class="storepick" role="dialog" aria-modal="true" aria-labelledby="${id}-magasin">
+                  <span class="sheet__grabber" aria-hidden="true"></span>
+                  <div class="storepick__head">
+                    <h3 class="sheet__title" id="${id}-magasin">Magasin</h3>
+                    <p class="sheet__sub">${text}</p>
+                  </div>
+                  <div role="radiogroup" aria-labelledby="${id}-magasin">
+                    <button class="menu__item" type="button" role="radio" aria-checked="${!store}">${icon("ban")}Sans magasin${store ? "" : icon("check", " menu__check")}</button>
+                    ${Object.entries(STORES).map(([key, label]) => `<button class="menu__item" type="button" role="radio" aria-checked="${key === store}">${icon("store")}${label}${key === store ? icon("check", " menu__check") : ""}</button>`).join("\n                    ")}
+                  </div>
+                  <div class="inline-create storepick__new">
+                    <input class="input" type="text" placeholder="Nouveau magasin" aria-label="Nom du nouveau magasin" autocomplete="off" enterkeyhint="done">
+                    <button class="btn btn--outline" type="button">Ajouter</button>
+                  </div>
+                </div>`;
+
+// state : "dragging" (ligne soulevée), "menu" (Monter / Descendre), "store" (choix du magasin ouvert).
+const ingredientRow = ({ text, store, state }, index, id) => `              <li class="ingredient${state === "dragging" ? " ingredient--dragging" : ""}">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer ${text}"${state === "menu" ? ' aria-haspopup="menu" aria-expanded="true"' : ""}>${icon("grip-vertical")}</button>
                 <input class="input" type="text" value="${text}" aria-label="Ingrédient ${index + 1}" autocomplete="off">
+                ${storeButton(`Magasin de ${text}`, store, state === "store")}
                 <button class="iconbtn" type="button" aria-label="Supprimer ${text}">${icon("x")}</button>${state === "menu" ? `
                 <div class="menu" role="menu" aria-label="Déplacer ${text}">
                   <button class="menu__item" type="button" role="menuitem">${icon("arrow-up")}Monter</button>
                   <button class="menu__item" type="button" role="menuitem">${icon("arrow-down")}Descendre</button>
-                </div>` : ""}
+                </div>` : ""}${state === "store" ? storePicker(id, text, store) : ""}
               </li>`;
 
 /*
  * variant : "categorie" (création d'une catégorie à la volée), "reordonner"
- * (ligne en cours de glissement), "deplacer" (menu Monter / Descendre).
+ * (ligne en cours de glissement), "deplacer" (menu Monter / Descendre),
+ * "magasin" (choix du magasin d'une ligne).
  */
-const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = [], primary, variant, notice = "", removable = false }) => {
-  let rows = ingredients.map((text, i) => [text, i, ""]);
+const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = [], stores = [], primary, variant, notice = "", removable = false }) => {
+  const rows = ingredients.map((text, i) => ({ text, store: stores[i] ?? null, state: "" }));
   if (variant === "reordonner") {
     // « Ail » remonte de la quatrième à la troisième place : les autres lignes lui font déjà de la place.
-    const moved = rows.splice(3, 1)[0];
-    rows.splice(2, 0, [moved[0], 2, "dragging"]);
-    rows = rows.map(([text, , state], i) => [text, i, state]);
+    const [moved] = rows.splice(3, 1);
+    rows.splice(2, 0, { ...moved, state: "dragging" });
   }
-  if (variant === "deplacer") rows[3][2] = "menu";
+  if (variant === "deplacer") rows[3].state = "menu";
+  if (variant === "magasin") rows[1].state = "store";
+  // Une nouvelle ligne reprend le magasin de la précédente.
+  const nextStore = rows.length ? rows[rows.length - 1].store : null;
   return `    <div class="scrim"${only(vues)}></div>
     <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
       <header class="sheet__head">
@@ -419,12 +455,13 @@ const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = []
 
           <div class="field" role="group" aria-labelledby="${id}-ingredients">
             <span class="label" id="${id}-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
-${rows.map((row) => ingredientRow(...row)).join("\n")}
+${rows.map((row, i) => ingredientRow(row, i, id)).join("\n")}
               <li class="ingredient ingredient--new">
                 ${icon("plus")}
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                ${storeButton("Magasin du nouvel ingrédient", nextStore)}
               </li>
             </ul>
           </div>${removable ? `
@@ -578,10 +615,11 @@ const plat = () =>
     comment: `
 Formulaire de plat, par-dessus la liste des plats : plein écran sur mobile,
 boîte de dialogue sur desktop. Nom, catégories (plusieurs possibles, création
-à la volée), ingrédients en texte libre (ajout, modification, suppression,
-ordre), suppression du plat, fiche d'un doublon né d'un conflit.
+à la volée), ingrédients en texte libre avec leur magasin par défaut (ajout,
+modification, suppression, ordre, choix et création d'un magasin), suppression
+du plat, fiche d'un doublon né d'un conflit.
 
-  ?vue=modifier|nouveau|categorie|reordonner|deplacer|suppression|conflit
+  ?vue=modifier|nouveau|categorie|reordonner|deplacer|magasin|suppression|conflit
   ?theme=light|dark`,
     vues: [
       ["modifier", "Modifier"],
@@ -589,20 +627,23 @@ ordre), suppression du plat, fiche d'un doublon né d'un conflit.
       ["categorie", "Nouvelle catégorie"],
       ["reordonner", "Glisser"],
       ["deplacer", "Menu déplacer"],
+      ["magasin", "Magasin"],
       ["suppression", "Supprimer"],
       ["conflit", "Doublon"],
     ],
     body: `${shell({ page: "plats", behind: true, fab: true, main: platsMainBehind() })}
 
-${dishForm({ vues: "modifier suppression", id: "modifier", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, primary: "Enregistrer", removable: true })}
+${dishForm({ vues: "modifier suppression", id: "modifier", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true })}
 
 ${dishForm({ vues: "nouveau", id: "nouveau", title: "Nouveau plat", primary: "Créer le plat" })}
 
-${dishForm({ vues: "categorie", id: "categorie", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, primary: "Enregistrer", removable: true, variant: "categorie" })}
+${dishForm({ vues: "categorie", id: "categorie", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true, variant: "categorie" })}
 
-${dishForm({ vues: "reordonner", id: "reordonner", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, primary: "Enregistrer", removable: true, variant: "reordonner" })}
+${dishForm({ vues: "reordonner", id: "reordonner", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true, variant: "reordonner" })}
 
-${dishForm({ vues: "deplacer", id: "deplacer", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, primary: "Enregistrer", removable: true, variant: "deplacer" })}
+${dishForm({ vues: "magasin", id: "magasin", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true, variant: "magasin" })}
+
+${dishForm({ vues: "deplacer", id: "deplacer", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true, variant: "deplacer" })}
 
 ${dishForm({ vues: "conflit", id: "conflit", title: "Modifier le plat", sub: conflictFlag(GRATIN_COPY.conflict), name: GRATIN_COPY.name, primary: "Enregistrer", removable: true, notice: conflictNotice })}
 
@@ -760,7 +801,7 @@ const dishDetail = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
         <div class="tagline">${GRATIN.cats.map(tag).join("")}</div>
         <h3 class="sectionlabel">Ingrédients</h3>
         <ul class="plainlist">
-          ${GRATIN.ingredients.map((text) => `<li>${text}</li>`).join("\n          ")}
+          ${GRATIN.ingredients.map((text, i) => `<li><span>${text}</span>${GRATIN.stores[i] ? `<span class="plainlist__meta">${STORES[GRATIN.stores[i]]}</span>` : ""}</li>`).join("\n          ")}
         </ul>
       </div>
       <footer class="sheet__foot sheet__foot--stack">
@@ -981,7 +1022,7 @@ const BOARD = [
   {
     id: "plat",
     title: "Plat — création et modification",
-    text: "Un seul formulaire pour créer et modifier : plein écran sur mobile, boîte de dialogue sur desktop. Le nom, les catégories (plusieurs possibles, création à la volée) et les ingrédients, un par ligne en texte libre. La poignée déplace une ligne par glissement ; un appui dessus ouvre «&nbsp;Monter / Descendre&nbsp;» pour qui ne peut pas glisser. La suppression demande confirmation et dit ce qu'elle entraîne.",
+    text: "Un seul formulaire pour créer et modifier : plein écran sur mobile, boîte de dialogue sur desktop. Le nom, les catégories (plusieurs possibles, création à la volée) et les ingrédients, un par ligne en texte libre, chacun avec son magasin par défaut : sous le champ sur mobile, à côté sur desktop. Une nouvelle ligne reprend le magasin de la précédente, pour saisir une série sans y toucher. La poignée déplace une ligne par glissement ; un appui dessus ouvre «&nbsp;Monter / Descendre&nbsp;» pour qui ne peut pas glisser. La suppression demande confirmation et dit ce qu'elle entraîne.",
     rows: [
       [
         phone("Modifier", "plat.html?theme=light", "Plat, modification, mobile, thème clair"),
@@ -995,7 +1036,12 @@ const BOARD = [
         phone("Suppression", "plat.html?theme=light&vue=suppression", "Plat, confirmation de suppression"),
         phone("Suppression (sombre)", "plat.html?theme=dark&vue=suppression", "Plat, confirmation de suppression, thème sombre"),
       ],
+      [
+        phone("Magasin d'un ingrédient", "plat.html?theme=light&vue=magasin", "Plat, choix du magasin d'un ingrédient"),
+        phone("Magasin d'un ingrédient (sombre)", "plat.html?theme=dark&vue=magasin", "Plat, choix du magasin d'un ingrédient, thème sombre"),
+      ],
       [desktop("Modifier — desktop", "plat.html?theme=light", "Plat, modification, desktop, thème clair")],
+      [desktop("Magasin d'un ingrédient — desktop, sombre", "plat.html?theme=dark&vue=magasin", "Plat, choix du magasin, desktop, thème sombre")],
       [desktop("Suppression — desktop, sombre", "plat.html?theme=dark&vue=suppression", "Plat, confirmation de suppression, desktop, thème sombre")],
     ],
   },

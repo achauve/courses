@@ -1649,15 +1649,93 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
   list-style: none;
 }
 
+/* Mobile : le champ sur toute la largeur, le magasin dessous. Desktop : tout sur une ligne. */
 .ingredient {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
   align-items: center;
   border-radius: var(--radius);
 }
 
-.ingredient .input {
-  flex: 1;
+.ingredient .storebtn {
+  grid-row: 2;
+  grid-column: 2;
+  justify-self: start;
+}
+
+/* Magasin par défaut d'un ingrédient : discret, facultatif, cible de 44 px */
+.storebtn {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.3125rem 0.5rem 0 0.25rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-align: left;
+}
+
+.storebtn .icon {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.125rem;
+  color: var(--muted-foreground);
+}
+
+.storebtn__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storebtn--none {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.scrim--local {
+  z-index: 60;
+}
+
+.storepick {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  padding: 0 0.5rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--elevation-md);
+}
+
+.storepick__head {
+  padding: 0.75rem 0.5rem 0.5rem;
+}
+
+.storepick__new {
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.menu__item[aria-checked="true"] {
+  font-weight: 600;
+}
+
+.menu__item .menu__check {
+  margin-left: auto;
+  color: var(--primary);
 }
 
 .ingredient__grip {
@@ -1680,7 +1758,7 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
 /* Alternative au glissement : un appui sur la poignée ouvre ce menu */
 .menu {
   position: absolute;
-  top: calc(100% - 0.25rem);
+  top: 2.5rem;
   left: 0.375rem;
   z-index: 5;
   min-width: 11rem;
@@ -1723,7 +1801,6 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
 }
 
 .ingredient--new .input {
-  margin-right: 2.75rem;
   border-style: dashed;
 }
 
@@ -2039,8 +2116,18 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
 }
 
 .plainlist > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
   padding: 0.625rem 0;
   border-top: 1px solid var(--border);
+}
+
+.plainlist__meta {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
 }
 
 .plainlist > li:first-child {
@@ -2256,6 +2343,55 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
 
   .sheet__grabber {
     display: none;
+  }
+
+  /* Ingrédient sur une ligne : poignée, libellé, magasin, suppression */
+  .ingredient {
+    grid-template-columns: 2.75rem minmax(0, 1fr) 11rem 2.75rem;
+    column-gap: 0;
+  }
+
+  .ingredient .storebtn {
+    grid-row: 1;
+    grid-column: 3;
+    justify-self: stretch;
+    align-items: center;
+    margin-left: 0.5rem;
+    padding: 0 0.625rem 0 0.75rem;
+    border: 1px solid var(--input);
+    background: var(--card);
+  }
+
+  .storebtn .icon {
+    margin-top: 0;
+  }
+
+  .storebtn .icon-chevron-down {
+    margin-left: auto;
+  }
+
+  .scrim--local,
+  .storepick .sheet__grabber,
+  .storepick__head {
+    display: none;
+  }
+
+  /* Menu ancré au bouton ; il s'ouvre vers le haut quand la place manque dessous. */
+  .storepick {
+    position: absolute;
+    top: auto;
+    right: 2.75rem;
+    bottom: 2.875rem;
+    left: auto;
+    z-index: 5;
+    width: 19rem;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .storepick__new {
+    padding: 0.5rem 0.25rem 0.25rem;
   }
 
   .sheet__head {

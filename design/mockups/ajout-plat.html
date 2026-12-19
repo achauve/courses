@@ -718,12 +718,13 @@
 
           <div class="field" role="group" aria-labelledby="creation-ingredients">
             <span class="label" id="creation-ingredients">Ingrédients</span>
-            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
 
               <li class="ingredient ingredient--new">
                 <span class="icon icon-plus" aria-hidden="true"></span>
                 <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
           </div>
@@ -749,12 +750,12 @@
         <div class="tagline"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></div>
         <h3 class="sectionlabel">Ingrédients</h3>
         <ul class="plainlist">
-          <li>Pommes de terre</li>
-          <li>Crème fraîche</li>
-          <li>Lait</li>
-          <li>Ail</li>
-          <li>Noix de muscade</li>
-          <li>Beurre</li>
+          <li><span>Pommes de terre</span><span class="plainlist__meta">Marché</span></li>
+          <li><span>Crème fraîche</span><span class="plainlist__meta">Supermarché</span></li>
+          <li><span>Lait</span><span class="plainlist__meta">Supermarché</span></li>
+          <li><span>Ail</span><span class="plainlist__meta">Marché</span></li>
+          <li><span>Noix de muscade</span></li>
+          <li><span>Beurre</span><span class="plainlist__meta">Supermarché</span></li>
         </ul>
       </div>
       <footer class="sheet__foot sheet__foot--stack">
