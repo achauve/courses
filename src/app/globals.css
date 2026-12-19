@@ -4,127 +4,233 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
-}
+/*
+ * Design tokens. Source of truth: design/mockups/tokens.css, copied as is.
+ * Light theme on :root, dark theme on .dark (set on <html> by the script in
+ * src/app/layout.tsx, following the system preference).
+ */
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+:root,
+.light {
+  color-scheme: light;
+
+  /* Surfaces */
+  --background: #f8f3ea; /* papier */
+  --foreground: #2b2119; /* encre brune */
+  --card: #fffcf6;
+  --card-foreground: #2b2119;
+  --popover: #fffcf6;
+  --popover-foreground: #2b2119;
+
+  /* Marque : terre cuite */
+  --primary: #a64b25;
+  --primary-foreground: #fff9f2;
+
+  /* Neutres chauds */
+  --secondary: #ede4d5; /* lin */
+  --secondary-foreground: #2b2119;
+  --muted: #efe8db;
+  --muted-foreground: #655748;
+  --accent: #f4e4d4; /* survol, élément actif de navigation */
+  --accent-foreground: #2b2119;
+
+  /* Traits */
+  --border: #e3d9c8; /* séparateurs décoratifs */
+  --input: #94836f; /* contour de champ ou de zone cliquable, ≥ 3:1 */
+  --ring: #a64b25;
+
+  /* Jour courant */
+  --today: #fae9da;
+  --today-foreground: #2b2119;
+  --today-border: #d9a483;
+
+  /* États */
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --destructive-soft: #fce4df;
+  --success: #3d6b35;
+  --success-foreground: #ffffff;
+  --success-soft: #e4eddb;
+  --warning: #8a5300;
+  --warning-foreground: #ffffff;
+  --warning-soft: #fbebc6;
+
+  /* Étiquettes de catégories de plats : fond + texte */
+  --tag-sage: #e2ebd6;
+  --tag-sage-foreground: #34552d;
+  --tag-sand: #ece3d3;
+  --tag-sand-foreground: #594b3c;
+  --tag-clay: #f6dccd;
+  --tag-clay-foreground: #8b3a17;
+  --tag-sky: #dce7ec;
+  --tag-sky-foreground: #2d5466;
+  --tag-plum: #ecdde8;
+  --tag-plum-foreground: #6a3960;
+  --tag-honey: #f8e6b8;
+  --tag-honey-foreground: #6e4d00;
+
+  /* Ombres : teintées brun, jamais noires */
+  --elevation-sm: 0 1px 2px rgb(74 48 24 / 0.06);
+  --elevation-md:
+    0 1px 2px rgb(74 48 24 / 0.05), 0 6px 16px rgb(74 48 24 / 0.07);
+
+  /* Rayons — shadcn dérive sm/md/lg/xl de --radius */
+  --radius: 0.75rem;
+
+  /* Typographie. Dans l'application, Fraunces est servie par next/font. */
+  --typeface-display:
+    "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino,
+    "Book Antiqua", Georgia, serif;
+  --typeface-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+
+  /* Mouvement */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  color-scheme: dark;
+
+  --background: #1a1612;
+  --foreground: #f3ebdf;
+  --card: #241f19;
+  --card-foreground: #f3ebdf;
+  --popover: #241f19;
+  --popover-foreground: #f3ebdf;
+
+  --primary: #e5906a;
+  --primary-foreground: #2b1408;
+
+  --secondary: #312a22;
+  --secondary-foreground: #f3ebdf;
+  --muted: #2d271f;
+  --muted-foreground: #b7aa99;
+  --accent: #3a2d22;
+  --accent-foreground: #f3ebdf;
+
+  --border: #3b332a;
+  --input: #7d6f60;
+  --ring: #e5906a;
+
+  --today: #33251b;
+  --today-foreground: #f3ebdf;
+  --today-border: #8a5637;
+
+  --destructive: #ef8377;
+  --destructive-foreground: #2b0f0b;
+  --destructive-soft: #3d1f1a;
+  --success: #a3c795;
+  --success-foreground: #14240f;
+  --success-soft: #24321e;
+  --warning: #e8b95b;
+  --warning-foreground: #2b1e00;
+  --warning-soft: #3a2d10;
+
+  --tag-sage: #2a3824;
+  --tag-sage-foreground: #b5d3a7;
+  --tag-sand: #3a3228;
+  --tag-sand-foreground: #d9cbb8;
+  --tag-clay: #45291b;
+  --tag-clay-foreground: #f0ae8c;
+  --tag-sky: #21343d;
+  --tag-sky-foreground: #a9cfe0;
+  --tag-plum: #3b2637;
+  --tag-plum-foreground: #ddb3d4;
+  --tag-honey: #3d3012;
+  --tag-honey-foreground: #ebcb7a;
+
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-md: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px rgb(0 0 0 / 0.35);
+}
+
+/* Tailwind theme mapping, from design/README.md ("Intégration Tailwind v4 + shadcn/ui"). */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-today: var(--today);
+  --color-today-foreground: var(--today-foreground);
+  --color-today-border: var(--today-border);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+
+  --color-tag-sage: var(--tag-sage);
+  --color-tag-sage-foreground: var(--tag-sage-foreground);
+  --color-tag-sand: var(--tag-sand);
+  --color-tag-sand-foreground: var(--tag-sand-foreground);
+  --color-tag-clay: var(--tag-clay);
+  --color-tag-clay-foreground: var(--tag-clay-foreground);
+  --color-tag-sky: var(--tag-sky);
+  --color-tag-sky-foreground: var(--tag-sky-foreground);
+  --color-tag-plum: var(--tag-plum);
+  --color-tag-plum-foreground: var(--tag-plum-foreground);
+  --color-tag-honey: var(--tag-honey);
+  --color-tag-honey-foreground: var(--tag-honey-foreground);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+
+  /* --font-fraunces est posée sur <html> par next/font */
+  --font-display: var(--font-fraunces, "Fraunces"), var(--typeface-display);
+  --font-sans: var(--typeface-sans);
+  /* Headings of shadcn/ui components use the display typeface too. */
+  --font-heading: var(--font-display);
+
+  --ease-standard: var(--motion-ease);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    @apply font-sans;
+  }
   body {
     @apply bg-background text-foreground;
   }
-  html {
-    @apply font-sans;
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+    }
   }
 }

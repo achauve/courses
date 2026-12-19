@@ -19,6 +19,11 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
+    // The household uses iPhones: run the same tests on a phone-sized WebKit.
+    {
+      name: "mobile-safari",
+      use: { ...devices["iPhone 15"] },
+    },
   ],
   // E2E tests run against a fresh production build.
   webServer: {
