@@ -1,0 +1,17 @@
+# Build outputs and generated files
+.next/
+out/
+build/
+coverage/
+next-env.d.ts
+playwright-report/
+test-results/
+
+# Lockfile
+pnpm-lock.yaml
+
+# Owned by other tickets / tooling
+.claude/
+.github/
+design/
+docs/
