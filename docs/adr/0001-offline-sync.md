@@ -1,6 +1,6 @@
 # ADR 0001 — Synchronisation hors ligne et stockage des données
 
-- **Statut** : proposé, en attente de la décision d'Adrien
+- **Statut** : accepté le 2026-12-19 par Adrien (décisions au § 8) ; six points de détail restent à confirmer (§ 9)
 - **Date** : 2026-12-19
 - **Ticket** : #4
 - **Décisions déjà prises dont dépend cet ADR** : hébergement sur Vercel + Postgres managé (#5), connexion par lien magique envoyé par email via Resend, liste blanche de deux adresses (#6)
@@ -10,14 +10,15 @@ Les versions, licences et tarifs cités ont été relevés le 2026-12-19 sur les
 
 ## 1. En bref
 
-**Recommandation : option A — base locale IndexedDB avec Dexie, et une API de synchronisation maison dans les route handlers Next.js, adossée à Postgres chez Neon.**
+**Décision : option A — base locale IndexedDB avec Dexie, et une API de synchronisation maison dans les route handlers Next.js, adossée à Postgres chez Neon.**
 
 - Elle tient **entièrement dans Vercel + un Postgres managé**, sans troisième service à héberger ou à payer. Tous les moteurs de synchro Postgres demandent au contraire un processus long (réplication logique, connexions persistantes) que les fonctions Vercel ne peuvent pas porter.
 - Coût attendu : **0 €/mois** (Vercel Hobby + Neon Free). L'alternative « produit » la plus crédible, PowerSync Cloud, revient à 49 $/mois dès qu'on veut éviter la désactivation de l'offre gratuite, plus un Postgres payant.
-- Le volume (quelques milliers de lignes, deux personnes) rend la synchro maison simple : journal de mutations idempotentes à l'envoi, lecture incrémentale par numéro de version au retour, « dernière écriture gagne » par champ.
-- Contrepartie : on écrit et on teste nous-mêmes le code de synchro (ordre de grandeur : 3 à 5 jours avec les tests, estimation), et l'on accepte une règle de conflit simple décrite au § 6.2.
+- Le volume (quelques milliers de lignes, deux personnes) rend la synchro maison simple : journal de mutations idempotentes à l'envoi, lecture incrémentale par numéro de version au retour, détection des conflits par version et par champ.
+- **Règle de conflit décidée par Adrien : rien n'est écrasé ni supprimé.** Quand deux personnes modifient le même champ du même élément sans avoir vu la modification de l'autre, la version arrivée en second est conservée dans un doublon marqué « conflit », et le foyer fait le tri à la main (§ 6.2).
+- Contrepartie : on écrit et on teste nous-mêmes le code de synchro et de détection des conflits (ordre de grandeur : 6 à 9 jours avec les tests, estimation), plus l'interface de tri des doublons.
 
-Les décisions attendues d'Adrien sont listées au § 8.
+Les décisions prises par Adrien sont au § 8, les points qui restent à confirmer au § 9.
 
 ## 2. Contexte et contraintes
 
@@ -46,14 +47,14 @@ Ceux du ticket : fonctionnement hors ligne réel, gestion des conflits, sécurit
 | | A. Dexie + synchro maison | B. PowerSync | B. ElectricSQL | B. Zero | C. RxDB | C. Dexie Cloud | C. CRDT (Yjs, Automerge) |
 |---|---|---|---|---|---|---|---|
 | Lecture et écriture hors ligne, démarrage à froid | Oui | Oui | Lecture oui ; écriture via TanStack DB (RC) | **Non** : pas d'écritures hors ligne | Oui | Oui | Oui |
-| Conflits | Règle écrite par nous, côté serveur | Règle écrite par nous, côté serveur | Règle écrite par nous | Serveur fait autorité | Résolus côté client ; par défaut le serveur gagne | Fournis (fusion par propriété) | Fusion automatique |
+| Conflits, face à la règle décidée (doublon marqué « conflit », rien d'écrasé, § 6.2) | Règle écrite par nous, côté serveur | Possible : même règle à écrire dans notre endpoint d'écriture | Possible : même règle à écrire dans notre API | Possible dans nos mutateurs serveur | Difficile : résolution côté client, par défaut le serveur gagne | **Non conforme** : fusion imposée, la dernière écriture d'une propriété gagne | **Non conforme** : fusion automatique, une valeur concurrente est écartée sans trace visible |
 | Tient dans Vercel seul | **Oui** | Non : service à part | Non : conteneur à part | Non : conteneur à part | Oui (réplication HTTP) | Oui (service hébergé par l'éditeur) | Non : serveur WebSocket permanent |
 | Données dans notre Postgres, en tables lisibles | Oui | Oui | Oui | Oui | Oui | **Non** (Azure, États-Unis) | Non (blobs binaires) |
 | Authentification (détail au § 4.5) | Session de l'application, sans contrainte | JWT à émettre pour le service | Proxy par nos routes | Cookie ou jeton transmis | Session de l'application | Code par email intégré, ou jeton émis par nous | À écrire soi-même |
 | Coût mensuel pour ce foyer | 0 € | 0 € avec désactivation après inactivité, sinon dès 49 $ + Postgres payant | Hébergement du conteneur | 30 $ (Cloud Zero) ou conteneur | 0 € (stockages rapides : 1 188 $/an) | 0 € (≤ 3 utilisateurs) | Hébergement du serveur |
 | Maturité au 2026-12-19 | Dexie 4.4.7, très diffusé | SDK web GA, service 1.31 | Racheté, cloud fermé, client en RC | GA depuis mars 2026 | v17, un mainteneur | Lancé en 2024, peu diffusé | Yjs stable ; automerge-repo 3.0 sorti la veille |
 | Code à écrire et à maintenir | Client + serveur de synchro | Endpoint d'écriture + règles de synchro | Écritures, file hors ligne, proxy | — | Endpoints de réplication + résolution | Très peu | Serveur, auth, projection vers SQL |
-| Verdict | **Recommandée** | Second choix | Écartée | Éliminée | Écartée | Écartée | Écartée |
+| Verdict | **Retenue** | Second choix, non retenu | Écartée | Éliminée | Écartée | Écartée | Écartée |
 
 ## 4. Analyse détaillée des options
 
@@ -63,7 +64,7 @@ Ceux du ticket : fonctionnement hors ligne réel, gestion des conflits, sécurit
 
 - **État de Dexie.** Version 4.4.7 (2026-10-19), licence Apache-2.0, environ 3,9 millions de téléchargements npm par semaine, dépôt actif [18]. Le projet repose essentiellement sur un mainteneur principal. Les anciens modules de synchro `dexie-syncable` et `dexie-observable` ne sont plus maintenus (dernière publication en janvier 2023) [20] : on ne s'appuie pas dessus, on écrit le protocole.
 - **Hors ligne.** Complet : lectures, écritures et démarrage à froid ne dépendent d'aucun appel réseau. La file de mutations survit à la fermeture de l'application.
-- **Conflits.** La règle est appliquée par le serveur, dans une transaction Postgres. Elle est décrite au § 6.2 : dernière écriture gagne par champ, dans l'ordre d'arrivée au serveur ; une suppression l'emporte sur une modification. Deux personnes qui cochent des articles différents ne sont jamais en conflit, car chaque article est une ligne.
+- **Conflits.** La règle est appliquée par le serveur, dans une transaction Postgres. Elle est décrite au § 6.2 : un conflit est détecté par version et par champ, et la version arrivée en second est conservée dans un doublon marqué « conflit » ; rien n'est écrasé ni supprimé. Deux personnes qui cochent des articles différents ne sont jamais en conflit, car chaque article est une ligne.
 - **Sécurité et authentification.** Les routes de synchro sont des routes ordinaires, protégées par la session de l'application. Aucun jeton supplémentaire, aucun service tiers ne voit les données. Compatible avec toute méthode de connexion, donc avec le lien magique retenu.
 - **Next.js App Router.** Dexie s'utilise dans des composants client ; `useLiveQuery` ne fait rien côté serveur, sans précaution particulière [19]. Les routes de synchro sont des route handlers classiques.
 - **Vercel.** Requêtes HTTP courtes, sans état : c'est exactement ce que font les fonctions Vercel. Pas de WebSocket, pas de tâche planifiée. Quasi temps réel entre deux téléphones par interrogation périodique pendant que l'écran est visible.
@@ -79,7 +80,7 @@ Ces moteurs lisent le journal de réplication de Postgres et le diffusent aux cl
 
 - **État.** Service 1.31.1 (2026-12-07), SDK web `@powersync/web` 2.7.2 en disponibilité générale, hooks React en GA, dépôts actifs [21]. Le service est passé de la licence FSL à **Apache-2.0** le 2026-11-03 ; les SDK sont en Apache-2.0 [22].
 - **Hors ligne.** Complet. Les données vivent dans une base SQLite locale (WebAssembly) ; les écritures passent dans une file d'envoi persistante [26]. Points d'attention sur Safari et iOS : le mode multi-onglets est limité et la documentation signale un bogue WebKit pouvant empêcher l'ouverture de la base après rechargement [28].
-- **Conflits.** PowerSync ne les résout pas : **nous écrivons l'endpoint qui reçoit les écritures** et y appliquons notre règle. Sans rien faire de particulier, on obtient une dernière écriture gagne par champ dans l'ordre d'arrivée, et la suppression gagne [26]. C'est la même règle que l'option A, et le même code serveur à écrire.
+- **Conflits.** PowerSync ne les résout pas : **nous écrivons l'endpoint qui reçoit les écritures** et y appliquons notre règle. Sans rien faire de particulier, on obtient une dernière écriture gagne par champ dans l'ordre d'arrivée, et la suppression gagne [26]. La règle décidée au § 6.2 serait donc à écrire dans cet endpoint, exactement comme pour l'option A.
 - **Authentification.** Le client présente au service un JWT signé par notre application, vérifié par clé publique (JWKS) ; durée de vie courte recommandée, renouvelée à la reconnexion [27]. Il faut donc ajouter l'émission de ces jetons à notre authentification.
 - **Next.js.** Guide officiel pour l'App Router : fournisseur en composant client, fichiers WebAssembly et workers copiés dans `public` par un script d'installation, Turbopack pris en charge à partir de Next 16 [28].
 - **Vercel.** Le service est un processus long qui tient un slot de réplication et des flux HTTP persistants [24] : il ne peut pas tourner dans des fonctions Vercel (déduction : la documentation ne cite pas Vercel). Deux possibilités :
@@ -168,22 +169,22 @@ Le choix de #6 fixe le point de départ : **l'application possède l'authentific
 - L'option A, comme RxDB en HTTP, n'ajoute rien : la session issue du lien magique est la seule autorisation, et les règles d'accès sont à un seul endroit.
 - Pour toutes les options, l'usage hors ligne avec une session expirée repose sur le même principe : les données locales restent accessibles, seul l'échange avec le serveur attend la reconnexion. Seule l'option A nous laisse maîtres de ce comportement de bout en bout ; pour PowerSync et Dexie Cloud, le cas limite n'est pas documenté.
 
-## 5. Décision recommandée
+## 5. Décision
 
 **Option A : Dexie côté client, API de synchro maison dans les route handlers Next.js, Postgres chez Neon.**
 
 1. **Adéquation à l'hébergement décidé.** Seules trois options n'obligent pas à héberger nous-mêmes un service en dehors de Vercel : celle-ci, RxDB en réplication HTTP et Dexie Cloud. Dexie Cloud place les données chez son éditeur, hors de notre Postgres ; RxDB impose son cadre et son modèle de conflit pour un travail serveur équivalent.
 2. **Proportion au besoin.** Deux utilisateurs et quelques milliers de lignes : la synchro peut rester naïve (tout renvoyer depuis un numéro de version, sérialiser les écritures) sans aucun problème de performance. Les moteurs du marché résolvent des problèmes d'échelle que nous n'avons pas.
-3. **Pas de travail évité ailleurs.** Avec PowerSync, Electric ou RxDB, il faut de toute façon écrire l'endpoint d'écriture et la règle de conflit. L'option A ajoute seulement la partie lecture, triviale à cette échelle.
+3. **Pas de travail évité ailleurs.** Avec PowerSync, Electric ou RxDB, il faut de toute façon écrire l'endpoint d'écriture et la règle de conflit. L'option A ajoute seulement la partie lecture, triviale à cette échelle. La règle décidée par Adrien (doublon marqué, rien d'écrasé) renforce ce point : aucun outil ne la fournit, et Dexie Cloud comme les CRDT imposent une fusion automatique qui lui est contraire.
 4. **Coût nul et aucun risque fournisseur.** En 2026, Electric Cloud a fermé, InstantDB ferme, Triplit n'est plus maintenu. Dexie est une bibliothèque locale sous licence Apache-2.0, sans service associé : si elle était abandonnée, l'application continuerait de fonctionner.
 5. **Sortie possible.** Le modèle de données du § 6.1 (clé primaire `id` en UUID, suppressions logiques, tables Postgres ordinaires) est celui qu'attend PowerSync. Si le besoin grandissait, la migration porterait sur le client, pas sur les données.
 
 **Ce que l'on accepte.**
 - Nous sommes responsables du code de synchro et de ses tests.
-- La règle de conflit est simple et peut, dans un cas rare, faire gagner une modification ancienne (§ 6.2).
+- Aucun arbitrage automatique : un conflit produit un doublon que le foyer doit trier à la main (§ 6.2). La détection par version et par champ et l'interface de tri s'ajoutent au code à écrire.
 - Pas de synchro quand l'application est fermée, quelle que soit l'option sur iPhone.
 
-**Second choix si Adrien préfère un produit à du code maison :** PowerSync Cloud, en acceptant environ 49 $/mois, un Postgres payant et l'émission de JWT.
+**Option non retenue par Adrien :** PowerSync Cloud (environ 49 $/mois, un Postgres payant et l'émission de JWT).
 
 ## 6. Conséquences concrètes
 
@@ -192,14 +193,17 @@ Le choix de #6 fixe le point de départ : **l'application possède l'authentific
 | Sujet | Règle |
 |---|---|
 | Identifiants | Chaque table synchronisée a une clé primaire `id` de type UUID, **générée sur l'appareil** avec `crypto.randomUUID()` (disponible dans tous les navigateurs actuels en contexte sécurisé [16]). Jamais d'auto-incrément : un appareil hors ligne doit pouvoir créer une ligne sans le serveur. |
-| Unicité naturelle | Ce qui est unique par nature (un repas = une date + un créneau) ou créé automatiquement (une liste de courses générée pour une période) doit avoir un **identifiant déterministe**, calculé à partir de sa clé naturelle. Sinon deux appareils hors ligne créent deux fois le même repas. Pas d'autre contrainte d'unicité côté serveur qu'un client hors ligne pourrait violer. |
+| Unicité naturelle | Ce qui est unique par nature (un repas = une date + un créneau) ou créé automatiquement (une liste de courses générée pour une période) doit avoir un **identifiant déterministe**, calculé à partir de sa clé naturelle. Sinon deux appareils hors ligne créent deux fois le même repas. Pas d'autre contrainte d'unicité côté serveur qu'un client hors ligne pourrait violer ; les copies en conflit sont exclues de toute contrainte d'unicité. Garder ces lignes sans autre champ que leur clé (le lien repas–plat a pour identifiant le couple repas + plat). |
 | Granularité | **Une ligne par élément modifiable indépendamment** : un article de liste de courses, un plat dans un repas, un ingrédient d'un plat sont des lignes, pas des tableaux JSON dans leur parent. C'est ce qui évite la plupart des conflits. |
 | Horodatage | `created_at` et `updated_at` sont posés **par le serveur**. L'horloge des téléphones n'est jamais utilisée pour ordonner. Le client peut envoyer l'heure réelle de l'action à titre d'information (« coché à 10 h 42 »). |
 | Version | Chaque ligne porte un numéro de version `server_version` (entier 64 bits), tiré d'un compteur global incrémenté dans la transaction d'écriture. Il sert de curseur de lecture incrémentale. Les écritures de synchro sont sérialisées par un verrou, de sorte que l'ordre des versions est l'ordre de validation. |
-| Suppressions | **Logiques uniquement** : colonne `deleted_at`. Aucune suppression physique ni cascade dans les tables synchronisées. Les lignes supprimées sont conservées indéfiniment, ce qui répond aussi à « tout l'historique est conservé » : un plat supprimé reste lisible dans les repas passés. |
+| Version de base | L'appareil conserve la `server_version` de chaque ligne. Chaque mutation porte la **version de base** : celle que l'appareil connaissait au moment de l'action, figée même si l'envoi a lieu bien plus tard. |
+| Marqueur de conflit | Chaque table synchronisée porte quatre colonnes, vides hors conflit : `conflict_of` (identifiant de la ligne d'origine, pour une copie), `conflict_kind` (`edit` ou `delete`), `conflict_by` (auteur de la version mise de côté ou de la suppression refusée), `conflict_at` (heure de l'action). L'identifiant d'une copie est dérivé de celui de la mutation, pour qu'un renvoi ne crée pas deux copies. |
+| Suppressions | **Logiques uniquement** : colonne `deleted_at`. Aucune suppression physique ni cascade dans les tables synchronisées. Écrire dans un enfant (ajouter un ingrédient à un plat) compte comme une modification du parent pour la détection des conflits de suppression. Les lignes supprimées sont conservées indéfiniment, ce qui répond aussi à « tout l'historique est conservé » : un plat supprimé reste lisible dans les repas passés. |
 | Dates de repas | Date civile sans fuseau (`date`) et créneau ; pas d'instant horodaté. |
 | Ordre d'affichage | Pas de positions entières renumérotées à chaque insertion ; trier par catégorie ou date de création, ou utiliser un index fractionnaire si un ordre manuel est demandé. |
-| Journal | Une table serveur conserve les mutations reçues (identifiant de mutation, auteur, appareil, date de réception, contenu). Elle sert à ignorer les renvois en double et de trace d'audit. |
+| Journal | Une table serveur conserve chaque écriture : identifiant de mutation, auteur, appareil, ligne, **champs touchés**, version attribuée, version de base, heure de l'action, date de réception. Elle sert à ignorer les renvois en double, à **détecter les conflits** (« ce champ a-t-il été écrit par un autre appareil depuis telle version ? ») et de trace d'audit. |
+| Utilisateurs | Chaque compte a un prénom d'affichage, utilisé dans la mention de conflit. |
 | Schéma | Les requêtes de synchro portent un numéro de version de schéma. Le serveur refuse un client trop ancien, qui doit se mettre à jour avant de renvoyer sa file, conservée intacte. |
 
 ### 6.2 Sur la synchronisation et les conflits (#18)
@@ -213,8 +217,8 @@ sequenceDiagram
     UI->>DB: écrit la donnée + ajoute une mutation à la file (même transaction)
     Note over DB,API: dès que le réseau est disponible et l'application ouverte
     DB->>API: push : mutations en attente, dans l'ordre
-    API->>PG: une transaction, mutations déjà vues ignorées, règle de conflit appliquée
-    API-->>DB: accusé de réception, mutations acceptées ou rejetées
+    API->>PG: une transaction, mutations déjà vues ignorées, conflits détectés, copie marquée si besoin
+    API-->>DB: accusé de réception, mutations appliquées, mises en conflit ou rejetées
     DB->>API: pull : « quoi de neuf depuis la version N ? »
     API->>PG: lignes dont la version est supérieure à N, suppressions comprises
     API-->>DB: lignes modifiées + nouvelle version
@@ -224,29 +228,86 @@ sequenceDiagram
 - **L'interface ne parle qu'à la base locale.** Pas de Server Actions ni de chargement de données métier dans les Server Components pour les écrans utilisables hors ligne. C'est la contrainte la plus structurante pour les tickets de fonctionnalités (#11 à #17).
 - **Déclenchement.** Au lancement, au retour du réseau, au retour au premier plan, après chaque écriture, et par interrogation périodique tant que l'écran est visible. L'interrogation s'arrête quand l'application est inactive, pour ne pas maintenir la base Neon éveillée inutilement.
 - **Idempotence.** Chaque mutation a un identifiant unique ; le serveur ignore une mutation déjà traitée. Un envoi interrompu peut donc être rejoué sans risque.
-- **Règle de conflit.**
-  - Une mutation ne porte que les champs réellement modifiés. Deux personnes qui modifient des champs différents du même objet voient leurs deux modifications conservées.
-  - Sur le même champ, **la dernière mutation arrivée au serveur gagne**.
-  - **Une suppression l'emporte** sur une modification concurrente ; une modification visant une ligne supprimée est ignorée.
-  - Les créations ne sont jamais en conflit (identifiants distincts) ; les créations d'objets à identifiant déterministe fusionnent.
-- **Application aux cas du ticket.**
-  - *Deux personnes cochent la même liste.* Articles différents : aucune interaction. Même article coché deux fois : même résultat. L'une coche et l'autre décoche : la dernière arrivée gagne.
-  - *Deux personnes modifient le même repas.* Chacune ajoute un plat : les deux plats sont conservés. L'une retire un plat que l'autre vient de modifier : le retrait gagne.
-- **Anomalie acceptée.** Si une personne modifie un champ hors ligne, puis qu'une autre modifie le même champ en ligne plus tard, et que la première se reconnecte ensuite, c'est la modification la plus ancienne qui gagne, car elle arrive en dernier. À deux utilisateurs, le cas est rare et le journal permet de le retrouver. Un départage par version de champ pourra être ajouté si cela gêne en pratique.
-- **Mutation rejetée.** Le serveur répond « traitée, rejetée » ; le client la retire de sa file et reprend l'état du serveur. Une mutation invalide ne bloque jamais les suivantes.
-- **Affichage.** L'état local affiché est l'état du serveur sur lequel sont rejouées les mutations en attente. L'interface montre l'état de synchro et le nombre de modifications en attente (#18).
+- **Mutation rejetée.** Une mutation invalide (donnée refusée par la validation) reçoit la réponse « traitée, rejetée » ; le client la retire de sa file et reprend l'état du serveur. Elle ne bloque jamais les suivantes. Un conflit n'est pas un rejet : il suit la règle ci-dessous.
+- **Affichage.** L'état local affiché est l'état du serveur sur lequel sont rejouées les mutations en attente. L'interface montre l'état de synchro, le nombre de modifications en attente et le nombre de conflits à trier (#18).
+
+#### Règle de conflit (décision d'Adrien du 2026-12-19)
+
+Dans les mots du client : « les éléments doivent être dupliqués en cas de conflit avec un ajout "- conflit XXX" ou quelque chose du genre, mais ni supprimés ni écrasés par le dernier qui a écrit la donnée ».
+
+**Ce que porte une mutation.** Son identifiant, l'appareil, l'auteur, son type (création, modification, suppression), la ligne visée, la **version de base** de cette ligne (celle que l'appareil connaissait au moment de l'action ; zéro pour une création), les seuls champs modifiés avec leur valeur voulue, et l'heure de l'action sur l'appareil.
+
+**Définition d'un conflit.** Une *écriture concurrente* est une écriture enregistrée au journal du serveur, sur la même ligne, avec une version supérieure à la version de base de la mutation, et faite par un autre appareil. Une mutation est en conflit quand l'une de ces trois conditions est vraie :
+
+1. **Modification contre modification.** Elle modifie un champ qui a reçu une écriture concurrente, et la valeur actuelle du serveur pour ce champ est différente de la valeur voulue.
+2. **Modification contre suppression.** Elle modifie une ligne, ou écrit dans un de ses enfants, alors qu'une écriture concurrente a supprimé cette ligne.
+3. **Suppression contre modification.** Elle supprime une ligne qui a reçu une écriture concurrente autre qu'une suppression, sur elle-même ou sur un de ses enfants.
+
+Ne sont **pas** des conflits, et sont fusionnés sans mention :
+
+- des modifications de champs différents de la même ligne ;
+- le même champ amené à la même valeur des deux côtés (comparaison après suppression des espaces en début et fin de texte) ;
+- des créations, y compris la création des deux côtés d'un élément à identifiant déterministe avec les mêmes valeurs ;
+- une suppression des deux côtés ;
+- une modification faite en connaissant la dernière version du champ : c'est une modification normale, qui remplace l'ancienne valeur.
+
+Cette définition confirme l'interprétation du chef de projet, avec deux précisions. La « version différente » se juge **champ par champ**, à l'aide du journal, et non sur la seule version de la ligne : sinon deux modifications de champs différents passeraient pour un conflit, et un champ modifié puis remis à sa valeur d'origine passerait inaperçu. Les écritures du **même appareil** ne sont jamais concurrentes entre elles.
+
+**Résolution.**
+
+- **Condition 1 : duplication.** La ligne du serveur n'est pas touchée. La mutation entière est appliquée à une **copie** : la ligne du serveur telle qu'elle est, avec tous les champs de la mutation, marquée « conflit » au nom de l'auteur de la mutation. La copie porte la ligne seule, pas ses enfants. La version arrivée la première reste l'original.
+- **Conditions 2 et 3 : conservation.** Il n'y a qu'une version survivante, donc rien à dupliquer : l'élément reste vivant, avec la modification, et il est marqué « conflit de suppression » au nom de la personne qui voulait le supprimer. Le résultat est le même quel que soit l'ordre d'arrivée des deux mutations.
+- **Une session hors ligne ne produit qu'une copie par ligne.** Les mutations en attente sur une même ligne sont regroupées avant l'envoi ; si l'une a été mise en conflit, les suivantes de la même file s'appliquent à la copie.
+- **Le tri est manuel.** Résoudre un conflit se fait par des modifications ordinaires (supprimer la copie, retirer la mention, reporter une valeur), synchronisées comme les autres. Le serveur n'arbitre jamais seul.
+
+**Ce que la règle garantit.** Aucune valeur écrite par un membre du foyer n'est perdue. Une modification faite sur une base périmée ne remplace jamais une valeur plus récente : soit les deux valeurs sont identiques, soit elle part dans une copie. L'anomalie de la règle précédente (« dernière arrivée gagne ») n'existe plus.
+
+**La mention « conflit XXX ».**
+
+- **Format proposé.** `<libellé> — conflit (<prénom>, <jour/mois> à <heure>)`, par exemple « Gratin de pommes de terre — conflit (Adrien, 19/12 à 18:42) ». Le prénom est celui de l'auteur de la version mise de côté ; la date est celle de son action. Pour un conflit de suppression : « Gratin — conflit (suppression par Adrien, 19/12 à 18:42) ».
+- **Stockage recommandé : un marqueur structuré**, pas du texte ajouté au libellé. Les colonnes `conflict_of`, `conflict_kind`, `conflict_by` et `conflict_at` (§ 6.1) portent l'information ; l'interface compose la mention à l'affichage. Raisons : le libellé reste propre pour la recherche, le tri et la génération des listes de courses ; la mention fonctionne pour les éléments sans libellé ; résoudre un conflit revient à vider le marqueur, sans retoucher un texte ; on évite les mentions empilées (« … — conflit A — conflit B ») ; le format peut évoluer sans migration.
+
+**Cas par cas.** Dans ce tableau, A et B sont les deux membres du foyer ; la mutation de A arrive la première au serveur, celle de B a été faite sans avoir vu celle de A.
+
+| Situation | Conflit ? | Résultat visible |
+|---|---|---|
+| Plat renommé des deux côtés | Oui, condition 1 | Deux plats : celui de A, inchangé, avec ses ingrédients et ses repas ; et « nom choisi par B — conflit (B, date) », copie de la fiche seule, sans ingrédients. |
+| Ligne d'ingrédient modifiée des deux côtés, sur le même champ | Oui, condition 1 | Deux lignes dans le plat : celle de A et « ligne de B — conflit (B, date) ». La copie n'entre pas dans les listes de courses tant qu'elle n'est pas triée. |
+| Ligne d'ingrédient : A change le libellé, B la quantité | Non | Une seule ligne, avec le libellé de A et la quantité de B. |
+| Catégorie renommée des deux côtés | Oui, condition 1 | Deux catégories : celle de A, à laquelle les plats restent rattachés, et « nom choisi par B — conflit (B, date) », sans plat. |
+| Plat retiré d'un repas par A pendant que B modifie ce lien (par exemple un nombre de portions) | Oui, conditions 2 et 3 | Le plat reste dans le repas avec la modification de B, marqué « conflit (suppression par A, date) ». |
+| Plat retiré d'un repas par A pendant que B modifie la fiche du plat | Non : deux lignes différentes | Le plat est retiré du repas ; sa fiche porte la modification de B. |
+| Même créneau de repas rempli hors ligne des deux côtés | Non : ce sont des créations | Le créneau contient les plats de A et ceux de B. Un plat choisi des deux côtés n'apparaît qu'une fois. Aucune mention. |
+| Article coché par l'un et par l'autre | Non : même valeur | Article coché. |
+| Article coché par A hors ligne, pendant que B l'a coché puis décoché | Oui, condition 1 | Deux articles : l'original, décoché, et « article — conflit (A, date) », coché. Ici c'est la mutation de A, arrivée en second, qui est mise de côté. |
+| Élément supprimé d'un côté et modifié de l'autre | Oui, conditions 2 et 3 | L'élément est conservé avec la modification, marqué « conflit (suppression par A, date) ». Pas de doublon. |
+| Plat supprimé par A pendant que B lui ajoute un ingrédient | Oui, conditions 2 et 3 | Le plat est conservé avec le nouvel ingrédient, marqué « conflit (suppression par A, date) ». |
+| Élément sans libellé (lien repas–plat) | Selon les lignes ci-dessus | La mention s'affiche à côté du nom du plat, dans le repas. Sans champ modifiable, un lien ne peut connaître qu'un conflit de suppression. |
+
+Deux personnes qui partent du même état d'une case ne peuvent faire que le même geste ; un conflit sur une case cochée suppose donc qu'elle ait changé deux fois d'un côté, comme dans la ligne ci-dessus.
+
+**Conséquences pour l'interface (DESIGNER, #3 et #13).**
+
+- **Signalement sur l'élément.** Une copie ou un élément en conflit de suppression s'affiche à sa place habituelle (liste des plats, plat, repas, liste de courses) avec la mention et un style distinct, juste après l'original quand il y en a un.
+- **Signalement global.** Un compteur « conflits à trier » à côté de l'état de synchro, qui ouvre la liste de tous les conflits non triés : un doublon peut naître dans un écran que personne ne regarde.
+- **Message à l'auteur.** Quand sa modification est mise en conflit, son appareil l'en informe : « Votre modification de … a été conservée à part ».
+- **Fiche d'une copie d'élément parent** (plat, catégorie, liste). Elle se présente comme une version de l'original : on y voit ce qui diffère, pas une fiche vide.
+- **Actions de tri.** Sur une copie : « Utiliser cette version » (reporte ses valeurs sur l'original et supprime la copie), « Supprimer cette version », « Garder les deux » (retire la mention). Sur un conflit de suppression : « Supprimer quand même » ou « Conserver » (retire la mention).
+- **Hors ligne.** Le tri fonctionne hors ligne, puisqu'il ne produit que des modifications ordinaires.
+
+**Effort.** La détection par version et par champ, la création des copies, le suivi des mutations en attente et l'interface de tri portent l'estimation de la synchro de 3 à 5 jours à **6 à 9 jours**, tests du tableau ci-dessus compris, hors travail de maquette.
 
 ### 6.3 Sur l'authentification (#10)
 
 - **La session du lien magique est la seule autorisation.** Le lien magique, envoyé par l'API de Resend, aboutit à un cookie de session sur le domaine de l'application. Ce cookie accompagne les requêtes vers les routes de synchro ; il n'y a ni jeton supplémentaire ni règle d'accès ailleurs que dans notre API (comparaison avec les autres options au § 4.5).
 - **Contrôle d'accès à chaque requête.** Le serveur vérifie la session et l'appartenance à la liste blanche à chaque `push` et `pull`. Retirer une adresse de la liste coupe la synchro dès la requête suivante.
-- **Session longue et glissante** (par exemple 90 jours, renouvelée à chaque synchro). Se reconnecter demande du réseau et l'accès à sa messagerie : c'est impossible en magasin.
+- **Session longue et glissante : 90 jours**, renouvelée à chaque synchro (décision d'Adrien). Se reconnecter demande du réseau et l'accès à sa messagerie : c'est impossible en magasin.
 - **Ouverture hors ligne sans vérification serveur.** Le cookie n'est pas lisible par le code de la page et ne peut pas être revalidé sans réseau. L'application enregistre donc localement, à la connexion, un marqueur « connecté sur cet appareil ». Hors ligne, ce marqueur suffit à ouvrir l'application et la base locale ; aucun écran ne dépend d'un appel au serveur.
 - **Session expirée ou non revalidable.** L'application ne se verrouille pas : lecture et écriture locales continuent. Au premier refus du serveur, la synchro passe à l'état « reconnexion requise », affiché dans l'interface, et la file de mutations est conservée. Après une nouvelle connexion par lien magique, l'envoi reprend là où il s'était arrêté. On ne jette jamais des écritures locales sur une erreur d'authentification.
 - **Limite assumée.** Un appareil dont la session est expirée ou révoquée garde sa copie locale lisible jusqu'à la déconnexion ou l'effacement des données du site. Acceptable pour un foyer ; c'est le prix de l'usage hors ligne.
 - **Déconnexion.** Elle efface la base locale et le marqueur, après avertissement s'il reste des modifications non envoyées.
-- **Données locales non chiffrées.** IndexedDB n'est pas chiffré par l'application ; la protection est le verrouillage de l'appareil. Acceptable pour des menus et des listes de courses, à confirmer (§ 8).
-- **Point d'attention : lien magique et PWA installée sur iPhone.** Le stockage d'une application installée sur l'écran d'accueil est isolé de celui de Safari [17]. Un lien magique ouvert depuis l'application Mail s'ouvrira dans le navigateur, pas dans l'application installée, qui resterait déconnectée. Parade recommandée : l'email contient aussi **un code à usage unique** à saisir dans l'application. À vérifier sur un iPhone réel dans #10.
+- **Données locales non chiffrées.** IndexedDB n'est pas chiffré par l'application ; la protection est le verrouillage de l'appareil. Accepté par Adrien pour des menus et des listes de courses.
+- **Lien magique et code à usage unique dans le même email (décision d'Adrien).** Le foyer utilise des iPhone, et le stockage d'une application installée sur l'écran d'accueil est isolé de celui de Safari [17] : un lien magique ouvert depuis l'application Mail s'ouvre dans le navigateur, pas dans l'application installée, qui resterait déconnectée. Le code à usage unique, saisi dans l'application, est donc **indispensable** ; le lien reste utile sur ordinateur. Une recette sur iPhone réel est à prévoir dans #10.
 - **Protection des routes de synchro.** Cookie de session `HttpOnly`, `Secure`, `SameSite=Lax`, vérification de l'origine sur les requêtes d'écriture, validation de chaque mutation côté serveur (le client n'est jamais cru sur parole).
 
 ### 6.4 Sur l'hébergement et le fournisseur Postgres (#8)
@@ -262,7 +323,7 @@ sequenceDiagram
 | Inactivité | Mise en veille après 5 minutes, **réveil automatique** en quelques centaines de millisecondes [13] | **Projet mis en pause après environ 7 jours** de faible activité, à relancer à la main [15] |
 | Ce qu'on utiliserait | Postgres seul | Postgres seul ; l'authentification, le temps réel et la sécurité par lignes de Supabase resteraient inutilisés |
 
-- **Neon est recommandé** : la mise en veille est transparente, alors qu'une application familiale utilisée une ou deux fois par semaine risque la mise en pause chez Supabase. Le délai de réveil est invisible, car l'interface lit la base locale et la synchro se fait en arrière-plan.
+- **Neon est retenu** : la mise en veille est transparente, alors qu'une application familiale utilisée une ou deux fois par semaine risque la mise en pause chez Supabase. Le délai de réveil est invisible, car l'interface lit la base locale et la synchro se fait en arrière-plan.
 - **L'offre gratuite suffit.** Quelques milliers de lignes pèsent quelques mégaoctets. Une heure d'usage par jour consomme environ 8 CU-heures par mois (estimation). Seul un onglet laissé ouvert en permanence avec interrogation continue pourrait dépasser le quota, d'où l'arrêt de l'interrogation à l'inactivité.
 - **Avec l'option A, aucune réplication logique** n'est requise : n'importe quel Postgres convient et le fournisseur reste interchangeable.
 - Choisir une région européenne pour la base.
@@ -274,32 +335,48 @@ sequenceDiagram
 - Service worker avec Serwist (`@serwist/turbopack`) pour mettre en cache l'interface à l'installation [3]. Sa compatibilité avec Next.js 16.5 n'a pas été testée dans cette étude : prévoir un essai rapide au début de #18.
 - Les écrans utilisables hors ligne sont des composants client rendus à partir de la base locale, derrière une coquille statique mise en cache [4].
 - Demander le stockage persistant (`navigator.storage.persist()`), accordé par Safari notamment aux applications installées [6].
-- Documenter l'installation sur l'écran d'accueil comme prérequis sur iPhone.
+- **L'installation sur l'écran d'accueil est obligatoire sur iPhone** (décision d'Adrien, le foyer en utilise) : sans elle, Safari peut effacer les données locales après 7 jours sans usage. L'application doit guider cette installation, et la recette de #18 se fait sur iPhone réel.
 
 ## 7. Risques et parades
 
 | Risque | Parade |
 |---|---|
-| Bug dans la synchro maison (perte ou duplication) | Mutations idempotentes, transaction unique côté serveur, journal des mutations, tests automatisés des scénarios de conflit du § 6.2 |
+| Bug dans la synchro maison (perte ou duplication) | Mutations idempotentes, transaction unique côté serveur, journal des écritures, tests automatisés reprenant ligne à ligne le tableau des cas du § 6.2 |
+| Doublons en conflit qui s'accumulent sans être triés | Compteur global « conflits à trier » à côté de l'état de synchro, écran qui les liste, copies exclues de la génération des listes de courses |
+| Faux conflits (doublons créés à tort) | Détection par champ et non par ligne, écritures du même appareil jamais considérées comme concurrentes, valeurs identiques fusionnées |
 | Éviction du stockage local avant synchro | Installation sur l'écran d'accueil, stockage persistant, indicateur visible des modifications en attente |
 | Client trop ancien après une évolution du schéma | Numéro de version de schéma dans le protocole, mise à jour forcée, file conservée |
 | Dexie repose sur un mainteneur principal | Bibliothèque locale sans service ; surface utilisée réduite ; remplacement possible sans toucher au serveur |
 | Dépassement des quotas gratuits | Interrogation suspendue à l'inactivité ; passage à une offre payante possible sans changement d'architecture |
 | Serwist incompatible avec une future version de Next.js | Essai au début de #18 ; à défaut, service worker écrit à la main comme dans le guide officiel [2] |
 
-## 8. Décisions attendues d'Adrien
+## 8. Décisions prises par Adrien (2026-12-19)
 
-1. **Valider l'option A** (Dexie + synchro maison), ou préférer PowerSync Cloud en acceptant environ 49 $/mois et un Postgres payant.
-2. **Valider Neon en offre gratuite**, créé via la Marketplace Vercel, dans une région européenne.
-3. **Accepter la règle de conflit** : dernière écriture arrivée gagne par champ, la suppression gagne, avec l'anomalie décrite au § 6.2.
-4. **Confirmer les appareils** : y a-t-il des iPhone ? Si oui, accepter que l'application doive être installée sur l'écran d'accueil pour un hors-ligne fiable.
-5. **Lien magique sur iPhone** : accepter d'ajouter un code à usage unique dans l'email, pour pouvoir se connecter depuis l'application installée.
-6. **Durée de session** (proposition : 90 jours glissants) et acceptation de données locales non chiffrées, protégées par le verrouillage de l'appareil.
-7. **Confirmer l'offre Vercel Hobby** (usage personnel non commercial).
+| # | Sujet | Décision |
+|---|---|---|
+| 1 | Option de synchro | **Option A validée** : Dexie + API de synchro maison. PowerSync Cloud n'est pas retenu. |
+| 2 | Postgres | **Neon, offre gratuite**, créé via la Marketplace Vercel, en région européenne. |
+| 3 | Règle de conflit | La règle « dernière écriture gagne » est **refusée**. Règle retenue : les éléments en conflit sont dupliqués avec une mention « conflit », rien n'est supprimé ni écrasé, le foyer trie à la main (§ 6.2). |
+| 4 | Appareils | Le foyer utilise des **iPhone**. L'installation sur l'écran d'accueil est obligatoire et une recette sur iPhone réel est à prévoir (§ 6.5). |
+| 5 | Connexion sur iPhone | L'email de connexion contient **le lien magique et un code à usage unique** ; le code est indispensable dans l'application installée (§ 6.3). |
+| 6 | Session et données locales | Session de **90 jours glissants** ; données locales non chiffrées, protégées par le verrouillage de l'appareil. |
+| 7 | Vercel | Offre **Hobby** (usage personnel non commercial). |
 
-## 9. Limites de cette étude
+## 9. Points à confirmer par Adrien
+
+La règle du § 6.2 est appliquée telle quelle dans tous les cas ci-dessous. Chacun mérite un oui ou un non, car le résultat peut surprendre ou parce qu'il a fallu interpréter la consigne.
+
+1. **Case cochée d'un côté, décochée de l'autre.** Par défaut, l'article de liste de courses est dupliqué : un article décoché et un article « conflit », coché. Le cas est rare (il faut que l'un ait coché puis décoché pendant que l'autre cochait hors ligne), mais un doublon pour une simple case peut sembler excessif. Alternative : pour l'état coché seulement, le dernier geste l'emporte, sans doublon.
+2. **Copie d'un plat, d'une catégorie ou d'une liste.** Par défaut, la copie porte la fiche seule : un plat renommé des deux côtés donne un doublon sans ingrédients, présenté comme « l'autre version du nom ». Alternative : dupliquer aussi les ingrédients, pour un doublon complet mais plus lourd à trier.
+3. **Même créneau de repas rempli des deux côtés.** Par défaut, ce n'est pas un conflit : le créneau réunit les plats des deux personnes, sans mention. Alternative : garder le repas du premier et présenter celui du second comme un repas « conflit ».
+4. **Suppression contre modification.** Par défaut, l'élément est conservé avec la modification et signalé « conflit (suppression par …) », sans doublon, puisqu'une seule version existe. À confirmer que ce signalement sans duplication convient.
+5. **Listes de courses générées.** Par défaut, une ligne d'ingrédient en conflit n'est pas reprise dans les listes de courses tant qu'elle n'est pas triée, pour éviter d'acheter en double. Alternative : la reprendre, avec sa mention.
+6. **Date de la mention.** Par défaut, c'est l'heure de l'action sur l'appareil de son auteur, plus parlante que l'heure de synchronisation mais dépendante de l'horloge du téléphone.
+
+## 10. Limites de cette étude
 
 - Aucun prototype n'a été réalisé (hors périmètre du ticket) : la compatibilité de Serwist avec Next.js 16.5 et le comportement du lien magique dans une PWA iOS installée restent à vérifier sur appareil.
+- La règle de conflit du § 6.2 n'a pas été éprouvée par du code : le tableau des cas en est la spécification, à transformer en tests dans #18.
 - Les estimations de consommation (requêtes Vercel, CU-heures Neon) et d'effort sont des ordres de grandeur calculés par nous, pas des mesures.
 - Il n'a pas été vérifié que les limites de Neon via la Marketplace Vercel sont identiques à celles de Neon en direct, ni ce qui se passe exactement en cas de dépassement du quota gratuit.
 - La page tarifs de PowerSync est incohérente sur le délai de désactivation de l'offre gratuite (une ou deux semaines).
@@ -307,7 +384,7 @@ sequenceDiagram
 - Authentification : le comportement de PowerSync quand la route d'émission de jetons échoue, celui de Dexie Cloud quand le jeton ne peut pas être rafraîchi, l'expéditeur des codes de connexion intégrés de Dexie Cloud et l'emplacement du réglage Supabase qui ferme les inscriptions ne sont pas documentés sur les pages consultées.
 - Le format de stockage de Dexie Cloud dans son Postgres et l'accès SQL en auto-hébergement ne sont pas documentés sur les pages consultées.
 
-## 10. Sources
+## 11. Sources
 
 Toutes consultées le 2026-12-19.
 
