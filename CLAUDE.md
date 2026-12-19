@@ -23,8 +23,10 @@ Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package
 - `pnpm format` / `pnpm format:check` : Prettier (écriture / vérification).
 - `pnpm test` : tests unitaires Vitest, une seule passe (`pnpm test:watch` pour le mode surveillance).
 - `pnpm test:e2e` : build puis tests Playwright (`pnpm exec playwright install chromium webkit` une première fois).
+- `pnpm test:db` : tests qui ont besoin de Postgres (`*.pgtest.ts`), dans un schéma temporaire ; `DATABASE_URL` requis.
+- `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`).
 
-Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
+Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `db:migrate`, `db:seed` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
 
 Avant d'ouvrir une PR, tout ceci doit passer :
 
@@ -42,7 +44,10 @@ src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, 
 src/components/app-shell/   Coque : AppShell, Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator
 src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`
 src/features/<domaine>/     Écrans : composants client rendus par les pages de src/app/(app)/
+src/db/                     Postgres, côté serveur uniquement : migrations SQL (`migrations/`), exécution, données de démonstration
 src/lib/                    Utilitaires partagés (`cn` dans utils.ts, nom de l'application, état de synchronisation)
+src/lib/local-db/           Base locale Dexie, côté navigateur uniquement
+src/lib/model/              Modèle de données partagé client/serveur : catalogue des tables, schémas Zod, identifiants, liste de courses
 src/test/setup.ts           Initialisation de Vitest (matchers jest-dom, nettoyage du DOM)
 ```
 
@@ -59,6 +64,16 @@ Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system
 - Tests de bout en bout dans `e2e/`, exécutés sur le build de production.
 - Textes d'interface en français, `lang="fr"` sur la balise `<html>`.
 
-## Pas encore décidé
+## Modèle de données
 
-L'hébergement, la méthode d'authentification et la technologie de synchronisation hors ligne ne sont pas choisis : ne pas les anticiper dans le code.
+Décrit dans `docs/data-model.md`, d'après l'ADR `docs/adr/0001-offline-sync.md`.
+
+- `src/lib/model/tables.ts` est le catalogue des tables synchronisées. Le schéma Dexie en est généré ; les schémas Zod et les migrations Postgres sont vérifiés contre lui par les tests. Ajouter ou modifier une table se fait dans les trois à la fois.
+- Identifiants générés sur l'appareil (`newId`), déterministes pour ce qui est unique par nature (`src/lib/model/ids.ts`). Jamais d'auto-incrément.
+- Suppressions logiques uniquement (`deletedAt`) ; `createdAt`, `updatedAt` et `serverVersion` ne sont écrits que par le serveur.
+- Une migration fusionnée n'est jamais modifiée : en ajouter une nouvelle dans `src/db/migrations/`.
+- Les écrans lisent et écrivent dans la base locale, pas dans Postgres ; `src/db/` ne doit pas être importé depuis le code du navigateur.
+
+## Pas encore écrit
+
+La synchronisation (#18) et l'authentification (#10) : ne pas les anticiper dans le code. Le déploiement est remis à plus tard : pas de base distante, Postgres local uniquement.

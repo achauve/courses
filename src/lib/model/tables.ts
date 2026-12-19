@@ -1,0 +1,204 @@
+/**
+ * Catalogue of the synchronised tables.
+ *
+ * It is the single description shared by the Postgres schema (snake_case
+ * columns, checked against the migrations by the database tests), the Dexie
+ * schema (generated from it) and the validation schemas (checked by the unit
+ * tests). The sync engine (#18) is meant to drive its generic code from it.
+ */
+
+export type ColumnType =
+  "uuid" | "text" | "boolean" | "date" | "timestamp" | "double" | "bigint";
+
+/**
+ * What happens when two devices change the same field concurrently
+ * (ADR 0001, § 6.2 and § 9).
+ * - "duplicate": the incoming version is kept in a copy flagged as a conflict.
+ * - "last-gesture-wins": the most recent gesture wins, without a copy.
+ */
+export type ConflictPolicy = "duplicate" | "last-gesture-wins";
+
+export interface ColumnDef {
+  type: ColumnType;
+  nullable: boolean;
+  /** Table referenced by this identifier. */
+  references?: string;
+  /** Indexed in the local database (Dexie). */
+  indexed?: boolean;
+  /** Defaults to "duplicate". */
+  conflict?: ConflictPolicy;
+}
+
+export interface TableDef {
+  /** Postgres table name. */
+  sqlName: string;
+  /** Business columns, without the sync columns. */
+  columns: Record<string, ColumnDef>;
+  /**
+   * Parent row: writing in this table counts as a change of the parent when
+   * detecting delete conflicts (ADR 0001, § 6.1).
+   */
+  ownedBy?: { table: string; column: string };
+}
+
+/**
+ * Columns present in every synchronised table, as stored by the server.
+ * `createdAt`, `updatedAt` and `serverVersion` are set by the server only: a
+ * row that has never been synchronised has none of them on the device.
+ */
+export const SYNC_COLUMNS = {
+  id: { type: "uuid", nullable: false },
+  createdAt: { type: "timestamp", nullable: false },
+  updatedAt: { type: "timestamp", nullable: false },
+  serverVersion: { type: "bigint", nullable: false },
+  deletedAt: { type: "timestamp", nullable: true },
+  conflictOf: { type: "uuid", nullable: true },
+  conflictKind: { type: "text", nullable: true },
+  conflictBy: { type: "uuid", nullable: true },
+  conflictAt: { type: "timestamp", nullable: true },
+} as const satisfies Record<string, ColumnDef>;
+
+/** Sync columns that only the server writes. */
+export const SERVER_ONLY_COLUMNS = [
+  "createdAt",
+  "updatedAt",
+  "serverVersion",
+] as const;
+
+/** Tables in dependency order: a table only references tables listed before it. */
+export const TABLES = {
+  categories: {
+    sqlName: "categories",
+    columns: {
+      label: { type: "text", nullable: false },
+    },
+  },
+  dishes: {
+    sqlName: "dishes",
+    columns: {
+      name: { type: "text", nullable: false },
+    },
+  },
+  stores: {
+    sqlName: "stores",
+    columns: {
+      label: { type: "text", nullable: false },
+      position: { type: "double", nullable: false },
+    },
+  },
+  dishCategories: {
+    sqlName: "dish_categories",
+    columns: {
+      dishId: {
+        type: "uuid",
+        nullable: false,
+        references: "dishes",
+        indexed: true,
+      },
+      categoryId: {
+        type: "uuid",
+        nullable: false,
+        references: "categories",
+        indexed: true,
+      },
+    },
+    ownedBy: { table: "dishes", column: "dishId" },
+  },
+  dishIngredients: {
+    sqlName: "dish_ingredients",
+    columns: {
+      dishId: {
+        type: "uuid",
+        nullable: false,
+        references: "dishes",
+        indexed: true,
+      },
+      label: { type: "text", nullable: false },
+      position: { type: "double", nullable: false },
+      defaultStoreId: { type: "uuid", nullable: true, references: "stores" },
+    },
+    ownedBy: { table: "dishes", column: "dishId" },
+  },
+  mealDishes: {
+    sqlName: "meal_dishes",
+    columns: {
+      date: { type: "date", nullable: false, indexed: true },
+      slot: { type: "text", nullable: false },
+      dishId: {
+        type: "uuid",
+        nullable: false,
+        references: "dishes",
+        indexed: true,
+      },
+    },
+  },
+  shoppingItems: {
+    sqlName: "shopping_items",
+    columns: {
+      kind: { type: "text", nullable: false },
+      label: { type: "text", nullable: true },
+      mealDishId: {
+        type: "uuid",
+        nullable: true,
+        references: "mealDishes",
+        indexed: true,
+      },
+      dishIngredientId: {
+        type: "uuid",
+        nullable: true,
+        references: "dishIngredients",
+      },
+      storeId: { type: "uuid", nullable: true, references: "stores" },
+      storeOverridden: { type: "boolean", nullable: false },
+      checked: {
+        type: "boolean",
+        nullable: false,
+        conflict: "last-gesture-wins",
+      },
+      checkedAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+      },
+    },
+  },
+} as const satisfies Record<string, TableDef>;
+
+export type TableName = keyof typeof TABLES;
+
+export const TABLE_NAMES = Object.keys(TABLES) as TableName[];
+
+/** Every column of a table: sync columns first, then business columns. */
+export function allColumns(table: TableName): Record<string, ColumnDef> {
+  return { ...SYNC_COLUMNS, ...TABLES[table].columns };
+}
+
+/** Conflict policy of a column of a table. */
+export function conflictPolicy(
+  table: TableName,
+  column: string,
+): ConflictPolicy {
+  return allColumns(table)[column]?.conflict ?? "duplicate";
+}
+
+/** Postgres name of a column: `defaultStoreId` becomes `default_store_id`. */
+export function toSqlName(column: string): string {
+  return column.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+}
+
+/**
+ * Dexie store definitions: the primary key `id`, then the indexed columns.
+ * Dexie stores every property of a row, indexed or not.
+ */
+export function dexieStores(): Record<TableName, string> {
+  const stores = {} as Record<TableName, string>;
+  for (const table of TABLE_NAMES) {
+    const indexed = Object.entries(
+      TABLES[table].columns as Record<string, ColumnDef>,
+    )
+      .filter(([, column]) => column.indexed)
+      .map(([name]) => name);
+    stores[table] = ["id", ...indexed].join(", ");
+  }
+  return stores;
+}
