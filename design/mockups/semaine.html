@@ -11,9 +11,11 @@
       Chaque jour a deux créneaux, déjeuner et dîner, chacun facultatif : la
       semaine montre les quatre cas (les deux, déjeuner seul, dîner seul, aucun).
 
-      maquette.js n'est qu'un outil de revue (thème, état de synchronisation) ;
-      il ne fait pas partie de l'interface. Variantes par URL, voir index.html :
-        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
     -->
     <script src="maquette.js"></script>
     <link rel="stylesheet" href="tokens.css">
@@ -24,13 +26,13 @@
     <div class="app">
       <!-- Navigation principale — desktop -->
       <aside class="sidebar">
-        <a class="brand" href="#">
+        <a class="brand" href="semaine.html">
           <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
           <span class="brand__name">Menus &amp; courses</span>
         </a>
         <nav class="sidenav" aria-label="Navigation principale">
-          <a class="sidenav__item" href="#" aria-current="page"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
-          <a class="sidenav__item" href="#"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="semaine.html" aria-current="page"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
           <a class="sidenav__item" href="#"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
           <a class="sidenav__item" href="#"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
         </nav>
@@ -39,6 +41,7 @@
           <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
           <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
           <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
           <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
         </div>
       </aside>
@@ -58,6 +61,7 @@
             <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
             <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
             <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
             <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
           </div>
           <!-- Desktop : raccourci vers la liste de courses -->
@@ -66,7 +70,7 @@
           </div>
         </header>
 
-        <!-- États : hors ligne / erreur (rien en nominal ni pendant une synchro) -->
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
         <div class="banner banner--warning" data-show="hors-ligne" role="status">
           <span class="icon icon-cloud-off" aria-hidden="true"></span>
           <div class="banner__body">
@@ -78,6 +82,13 @@
           <div class="banner__body">
             <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
             <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
           </div>
         </div>
 
@@ -177,7 +188,7 @@
             </section>
             </div>
           </section>
-  
+
           <section class="day" id="dim-20" aria-labelledby="dim-20-titre">
             <header class="day__head">
               <h2 class="day__name" id="dim-20-titre">Dimanche <span class="day__date">20 décembre</span></h2>
@@ -220,7 +231,7 @@
             </section>
             </div>
           </section>
-  
+
           <section class="day" id="lun-21" aria-labelledby="lun-21-titre">
             <header class="day__head">
               <h2 class="day__name" id="lun-21-titre">Lundi <span class="day__date">21 décembre</span></h2>
@@ -249,7 +260,7 @@
             </section>
             </div>
           </section>
-  
+
           <section class="day" id="mar-22" aria-labelledby="mar-22-titre">
             <header class="day__head">
               <h2 class="day__name" id="mar-22-titre">Mardi <span class="day__date">22 décembre</span></h2>
@@ -278,7 +289,7 @@
             </section>
             </div>
           </section>
-  
+
           <section class="day" id="mer-23" aria-labelledby="mer-23-titre">
             <header class="day__head">
               <h2 class="day__name" id="mer-23-titre">Mercredi <span class="day__date">23 décembre</span></h2>
@@ -320,7 +331,7 @@
             </section>
             </div>
           </section>
-  
+
           <section class="day" id="jeu-24" aria-labelledby="jeu-24-titre">
             <header class="day__head">
               <h2 class="day__name" id="jeu-24-titre">Jeudi <span class="day__date">24 décembre</span></h2>
@@ -361,7 +372,7 @@
             </section>
             </div>
           </section>
-  
+
           <section class="day" id="ven-25" aria-labelledby="ven-25-titre">
             <header class="day__head">
               <h2 class="day__name" id="ven-25-titre">Vendredi <span class="day__date">25 décembre</span></h2>
@@ -388,8 +399,8 @@
 
       <!-- Navigation principale — mobile -->
       <nav class="tabbar" aria-label="Navigation principale">
-        <a class="tab" href="#" aria-current="page"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
-        <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="semaine.html" aria-current="page"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
         <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
         <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
       </nav>

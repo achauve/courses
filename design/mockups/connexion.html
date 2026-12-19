@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="fr" data-vue="email" data-vues="email:E-mail|refusee:Adresse refusée|code:Code|incorrect:Code incorrect|expire:Code expiré|session:Session expirée">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Connexion — maquette</title>
+    <!--
+      Connexion par e-mail : lien magique et code à usage unique. Le code est
+      indispensable sur iPhone, où le lien s'ouvre dans Safari et non dans
+      l'application installée sur l'écran d'accueil. Deux adresses autorisées, pas
+      d'inscription, pas de mot de passe.
+
+        ?vue=email|refusee|code|incorrect|expire|session
+        ?theme=light|dark
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="email"]) [data-vue-only="email"],
+      html:not([data-vue="refusee"]) [data-vue-only="refusee"],
+      html:not([data-vue="code"]) [data-vue-only="code"],
+      html:not([data-vue="incorrect"]) [data-vue-only="incorrect"],
+      html:not([data-vue="expire"]) [data-vue-only="expire"],
+      html:not([data-vue="session"]) [data-vue-only="session"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="auth">
+      <section class="auth__card" data-vue-only="email" aria-labelledby="email-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="email-titre">Connexion</h1>
+          <p class="auth__text">Saisissez votre adresse e-mail&nbsp;: vous recevrez un lien et un code de connexion.</p>
+        </div>
+        <form class="form">
+          <div class="field">
+            <label class="label" for="email-email">Adresse e-mail</label>
+            <input class="input" id="email-email" type="email" value="" placeholder="prenom@exemple.fr" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false">
+          </div>
+          <button class="btn btn--primary btn--block" type="submit"><span class="icon icon-mail" aria-hidden="true"></span>Recevoir mon code</button>
+        </form>
+        <p class="auth__note">Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.</p>
+      </section>
+
+      <section class="auth__card" data-vue-only="refusee" aria-labelledby="refusee-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="refusee-titre">Connexion</h1>
+          <p class="auth__text">Saisissez votre adresse e-mail&nbsp;: vous recevrez un lien et un code de connexion.</p>
+        </div>
+        <form class="form">
+          <div class="field">
+            <label class="label" for="refusee-email">Adresse e-mail</label>
+            <input class="input input--error" id="refusee-email" type="email" value="camile@example.com" placeholder="prenom@exemple.fr" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" aria-invalid="true" aria-describedby="refusee-erreur">
+            <p class="field-error" id="refusee-erreur" role="alert"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span>Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer.</span></p>
+          </div>
+          <button class="btn btn--primary btn--block" type="submit"><span class="icon icon-mail" aria-hidden="true"></span>Recevoir mon code</button>
+        </form>
+        <p class="auth__note">Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.</p>
+      </section>
+
+      <section class="auth__card" data-vue-only="code" aria-labelledby="code-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="code-titre">Consultez votre messagerie</h1>
+          <p class="auth__text">Nous avons envoyé un code à 6&nbsp;chiffres à <strong>camille@example.com</strong>. Il est valable 10&nbsp;minutes.</p>
+        </div>
+        <form class="form">
+          <div class="field">
+            <span class="label" id="code-label">Code de connexion</span>
+            <div class="otp" role="group" aria-labelledby="code-label">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="4" aria-label="Chiffre 1 sur 6" autocomplete="one-time-code">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="8" aria-label="Chiffre 2 sur 6">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="2" aria-label="Chiffre 3 sur 6">
+            <input class="otp__box otp__box--focus" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 4 sur 6">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 5 sur 6">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 6 sur 6">
+          </div>
+          </div>
+          <button class="btn btn--primary btn--block" type="submit" aria-disabled="true">Se connecter</button>
+        </form>
+        <div class="note">
+          <span class="icon icon-info" aria-hidden="true"></span>
+          <p>Sur iPhone, le lien reçu par e-mail s'ouvre dans Safari, pas dans l'application installée. Pour vous connecter ici, saisissez le code.</p>
+        </div>
+        <div class="auth__links">
+          <button class="btn btn--link" type="button" aria-disabled="true">Renvoyer un code (0:42)</button>
+          <a class="btn btn--link" href="connexion.html">Changer d'adresse</a>
+        </div>
+      </section>
+
+      <section class="auth__card" data-vue-only="incorrect" aria-labelledby="incorrect-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="incorrect-titre">Consultez votre messagerie</h1>
+          <p class="auth__text">Nous avons envoyé un code à 6&nbsp;chiffres à <strong>camille@example.com</strong>. Il est valable 10&nbsp;minutes.</p>
+        </div>
+        <form class="form">
+          <div class="field">
+            <span class="label" id="incorrect-label">Code de connexion</span>
+            <div class="otp otp--error" role="group" aria-labelledby="incorrect-label">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="4" aria-label="Chiffre 1 sur 6" autocomplete="one-time-code">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="8" aria-label="Chiffre 2 sur 6">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="2" aria-label="Chiffre 3 sur 6">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="9" aria-label="Chiffre 4 sur 6">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="1" aria-label="Chiffre 5 sur 6">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="5" aria-label="Chiffre 6 sur 6">
+          </div>
+            <p class="field-error" role="alert"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span>Code incorrect. Vérifiez les six chiffres&nbsp;: il vous reste 2&nbsp;essais.</span></p>
+          </div>
+          <button class="btn btn--primary btn--block" type="submit">Se connecter</button>
+        </form>
+        <div class="note">
+          <span class="icon icon-info" aria-hidden="true"></span>
+          <p>Sur iPhone, le lien reçu par e-mail s'ouvre dans Safari, pas dans l'application installée. Pour vous connecter ici, saisissez le code.</p>
+        </div>
+        <div class="auth__links">
+          <button class="btn btn--link" type="button">Renvoyer un code</button>
+          <a class="btn btn--link" href="connexion.html">Changer d'adresse</a>
+        </div>
+      </section>
+
+      <section class="auth__card" data-vue-only="expire" aria-labelledby="expire-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="expire-titre">Consultez votre messagerie</h1>
+          <p class="auth__text">Nous avons envoyé un code à 6&nbsp;chiffres à <strong>camille@example.com</strong>. Il est valable 10&nbsp;minutes.</p>
+        </div>
+        <form class="form">
+          <div class="field">
+            <span class="label" id="expire-label">Code de connexion</span>
+            <div class="otp otp--off" role="group" aria-labelledby="expire-label">
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 1 sur 6" autocomplete="one-time-code" disabled>
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 2 sur 6" disabled>
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 3 sur 6" disabled>
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 4 sur 6" disabled>
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 5 sur 6" disabled>
+            <input class="otp__box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="" aria-label="Chiffre 6 sur 6" disabled>
+          </div>
+            <p class="field-error" role="alert"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span>Ce code a expiré. Demandez-en un nouveau&nbsp;: il arrive en quelques secondes.</span></p>
+          </div>
+          <button class="btn btn--primary btn--block" type="button"><span class="icon icon-mail" aria-hidden="true"></span>Recevoir un nouveau code</button>
+        </form>
+        <div class="note">
+          <span class="icon icon-info" aria-hidden="true"></span>
+          <p>Sur iPhone, le lien reçu par e-mail s'ouvre dans Safari, pas dans l'application installée. Pour vous connecter ici, saisissez le code.</p>
+        </div>
+        <div class="auth__links">
+          
+          <a class="btn btn--link" href="connexion.html">Changer d'adresse</a>
+        </div>
+      </section>
+
+      <section class="auth__card" data-vue-only="session" aria-labelledby="session-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="session-titre">Reconnectez-vous</h1>
+          <p class="auth__text">Votre session a expiré. Recevez un nouveau code pour reprendre la synchronisation.</p>
+        </div>
+        <div class="banner banner--warning" role="status">
+          <span class="icon icon-cloud-upload" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Rien n'est perdu.</span> Vos 2 modifications restent enregistrées sur cet appareil et partiront dès votre reconnexion.</p>
+          </div>
+        </div>
+        <form class="form">
+          <div class="field">
+            <label class="label" for="session-email">Adresse e-mail</label>
+            <input class="input" id="session-email" type="email" value="camille@example.com" placeholder="prenom@exemple.fr" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false">
+          </div>
+          <button class="btn btn--primary btn--block" type="submit"><span class="icon icon-mail" aria-hidden="true"></span>Recevoir mon code</button>
+          <a class="btn btn--ghost btn--block" href="semaine.html?etat=reconnexion">Plus tard, continuer sans synchroniser</a>
+        </form>
+        <p class="auth__note">Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.</p>
+      </section>
+    </main>
+  </body>
+</html>

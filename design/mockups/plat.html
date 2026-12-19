@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="modifier" data-vues="modifier:Modifier|nouveau:Nouveau|categorie:Nouvelle catégorie|reordonner:Glisser|deplacer:Menu déplacer|suppression:Supprimer|conflit:Doublon">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Plat — maquette</title>
+    <!--
+      Formulaire de plat, par-dessus la liste des plats : plein écran sur mobile,
+      boîte de dialogue sur desktop. Nom, catégories (plusieurs possibles, création
+      à la volée), ingrédients en texte libre (ajout, modification, suppression,
+      ordre), suppression du plat, fiche d'un doublon né d'un conflit.
+
+        ?vue=modifier|nouveau|categorie|reordonner|deplacer|suppression|conflit
+        ?theme=light|dark
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="modifier"]):not([data-vue="suppression"]) [data-vue-only="modifier suppression"],
+      html:not([data-vue="nouveau"]) [data-vue-only="nouveau"],
+      html:not([data-vue="categorie"]) [data-vue-only="categorie"],
+      html:not([data-vue="reordonner"]) [data-vue-only="reordonner"],
+      html:not([data-vue="deplacer"]) [data-vue-only="deplacer"],
+      html:not([data-vue="conflit"]) [data-vue-only="conflit"],
+      html:not([data-vue="suppression"]) [data-vue-only="suppression"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app" aria-hidden="true" inert>
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html" aria-current="page"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="#"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="#"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main main--fab">
+        <header class="topbar">
+          <div>
+            <h1 class="page-title">Plats</h1>
+            <p class="page-sub">
+              <span>15 plats</span>
+              <span>5 catégories</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : catégories et création -->
+          <div class="topbar__actions">
+            <a class="btn btn--outline" href="categories.html"><span class="icon icon-tags" aria-hidden="true"></span>Catégories</a>
+            <a class="btn btn--primary" href="plat.html?vue=nouveau"><span class="icon icon-plus" aria-hidden="true"></span>Nouveau plat</a>
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content">
+          <div class="toolbar">
+            <div class="toolbar__row">
+              <div class="search">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche" type="search" value="" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+          </div>
+
+          <ul class="dishlist">
+            <li class="dishlist__cols" aria-hidden="true"><span>Plat</span><span>Catégories</span><span>Ingrédients</span></li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Bœuf bourguignon</span>
+                  <span class="dishrow__tags"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span></span>
+                  <span class="dishrow__count">9 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Bûche glacée</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">1 ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Chapon rôti aux marrons</span>
+                  <span class="dishrow__tags"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Croque-monsieur</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Gratin dauphinois</span>
+                  <span class="dishrow__tags"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow dishrow--conflict" href="plat.html?vue=conflit">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Gratin dauphinois de mamie<span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span></span>
+                  <span class="dishrow__tags"></span>
+                  <span class="dishrow__count">Aucun ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Huîtres</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Omelette aux champignons</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Pâtes au pesto</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Poulet rôti</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">5 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Quiche lorraine</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Salade de lentilles</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Salade verte</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">2 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Soupe de potimarron</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Tarte aux pommes<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">Aucun ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+          </ul>
+        </main>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html" aria-current="page"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="scrim" data-vue-only="modifier suppression"></div>
+    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="modifier-titre" data-vue-only="modifier suppression">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="modifier-titre">Modifier le plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="modifier-form">
+          <div class="field">
+            <label class="label" for="modifier-nom">Nom</label>
+            <input class="input" id="modifier-nom" type="text" value="Gratin dauphinois" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="modifier-cats">
+            <span class="label" id="modifier-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="modifier-ingredients">
+            <span class="label" id="modifier-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+              </li>
+            </ul>
+          </div>
+
+          <div class="dangerzone">
+            <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer ce plat</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="modifier-form">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="nouveau"></div>
+    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="nouveau-titre" data-vue-only="nouveau">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="nouveau-titre">Nouveau plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="nouveau-form">
+          <div class="field">
+            <label class="label" for="nouveau-nom">Nom</label>
+            <input class="input" id="nouveau-nom" type="text" value="" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="nouveau-cats">
+            <span class="label" id="nouveau-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="nouveau-ingredients">
+            <span class="label" id="nouveau-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <ul class="ingredients">
+
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+              </li>
+            </ul>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="nouveau-form">Créer le plat</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="categorie"></div>
+    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="categorie-titre" data-vue-only="categorie">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="categorie-titre">Modifier le plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="categorie-form">
+          <div class="field">
+            <label class="label" for="categorie-nom">Nom</label>
+            <input class="input" id="categorie-nom" type="text" value="Gratin dauphinois" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="categorie-cats">
+            <span class="label" id="categorie-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Végé</button>
+            </div>
+            <div class="inline-create">
+              <input class="input" type="text" value="Plat unique" aria-label="Nom de la nouvelle catégorie" autocomplete="off">
+              <button class="btn btn--primary" type="button">Ajouter</button>
+              <button class="iconbtn" type="button" aria-label="Annuler la nouvelle catégorie"><span class="icon icon-x" aria-hidden="true"></span></button>
+            </div>
+            <span class="hint">Elle sera cochée pour ce plat et proposée pour tous les autres. Sa couleur et son pictogramme se règlent dans Plats › Catégories.</span>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="categorie-ingredients">
+            <span class="label" id="categorie-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+              </li>
+            </ul>
+          </div>
+
+          <div class="dangerzone">
+            <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer ce plat</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="categorie-form">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="reordonner"></div>
+    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="reordonner-titre" data-vue-only="reordonner">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="reordonner-titre">Modifier le plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="reordonner-form">
+          <div class="field">
+            <label class="label" for="reordonner-nom">Nom</label>
+            <input class="input" id="reordonner-nom" type="text" value="Gratin dauphinois" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="reordonner-cats">
+            <span class="label" id="reordonner-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="reordonner-ingredients">
+            <span class="label" id="reordonner-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--dragging">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Ail" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Lait" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+              </li>
+            </ul>
+          </div>
+
+          <div class="dangerzone">
+            <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer ce plat</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="reordonner-form">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="deplacer"></div>
+    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="deplacer-titre" data-vue-only="deplacer">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="deplacer-titre">Modifier le plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="deplacer-form">
+          <div class="field">
+            <label class="label" for="deplacer-nom">Nom</label>
+            <input class="input" id="deplacer-nom" type="text" value="Gratin dauphinois" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="deplacer-cats">
+            <span class="label" id="deplacer-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="deplacer-ingredients">
+            <span class="label" id="deplacer-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail" aria-haspopup="menu" aria-expanded="true"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
+                <div class="menu" role="menu" aria-label="Déplacer Ail">
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-up" aria-hidden="true"></span>Monter</button>
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-down" aria-hidden="true"></span>Descendre</button>
+                </div>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+              </li>
+            </ul>
+          </div>
+
+          <div class="dangerzone">
+            <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer ce plat</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="deplacer-form">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="conflit"></div>
+    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="conflit-titre" data-vue-only="conflit">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="conflit-titre">Modifier le plat</h2>
+          <p class="sheet__sub"><span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span></p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="conflit-form">
+          <div class="banner banner--warning" role="note">
+            <span class="icon icon-copy" aria-hidden="true"></span>
+            <div class="banner__body">
+              <p><span class="banner__title">Version conservée à part.</span> Alex et vous avez renommé «&nbsp;Gratin dauphinois&nbsp;» en même temps, le 18/12 à 19:42. Rien n'a été écrasé&nbsp;: l'autre version garde les ingrédients et les repas prévus. Reportez ce nom sur l'autre fiche, ou supprimez celle-ci.</p>
+              <a class="btn btn--outline" href="plat.html">Voir l'autre version</a>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label" for="conflit-nom">Nom</label>
+            <input class="input" id="conflit-nom" type="text" value="Gratin dauphinois de mamie" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="conflit-cats">
+            <span class="label" id="conflit-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="conflit-ingredients">
+            <span class="label" id="conflit-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne, comme vous l'écririez sur la liste de courses.</span>
+            <ul class="ingredients">
+
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+              </li>
+            </ul>
+          </div>
+
+          <div class="dangerzone">
+            <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer ce plat</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="conflit-form">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim scrim--top" data-vue-only="suppression"></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="suppression-titre" aria-describedby="suppression-texte" data-vue-only="suppression">
+      <h2 class="dialog__title" id="suppression-titre">Supprimer «&nbsp;Gratin dauphinois&nbsp;»&nbsp;?</h2>
+      <p class="dialog__text" id="suppression-texte">Ce plat est prévu au déjeuner de dimanche 20&nbsp;: il sera retiré de ce repas. Les repas déjà passés gardent sa trace dans l'historique.</p>
+      <div class="dialog__actions">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--destructive" type="button">Supprimer</button>
+      </div>
+    </div>
+  </body>
+</html>

@@ -3,15 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Planche — vue semaine</title>
+    <title>Planche des maquettes</title>
     <!--
-      Planche de revue : toutes les variantes de la vue semaine côte à côte.
-      Chaque cadre est la même page (semaine.html) à largeur réelle (375 ou 1280 px),
+      Planche de revue : tous les écrans et leurs variantes côte à côte.
+      Chaque cadre est une maquette à largeur réelle (375 ou 1280 px), ouverte
       avec des paramètres d'URL différents.
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
     -->
     <link rel="stylesheet" href="tokens.css">
     <style>
       *, *::before, *::after { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
       body {
         margin: 0;
         padding: 2.5rem 2rem 4rem;
@@ -22,7 +25,7 @@
       }
       h1, h2 { font-family: var(--typeface-display); font-weight: 600; letter-spacing: -0.01em; margin: 0; }
       h1 { font-size: 2.25rem; line-height: 2.5rem; }
-      h2 { font-size: 1.5rem; line-height: 2rem; margin-top: 3.5rem; }
+      h2 { font-size: 1.5rem; line-height: 2rem; margin-top: 3.5rem; scroll-margin-top: 1.5rem; }
       p { margin: 0.5rem 0 0; max-width: 46rem; color: var(--muted-foreground); }
       a { color: var(--primary); font-weight: 600; text-underline-offset: 3px; }
       a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -38,18 +41,24 @@
     </style>
   </head>
   <body>
-    <h1>Vue semaine — planche de revue</h1>
+    <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques du ticket #3. Chaque cadre affiche <code>semaine.html</code> à sa largeur réelle :
+      Maquettes statiques des tickets #3 et #13. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
-      le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème et l'état de synchronisation.
+      le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
     <div class="links">
-      <a href="semaine.html">Vue semaine seule</a>
+      <a href="#semaine">Vue semaine</a>
+      <a href="#plats">Plats</a>
+      <a href="#plat">Formulaire de plat</a>
+      <a href="#conflit">Conflit</a>
+      <a href="#categories">Catégories</a>
+      <a href="#ajout">Ajout à un repas</a>
+      <a href="#connexion">Connexion</a>
       <a href="fondations.html">Fondations : couleurs, typographie, composants</a>
     </div>
 
-    <h2>Mobile — 375&nbsp;px</h2>
+    <h2 id="semaine">Vue semaine — mobile, 375&nbsp;px</h2>
     <p>Sept jours à partir d'aujourd'hui. Le ruban du haut reste visible au défilement : deux points par jour, déjeuner puis dîner, pleins quand le repas est prévu.</p>
     <div class="row">
       <figure class="phone">
@@ -62,7 +71,7 @@
       </figure>
     </div>
 
-    <h2>Desktop — 1280&nbsp;px</h2>
+    <h2>Vue semaine — desktop, 1280&nbsp;px</h2>
     <p>La semaine devient une table : un jour par ligne, déjeuner et dîner en colonnes. La navigation passe dans une barre latérale.</p>
     <div class="row">
       <figure class="desktop">
@@ -78,11 +87,7 @@
     </div>
 
     <h2>États de synchronisation</h2>
-    <p>
-      En nominal, un simple nuage coché. Pendant une synchro, l'icône tourne sans rien déplacer.
-      Hors ligne et en erreur, un bandeau explique ce qu'il advient des modifications, et les plats
-      modifiés portent une petite flèche «&nbsp;en attente d'envoi&nbsp;».
-    </p>
+    <p>En nominal, un simple nuage coché. Pendant une synchro, l'icône tourne sans rien déplacer. Hors ligne et en erreur, un bandeau explique ce qu'il advient des modifications, et les plats modifiés portent une petite flèche «&nbsp;en attente d'envoi&nbsp;». Quand la session a expiré, l'application reste utilisable : un bandeau propose de se reconnecter.</p>
     <div class="row">
       <figure class="phone">
         <figcaption>Synchro en cours <a href="semaine.html?theme=light&amp;etat=synchro">Ouvrir</a></figcaption>
@@ -96,6 +101,10 @@
         <figcaption>Erreur (sombre) <a href="semaine.html?theme=dark&amp;etat=erreur">Ouvrir</a></figcaption>
         <iframe src="semaine.html?theme=dark&amp;etat=erreur" title="Vue semaine, erreur de synchronisation, thème sombre" loading="lazy"></iframe>
       </figure>
+      <figure class="phone">
+        <figcaption>Reconnexion requise <a href="semaine.html?theme=light&amp;etat=reconnexion">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;etat=reconnexion" title="Vue semaine, reconnexion requise" loading="lazy"></iframe>
+      </figure>
     </div>
     <div class="row">
       <figure class="desktop">
@@ -105,11 +114,7 @@
     </div>
 
     <h2>Deux repas, un seul, aucun</h2>
-    <p>
-      Chaque jour peut avoir un déjeuner, un dîner, les deux ou aucun. Un créneau sans repas est un état normal :
-      il est dit sobrement («&nbsp;Rien de prévu&nbsp;»), sans appel à l'action, et le «&nbsp;+&nbsp;» reste disponible en retrait.
-      La semaine d'exemple contient les quatre cas ; sur desktop, ils sont tous visibles dans le cadre plus haut.
-    </p>
+    <p>Chaque jour peut avoir un déjeuner, un dîner, les deux ou aucun. Un créneau sans repas est un état normal : il est dit sobrement («&nbsp;Rien de prévu&nbsp;»), sans appel à l'action, et le «&nbsp;+&nbsp;» reste disponible en retrait. La semaine d'exemple contient les quatre cas ; sur desktop, ils sont tous visibles dans le cadre plus haut.</p>
     <div class="row">
       <figure class="phone">
         <figcaption>Déjeuner seul, dîner seul <a href="semaine.html?theme=light#lun-21">Ouvrir</a></figcaption>
@@ -122,6 +127,252 @@
       <figure class="phone">
         <figcaption>Thème sombre <a href="semaine.html?theme=dark#lun-21">Ouvrir</a></figcaption>
         <iframe src="semaine.html?theme=dark#lun-21" title="Vue semaine, mobile, jours avec un seul repas, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="plats">Plats — la liste</h2>
+    <p>Le carnet de plats du foyer, par ordre alphabétique. Recherche par nom, filtre par catégorie, et deux états vides : aucun résultat (on propose de créer le plat cherché) et premier lancement. Sur mobile, la création est un bouton flottant à portée de pouce ; sur desktop, elle est dans l'en-tête.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Liste <a href="plats.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=light" title="Plats, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Liste (sombre) <a href="plats.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=dark" title="Plats, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Recherche et filtre <a href="plats.html?theme=light&amp;vue=filtre">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=light&amp;vue=filtre" title="Plats, recherche et filtre par catégorie" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun résultat <a href="plats.html?theme=light&amp;vue=aucun">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=light&amp;vue=aucun" title="Plats, recherche sans résultat" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun plat <a href="plats.html?theme=dark&amp;vue=vide">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=dark&amp;vue=vide" title="Plats, état vide, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Liste — desktop <a href="plats.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=light" title="Plats, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Recherche et filtre — desktop, sombre <a href="plats.html?theme=dark&amp;vue=filtre">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=dark&amp;vue=filtre" title="Plats, desktop, recherche et filtre, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="plat">Plat — création et modification</h2>
+    <p>Un seul formulaire pour créer et modifier : plein écran sur mobile, boîte de dialogue sur desktop. Le nom, les catégories (plusieurs possibles, création à la volée) et les ingrédients, un par ligne en texte libre. La poignée déplace une ligne par glissement ; un appui dessus ouvre «&nbsp;Monter / Descendre&nbsp;» pour qui ne peut pas glisser. La suppression demande confirmation et dit ce qu'elle entraîne.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Modifier <a href="plat.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light" title="Plat, modification, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Modifier (sombre) <a href="plat.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=dark" title="Plat, modification, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Nouveau plat <a href="plat.html?theme=light&amp;vue=nouveau">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=nouveau" title="Plat, création" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Catégorie créée à la volée <a href="plat.html?theme=light&amp;vue=categorie">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=categorie" title="Plat, création d'une catégorie à la volée" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Ligne en cours de glissement <a href="plat.html?theme=light&amp;vue=reordonner">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=reordonner" title="Plat, ingrédient en cours de déplacement" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Déplacer sans glisser <a href="plat.html?theme=light&amp;vue=deplacer">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=deplacer" title="Plat, menu Monter ou Descendre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Suppression <a href="plat.html?theme=light&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=suppression" title="Plat, confirmation de suppression" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Suppression (sombre) <a href="plat.html?theme=dark&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=dark&amp;vue=suppression" title="Plat, confirmation de suppression, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Modifier — desktop <a href="plat.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light" title="Plat, modification, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Suppression — desktop, sombre <a href="plat.html?theme=dark&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=dark&amp;vue=suppression" title="Plat, confirmation de suppression, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="conflit">Conflit de synchronisation — le doublon</h2>
+    <p>Quand deux personnes modifient le même plat sans avoir vu la modification de l'autre, rien n'est écrasé : la version arrivée en second devient un doublon. Il suit l'original dans la liste et porte la mention «&nbsp;Conflit · prénom, date&nbsp;». Un compteur à côté de l'état de synchronisation mène aux conflits à trier, l'auteur est prévenu par un message, et la fiche du doublon explique quoi faire.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Message à l'auteur <a href="plats.html?theme=light&amp;vue=conflit">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=light&amp;vue=conflit" title="Plats, message de conflit" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Fiche du doublon <a href="plat.html?theme=light&amp;vue=conflit">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=conflit" title="Plat, fiche d'un doublon né d'un conflit" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Fiche du doublon (sombre) <a href="plat.html?theme=dark&amp;vue=conflit">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=dark&amp;vue=conflit" title="Plat, fiche d'un doublon né d'un conflit, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Doublon dans la liste — desktop <a href="plats.html?theme=light&amp;vue=conflit">Ouvrir</a></figcaption>
+        <iframe src="plats.html?theme=light&amp;vue=conflit" title="Plats, desktop, doublon né d'un conflit" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="categories">Catégories</h2>
+    <p>Le foyer gère ses catégories depuis l'écran Plats. Quatre sont fournies au départ (Rapide, Normal, Long, Froid) et se modifient comme les autres. Une catégorie a un nom, une des six teintes de la palette et, si on veut, un pictogramme. La supprimer ne supprime aucun plat.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Liste <a href="categories.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="categories.html?theme=light" title="Catégories, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Liste (sombre) <a href="categories.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="categories.html?theme=dark" title="Catégories, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Modification <a href="categories.html?theme=light&amp;vue=edition">Ouvrir</a></figcaption>
+        <iframe src="categories.html?theme=light&amp;vue=edition" title="Catégories, modification" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Suppression <a href="categories.html?theme=light&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="categories.html?theme=light&amp;vue=suppression" title="Catégories, confirmation de suppression" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Modification — desktop <a href="categories.html?theme=light&amp;vue=edition">Ouvrir</a></figcaption>
+        <iframe src="categories.html?theme=light&amp;vue=edition" title="Catégories, modification, desktop" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Suppression — desktop, sombre <a href="categories.html?theme=dark&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="categories.html?theme=dark&amp;vue=suppression" title="Catégories, suppression, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="ajout">Ajouter un plat à un repas</h2>
+    <p>Depuis la vue semaine, «&nbsp;+&nbsp;» ouvre le choix des plats : un panneau qui monte du bas sur mobile, une boîte de dialogue sur desktop. On coche un ou plusieurs plats, on filtre par nom ou par catégorie, et si le plat n'existe pas on le crée sans quitter le repas. Toucher un plat de la semaine ouvre sa fiche, d'où on le retire du repas ; le retrait est immédiat et annulable.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Choix <a href="ajout-plat.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light" title="Ajout d'un plat, choix, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Choix (sombre) <a href="ajout-plat.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=dark" title="Ajout d'un plat, choix, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Recherche et filtre <a href="ajout-plat.html?theme=light&amp;vue=recherche">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light&amp;vue=recherche" title="Ajout d'un plat, recherche et filtre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun résultat <a href="ajout-plat.html?theme=light&amp;vue=aucun">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light&amp;vue=aucun" title="Ajout d'un plat, recherche sans résultat" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Création à la volée <a href="ajout-plat.html?theme=light&amp;vue=creation">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light&amp;vue=creation" title="Ajout d'un plat, création à la volée" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Fiche d'un plat du repas <a href="ajout-plat.html?theme=light&amp;vue=detail">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light&amp;vue=detail" title="Fiche d'un plat prévu, retrait du repas" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Plat retiré <a href="ajout-plat.html?theme=light&amp;vue=retire">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light&amp;vue=retire" title="Plat retiré d'un repas, annulation possible" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Plat retiré (sombre) <a href="ajout-plat.html?theme=dark&amp;vue=retire">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=dark&amp;vue=retire" title="Plat retiré d'un repas, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Choix — desktop <a href="ajout-plat.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light" title="Ajout d'un plat, choix, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Fiche d'un plat du repas — desktop, sombre <a href="ajout-plat.html?theme=dark&amp;vue=detail">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=dark&amp;vue=detail" title="Fiche d'un plat prévu, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="connexion">Connexion</h2>
+    <p>Pas de mot de passe ni d'inscription : une adresse e-mail, puis le code à six chiffres reçu par e-mail. Le code est indispensable sur iPhone, où le lien s'ouvre dans Safari et non dans l'application installée. Les erreurs disent quoi faire. Quand la session a expiré, l'application ne se verrouille pas : on se reconnecte quand on peut, sans rien perdre.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Adresse e-mail <a href="connexion.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light" title="Connexion, saisie de l'adresse, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Adresse non autorisée <a href="connexion.html?theme=light&amp;vue=refusee">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light&amp;vue=refusee" title="Connexion, adresse non autorisée" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Saisie du code <a href="connexion.html?theme=light&amp;vue=code">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light&amp;vue=code" title="Connexion, saisie du code" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Saisie du code (sombre) <a href="connexion.html?theme=dark&amp;vue=code">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=dark&amp;vue=code" title="Connexion, saisie du code, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Code incorrect <a href="connexion.html?theme=light&amp;vue=incorrect">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light&amp;vue=incorrect" title="Connexion, code incorrect" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Code expiré <a href="connexion.html?theme=light&amp;vue=expire">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light&amp;vue=expire" title="Connexion, code expiré" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Session expirée <a href="connexion.html?theme=light&amp;vue=session">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light&amp;vue=session" title="Connexion, session expirée" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Session expirée (sombre) <a href="connexion.html?theme=dark&amp;vue=session">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=dark&amp;vue=session" title="Connexion, session expirée, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Saisie du code — desktop <a href="connexion.html?theme=light&amp;vue=code">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light&amp;vue=code" title="Connexion, saisie du code, desktop" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Reconnexion requise dans l'application — desktop, sombre <a href="semaine.html?theme=dark&amp;etat=reconnexion">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark&amp;etat=reconnexion" title="Vue semaine, desktop, reconnexion requise, thème sombre" loading="lazy"></iframe>
       </figure>
     </div>
   </body>
