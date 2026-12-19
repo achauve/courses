@@ -1,0 +1,345 @@
+# ADR 0001 — Synchronisation hors ligne et stockage des données
+
+- **Statut** : proposé, en attente de la décision d'Adrien
+- **Date** : 2026-12-19
+- **Ticket** : #4
+- **Décisions déjà prises dont dépend cet ADR** : hébergement sur Vercel + Postgres managé (#5), connexion par lien magique envoyé par email via Resend, liste blanche de deux adresses (#6)
+- **Tickets débloqués par cet ADR** : #9 (modèle de données), #10 (authentification), #8 (déploiement), #18 (mode hors ligne)
+
+Les versions, licences et tarifs cités ont été relevés le 2026-12-19 sur les sources listées en fin de document (références entre crochets). Ce domaine bouge vite : trois des outils du ticket ont changé de statut en 2026 (voir § 4).
+
+## 1. En bref
+
+**Recommandation : option A — base locale IndexedDB avec Dexie, et une API de synchronisation maison dans les route handlers Next.js, adossée à Postgres chez Neon.**
+
+- Elle tient **entièrement dans Vercel + un Postgres managé**, sans troisième service à héberger ou à payer. Tous les moteurs de synchro Postgres demandent au contraire un processus long (réplication logique, connexions persistantes) que les fonctions Vercel ne peuvent pas porter.
+- Coût attendu : **0 €/mois** (Vercel Hobby + Neon Free). L'alternative « produit » la plus crédible, PowerSync Cloud, revient à 49 $/mois dès qu'on veut éviter la désactivation de l'offre gratuite, plus un Postgres payant.
+- Le volume (quelques milliers de lignes, deux personnes) rend la synchro maison simple : journal de mutations idempotentes à l'envoi, lecture incrémentale par numéro de version au retour, « dernière écriture gagne » par champ.
+- Contrepartie : on écrit et on teste nous-mêmes le code de synchro (ordre de grandeur : 3 à 5 jours avec les tests, estimation), et l'on accepte une règle de conflit simple décrite au § 6.2.
+
+Les décisions attendues d'Adrien sont listées au § 8.
+
+## 2. Contexte et contraintes
+
+### 2.1 Besoin
+
+- Application pour **un seul foyer** : 2 comptes, quelques appareils (téléphones, ordinateurs).
+- Usage hors ligne réel : en magasin, sans réseau, il faut pouvoir **ouvrir l'application à froid**, lire la liste de courses, cocher des articles, en ajouter, puis tout synchroniser au retour du réseau, sans perte (#18).
+- Données minuscules : quelques centaines de plats, des repas par date et créneau, des listes de courses. Tout l'historique est conservé.
+- Conflits réalistes : deux personnes modifient le même repas ; deux personnes cochent la même liste de courses en même temps, dont l'une hors ligne.
+
+### 2.2 Contraintes de la plateforme web (valables pour toutes les options)
+
+Ces points ne dépendent pas de la techno de synchro, mais ils cadrent ce qu'« hors ligne » veut dire dans un navigateur.
+
+- **Pas de synchro en arrière-plan sur iPhone.** L'API Background Sync n'existe que dans les navigateurs Chromium ; ni Safari ni Firefox ne l'implémentent [8]. La synchro doit donc tourner **pendant que l'application est ouverte** (au lancement, au retour du réseau, au retour au premier plan). C'est une déduction de l'absence de l'API, pas une déclaration d'Apple.
+- **Éviction du stockage sur iOS.** Safari efface le stockage d'un site (IndexedDB, caches, service worker) après 7 jours sans interaction. Une application **installée sur l'écran d'accueil** est exemptée de cette limite [5][7][17]. Il faut donc installer la PWA sur les iPhone, et considérer le serveur comme la seule copie durable.
+- **Chargement sans réseau.** Next.js ne fournit pas de cache hors ligne ; son guide PWA renvoie vers Serwist pour cela [2]. Next.js 16 utilise Turbopack par défaut et webpack sera retiré dans la version 17 [1] : il faut la variante `@serwist/turbopack` (9.6.0, publiée le 2026-11-25) [3]. Une route App Router n'est disponible hors ligne que si elle a été mise en cache à l'installation ou déjà visitée.
+- **WebSockets sur Vercel.** Ils sont disponibles depuis le 2026-10-20 [9], mais une connexion est liée à une instance de fonction et suit les mêmes limites de durée que les autres fonctions : 300 s au maximum sur l'offre Hobby, 800 s sur Pro [10]. Vercel ne peut donc pas héberger un processus de synchro permanent ni un consommateur de réplication logique.
+
+### 2.3 Critères de comparaison
+
+Ceux du ticket : fonctionnement hors ligne réel, gestion des conflits, sécurité et authentification, compatibilité Next.js App Router, contraintes d'hébergement sur Vercel (et portabilité vers Docker en une ligne), coût, maturité, complexité pour une petite équipe.
+
+## 3. Comparatif synthétique
+
+| | A. Dexie + synchro maison | B. PowerSync | B. ElectricSQL | B. Zero | C. RxDB | C. Dexie Cloud | C. CRDT (Yjs, Automerge) |
+|---|---|---|---|---|---|---|---|
+| Lecture et écriture hors ligne, démarrage à froid | Oui | Oui | Lecture oui ; écriture via TanStack DB (RC) | **Non** : pas d'écritures hors ligne | Oui | Oui | Oui |
+| Conflits | Règle écrite par nous, côté serveur | Règle écrite par nous, côté serveur | Règle écrite par nous | Serveur fait autorité | Résolus côté client ; par défaut le serveur gagne | Fournis (fusion par propriété) | Fusion automatique |
+| Tient dans Vercel seul | **Oui** | Non : service à part | Non : conteneur à part | Non : conteneur à part | Oui (réplication HTTP) | Oui (service hébergé par l'éditeur) | Non : serveur WebSocket permanent |
+| Données dans notre Postgres, en tables lisibles | Oui | Oui | Oui | Oui | Oui | **Non** (Azure, États-Unis) | Non (blobs binaires) |
+| Authentification | Session de l'application, sans contrainte | JWT à émettre pour le service | Proxy par nos routes | Cookie ou jeton transmis | Session de l'application | Code par email intégré, ou jeton émis par nous | À écrire soi-même |
+| Coût mensuel pour ce foyer | 0 € | 0 € avec désactivation après inactivité, sinon dès 49 $ + Postgres payant | Hébergement du conteneur | 30 $ (Cloud Zero) ou conteneur | 0 € (stockages rapides : 1 188 $/an) | 0 € (≤ 3 utilisateurs) | Hébergement du serveur |
+| Maturité au 2026-12-19 | Dexie 4.4.7, très diffusé | SDK web GA, service 1.31 | Racheté, cloud fermé, client en RC | GA depuis mars 2026 | v17, un mainteneur | Lancé en 2024, peu diffusé | Yjs stable ; automerge-repo 3.0 sorti la veille |
+| Code à écrire et à maintenir | Client + serveur de synchro | Endpoint d'écriture + règles de synchro | Écritures, file hors ligne, proxy | — | Endpoints de réplication + résolution | Très peu | Serveur, auth, projection vers SQL |
+| Verdict | **Recommandée** | Second choix | Écartée | Éliminée | Écartée | Écartée | Écartée |
+
+## 4. Analyse détaillée des options
+
+### 4.1 Option A — IndexedDB via Dexie + API de synchro maison
+
+**Principe.** L'interface lit et écrit uniquement dans une base IndexedDB locale (Dexie). Chaque action utilisateur écrit la donnée et ajoute, dans la même transaction locale, une *mutation* dans une file d'attente persistante. Quand le réseau est là, l'application envoie les mutations dans l'ordre à une route Next.js (`push`), puis récupère ce qui a changé côté serveur depuis sa dernière version connue (`pull`). Postgres reste la source de vérité.
+
+- **État de Dexie.** Version 4.4.7 (2026-10-19), licence Apache-2.0, environ 3,9 millions de téléchargements npm par semaine, dépôt actif [18]. Le projet repose essentiellement sur un mainteneur principal. Les anciens modules de synchro `dexie-syncable` et `dexie-observable` ne sont plus maintenus (dernière publication en janvier 2023) [20] : on ne s'appuie pas dessus, on écrit le protocole.
+- **Hors ligne.** Complet : lectures, écritures et démarrage à froid ne dépendent d'aucun appel réseau. La file de mutations survit à la fermeture de l'application.
+- **Conflits.** La règle est appliquée par le serveur, dans une transaction Postgres. Elle est décrite au § 6.2 : dernière écriture gagne par champ, dans l'ordre d'arrivée au serveur ; une suppression l'emporte sur une modification. Deux personnes qui cochent des articles différents ne sont jamais en conflit, car chaque article est une ligne.
+- **Sécurité et authentification.** Les routes de synchro sont des routes ordinaires, protégées par la session de l'application. Aucun jeton supplémentaire, aucun service tiers ne voit les données. Compatible avec toute méthode de connexion, donc avec le lien magique retenu.
+- **Next.js App Router.** Dexie s'utilise dans des composants client ; `useLiveQuery` ne fait rien côté serveur, sans précaution particulière [19]. Les routes de synchro sont des route handlers classiques.
+- **Vercel.** Requêtes HTTP courtes, sans état : c'est exactement ce que font les fonctions Vercel. Pas de WebSocket, pas de tâche planifiée. Quasi temps réel entre deux téléphones par interrogation périodique pendant que l'écran est visible.
+- **Portabilité Docker.** Identique, sans changement : une image Next.js et un Postgres.
+- **Coût.** 0 € (détail au § 6.4).
+- **Complexité.** Nous écrivons le protocole (file d'attente, idempotence, curseur, rejeu des mutations en attente) et ses tests. Le risque propre à cette option est le bug de synchro maison ; il est contenu par la petite taille du modèle et par des tests automatisés des scénarios de conflit.
+
+### 4.2 Option B — Moteurs de synchro adossés à Postgres
+
+Ces moteurs lisent le journal de réplication de Postgres et le diffusent aux clients. Tous exigent la **réplication logique** et un **processus permanent**, donc un service en dehors de Vercel.
+
+#### PowerSync
+
+- **État.** Service 1.31.1 (2026-12-07), SDK web `@powersync/web` 2.7.2 en disponibilité générale, hooks React en GA, dépôts actifs [21]. Le service est passé de la licence FSL à **Apache-2.0** le 2026-11-03 ; les SDK sont en Apache-2.0 [22].
+- **Hors ligne.** Complet. Les données vivent dans une base SQLite locale (WebAssembly) ; les écritures passent dans une file d'envoi persistante [26]. Points d'attention sur Safari et iOS : le mode multi-onglets est limité et la documentation signale un bogue WebKit pouvant empêcher l'ouverture de la base après rechargement [28].
+- **Conflits.** PowerSync ne les résout pas : **nous écrivons l'endpoint qui reçoit les écritures** et y appliquons notre règle. Sans rien faire de particulier, on obtient une dernière écriture gagne par champ dans l'ordre d'arrivée, et la suppression gagne [26]. C'est la même règle que l'option A, et le même code serveur à écrire.
+- **Authentification.** Le client présente au service un JWT signé par notre application, vérifié par clé publique (JWKS) ; durée de vie courte recommandée, renouvelée à la reconnexion [27]. Il faut donc ajouter l'émission de ces jetons à notre authentification.
+- **Next.js.** Guide officiel pour l'App Router : fournisseur en composant client, fichiers WebAssembly et workers copiés dans `public` par un script d'installation, Turbopack pris en charge à partir de Next 16 [28].
+- **Vercel.** Le service est un processus long qui tient un slot de réplication et des flux HTTP persistants [24] : il ne peut pas tourner dans des fonctions Vercel (déduction : la documentation ne cite pas Vercel). Deux possibilités :
+  - **PowerSync Cloud.** Offre gratuite : 2 Go synchronisés par mois, 500 Mo hébergés, 50 clients simultanés, mais **désactivation après une semaine d'inactivité** (la page tarifs mentionne aussi « deux semaines » à un autre endroit) [23]. Offre Pro à partir de 49 $/mois, sans désactivation.
+  - **Auto-hébergement du service ailleurs** (image Docker `journeyapps/powersync-service`, au moins 1 vCPU et 512 Mio en configuration minimale, stockage dans Postgres possible sans MongoDB) [24]. C'est un second hébergeur à administrer.
+- **Postgres.** Réplication logique obligatoire. Sur Neon, tant que PowerSync est connecté, la base ne se met jamais en veille et consomme du temps de calcul en continu [25] : à la taille minimale de 0,25 CU, cela fait environ 180 CU-heures par mois, au-delà des 100 offertes (calcul de notre part) [13][14].
+- **Portabilité Docker.** Bonne : service et stockage tournent en conteneurs.
+- **Verdict.** Second choix. C'est le produit le plus mûr de sa catégorie et il nous éviterait d'écrire la partie « lecture » de la synchro. Mais il ajoute un service, un jeton d'authentification et un coût récurrent, sans nous dispenser d'écrire la résolution des conflits.
+
+#### ElectricSQL
+
+- **État.** Electric a été **racheté par Databricks le 2026-08-11** et **Electric Cloud a été fermé** (constaté fermé au 2026-09-28) [29][30]. Le moteur reste open source (Apache-2.0), en version 1.8.1 du 2026-09-07 ; aucun engagement de maintenance n'est publié et l'activité du dépôt s'est arrêtée début octobre.
+- **Hors ligne.** Electric ne synchronise que la lecture : pas d'écriture, pas de persistance locale, pas de file hors ligne, pas de résolution de conflits [31]. Il faut ajouter TanStack DB, dont la version 1.0 est encore en *release candidate*, avec ses modules de transactions hors ligne et de persistance SQLite [32].
+- **Vercel.** Auto-hébergement obligatoire d'un conteneur avec disque persistant, plus un proxy d'authentification dans nos routes [31].
+- **Verdict.** Écartée : avenir incertain, plus de service hébergé, et la moitié du besoin (écritures hors ligne) repose sur des briques pas encore stables.
+
+#### Zero (Rocicorp)
+
+- **État.** En disponibilité générale depuis mars 2026, version 1.13.0 (2026-12-11), licence Apache-2.0 [33].
+- **Hors ligne.** La documentation est explicite : « Zero does not support offline writes » [34]. Les écritures ne sont mises en attente que pendant la minute de reconnexion ; au-delà, elles sont refusées. Zero se décrit lui-même comme n'étant pas *local-first*.
+- **Vercel.** `zero-cache` est un conteneur permanent avec disque ; l'offre hébergée démarre à 30 $/mois sans palier gratuit [35].
+- **Verdict.** Éliminée : elle ne couvre pas le cas d'usage central (cocher la liste en magasin sans réseau).
+
+### 4.3 Option C — Bases local-first répliquées
+
+#### RxDB
+
+- **État.** Version 17.7.2 (2026-12-15), cœur en Apache-2.0, un seul mainteneur, une version majeure par an environ [36].
+- **Hors ligne.** Complet.
+- **Réplication vers Postgres.** Par le protocole HTTP : **nous écrivons les endpoints** `pull` et `push` et le serveur doit fournir un ordre déterministe des modifications, des suppressions logiques et la détection de conflit [37]. C'est le même travail serveur que l'option A, dans un cadre imposé. Le plugin Supabase évite ce travail mais impose Supabase, son temps réel et sa sécurité par lignes.
+- **Conflits.** Résolus **sur le client** ; par défaut l'état du serveur gagne et la modification locale est abandonnée, ce qui n'est pas le comportement voulu pour une liste de courses. Il faut écrire un gestionnaire de conflit par collection [38].
+- **Coût.** Le cœur est gratuit avec un stockage basé sur Dexie, documenté comme plus lent, et un plafond de 13 collections ouvertes. Les stockages rapides (IndexedDB natif, OPFS) sont payants : 1 188 $ par an au minimum [36][38].
+- **Vercel.** Compatible en réplication HTTP. Portabilité Docker identique.
+- **Verdict.** Écartée : elle ajoute une dépendance lourde et un modèle de conflit côté client, pour un travail serveur équivalent à l'option A.
+
+#### Dexie Cloud
+
+- **État.** Service ouvert à tous depuis mars 2024, module client 4.4.16 (2026-10-19), environ 2 500 téléchargements par semaine : base d'utilisateurs réduite [39].
+- **Hors ligne et conflits.** Complet, et c'est l'option qui demande le moins de code : le serveur rejoue les opérations, fusionne par propriété et départage par horodatage corrigé [40].
+- **Authentification.** Code à usage unique par email intégré, ou jetons émis depuis notre propre route [40].
+- **Coût.** Gratuit jusqu'à 3 utilisateurs de production et 100 Mo [39].
+- **Limites.** Les données sont hébergées par l'éditeur sur **Azure, région Est des États-Unis**, sans accès SQL documenté ; la résidence en Europe passe par l'auto-hébergement, dont la licence démarre à 3 495 € [39][41]. Le serveur n'est pas open source. Le Postgres managé décidé en #5 ne servirait plus à rien pour les données métier.
+- **Verdict.** Écartée : contraire à la décision « nos données dans notre Postgres », dépendance forte à un petit éditeur, données aux États-Unis.
+
+#### CRDT : Yjs, Automerge
+
+- **État.** Yjs 13.6.33 stable, licence MIT, actif [42]. Automerge 3.6.0 ; `automerge-repo` 3.0.0 est sorti le 2026-12-18 avec une réécriture incompatible de ses adaptateurs [43].
+- **Hors ligne et conflits.** Excellents : c'est leur raison d'être, la fusion est automatique.
+- **Limites pour ce projet.**
+  - Les données sont stockées en **blobs binaires opaques** : pas de requête SQL sans maintenir une projection séparée (déduction pour Yjs) [42].
+  - Tous les serveurs de synchro (y-websocket, Hocuspocus, serveur Automerge) sont des **processus WebSocket permanents**, hors de portée des fonctions Vercel [42][43].
+  - L'authentification et les autorisations sont à écrire soi-même ; le module d'autorisation d'Automerge n'est pas prêt pour la production [43].
+  - Le modèle « document » convient à un texte édité à plusieurs, mal à des données relationnelles (plats, repas, articles). L'équipe de Jazz a publié un retour d'expérience expliquant son abandon du tout-CRDT pour un modèle relationnel à serveur autoritaire [44].
+- **Verdict.** Écartée : puissance inutile pour deux utilisateurs, et incompatible avec « Vercel seul » et « tables Postgres ».
+
+### 4.4 Autres moteurs vérifiés et écartés
+
+| Outil | État au 2026-12-19 | Raison de l'exclusion |
+|---|---|---|
+| Replicache | Mode maintenance, gratuit, plus de nouveautés [45] | Projet en fin de vie, remplacé par Zero |
+| Triplit | Dernier commit en septembre 2025, équipe partie chez Supabase [45] | Non maintenu |
+| InstantDB | Cloud en cours de fermeture (arrêt le 2027-08-31) [45] | Service en extinction |
+| Jazz 2 | Bêta [45] | Pas stable |
+| LiveStore | 0.5.1, avant 1.0 [45] | Pas stable |
+| Evolu | Actif ; le relais ne stocke que du chiffré [45] | Pas de données relationnelles côté serveur |
+| Supabase | Pas d'offre de synchro hors ligne propre ; renvoie vers PowerSync, Electric, Zero [45] | Rien à évaluer |
+
+## 5. Décision recommandée
+
+**Option A : Dexie côté client, API de synchro maison dans les route handlers Next.js, Postgres chez Neon.**
+
+1. **Adéquation à l'hébergement décidé.** Seules trois options n'obligent pas à héberger nous-mêmes un service en dehors de Vercel : celle-ci, RxDB en réplication HTTP et Dexie Cloud. Dexie Cloud place les données chez son éditeur, hors de notre Postgres ; RxDB impose son cadre et son modèle de conflit pour un travail serveur équivalent.
+2. **Proportion au besoin.** Deux utilisateurs et quelques milliers de lignes : la synchro peut rester naïve (tout renvoyer depuis un numéro de version, sérialiser les écritures) sans aucun problème de performance. Les moteurs du marché résolvent des problèmes d'échelle que nous n'avons pas.
+3. **Pas de travail évité ailleurs.** Avec PowerSync, Electric ou RxDB, il faut de toute façon écrire l'endpoint d'écriture et la règle de conflit. L'option A ajoute seulement la partie lecture, triviale à cette échelle.
+4. **Coût nul et aucun risque fournisseur.** En 2026, Electric Cloud a fermé, InstantDB ferme, Triplit n'est plus maintenu. Dexie est une bibliothèque locale sous licence Apache-2.0, sans service associé : si elle était abandonnée, l'application continuerait de fonctionner.
+5. **Sortie possible.** Le modèle de données du § 6.1 (clé primaire `id` en UUID, suppressions logiques, tables Postgres ordinaires) est celui qu'attend PowerSync. Si le besoin grandissait, la migration porterait sur le client, pas sur les données.
+
+**Ce que l'on accepte.**
+- Nous sommes responsables du code de synchro et de ses tests.
+- La règle de conflit est simple et peut, dans un cas rare, faire gagner une modification ancienne (§ 6.2).
+- Pas de synchro quand l'application est fermée, quelle que soit l'option sur iPhone.
+
+**Second choix si Adrien préfère un produit à du code maison :** PowerSync Cloud, en acceptant environ 49 $/mois, un Postgres payant et l'émission de JWT.
+
+## 6. Conséquences concrètes
+
+### 6.1 Sur le modèle de données (#9)
+
+| Sujet | Règle |
+|---|---|
+| Identifiants | Chaque table synchronisée a une clé primaire `id` de type UUID, **générée sur l'appareil** avec `crypto.randomUUID()` (disponible dans tous les navigateurs actuels en contexte sécurisé [16]). Jamais d'auto-incrément : un appareil hors ligne doit pouvoir créer une ligne sans le serveur. |
+| Unicité naturelle | Ce qui est unique par nature (un repas = une date + un créneau) ou créé automatiquement (une liste de courses générée pour une période) doit avoir un **identifiant déterministe**, calculé à partir de sa clé naturelle. Sinon deux appareils hors ligne créent deux fois le même repas. Pas d'autre contrainte d'unicité côté serveur qu'un client hors ligne pourrait violer. |
+| Granularité | **Une ligne par élément modifiable indépendamment** : un article de liste de courses, un plat dans un repas, un ingrédient d'un plat sont des lignes, pas des tableaux JSON dans leur parent. C'est ce qui évite la plupart des conflits. |
+| Horodatage | `created_at` et `updated_at` sont posés **par le serveur**. L'horloge des téléphones n'est jamais utilisée pour ordonner. Le client peut envoyer l'heure réelle de l'action à titre d'information (« coché à 10 h 42 »). |
+| Version | Chaque ligne porte un numéro de version `server_version` (entier 64 bits), tiré d'un compteur global incrémenté dans la transaction d'écriture. Il sert de curseur de lecture incrémentale. Les écritures de synchro sont sérialisées par un verrou, de sorte que l'ordre des versions est l'ordre de validation. |
+| Suppressions | **Logiques uniquement** : colonne `deleted_at`. Aucune suppression physique ni cascade dans les tables synchronisées. Les lignes supprimées sont conservées indéfiniment, ce qui répond aussi à « tout l'historique est conservé » : un plat supprimé reste lisible dans les repas passés. |
+| Dates de repas | Date civile sans fuseau (`date`) et créneau ; pas d'instant horodaté. |
+| Ordre d'affichage | Pas de positions entières renumérotées à chaque insertion ; trier par catégorie ou date de création, ou utiliser un index fractionnaire si un ordre manuel est demandé. |
+| Journal | Une table serveur conserve les mutations reçues (identifiant de mutation, auteur, appareil, date de réception, contenu). Elle sert à ignorer les renvois en double et de trace d'audit. |
+| Schéma | Les requêtes de synchro portent un numéro de version de schéma. Le serveur refuse un client trop ancien, qui doit se mettre à jour avant de renvoyer sa file, conservée intacte. |
+
+### 6.2 Sur la synchronisation et les conflits (#18)
+
+```mermaid
+sequenceDiagram
+    participant UI as Interface
+    participant DB as Base locale (Dexie)
+    participant API as Routes Next.js (Vercel)
+    participant PG as Postgres (Neon)
+    UI->>DB: écrit la donnée + ajoute une mutation à la file (même transaction)
+    Note over DB,API: dès que le réseau est disponible et l'application ouverte
+    DB->>API: push : mutations en attente, dans l'ordre
+    API->>PG: une transaction, mutations déjà vues ignorées, règle de conflit appliquée
+    API-->>DB: accusé de réception, mutations acceptées ou rejetées
+    DB->>API: pull : « quoi de neuf depuis la version N ? »
+    API->>PG: lignes dont la version est supérieure à N, suppressions comprises
+    API-->>DB: lignes modifiées + nouvelle version
+    DB-->>UI: mise à jour réactive de l'affichage
+```
+
+- **L'interface ne parle qu'à la base locale.** Pas de Server Actions ni de chargement de données métier dans les Server Components pour les écrans utilisables hors ligne. C'est la contrainte la plus structurante pour les tickets de fonctionnalités (#11 à #17).
+- **Déclenchement.** Au lancement, au retour du réseau, au retour au premier plan, après chaque écriture, et par interrogation périodique tant que l'écran est visible. L'interrogation s'arrête quand l'application est inactive, pour ne pas maintenir la base Neon éveillée inutilement.
+- **Idempotence.** Chaque mutation a un identifiant unique ; le serveur ignore une mutation déjà traitée. Un envoi interrompu peut donc être rejoué sans risque.
+- **Règle de conflit.**
+  - Une mutation ne porte que les champs réellement modifiés. Deux personnes qui modifient des champs différents du même objet voient leurs deux modifications conservées.
+  - Sur le même champ, **la dernière mutation arrivée au serveur gagne**.
+  - **Une suppression l'emporte** sur une modification concurrente ; une modification visant une ligne supprimée est ignorée.
+  - Les créations ne sont jamais en conflit (identifiants distincts) ; les créations d'objets à identifiant déterministe fusionnent.
+- **Application aux cas du ticket.**
+  - *Deux personnes cochent la même liste.* Articles différents : aucune interaction. Même article coché deux fois : même résultat. L'une coche et l'autre décoche : la dernière arrivée gagne.
+  - *Deux personnes modifient le même repas.* Chacune ajoute un plat : les deux plats sont conservés. L'une retire un plat que l'autre vient de modifier : le retrait gagne.
+- **Anomalie acceptée.** Si une personne modifie un champ hors ligne, puis qu'une autre modifie le même champ en ligne plus tard, et que la première se reconnecte ensuite, c'est la modification la plus ancienne qui gagne, car elle arrive en dernier. À deux utilisateurs, le cas est rare et le journal permet de le retrouver. Un départage par version de champ pourra être ajouté si cela gêne en pratique.
+- **Mutation rejetée.** Le serveur répond « traitée, rejetée » ; le client la retire de sa file et reprend l'état du serveur. Une mutation invalide ne bloque jamais les suivantes.
+- **Affichage.** L'état local affiché est l'état du serveur sur lequel sont rejouées les mutations en attente. L'interface montre l'état de synchro et le nombre de modifications en attente (#18).
+
+### 6.3 Sur l'authentification (#10)
+
+- **Aucune contrainte de la synchro sur la méthode.** Les routes de synchro utilisent la session de l'application ; le lien magique convient.
+- **Session longue et glissante** (par exemple 90 jours, renouvelée à chaque synchro) : on ne peut pas se reconnecter en magasin sans réseau.
+- **Ouverture hors ligne sans vérification serveur.** L'application et les données locales doivent s'ouvrir sans appel réseau. Le contrôle d'accès réel se fait au moment de la synchro, côté serveur, à chaque requête, contre la liste blanche.
+- **Session expirée avec des modifications en attente.** La file est conservée ; l'application demande une reconnexion au retour du réseau, puis envoie. On ne jette jamais des écritures locales sur une erreur d'authentification.
+- **Déconnexion.** Elle efface la base locale, après avertissement s'il reste des modifications non envoyées.
+- **Données locales non chiffrées.** IndexedDB n'est pas chiffré par l'application ; la protection est le verrouillage de l'appareil. Acceptable pour des menus et des listes de courses, à confirmer (§ 8).
+- **Point d'attention : lien magique et PWA installée sur iPhone.** Le stockage d'une application installée sur l'écran d'accueil est isolé de celui de Safari [17]. Un lien magique ouvert depuis l'application Mail s'ouvrira dans le navigateur, pas dans l'application installée, qui resterait déconnectée. Parade recommandée : l'email contient aussi **un code à usage unique** à saisir dans l'application. À vérifier sur un iPhone réel dans #10.
+- **Protection des routes de synchro.** Cookie de session `HttpOnly`, `Secure`, `SameSite=Lax`, vérification de l'origine sur les requêtes d'écriture, validation de chaque mutation côté serveur (le client n'est jamais cru sur parole).
+
+### 6.4 Sur l'hébergement et le fournisseur Postgres (#8)
+
+**Vercel.** L'offre Hobby (gratuite, réservée à un usage personnel ou non commercial, ce qui est le cas d'un foyer) suffit [11]. Ses plafonds mensuels sont d'un million d'invocations et de 4 heures de CPU actif ; deux appareils qui interrogent le serveur toutes les 30 secondes pendant une heure par jour font environ 7 000 requêtes par mois (estimation). Aucun WebSocket ni tâche planifiée n'est nécessaire. Placer la région des fonctions au plus près de la base.
+
+**Postgres : Neon, offre gratuite.** « Vercel Postgres » n'existe plus ; les nouvelles bases passent par la Marketplace Vercel, où Neon est proposé [12].
+
+| | Neon Free | Supabase Free |
+|---|---|---|
+| Stockage | 1 Go par projet [13] | 500 Mo [15] |
+| Calcul | 100 CU-heures par mois, soit environ 400 h à la taille minimale [13] | — |
+| Inactivité | Mise en veille après 5 minutes, **réveil automatique** en quelques centaines de millisecondes [13] | **Projet mis en pause après environ 7 jours** de faible activité, à relancer à la main [15] |
+| Ce qu'on utiliserait | Postgres seul | Postgres seul ; l'authentification, le temps réel et la sécurité par lignes de Supabase resteraient inutilisés |
+
+- **Neon est recommandé** : la mise en veille est transparente, alors qu'une application familiale utilisée une ou deux fois par semaine risque la mise en pause chez Supabase. Le délai de réveil est invisible, car l'interface lit la base locale et la synchro se fait en arrière-plan.
+- **L'offre gratuite suffit.** Quelques milliers de lignes pèsent quelques mégaoctets. Une heure d'usage par jour consomme environ 8 CU-heures par mois (estimation). Seul un onglet laissé ouvert en permanence avec interrogation continue pourrait dépasser le quota, d'où l'arrêt de l'interrogation à l'inactivité.
+- **Avec l'option A, aucune réplication logique** n'est requise : n'importe quel Postgres convient et le fournisseur reste interchangeable.
+- Choisir une région européenne pour la base.
+
+**Portabilité.** L'ensemble (Next.js en image autonome, Postgres en conteneur) reste déployable en Docker sans modification du code.
+
+### 6.5 Sur le mode hors ligne et la PWA (#18)
+
+- Service worker avec Serwist (`@serwist/turbopack`) pour mettre en cache l'interface à l'installation [3]. Sa compatibilité avec Next.js 16.5 n'a pas été testée dans cette étude : prévoir un essai rapide au début de #18.
+- Les écrans utilisables hors ligne sont des composants client rendus à partir de la base locale, derrière une coquille statique mise en cache [4].
+- Demander le stockage persistant (`navigator.storage.persist()`), accordé par Safari notamment aux applications installées [6].
+- Documenter l'installation sur l'écran d'accueil comme prérequis sur iPhone.
+
+## 7. Risques et parades
+
+| Risque | Parade |
+|---|---|
+| Bug dans la synchro maison (perte ou duplication) | Mutations idempotentes, transaction unique côté serveur, journal des mutations, tests automatisés des scénarios de conflit du § 6.2 |
+| Éviction du stockage local avant synchro | Installation sur l'écran d'accueil, stockage persistant, indicateur visible des modifications en attente |
+| Client trop ancien après une évolution du schéma | Numéro de version de schéma dans le protocole, mise à jour forcée, file conservée |
+| Dexie repose sur un mainteneur principal | Bibliothèque locale sans service ; surface utilisée réduite ; remplacement possible sans toucher au serveur |
+| Dépassement des quotas gratuits | Interrogation suspendue à l'inactivité ; passage à une offre payante possible sans changement d'architecture |
+| Serwist incompatible avec une future version de Next.js | Essai au début de #18 ; à défaut, service worker écrit à la main comme dans le guide officiel [2] |
+
+## 8. Décisions attendues d'Adrien
+
+1. **Valider l'option A** (Dexie + synchro maison), ou préférer PowerSync Cloud en acceptant environ 49 $/mois et un Postgres payant.
+2. **Valider Neon en offre gratuite**, créé via la Marketplace Vercel, dans une région européenne.
+3. **Accepter la règle de conflit** : dernière écriture arrivée gagne par champ, la suppression gagne, avec l'anomalie décrite au § 6.2.
+4. **Confirmer les appareils** : y a-t-il des iPhone ? Si oui, accepter que l'application doive être installée sur l'écran d'accueil pour un hors-ligne fiable.
+5. **Lien magique sur iPhone** : accepter d'ajouter un code à usage unique dans l'email, pour pouvoir se connecter depuis l'application installée.
+6. **Durée de session** (proposition : 90 jours glissants) et acceptation de données locales non chiffrées, protégées par le verrouillage de l'appareil.
+7. **Confirmer l'offre Vercel Hobby** (usage personnel non commercial).
+
+## 9. Limites de cette étude
+
+- Aucun prototype n'a été réalisé (hors périmètre du ticket) : la compatibilité de Serwist avec Next.js 16.5 et le comportement du lien magique dans une PWA iOS installée restent à vérifier sur appareil.
+- Les estimations de consommation (requêtes Vercel, CU-heures Neon) et d'effort sont des ordres de grandeur calculés par nous, pas des mesures.
+- Il n'a pas été vérifié que les limites de Neon via la Marketplace Vercel sont identiques à celles de Neon en direct, ni ce qui se passe exactement en cas de dépassement du quota gratuit.
+- La page tarifs de PowerSync est incohérente sur le délai de désactivation de l'offre gratuite (une ou deux semaines).
+- La disponibilité de la réplication logique sur l'offre gratuite de Supabase n'a pas été confirmée ; elle est sans objet pour l'option A.
+- Le format de stockage de Dexie Cloud dans son Postgres et l'accès SQL en auto-hébergement ne sont pas documentés sur les pages consultées.
+
+## 10. Sources
+
+Toutes consultées le 2026-12-19.
+
+**Plateforme**
+
+1. Next.js 16 et retrait de webpack — <https://nextjs.org/blog/next-16>, <https://nextjs.org/blog/deprecating-webpack-support-as-nextjs-moves-to-turbopack>
+2. Guide PWA de Next.js — <https://nextjs.org/docs/app/guides/progressive-web-apps>
+3. Serwist pour Turbopack — <https://serwist.pages.dev/docs/next/turbo>, <https://github.com/serwist/serwist>
+4. Guide « Single-page applications » de Next.js — <https://nextjs.org/docs/app/guides/single-page-applications>
+5. WebKit, Tracking Prevention (limite de 7 jours) — <https://webkit.org/tracking-prevention/>
+6. WebKit, politique de stockage — <https://webkit.org/blog/14403/updates-to-storage-policy/>
+7. MDN, quotas et éviction du stockage — <https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria>
+8. MDN, Background Synchronization API — <https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API>
+9. Vercel, WebSockets — <https://vercel.com/docs/functions/websockets>, <https://vercel.com/changelog/websocket-support-is-now-generally-available>
+10. Vercel, limites des fonctions — <https://vercel.com/docs/functions/limitations>
+11. Vercel, offre Hobby et conditions — <https://vercel.com/docs/plans/hobby>, <https://vercel.com/legal/terms>
+12. Vercel Postgres (remplacé par la Marketplace) — <https://vercel.com/docs/postgres>
+13. Neon, offres et mise en veille — <https://neon.com/docs/introduction/plans>, <https://neon.com/docs/introduction/scale-to-zero>
+14. Neon, réplication logique — <https://neon.com/docs/guides/logical-replication-neon>
+15. Supabase, facturation et mise en pause des projets gratuits — <https://supabase.com/docs/guides/platform/billing-on-supabase>, <https://supabase.com/docs/guides/platform/free-project-pausing>
+16. MDN, `crypto.randomUUID()` — <https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID>
+17. WebKit, exemption et isolation des applications de l'écran d'accueil — <https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/>
+
+**Option A**
+
+18. Dexie.js, versions et activité — <https://github.com/dexie/Dexie.js/releases>, <https://registry.npmjs.org/dexie>
+19. Dexie, `useLiveQuery` sans effet côté serveur — <https://github.com/dexie/Dexie.js/releases/tag/v4.0.1-alpha.10>, <https://dexie.org/docs/dexie-react-hooks/useLiveQuery()>
+20. Dexie.Syncable, état de maintenance — <https://github.com/dexie/Dexie.js/blob/master/addons/Dexie.Syncable/README.md>
+
+**Option B**
+
+21. PowerSync, versions et statut des fonctionnalités — <https://github.com/powersync-ja/powersync-service/releases>, <https://github.com/powersync-ja/powersync-js/releases>, <https://docs.powersync.com/resources/feature-status>
+22. PowerSync, passage à Apache-2.0 — <https://powersync.com/blog/new-open-era-for-powersync>, <https://github.com/powersync-ja/powersync-service/commit/574ddbd69cc7e305d62f22a3e2ee5d97ff32d209>
+23. PowerSync, tarifs et facturation — <https://www.powersync.com/pricing>, <https://docs.powersync.com/resources/usage-and-billing>
+24. PowerSync, auto-hébergement — <https://docs.powersync.com/configuration/powersync-service/self-hosted-instances>, <https://docs.powersync.com/maintenance-ops/self-hosting/deployment-architecture>
+25. PowerSync, base source et Neon — <https://docs.powersync.com/configuration/source-db/setup>, <https://docs.powersync.com/integrations/neon>
+26. PowerSync, écritures et conflits — <https://docs.powersync.com/handling-writes/write-path/concepts>, <https://docs.powersync.com/handling-writes/handling-update-conflicts>
+27. PowerSync, authentification — <https://docs.powersync.com/configuration/auth/custom>
+28. PowerSync, Next.js et stockage web — <https://docs.powersync.com/client-sdks/frameworks/next-js>, <https://docs.powersync.com/client-sdks/reference/javascript-web-storage>
+29. Electric rejoint Databricks — <https://electric.ax/blog/2026/08/11/electric-joining-databricks>
+30. Electric Cloud fermé — <https://github.com/neondatabase/electric/pull/4812>
+31. Electric, écritures, authentification, déploiement — <https://electric.ax/docs/sync/guides/writes>, <https://electric.ax/docs/sync/guides/auth>, <https://electric.ax/docs/sync/guides/deployment>
+32. TanStack DB, transactions hors ligne et persistance — <https://tanstack.com/db/latest/docs/guides/offline-transactions>, <https://tanstack.com/db/latest/docs/guides/sqlite-persistence>, <https://tanstack.com/db/latest/docs/guides/migrate-to-1-0-rc>
+33. Zero, statut et licence — <https://zero.rocicorp.dev/docs/status>, <https://zero.rocicorp.dev/docs/open-source>
+34. Zero, connexion et hors ligne — <https://zero.rocicorp.dev/docs/connection>, <https://zero.rocicorp.dev/docs/when-to-use>
+35. Zero, hébergement et tarifs — <https://zero.rocicorp.dev/docs/self-host>, <https://zero.rocicorp.dev/docs/connecting-to-postgres>, <https://zero.rocicorp.dev/#pricing>
+
+**Option C**
+
+36. RxDB, versions et offre Premium — <https://github.com/pubkey/rxdb/releases>, <https://rxdb.info/premium/>
+37. RxDB, réplication — <https://rxdb.info/replication.html>, <https://rxdb.info/replication-http.html>, <https://rxdb.info/replication-supabase.html>
+38. RxDB, conflits et stockages — <https://rxdb.info/transactions-conflicts-revisions.html>, <https://rxdb.info/rx-storage-dexie.html>, <https://rxdb.info/rx-collection.html>
+39. Dexie Cloud, lancement, tarifs, licence serveur — <https://dexie.org/blog/were-launched>, <https://dexie.org/cloud/pricing>, <https://dexie.org/cloud/docs/premium-software>
+40. Dexie Cloud, cohérence, contrôle d'accès, authentification — <https://dexie.org/cloud/docs/consistency>, <https://dexie.org/cloud/docs/access-control>, <https://dexie.org/cloud/docs/authentication>
+41. Dexie Cloud, localisation des données, export, API — <https://dexie.org/docs/cloud/gdpr-compliance>, <https://dexie.org/cloud/docs/cli>, <https://dexie.org/cloud/docs/rest-api>
+42. Yjs et serveurs — <https://github.com/yjs/yjs>, <https://docs.yjs.dev/api/document-updates>, <https://github.com/yjs/y-websocket>, <https://tiptap.dev/docs/hocuspocus/getting-started/overview>
+43. Automerge — <https://github.com/automerge/automerge-repo/releases>, <https://automerge.org/docs/reference/subduction/networking/>, <https://automerge.org/docs/reference/subduction/sync-policy/>, <https://automerge.org/docs/cookbook/modeling-data/>
+44. Jazz, retour d'expérience sur le tout-CRDT — <https://jazz.tools/blog/what-we-learned-from-classic-jazz>
+45. Autres moteurs — <https://replicache.dev/>, <https://supabase.com/blog/triplit-joins-supabase>, <https://instantdb.com/essays/instant_team_joins_openai>, <https://jazz.tools/docs>, <https://docs.livestore.dev/>, <https://www.evolu.dev/>, <https://supabase.com/partners/powersync>
