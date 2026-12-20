@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|filtre:Filtre|aucun:Sans résultat|vide:Vide|conflit:Conflit signalé">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Plats — maquette</title>
+    <!--
+      Liste des plats du foyer : recherche, filtre par catégorie, états vides,
+      et doublon né d'un conflit de synchronisation.
+
+        ?vue=liste|filtre|aucun|vide|conflit
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="liste"]):not([data-vue="filtre"]):not([data-vue="aucun"]):not([data-vue="conflit"]) [data-vue-only="liste filtre aucun conflit"],
+      html:not([data-vue="vide"]) [data-vue-only="vide"],
+      html:not([data-vue="liste"]):not([data-vue="conflit"]) [data-vue-only="liste conflit"],
+      html:not([data-vue="filtre"]) [data-vue-only="filtre"],
+      html:not([data-vue="aucun"]) [data-vue-only="aucun"],
+      html:not([data-vue="conflit"]) [data-vue-only="conflit"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html" aria-current="page"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="#"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="#"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <a class="syncrow syncrow--warning" href="plat.html?vue=conflit" data-vue-only="liste filtre aucun conflit"><span class="icon icon-copy" aria-hidden="true"></span><span><strong>1 conflit à trier</strong>Gratin dauphinois</span></a>
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main main--fab">
+        <header class="topbar">
+          <div>
+            <h1 class="page-title">Plats</h1>
+            <p class="page-sub">
+              <span data-vue-only="liste filtre aucun conflit">15 plats</span>
+              <span data-vue-only="liste filtre aucun conflit">5 catégories</span>
+              <span data-vue-only="vide">Aucun plat pour l'instant</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <a class="iconbtn iconbtn--warning iconbtn--count" href="plat.html?vue=conflit" aria-label="1 conflit à trier" data-vue-only="liste filtre aucun conflit"><span class="icon icon-copy" aria-hidden="true"></span><span class="count" aria-hidden="true">1</span></a>
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : catégories et création -->
+          <div class="topbar__actions">
+            <a class="btn btn--outline" href="categories.html"><span class="icon icon-tags" aria-hidden="true"></span>Catégories</a>
+            <a class="btn btn--primary" href="plat.html?vue=nouveau"><span class="icon icon-plus" aria-hidden="true"></span>Nouveau plat</a>
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content">
+          <div class="toolbar" data-vue-only="liste conflit">
+            <div class="toolbar__row">
+              <div class="search">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche" type="search" value="" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+          </div>
+          <div class="toolbar" data-vue-only="filtre">
+            <div class="toolbar__row">
+              <div class="search search--filled">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche-filtre" type="search" value="po" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+                <button class="iconbtn" type="button" aria-label="Effacer la recherche"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="false">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+          </div>
+          <div class="toolbar" data-vue-only="aucun">
+            <div class="toolbar__row">
+              <div class="search search--filled">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche-aucun" type="search" value="tajine" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+                <button class="iconbtn" type="button" aria-label="Effacer la recherche"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+          </div>
+
+          <!-- Liste complète. Le doublon né d'un conflit suit l'original et porte la mention. -->
+          <ul class="dishlist" data-vue-only="liste conflit">
+            <li class="dishlist__cols" aria-hidden="true"><span>Plat</span><span>Catégories</span><span>Ingrédients</span></li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Bœuf bourguignon</span>
+                  <span class="dishrow__tags"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span></span>
+                  <span class="dishrow__count">9 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Bûche glacée</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">1 ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Chapon rôti aux marrons</span>
+                  <span class="dishrow__tags"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Croque-monsieur</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Gratin dauphinois</span>
+                  <span class="dishrow__tags"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow dishrow--conflict" href="plat.html?vue=conflit">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Gratin dauphinois de mamie<span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span></span>
+                  <span class="dishrow__tags"></span>
+                  <span class="dishrow__count">Aucun ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Huîtres</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Omelette aux champignons</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Pâtes au pesto</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Poulet rôti</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">5 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Quiche lorraine</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Salade de lentilles</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Salade verte</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">2 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Soupe de potimarron</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Tarte aux pommes<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">Aucun ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+          </ul>
+
+          <!-- Recherche « po » + catégorie Normal -->
+          <p class="resultline" role="status" data-vue-only="filtre">3 plats sur 15 <button class="btn btn--link" type="button">Tout afficher</button></p>
+          <ul class="dishlist" data-vue-only="filtre">
+            <li class="dishlist__cols" aria-hidden="true"><span>Plat</span><span>Catégories</span><span>Ingrédients</span></li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Poulet rôti</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">5 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Soupe de potimarron</span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Tarte aux pommes<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                  <span class="dishrow__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
+                  <span class="dishrow__count">Aucun ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+          </ul>
+
+          <!-- Recherche sans résultat : on propose de créer le plat -->
+          <div class="empty" data-vue-only="aucun">
+            <span class="empty__mark"><span class="icon icon-search" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Aucun plat nommé «&nbsp;tajine&nbsp;»</h2>
+            <p class="empty__text">Vérifiez l'orthographe, ou ajoutez-le à vos plats.</p>
+            <a class="btn btn--primary" href="plat.html?vue=nouveau"><span class="icon icon-plus" aria-hidden="true"></span>Créer «&nbsp;Tajine&nbsp;»</a>
+          </div>
+
+          <!-- Premier lancement : aucun plat -->
+          <div class="empty" data-vue-only="vide">
+            <span class="empty__mark"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Votre carnet de plats est vide</h2>
+            <p class="empty__text">Ajoutez les plats que vous cuisinez souvent&nbsp;: vous les retrouverez ici pour composer vos menus et vos listes de courses.</p>
+            <a class="btn btn--primary" href="plat.html?vue=nouveau"><span class="icon icon-plus" aria-hidden="true"></span>Ajouter un premier plat</a>
+          </div>
+        </main>
+
+        <!-- Mobile : création à portée de pouce -->
+        <a class="btn btn--primary fab" href="plat.html?vue=nouveau" data-vue-only="liste filtre aucun conflit"><span class="icon icon-plus" aria-hidden="true"></span>Nouveau plat</a>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html" aria-current="page"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="toast" role="status" data-vue-only="conflit">
+      <span class="toast__text">Votre modification de «&nbsp;Gratin dauphinois&nbsp;» a été conservée à part.</span>
+      <button class="toast__action" type="button">Voir</button>
+    </div>
+  </body>
+</html>

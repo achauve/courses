@@ -1,0 +1,148 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { INITIAL_CATEGORIES } from "./initial-data";
+import { ROW_SCHEMAS } from "./schema";
+import {
+  SERVER_ONLY_COLUMNS,
+  SYNC_COLUMNS,
+  TABLES,
+  TABLE_NAMES,
+  allColumns,
+  conflictPolicy,
+  dexieStores,
+  toSqlName,
+  type ColumnDef,
+  type TableDef,
+} from "./tables";
+
+const tables: Record<string, TableDef> = TABLES;
+
+describe("catalogue and validation schemas", () => {
+  it.each(TABLE_NAMES)(
+    "%s: the row schema has exactly the catalogue columns",
+    (table) => {
+      const schemaColumns = Object.keys(ROW_SCHEMAS[table].shape).sort();
+      expect(schemaColumns).toEqual(Object.keys(allColumns(table)).sort());
+    },
+  );
+
+  it.each(TABLE_NAMES)(
+    "%s: nullable columns agree with the row schema",
+    (table) => {
+      const shape: Record<
+        string,
+        { safeParse: (value: unknown) => { success: boolean } }
+      > = ROW_SCHEMAS[table].shape;
+      const serverOnly: readonly string[] = SERVER_ONLY_COLUMNS;
+      for (const [name, column] of Object.entries(allColumns(table))) {
+        // Server-set columns are null on a device until the first synchronisation.
+        const expected = serverOnly.includes(name) ? true : column.nullable;
+        expect(shape[name].safeParse(null).success, `${table}.${name}`).toBe(
+          expected,
+        );
+      }
+    },
+  );
+});
+
+describe("catalogue structure", () => {
+  it("lists tables in dependency order", () => {
+    const seen = new Set<string>();
+    for (const table of TABLE_NAMES) {
+      const columns: Record<string, ColumnDef> = tables[table].columns;
+      for (const column of Object.values(columns)) {
+        if (column.references)
+          expect(seen, `${table} → ${column.references}`).toContain(
+            column.references,
+          );
+      }
+      seen.add(table);
+    }
+  });
+
+  it("only references and owns known tables and columns", () => {
+    for (const table of TABLE_NAMES) {
+      const { columns, ownedBy } = tables[table];
+      for (const column of Object.values(columns)) {
+        if (column.references) expect(TABLE_NAMES).toContain(column.references);
+      }
+      if (ownedBy) {
+        expect(TABLE_NAMES).toContain(ownedBy.table);
+        expect(columns[ownedBy.column]?.references).toBe(ownedBy.table);
+      }
+    }
+  });
+
+  it("never lets a business column shadow a sync column", () => {
+    for (const table of TABLE_NAMES) {
+      for (const column of Object.keys(tables[table].columns)) {
+        expect(Object.keys(SYNC_COLUMNS)).not.toContain(column);
+      }
+    }
+  });
+
+  it("maps camelCase columns to snake_case", () => {
+    expect(toSqlName("defaultStoreId")).toBe("default_store_id");
+    expect(toSqlName("serverVersion")).toBe("server_version");
+    expect(toSqlName("label")).toBe("label");
+  });
+});
+
+describe("conflict policy", () => {
+  it("duplicates by default", () => {
+    expect(conflictPolicy("dishes", "name")).toBe("duplicate");
+    expect(conflictPolicy("shoppingItems", "storeId")).toBe("duplicate");
+    expect(conflictPolicy("mealDishes", "deletedAt")).toBe("duplicate");
+  });
+
+  it("makes the checked state of a shopping item the only exception", () => {
+    const exceptions = TABLE_NAMES.flatMap((table) =>
+      Object.keys(allColumns(table))
+        .filter(
+          (column) => conflictPolicy(table, column) === "last-gesture-wins",
+        )
+        .map((column) => `${table}.${column}`),
+    );
+    expect(exceptions).toEqual([
+      "shoppingItems.checked",
+      "shoppingItems.checkedAt",
+    ]);
+  });
+});
+
+describe("Dexie stores", () => {
+  it("declares the primary key then the indexed columns", () => {
+    expect(dexieStores()).toEqual({
+      categories: "id",
+      dishes: "id",
+      stores: "id",
+      dishCategories: "id, dishId, categoryId",
+      dishIngredients: "id, dishId",
+      mealDishes: "id, date, dishId",
+      shoppingItems: "id, mealDishId",
+    });
+  });
+});
+
+describe("initial categories", () => {
+  it("are the ones inserted by the server migration", () => {
+    const sql = readFileSync(
+      "src/db/migrations/0002_initial_categories.sql",
+      "utf8",
+    );
+    const inserted = [...sql.matchAll(/\('([0-9a-f-]{36})', '([^']+)'\)/g)].map(
+      ([, id, label]) => ({ id, label }),
+    );
+    expect(inserted).toEqual(
+      INITIAL_CATEGORIES.map(({ id, label }) => ({ id, label })),
+    );
+    expect(inserted.map(({ label }) => label)).toEqual([
+      "Rapide",
+      "Normal",
+      "Long",
+      "Froid",
+    ]);
+  });
+});

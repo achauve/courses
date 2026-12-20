@@ -1,37 +1,72 @@
 # Design — menus de la semaine et liste de courses
 
-Fondations du design system et maquettes de la vue semaine (ticket #3).
-Ce dossier ne contient que du HTML et du CSS statiques : aucun build, aucune dépendance réseau.
+Fondations du design system et maquettes de l'application : vue semaine (ticket #3), puis plats, catégories, ajout d'un plat à un repas et connexion (ticket #13).
+Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance réseau pour les ouvrir.
 
 ## Ouvrir les maquettes
 
 | Fichier | Contenu |
 | --- | --- |
-| [`mockups/index.html`](mockups/index.html) | Planche de revue : toutes les variantes côte à côte, à largeur réelle (375 px et 1280 px). |
-| [`mockups/semaine.html`](mockups/semaine.html) | La vue semaine, une seule page responsive. Mobile jusqu'à 1023 px, desktop à partir de 1024 px. |
+| [`mockups/index.html`](mockups/index.html) | Planche de revue : tous les écrans et leurs variantes côte à côte, à largeur réelle (375 px et 1280 px). |
+| [`mockups/semaine.html`](mockups/semaine.html) | La vue semaine. |
+| [`mockups/plats.html`](mockups/plats.html) | La liste des plats : recherche, filtre, états vides, doublon né d'un conflit. |
+| [`mockups/plat.html`](mockups/plat.html) | Le formulaire de plat : création, modification, ingrédients, suppression. |
+| [`mockups/categories.html`](mockups/categories.html) | La gestion des catégories. |
+| [`mockups/ajout-plat.html`](mockups/ajout-plat.html) | L'ajout d'un plat à un repas depuis la vue semaine, et le retrait. |
+| [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique. |
 | [`mockups/fondations.html`](mockups/fondations.html) | Couleurs des deux thèmes, typographie, espacements, rayons, composants et états. |
 | [`mockups/tokens.css`](mockups/tokens.css) | **Source de vérité des tokens**, aux noms shadcn/ui. |
 | `mockups/mockup.css`, `mockups/icons.css` | Styles des composants et icônes des maquettes. |
 | `mockups/maquette.js` | Outil de revue uniquement (voir ci-dessous). Ne fait pas partie de l'interface. |
+| `tools/` | Générateur des pages (voir « Modifier les maquettes »). Inutile pour les ouvrir. |
 
-Double-cliquez sur `index.html` : tout se charge depuis le dossier.
+Double-cliquez sur `index.html` : tout se charge depuis le dossier. Chaque page est responsive : mobile jusqu'à 1023 px, desktop à partir de 1024 px.
 
-Dans `semaine.html`, le bouton « Maquette » en bas à droite change le thème et l'état de synchronisation. Les mêmes variantes s'obtiennent par l'URL :
+Dans une maquette ouverte seule, le bouton « Maquette » en bas à droite change l'écran affiché, le thème et l'état de synchronisation. Les mêmes variantes s'obtiennent par l'URL :
 
 ```
-semaine.html?theme=dark&etat=hors-ligne
+plat.html?vue=suppression&theme=dark
+semaine.html?etat=hors-ligne
 ```
 
 - `theme` : `light`, `dark` (par défaut, celui du système)
-- `etat` : `a-jour`, `synchro`, `hors-ligne`, `erreur`
+- `etat` : `a-jour`, `synchro`, `hors-ligne`, `erreur`, `reconnexion` (pages avec la navigation de l'application)
+- `vue` : l'écran, propre à chaque page
+
+| Page | Valeurs de `vue` (la première est celle par défaut) |
+| --- | --- |
+| `plats.html` | `liste`, `filtre`, `aucun`, `vide`, `conflit` |
+| `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `magasin`, `suppression`, `conflit` |
+| `categories.html` | `liste`, `edition`, `suppression` |
+| `ajout-plat.html` | `choix`, `recherche`, `aucun`, `creation`, `detail`, `retire` |
+| `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
+
 - `outils=0` masque le bouton « Maquette »
 
-Le panneau d'aperçu de l'application Claude n'affiche pas les cadres de `index.html` (il ne charge pas les iframes) : ouvrez la planche dans un navigateur, ou ouvrez `semaine.html` directement et utilisez le bouton « Maquette ».
+Le panneau d'aperçu de l'application Claude n'affiche pas les cadres de `index.html` (il ne charge pas les iframes) : ouvrez la planche dans un navigateur, ou ouvrez une maquette directement et utilisez le bouton « Maquette ».
+
+### Modifier les maquettes
+
+Les pages HTML et `icons.css` sont générées par `tools/build.mjs` (Node seul, aucune dépendance), pour partager le même jeu de données et la même coque d'une page à l'autre. Les fichiers générés sont versionnés.
+
+```bash
+node design/tools/build.mjs
+```
+
+`tokens.css`, `mockup.css` et `maquette.js` sont écrits à la main.
 
 ## Décisions du client prises en compte
 
 - **Créneaux : déjeuner et/ou dîner.** Deux créneaux fixes par jour, chacun facultatif : un jour peut avoir un déjeuner seul, un dîner seul, les deux, ou aucun repas. Pas de petit-déjeuner, pas de créneaux configurables.
 - **Un créneau non planifié est un état normal**, pas un manque à combler.
+- **Ingrédients en texte libre**, sans quantité ni unité : une ligne par ingrédient.
+- **Chaque ingrédient porte un magasin par défaut**, facultatif, choisi parmi les magasins du foyer ou créé à la volée. La liste de courses sera découpée par magasin (ticket #27, comme la gestion des magasins).
+- **Catégories modifiables par le foyer**, plusieurs par plat. Jeu initial : Rapide, Normal, Long, Froid.
+- **Connexion par lien magique et code à usage unique**, deux adresses autorisées, pas d'inscription, pas de mot de passe.
+- **Le foyer utilise des iPhone**, avec l'application installée sur l'écran d'accueil : zones sûres respectées, champs à 16 px (pas de zoom à la saisie), code de connexion saisissable dans l'application.
+- **Conflits de synchronisation : rien n'est écrasé ni supprimé.** L'élément est dupliqué et le doublon porte une mention « conflit » (règle et format : ADR 0001, § 6.2).
+- **Session longue (90 jours, glissante).** Quand elle expire, l'application ne se verrouille pas : elle passe à l'état « reconnexion requise » (ADR 0001).
+- Identité, table desktop, ruban mobile, mention « Rien de prévu » et nom provisoire « Menus & courses » validés par le client.
 - Interface en français.
 
 ## Principes
@@ -43,6 +78,7 @@ Le panneau d'aperçu de l'application Claude n'affiche pas les cadres de `index.
 5. **Un créneau sans repas est un état normal.** Il se dit sobrement (« Rien de prévu »), sans pointillés ni appel à l'action. L'interface ne compte pas les créneaux vides et ne suggère jamais qu'il manque quelque chose ; ajouter un plat reste possible, en retrait.
 6. **Le hors-ligne est une situation normale.** En magasin, le réseau manque souvent : l'interface le dit calmement (ambre, jamais rouge) et précise ce que deviennent les modifications. Le rouge est réservé aux vraies erreurs.
 7. **La couleur ne porte jamais seule une information.** Catégories et états ont toujours une icône et un libellé.
+8. **Rien de ce qui a été saisi ne se perd sans prévenir.** Supprimer un plat ou une catégorie demande confirmation et dit ce que cela entraîne. Retirer un plat d'un repas est immédiat, mais annulable. Un conflit garde les deux versions.
 
 ## Fondations
 
@@ -66,6 +102,7 @@ Thème clair sur `:root`, thème sombre sur `.dark` (convention shadcn/ui et nex
 | `--ring` | `#a64b25` | `#e5906a` | Anneau de focus clavier |
 | `--today` | `#fae9da` | `#33251b` | Fond du jour courant |
 | `--today-border` | `#d9a483` | `#8a5637` | Contour du jour courant |
+| `--overlay` | brun à 45 % | noir à 60 % | Voile derrière un panneau ou une boîte de dialogue (ajouté au ticket #13) |
 | `--success` / `-soft` | `#3d6b35` / `#e4eddb` | `#a3c795` / `#24321e` | Confirmation |
 | `--warning` / `-soft` | `#8a5300` / `#fbebc6` | `#e8b95b` / `#3a2d10` | Hors ligne, en attente d'envoi |
 | `--destructive` / `-soft` | `#b42318` / `#fce4df` | `#ef8377` / `#3d1f1a` | Erreur, suppression |
@@ -80,8 +117,10 @@ Chaque couleur d'état existe en trois rôles : la teinte forte (`--warning`), u
 | Normal | `sand` | `Clock` |
 | Long | `clay` | `Hourglass` |
 | Froid | `sky` | `Snowflake` |
-| Végé (exemple de catégorie libre) | `sage` | `Leaf` |
+| Végé (exemple de catégorie créée par le foyer) | `sage` | `Leaf` |
 | — disponible | `plum` | — |
+
+Les nouveaux écrans n'ajoutent aucune couleur à la palette. Seul `--overlay` est nouveau : c'est un voile translucide, nécessaire dès qu'un panneau s'ouvre par-dessus la page, et non une teinte.
 
 ### Contrastes
 
@@ -104,8 +143,17 @@ Ratios calculés selon WCAG 2.x sur les valeurs des tokens. Seuil AA : 4,5:1 pou
 | `destructive` / `destructive-soft` | 5,4 | 5,8 |
 | `success` / `success-soft` | 5,2 | 7,2 |
 | texte des étiquettes / leur fond (minimum des six) | 5,9 | 7,0 |
+| `foreground` / `muted` | 12,9 | 12,4 |
+| `muted-foreground` / `muted` (aide, bouton désactivé) | 5,7 | 6,4 |
+| `primary` / `muted` | 4,7 | 5,9 |
+| `destructive` / `background` (message d'erreur) | 5,9 | 7,0 |
+| `destructive` / `card` | 6,4 | 6,3 |
+| `destructive-foreground` / `destructive` (bouton Supprimer) | 6,5 | 6,9 |
+| `warning-foreground` / `warning` (compteur de conflits) | 6,3 | 8,9 |
+| `background` / `foreground` (message temporaire) | 14,2 | 15,2 |
 | `input` / `background` (contour, seuil 3) | 3,3 | 3,7 |
 | `input` / `card` (contour, seuil 3) | 3,6 | 3,4 |
+| `input` / `muted` (contour, seuil 3) | 3,0 | 3,0 |
 
 `--border` et `--today-border` sont décoratifs : ils ne portent aucune information à eux seuls (le jour courant a aussi une pastille « Aujourd'hui »).
 
@@ -117,7 +165,13 @@ Ratios calculés selon WCAG 2.x sur les valeurs des tokens. Seuil AA : 4,5:1 pou
 | Titre de page, mobile | display | 26 / 32 | 600 | `font-display text-[1.625rem]/8 font-semibold tracking-tight` |
 | Jour courant, mobile | display | 24 / 32 | 600 | `font-display text-2xl font-semibold` |
 | Jour | display | 20 / 28 | 600 | `font-display text-xl font-semibold` |
+| Titre de connexion | display | 28 / 34 | 600 | `font-display text-[1.75rem]/[2.125rem] font-semibold tracking-tight` |
+| Titre de panneau | display | 22 / 28 | 600 | `font-display text-[1.375rem]/7 font-semibold tracking-tight` |
+| Titre de confirmation, d'état vide | display | 20 / 28 | 600 | `font-display text-xl font-semibold` |
 | Nom de plat | sans | 16 / 24 | 500 | `text-base font-medium` |
+| Champ de saisie | sans | 16 / 24 | 400 | `text-base` (jamais moins : en dessous, Safari sur iPhone zoome à la saisie) |
+| Libellé de champ | sans | 14 / 20 | 600 | `text-sm font-semibold` |
+| Chiffre du code de connexion | sans | 24 / 32 | 600, chiffres tabulaires | `text-2xl font-semibold tabular-nums` |
 | Texte secondaire, bandeaux | sans | 14 / 20 | 400 | `text-sm` |
 | Intitulé de créneau | sans | 12 / 16 | 600, capitales, interlettrage 0,08 em | `text-xs font-semibold uppercase tracking-[0.08em]` |
 | Étiquette, onglet, pastille | sans | 12 / 16 | 600 | `text-xs font-semibold` |
@@ -156,7 +210,7 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 
 ### Ombres et mouvement
 
-- Deux ombres seulement, teintées de brun : `--elevation-sm` (table desktop) et `--elevation-md` (jour courant sur mobile). Le reste se distingue par les fonds et les filets.
+- Deux ombres seulement, teintées de brun : `--elevation-sm` (tables desktop, carte de connexion) et `--elevation-md` (jour courant sur mobile, et tout ce qui flotte : panneau, boîte de dialogue, menu, message temporaire, bouton flottant). Le reste se distingue par les fonds et les filets.
 - Transitions courtes : `--motion-fast` (120 ms) pour les survols, `--motion-base` (200 ms) pour les changements d'état, courbe `--motion-ease`.
 - `prefers-reduced-motion` : plus de transition ni de défilement animé ; l'icône de synchro tourne très lentement au lieu de s'arrêter, pour rester lisible comme « en cours ».
 
@@ -171,6 +225,14 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | À jour, synchro, hors ligne, erreur | `CloudCheck`, `RefreshCw`, `CloudOff`, `TriangleAlert` |
 | Modification en attente d'envoi | `CloudUpload` |
 | Marque (provisoire) | `Soup` |
+| Rechercher, fermer ou effacer, cocher | `Search`, `X`, `Check` |
+| Retour, lien vers un écran | `ArrowLeft`, `ChevronRight` |
+| Catégories, modifier, supprimer | `Tags`, `Pencil`, `Trash2` |
+| Poignée d'ingrédient, monter, descendre | `GripVertical`, `ArrowUp`, `ArrowDown` |
+| Magasin d'un ingrédient, ouvrir le choix | `Store`, `ChevronDown` |
+| Conflit (doublon) | `Copy` |
+| Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
+| Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
 
 ## La vue semaine
 
@@ -207,16 +269,129 @@ Les deux créneaux restent toujours affichés, dans le même ordre : la position
 
 Sur très petit écran, quand un créneau fait moins de 18 rem de large, les étiquettes passent sous le nom du plat et les points de conduite disparaissent (requête de conteneur dans `mockup.css`).
 
-### Correspondance avec shadcn/ui
+## Plats
+
+Le carnet de plats du foyer ([`plats.html`](mockups/plats.html)), deuxième entrée de la navigation.
+
+- **Liste** par ordre alphabétique. Une ligne = un plat : son nom, ses catégories, son nombre d'ingrédients. Toute la ligne ouvre le plat. Sur mobile c'est une liste dans une carte ; sur desktop, une table à trois colonnes.
+- **Recherche** par nom, dès la première lettre, sans tenir compte des accents ni de la casse. Une croix efface la saisie.
+- **Filtre par catégorie** : une rangée de puces, « Tous » puis une par catégorie. Sur mobile la rangée défile horizontalement. Recherche et filtre se combinent ; une ligne rappelle alors le nombre de résultats (« 3 plats sur 15 ») et propose « Tout afficher ».
+- **Aucun résultat** : l'écran le dit et propose de créer le plat cherché, avec son nom déjà saisi.
+- **Aucun plat** (premier lancement) : une explication en une phrase et un seul bouton. La recherche et le filtre n'apparaissent pas tant qu'il n'y a rien à chercher.
+- **Créer un plat** : bouton flottant en bas à droite sur mobile, au-dessus de la barre d'onglets ; bouton dans l'en-tête sur desktop.
+- **Gérer les catégories** : icône étiquettes à côté de la recherche sur mobile, bouton « Catégories » dans l'en-tête sur desktop.
+- Un plat modifié hors ligne porte la même petite flèche « en attente d'envoi » que dans la vue semaine.
+
+### Formulaire de plat
+
+Un seul formulaire pour créer et modifier ([`plat.html`](mockups/plat.html)). Il s'ouvre par-dessus l'écran d'où l'on vient : plein écran sur mobile, boîte de dialogue de 576 px sur desktop. Le pied (Annuler, Enregistrer) reste visible ; le contenu défile.
+
+- **Nom** : seul champ obligatoire.
+- **Catégories** : une puce par catégorie, on en active autant qu'on veut, ou aucune. Une puce active est pleine et cochée. « Nouvelle catégorie » ouvre un champ sur place : la catégorie créée est cochée pour ce plat et disponible pour tous les autres ; sa couleur et son pictogramme se règlent plus tard dans l'écran Catégories.
+- **Ingrédients** : une ligne par ingrédient, en texte libre, sans quantité ni unité. Chaque ligne est un champ modifiable sur place, avec une poignée à gauche et une croix à droite. La dernière ligne, en pointillés, sert à ajouter : Entrée valide et passe à la suivante, ce qui permet d'enchaîner la saisie au clavier du téléphone.
+- **Magasin d'un ingrédient** : voir ci-dessous.
+- **Ordre des ingrédients** : on glisse une ligne par sa poignée (la ligne se soulève, les autres lui font de la place). Un appui simple sur la poignée ouvre un menu « Monter / Descendre » : le glissement n'est jamais le seul moyen (WCAG 2.5.7). Au clavier : Espace pour saisir la ligne, flèches pour la déplacer.
+- **Supprimer une ligne** est immédiat : rien n'est écrit tant qu'on n'a pas enregistré.
+- **Enregistrer** écrit toutes les modifications d'un coup. Fermer avec des modifications non enregistrées demande confirmation (non maquetté : même boîte que la suppression, « Quitter sans enregistrer ? »).
+- **Supprimer le plat** : en bas du formulaire, en rouge discret. Une confirmation nomme le plat et dit ce que la suppression entraîne (les repas à venir où il est prévu).
+
+### Magasin d'un ingrédient
+
+Chaque ligne d'ingrédient porte un magasin par défaut, facultatif ([`plat.html?vue=magasin`](mockups/plat.html?vue=magasin)). C'est lui qui rangera l'ingrédient dans la bonne section de la liste de courses.
+
+- **Sur mobile, le libellé garde toute la largeur** ; le magasin est une ligne discrète sous le champ (icône, nom, chevron), haute de 44 px. Deux champs côte à côte à 375 px laisseraient une dizaine de caractères à chacun. **Sur desktop**, le magasin est à droite du libellé, sur la même ligne.
+- **Une nouvelle ligne reprend le magasin de la précédente.** La ligne d'ajout l'affiche avant même la saisie : on voit où ira l'ingrédient, et on n'y touche que quand le magasin change. Saisir une série revient donc à taper un libellé, Entrée, le suivant ; en saisissant magasin par magasin, on choisit une fois par magasin. La première ligne d'un nouveau plat est « Sans magasin ».
+- **Le magasin n'est jamais sur le chemin de la saisie** : Entrée dans un libellé passe au libellé suivant, pas au magasin. Au clavier, le magasin suit son libellé dans l'ordre de tabulation.
+- **Choisir** : un appui sur le magasin ouvre la liste des magasins du foyer, précédée de « Sans magasin » ; un appui choisit et referme. Panneau du bas sur mobile (les choix sous le pouce), menu ancré à la ligne sur desktop. Changer le magasin d'une ligne ne modifie pas les lignes déjà saisies.
+- **Créer un magasin à la volée** : le champ « Nouveau magasin », en bas de cette liste. Le magasin créé est choisi pour la ligne et proposé ensuite pour tous les ingrédients, de tous les plats.
+- **Sans magasin** s'écrit en gris, sans insister : c'est un état normal. L'ingrédient ira dans une section à part de la liste de courses.
+- **En lecture** (fiche d'un plat depuis la semaine), le magasin est écrit à droite de chaque ingrédient.
+- **Déplacer une ligne** emporte son magasin.
+
+Renommer, supprimer et ordonner les magasins se fera dans l'écran de gestion des magasins (ticket #27). Les magasins des maquettes (Marché, Supermarché, Boucherie, Magasin bio) sont des exemples.
+
+## Catégories
+
+Sous-écran de Plats ([`categories.html`](mockups/categories.html)), avec un lien de retour.
+
+- **Liste** : chaque catégorie telle qu'elle apparaît partout ailleurs (son étiquette), le nombre de plats qui la portent, et deux actions : modifier, supprimer.
+- **Créer** : un champ et un bouton sous la liste. La nouvelle catégorie reçoit automatiquement une teinte encore peu utilisée, sans pictogramme.
+- **Modifier** : la ligne se déplie sur place. On change le nom, la teinte (une des six de la palette) et le pictogramme (une courte liste, ou aucun), avec un aperçu de l'étiquette.
+- **Supprimer** : confirmation qui dit combien de plats la portent et précise qu'aucun plat n'est supprimé.
+- Les quatre catégories du jeu initial se modifient et se suppriment comme les autres.
+- Deux catégories ne peuvent pas porter le même nom : le champ passe en erreur (« Cette catégorie existe déjà », style `.input--error`).
+- Une catégorie sans pictogramme reste lisible sans la couleur : son libellé est toujours affiché.
+
+## Ajouter un plat à un repas
+
+Depuis la vue semaine ([`ajout-plat.html`](mockups/ajout-plat.html)). Le « + » d'un créneau ouvre le choix des plats : un panneau qui monte du bas sur mobile (la semaine reste visible derrière), une boîte de dialogue sur desktop.
+
+- **Titre** : le repas visé (« Ajouter au dîner », « Lundi 21 décembre »).
+- **Recherche et filtre** identiques à ceux de l'écran Plats, fixes en haut du panneau.
+- **Sélection multiple** : chaque plat est une case à cocher sur toute la largeur de la ligne. Le bouton du pied compte (« Ajouter 2 plats ») ; la sélection est conservée quand on change de recherche ou de filtre. Sans sélection, le bouton est désactivé et dit quoi faire.
+- **Création à la volée** : sous les résultats, « Créer « … » » reprend le texte cherché ; sans résultat, c'est l'action principale. Le formulaire de plat s'ouvre avec le nom rempli, et son bouton devient « Créer et ajouter » : le plat rejoint le carnet et le repas en un geste.
+- Un plat déjà présent dans le repas apparaît coché et non modifiable dans cette liste (non maquetté : le repas d'exemple est vide). Un même plat ne figure qu'une fois par repas.
+- **Fiche d'un plat du repas** : toucher un plat dans la semaine ouvre sa fiche (catégories, ingrédients en lecture avec leur magasin), avec « Modifier le plat » et « Retirer du déjeuner ».
+- **Retirer** est immédiat, sans confirmation : un message temporaire l'annonce et propose « Annuler » pendant quelques secondes. Le plat reste dans le carnet.
+
+## Connexion
+
+Écran hors de la navigation ([`connexion.html`](mockups/connexion.html)) : une colonne sur mobile, une carte centrée sur desktop.
+
+1. **Adresse e-mail.** Un champ, un bouton « Recevoir mon code ». Une ligne rappelle que l'application est privée : deux adresses, pas de mot de passe, pas d'inscription.
+2. **« Consultez votre messagerie ».** L'e-mail contient un lien et un code à six chiffres. L'écran attend le code, en six cases. Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée sur l'écran d'accueil : un encadré l'explique, et le code est le chemin normal. « Renvoyer un code » est disponible après un délai ; « Changer d'adresse » revient à l'étape 1.
+
+| Cas | Ce que dit l'écran | Suite proposée |
+| --- | --- | --- |
+| Adresse non autorisée | « Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer. » | Corriger l'adresse (le champ reste rempli) |
+| Code incorrect | « Code incorrect. Vérifiez les six chiffres : il vous reste 2 essais. » | Corriger, ou renvoyer un code |
+| Code expiré | « Ce code a expiré. Demandez-en un nouveau : il arrive en quelques secondes. » | « Recevoir un nouveau code » devient l'action principale |
+| Session expirée | « Reconnectez-vous » : l'adresse est déjà remplie, et un bandeau confirme que les modifications en attente sont conservées. | « Recevoir mon code », ou « Plus tard, continuer sans synchroniser » |
+
+- **Reconnexion requise** : quand la session a expiré, l'application reste ouverte et utilisable. L'indicateur de synchronisation devient une clé ambre et un bandeau propose « Se reconnecter » (voir États). Rien n'est jeté.
+- Le champ du code déclare `autocomplete="one-time-code"` et un clavier numérique : iOS propose le code reçu au-dessus du clavier. Coller les six chiffres dans la première case les répartit. La validation part seule au sixième chiffre ; le bouton reste pour qui préfère.
+- Durée de validité (10 minutes) et nombre d'essais (3) sont des valeurs d'exemple, à fixer avec le ticket d'authentification.
+
+## Conflits de synchronisation
+
+Règle du client (ADR 0001, § 6.2) : rien n'est écrasé ni supprimé ; la version arrivée en second est conservée dans un doublon marqué « conflit », et le foyer trie à la main.
+
+- **Sur l'élément** : le doublon suit immédiatement l'original dans la liste. Il porte une pastille ambre « Conflit · Alex, 18/12 à 19:42 » (auteur et date de la version mise de côté) et un filet ambre à gauche. L'ADR recommande de stocker un marqueur structuré plutôt que du texte ajouté au nom : la pastille est composée à l'affichage. Là où seul du texte est possible, on écrit « Gratin dauphinois de mamie — conflit (Alex, 18/12 à 19:42) ».
+- **Compteur global** : « 1 conflit à trier », à côté de l'état de synchronisation (icône avec compteur sur mobile, ligne en pied de barre latérale sur desktop). Il mène au doublon.
+- **Message à l'auteur** : quand sa modification est mise de côté, un message temporaire le lui dit (« Votre modification de « Gratin dauphinois » a été conservée à part »).
+- **Fiche du doublon** : un bandeau explique ce qui s'est passé et ce que contient l'autre version, avec un lien vers elle. Le tri se fait avec les gestes habituels : reporter la valeur, puis supprimer le doublon.
+- Un conflit de suppression (l'un supprime, l'autre modifie) ne crée pas de doublon : l'élément conservé porte la pastille « Conflit · suppression par Alex, 18/12 à 19:42 ».
+- Le même traitement vaut pour une ligne d'ingrédient, une catégorie ou un plat dans un repas : pastille à côté du libellé, élément placé juste après l'original.
+
+Le compteur de conflits est global : il est maquetté sur l'écran Plats seulement, pour ne pas surcharger la vue semaine déjà validée. La liste de tous les conflits à trier n'est pas maquettée (voir Questions ouvertes).
+
+## Correspondance avec shadcn/ui
 
 | Maquette | Composant |
 | --- | --- |
 | `.btn--primary`, `--outline`, `--ghost` | `Button` variantes `default`, `outline`, `ghost`, hauteur 44 px (`h-11`) |
+| `.btn--destructive`, `.btn--danger` | `Button` variante `destructive` (plein) ; variante contour rouge à ajouter |
+| `.btn--link` | `Button` variante `link`, hauteur 44 px |
 | `.iconbtn` | `Button` `size="icon"` en 44 × 44, dessin de 32 px |
 | `.tag` | `Badge` avec une variante par teinte |
-| `.banner` | `Alert` avec variantes `warning` et `destructive` |
+| `.flag` | `Badge` variante `warning` |
+| `.banner`, `.note` | `Alert` avec variantes `warning`, `destructive` et neutre |
 | `.day` (mobile) | `Card` |
-| `.tabbar`, `.sidebar` | Composants propres à l'application |
+| `.input`, `.label`, `.hint`, `.field-error` | `Input`, `Label`, et `Field` (description, erreur) |
+| `.search` | `InputGroup` avec icône et bouton d'effacement |
+| `.chip` | `Toggle` (catégories d'un plat) et `ToggleGroup` à choix unique (filtre), en pilule |
+| `.opt` | `RadioGroup` dessiné en pastilles |
+| `.sheet` | `Drawer` sur mobile et `Dialog` sur desktop (le motif « responsive dialog » de la documentation shadcn/ui) |
+| `.sheet--full` | `Dialog` plein écran sur mobile |
+| `.dialog` | `AlertDialog` |
+| `.menu` | `DropdownMenu` |
+| `.toast` | `Sonner` |
+| `.pickrow` | `Checkbox` dont le libellé occupe toute la ligne |
+| `.otp` | `InputOTP` |
+| `.empty` | `Empty` |
+| `.storebtn`, `.storepick` | Bouton `ghost` (mobile) ou `outline` (desktop) ouvrant un `Drawer` sur mobile et un `Popover` sur desktop, avec un `RadioGroup` et un `Input` de création. Un `Select` natif ne convient pas : il ne permet pas de créer un magasin |
+| `.ingredient` | Ligne propre à l'application ; glissement avec `dnd-kit` (tri vertical, capteurs pointeur et clavier) |
+| `.tabbar`, `.sidebar`, `.fab` | Composants propres à l'application |
 
 ## États
 
@@ -228,22 +403,42 @@ L'état de synchronisation est toujours visible au même endroit : en haut à dr
 | **Synchro en cours** | Flèches qui tournent | Aucun : rien ne bouge dans la page | — |
 | **Hors ligne** | Nuage barré, ambre | « Hors ligne. Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau. » | Petite flèche ambre sur les plats modifiés |
 | **Erreur** | Triangle, rouge | « Synchronisation impossible. Vos 2 modifications restent enregistrées sur cet appareil. » + bouton **Réessayer** | Petite flèche ambre sur les plats modifiés |
+| **Reconnexion requise** | Clé, ambre | « Reconnexion requise. Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté. » + bouton **Se reconnecter** | Petite flèche ambre sur les plats modifiés |
 
 Règles :
 
-- Hors ligne, tout reste modifiable. Rien n'est grisé.
+- Hors ligne ou session expirée, tout reste modifiable. Rien n'est grisé, l'application ne se verrouille pas.
 - Un bandeau dit toujours ce qu'il advient des modifications de l'utilisateur.
-- Le bandeau hors ligne a `role="status"`, celui d'erreur `role="alert"`. Le changement d'état de l'indicateur doit être annoncé par une région `aria-live="polite"`.
-- Les quatre indicateurs ont des formes différentes : l'état se lit sans la couleur.
+- Les bandeaux hors ligne et reconnexion ont `role="status"`, celui d'erreur `role="alert"`. Le changement d'état de l'indicateur doit être annoncé par une région `aria-live="polite"`.
+- Les cinq indicateurs ont des formes différentes : l'état se lit sans la couleur.
+- La reconnexion est en ambre, comme le hors-ligne : ce n'est pas une erreur, et elle peut attendre (en magasin, on n'a pas toujours accès à sa messagerie).
+
+Autres états des nouveaux écrans :
+
+| Élément | États maquettés |
+| --- | --- |
+| Liste des plats | Remplie, filtrée, sans résultat, vide, avec doublon de conflit |
+| Champ | Vide (exemple en gris), rempli, en erreur (contour et message rouges, icône) |
+| Puce | Inactive, active (pleine et cochée), création (pointillés) |
+| Bouton | Normal, désactivé (`aria-disabled`, fond neutre) |
+| Ligne d'ingrédient | Normale, en cours de glissement, menu de déplacement ouvert, ligne d'ajout |
+| Code de connexion | En cours de saisie (case active), incorrect, expiré (cases désactivées) |
 
 ## Accessibilité
 
 - Contrastes AA sur tous les couples utilisés (tableau ci-dessus), dans les deux thèmes.
-- Toutes les cibles interactives de l'interface font au moins 44 × 44 px, aux deux largeurs (mesuré sur la maquette). Seul l'outil « Maquette », qui n'est pas dans l'interface, est plus petit.
+- Toutes les cibles interactives de l'interface font au moins 44 × 44 px, aux deux largeurs (mesuré sur chaque écran de chaque maquette). Seul l'outil « Maquette », qui n'est pas dans l'interface, est plus petit. Puces, pastilles de couleur et boutons icônes ont un dessin de 32 px dans une cible de 44 px.
 - Focus clavier visible : anneau de 2 px `--ring`, décalé de 2 px.
 - Structure : `h1` page, `h2` jour, `h3` créneau. Sur desktop, l'intitulé du créneau reste dans le DOM (masqué visuellement) pour les lecteurs d'écran.
-- Chaque bouton « + » a un libellé complet (« Ajouter un plat au dîner de mardi »).
+- Chaque bouton « + » a un libellé complet (« Ajouter un plat au dîner de mardi »), et chaque bouton icône d'une ligne nomme sa cible (« Supprimer Crème fraîche », « Modifier Végé »).
 - Les points du ruban sont décoratifs ; chaque pastille porte un texte pour lecteur d'écran (« dîner prévu », « aucun repas prévu »).
+- **Panneaux et boîtes de dialogue** : `role="dialog"` ou `alertdialog`, `aria-modal`, titre relié par `aria-labelledby`. Le focus y est enfermé puis rendu à l'élément d'origine à la fermeture ; Échap ferme ; le fond est inerte. Les composants shadcn/ui (Radix, Vaul) le font.
+- **Champs** : un libellé visible relié à chaque champ ; l'aide et l'erreur reliées par `aria-describedby` ; l'erreur en `role="alert"`, avec une icône et un texte, jamais la couleur seule.
+- **Puces et cases** : `aria-pressed` pour les puces, `role="checkbox"` pour les lignes à cocher, `role="radio"` pour les teintes et pictogrammes, avec un nom accessible pour chaque teinte (« Sauge », « Miel »…).
+- **Magasin d'un ingrédient** : le bouton nomme sa ligne et sa valeur (« Magasin de Crème fraîche : Supermarché »), les choix sont des `role="radio"` ; le magasin est écrit en toutes lettres, jamais porté par une couleur.
+- **Glissement** : toujours doublé d'un menu « Monter / Descendre » et d'une commande au clavier ; annoncer le déplacement dans une région `aria-live` (« Ail, position 3 sur 6 »).
+- **Messages temporaires** : `role="status"`, affichés assez longtemps pour être lus et actionnés (au moins 6 secondes), et l'action « Annuler » reste accessible au clavier.
+- **iPhone** : zones sûres respectées en haut et en bas (`env(safe-area-inset-*)`), y compris dans les panneaux ; champs à 16 px ; types de clavier adaptés (`inputmode="email"`, `numeric`, touche Entrée « suivant » ou « rechercher »).
 - La maquette contient les deux navigations (onglets et barre latérale) ; l'une est en `display: none` selon la largeur. L'application peut n'en rendre qu'une.
 
 ## Intégration Tailwind v4 + shadcn/ui
@@ -278,6 +473,7 @@ Dans `app/globals.css` : coller le contenu de `mockups/tokens.css` (blocs `:root
   --color-today: var(--today);
   --color-today-foreground: var(--today-foreground);
   --color-today-border: var(--today-border);
+  --color-overlay: var(--overlay);
 
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -325,37 +521,81 @@ Notes pour l'intégration :
 - Fraunces avec `next/font/google` : `Fraunces({ subsets: ["latin"], variable: "--font-fraunces" })`.
 - Le point de bascule mobile → desktop est `lg` (1024 px). Entre 640 et 1023 px, la mise en page mobile est centrée sur 640 px de large.
 - Le repli des étiquettes sur très petit écran repose sur une requête de conteneur (`@container`, variante `@max-[18rem]:` de Tailwind).
+- **Changement de tokens au ticket #13** : `tokens.css` gagne `--overlay` (clair et sombre), et le bloc `@theme` la ligne `--color-overlay`. `src/app/globals.css` contient une copie des tokens : la mettre à jour. Usage : `bg-overlay` sur le voile de `Dialog`, `AlertDialog` et `Drawer`, à la place du noir translucide par défaut.
+- Panneau du bas sur mobile et boîte de dialogue sur desktop : même contenu, deux composants. Le point de bascule est le même `lg`.
 
-## Partis pris à valider
+## Partis pris
+
+### Validés par le client (ticket #3)
 
 1. **Identité** : papier chaud et terre cuite, titres en serif (Fraunces), thème sombre brun plutôt que gris.
 2. **Points de conduite** entre le nom du plat et ses catégories.
-3. **Desktop en table** (un jour par ligne, un créneau par colonne) plutôt qu'un calendrier à sept colonnes : les noms de plats ont la place de tenir sur une ligne, et l'ordre de lecture est le même que sur mobile.
+3. **Desktop en table** (un jour par ligne, un créneau par colonne) plutôt qu'un calendrier à sept colonnes.
 4. **Ruban de semaine** collant sur mobile, avec deux points par jour (déjeuner, dîner).
-5. **Catégories en étiquettes colorées avec icône**, et l'affectation des teintes proposée plus haut.
-6. **Hors ligne en ambre, sans rien bloquer** ; aucun message pendant une synchro normale.
-7. **Créneau sans repas** : la mention « Rien de prévu » et un « + » en retrait, identiques sur mobile et desktop ; les deux créneaux restent toujours affichés, même pour un jour sans repas.
-8. **Raccourci « Liste de courses »** dans l'en-tête desktop et compteur d'articles sur l'onglet Courses.
-9. **« Demain »** indiqué à côté du deuxième jour.
+5. **Créneau sans repas** : la mention « Rien de prévu » et un « + » en retrait ; les deux créneaux restent toujours affichés.
+6. **Nom provisoire** « Menus & courses ».
+
+Présentés avec le ticket #3, sans objection : catégories en étiquettes colorées avec icône ; hors-ligne en ambre, sans rien bloquer ; raccourci « Liste de courses » et compteur d'articles ; mention « Demain ».
+
+### À valider (ticket #13)
+
+1. **Le plat s'édite dans un panneau**, par-dessus l'écran d'où l'on vient (plein écran sur mobile, boîte de dialogue sur desktop), avec un bouton **Enregistrer** explicite plutôt qu'un enregistrement automatique : une seule écriture par modification, donc moins de conflits de synchronisation, et un « Annuler » qui annule vraiment.
+2. **Ingrédients : une ligne = un champ**, modifiable sur place. On ajoute par la dernière ligne, Entrée enchaîne. L'ordre se change en glissant la poignée, ou par « Monter / Descendre ».
+3. **Une catégorie = un nom, une teinte, un pictogramme facultatif.** La teinte est choisie parmi les six de la palette (attribuée automatiquement à la création), le pictogramme dans une courte liste. Les quatre catégories de départ ne sont pas protégées : elles se renomment et se suppriment comme les autres.
+4. **Les catégories se gèrent depuis l'écran Plats**, pas depuis un onglet ni depuis les réglages ; et on peut en créer une sans quitter le formulaire de plat.
+5. **Filtre par catégorie à choix unique** (« Tous » ou une catégorie), combiné à la recherche par nom.
+6. **Ajout à un repas par sélection multiple** : on coche plusieurs plats, puis « Ajouter 2 plats ». Liste alphabétique. Créer un plat depuis ce panneau l'ajoute directement au repas.
+7. **Toucher un plat de la semaine ouvre sa fiche**, avec ses ingrédients en lecture ; de là on le modifie ou on le retire du repas.
+8. **Retirer un plat d'un repas ne demande pas de confirmation** mais se rattrape (« Annuler » pendant quelques secondes). Supprimer un plat ou une catégorie demande toujours confirmation.
+9. **Conflit : une pastille « Conflit · prénom, date »** sur le doublon, placé juste après l'original, plutôt qu'un texte ajouté au nom ; un compteur « conflits à trier » à côté de l'état de synchronisation ; un message à la personne dont la modification a été mise de côté.
+10. **Connexion en deux temps**, adresse puis code à six chiffres en six cases, avec une explication propre à l'iPhone. Le refus d'une adresse est dit clairement (« Cette adresse n'est pas autorisée ») : avec deux adresses privées, un message neutre gênerait plus qu'il ne protégerait.
+11. **Session expirée : l'application ne se verrouille pas.** Bandeau ambre « Reconnexion requise », bouton « Se reconnecter », et la possibilité de remettre à plus tard.
+12. **Bouton flottant « Nouveau plat »** sur mobile, seul bouton flottant de l'application.
+13. **Magasin d'un ingrédient : sous le libellé sur mobile, à côté sur desktop**, et **chaque nouvelle ligne reprend le magasin de la précédente**. Le choix se fait dans un panneau du bas (mobile) ou un menu (desktop), où l'on peut aussi créer un magasin. Un ingrédient peut rester sans magasin.
 
 ## Questions ouvertes
 
-1. **Catégories** : liste fixe ou libre ? Une seule ou plusieurs par plat ? « Rapide / Normal / Long » semblent s'exclure, « Froid » se cumule. « Végé » est une invention de la maquette pour montrer un plat à deux étiquettes.
-2. **Au-delà de sept jours** : peut-on préparer la semaine suivante (pour les courses du week-end) ? Et revoir hier sans passer par l'Historique ?
-3. **Convives et portions** : le nombre de personnes par repas influe-t-il sur les quantités de la liste de courses ?
-4. **Liste de courses** : quels jours couvre-t-elle, et que compte la pastille (articles restants à acheter ?) ?
-5. **Nom de l'application** : « Menus & courses » est provisoire. « Courses » seul se confondrait avec l'onglet du même nom.
-6. **Compte et réglages** sur mobile : la maquette les place derrière l'avatar, en haut à droite. Faut-il montrer qui des deux a modifié un repas ?
-7. **Conflits de synchronisation** : si les deux comptes modifient le même repas hors ligne, quelle règle, et faut-il le signaler ?
-8. **Ordre des plats** dans un repas (entrée, plat, dessert) : libre, réordonnable ?
-9. **Thème** : suit-il le système, ou faut-il un réglage manuel ?
+Tranchées depuis le ticket #3 : les **catégories** (libres, plusieurs par plat) et les **conflits de synchronisation** (duplication avec mention). Les autres restent ouvertes ; chacune a une proposition par défaut, celle que suivent les maquettes.
+
+### Posées au ticket #3
+
+| # | Question | Proposition par défaut |
+| --- | --- | --- |
+| 1 | **Au-delà de sept jours** : peut-on préparer la semaine suivante, et revoir hier sans passer par l'Historique ? | Sept jours glissants à partir d'aujourd'hui. Hier se consulte dans l'Historique. Une navigation « semaine suivante » s'ajoutera si le besoin se confirme. |
+| 2 | **Convives et portions** : le nombre de personnes influe-t-il sur la liste de courses ? | Non. Les ingrédients n'ont pas de quantité (décision du client) : il n'y a rien à multiplier. |
+| 3 | **Liste de courses** : quels jours couvre-t-elle, que compte la pastille ? | Hors périmètre (ticket #27). Par défaut : les repas d'aujourd'hui à la fin de la période affichée ; la pastille compte les articles restant à acheter. |
+| 4 | **Nom de l'application.** | « Menus & courses », validé comme provisoire : on le garde tant qu'aucun autre n'est proposé. |
+| 5 | **Compte et réglages** sur mobile ; faut-il montrer qui a modifié un repas ? | Derrière l'avatar, en haut à droite. L'auteur d'une modification n'est montré que dans la mention de conflit. |
+| 6 | **Ordre des plats** dans un repas. | Ordre d'ajout, non modifiable pour l'instant. |
+| 7 | **Thème** : système ou réglage manuel ? | Il suit le système, sans réglage. |
+
+### Soulevées par le ticket #13
+
+| # | Question | Proposition par défaut |
+| --- | --- | --- |
+| 8 | **Enregistrement d'un plat** : explicite ou automatique à chaque modification ? | Explicite (bouton Enregistrer). |
+| 9 | **Supprimer un plat prévu dans des repas à venir** : que deviennent ces repas ? Et l'historique ? | Le plat est retiré des repas à venir, après une confirmation qui les cite. Les repas passés gardent son nom dans l'historique (suppression logique, ADR 0001). |
+| 10 | **Catégories de départ** : peut-on les supprimer ? Faut-il pouvoir les rétablir ? | Oui, comme les autres. Pas de bouton de rétablissement : on les recrée à la main. |
+| 11 | **Couleur et pictogramme d'une catégorie** : le foyer les choisit-il ? | Oui, parmi six teintes et une dizaine de pictogrammes. Variante plus simple : teinte automatique, aucun réglage. |
+| 12 | **Filtre** : une catégorie à la fois, ou plusieurs combinées (« rapide » et « végé ») ? | Une à la fois. |
+| 13 | **Ordre de la liste dans l'ajout à un repas** : alphabétique, ou les plats cuisinés récemment en premier ? | Alphabétique, comme l'écran Plats. |
+| 14 | **Fiche d'un plat depuis la semaine** : lecture d'abord, ou formulaire directement ? | Lecture d'abord : en cuisine ou en magasin, on consulte plus souvent qu'on ne modifie. |
+| 15 | **Code de connexion** : durée de validité et nombre d'essais. | 10 minutes, 3 essais, nouvel envoi possible après une minute. À fixer avec le ticket d'authentification. |
+| 16 | **Adresse non autorisée** : message explicite (demandé par le ticket) ou message neutre « si cette adresse est autorisée, un code vient de partir » ? | Explicite. |
+| 17 | **Liste des conflits à trier** : où mène le compteur quand il y a plusieurs conflits, dans des écrans différents ? | Un écran « Conflits à trier » qui les liste tous, à maquetter avec le ticket de synchronisation. En attendant, le compteur mène au premier doublon. |
+| 18 | **Quitter le formulaire avec des modifications non enregistrées.** | Une confirmation « Quitter sans enregistrer ? ». |
+| 19 | **Magasin proposé pour une nouvelle ligne** : celui de la ligne précédente, ou celui déjà donné au même ingrédient dans un autre plat (« Lait » → Supermarché) ? | Celui de la ligne précédente : prévisible, et visible avant la saisie. La mémoire par ingrédient pourra s'ajouter si la saisie reste trop lente. |
+| 20 | **Même ingrédient, deux plats, deux magasins différents** : une ligne ou deux dans la liste de courses ? | Deux lignes, une par magasin : on ne regroupe qu'à magasin égal. À confirmer avec le ticket #27. |
+| 21 | **Ingrédient sans magasin** : où apparaît-il dans la liste de courses ? | Dans une section « Sans magasin », en fin de liste. À confirmer avec le ticket #27. |
+| 22 | **Magasins de départ** : le foyer part-il d'une liste préremplie ? | Non : il crée les siens à la première saisie. Les noms des maquettes sont des exemples. |
+| 23 | **Supprimer un magasin** utilisé par des ingrédients : que deviennent-ils ? | Ils passent « Sans magasin », après une confirmation qui dit combien sont concernés. À maquetter avec le ticket #27. |
 
 ## Ce qui a été vérifié
 
-- Rendu dans Chromium à 375 px et 1280 px, thèmes clair et sombre, quatre états de synchronisation, les quatre cas de jour (deux repas, déjeuner seul, dîner seul, aucun).
-- Ouverture directe en `file://` dans Chrome, sans serveur : styles, variantes par URL et planche fonctionnent.
-- Aucun débordement horizontal à 375 px. Cibles interactives mesurées par script.
-- Contrastes calculés sur les valeurs des tokens.
-- Bloc `@theme` compilé avec Tailwind 4.3.
+- Rendu dans Chromium à 375 px et 1280 px, thèmes clair et sombre, de chaque écran de chaque maquette (`vue`) et des cinq états de synchronisation.
+- Mesure par script sur 80 combinaisons page × écran × état × thème, aux deux largeurs : aucune cible interactive sous 44 × 44 px, aucun débordement horizontal.
+- Contrastes calculés sur les valeurs des tokens, pour tous les couples texte / fond et contour / fond utilisés par les nouveaux écrans, dans les deux thèmes.
+- Ouverture directe en `file://` dans Chrome, sans serveur : styles, variantes par URL et planche fonctionnent. Aucune requête réseau.
+- Bloc `@theme` compilé avec Tailwind 4.3 (ticket #3).
 
-Non vérifié : Safari et Firefox, appareils réels, lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes).
+Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.
