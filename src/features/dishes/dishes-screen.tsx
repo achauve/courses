@@ -1,7 +1,7 @@
 "use client";
 
 import { CookingPot, Plus, Search, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { Button } from "@/components/ui/button";
@@ -13,13 +13,12 @@ import {
   FIELD,
   ICON_BUTTON,
 } from "@/components/ui/styles";
-import { useCategories, useDish, useDishes } from "@/lib/local-db/hooks";
-import type { DishView } from "@/lib/local-db/queries";
+import { useCategories, useDishes } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 import { useSyncStatus } from "@/lib/sync-status";
 
 import { DishDetail } from "./dish-detail";
-import { DishForm } from "./dish-form";
+import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
 import {
   capitalize,
@@ -246,46 +245,6 @@ export function DishesScreen() {
         />
       ) : null}
     </>
-  );
-}
-
-type DishFormPanelProps = {
-  dishId: string | null;
-  initialName?: string;
-  onClose: () => void;
-  onOpenDish: (dishId: string) => void;
-};
-
-/** Opens the form once the dish to change has been read. */
-function DishFormPanel({
-  dishId,
-  initialName,
-  onClose,
-  onOpenDish,
-}: DishFormPanelProps) {
-  const dish = useDish(dishId);
-  // The form reads the dish once: later changes of the database (the save
-  // itself, a deletion) must not reach it.
-  const [opened, setOpened] = useState<DishView | null>(null);
-  if (dish && opened === null) setOpened(dish);
-
-  // The dish was deleted before the form could open: nothing to change.
-  const missing = dishId !== null && dish === null && opened === null;
-  useEffect(() => {
-    if (missing) onClose();
-  }, [missing, onClose]);
-
-  if (dishId !== null && opened === null) return null;
-
-  return (
-    <DishForm
-      dish={opened}
-      initialName={initialName}
-      onClose={onClose}
-      onSaved={onClose}
-      onDeleted={onClose}
-      onOpenDish={onOpenDish}
-    />
   );
 }
 

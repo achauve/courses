@@ -1,0 +1,132 @@
+/**
+ * Words and dates of the week view. Pure functions: civil dates in, French
+ * text out, whatever the time zone of the device.
+ */
+import type { DayMeals } from "@/lib/local-db/queries";
+import { addDays, type CivilDate } from "@/lib/model/dates";
+import type { MealSlot } from "@/lib/model/ids";
+
+/** The two meals of a day, always shown, always in this order. */
+export const SLOTS: readonly MealSlot[] = ["lunch", "dinner"];
+
+/** Title of a meal: « Déjeuner », « Dîner ». */
+export const SLOT_TITLE: Record<MealSlot, string> = {
+  lunch: "Déjeuner",
+  dinner: "Dîner",
+};
+
+const SLOT_NOUN: Record<MealSlot, string> = {
+  lunch: "déjeuner",
+  dinner: "dîner",
+};
+
+/** Which meals a day has: the four cases of the design. */
+export type DayCase = "both" | "lunch" | "dinner" | "none";
+
+export function dayCase(day: Pick<DayMeals, "lunch" | "dinner">): DayCase {
+  const lunch = day.lunch.length > 0;
+  const dinner = day.dinner.length > 0;
+  if (lunch && dinner) return "both";
+  if (lunch) return "lunch";
+  if (dinner) return "dinner";
+  return "none";
+}
+
+/** Read with the two dots of a day in the week strip. */
+export function dayPlanLabel(day: Pick<DayMeals, "lunch" | "dinner">): string {
+  switch (dayCase(day)) {
+    case "both":
+      return "déjeuner et dîner prévus";
+    case "lunch":
+      return "déjeuner prévu";
+    case "dinner":
+      return "dîner prévu";
+    case "none":
+      return "aucun repas prévu";
+  }
+}
+
+/** Noon UTC of a civil date: formatted in UTC, it never shifts by a day. */
+const atNoon = (date: CivilDate) => new Date(`${date}T12:00:00Z`);
+
+const format = (options: Intl.DateTimeFormatOptions) => {
+  const formatter = new Intl.DateTimeFormat("fr-FR", {
+    ...options,
+    timeZone: "UTC",
+  });
+  return (date: CivilDate) => formatter.format(atNoon(date));
+};
+
+const weekday = format({ weekday: "long" });
+const shortWeekday = format({ weekday: "short" });
+const dayOfMonth = format({ day: "numeric" });
+const dayAndMonth = format({ day: "numeric", month: "long" });
+const monthOf = format({ month: "long" });
+
+const capitalize = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/** « Samedi » */
+export const dayName = (date: CivilDate) => capitalize(weekday(date));
+
+/** « samedi » */
+export const dayNoun = (date: CivilDate) => weekday(date);
+
+/** « 19 décembre » */
+export const dayDate = (date: CivilDate) => dayAndMonth(date);
+
+/** « sam. » */
+export const shortDayName = (date: CivilDate) => shortWeekday(date);
+
+/** « 19 » */
+export const dayNumber = (date: CivilDate) => dayOfMonth(date);
+
+/**
+ * The period of the window: « Du sam. 19 au ven. 25 décembre », or with both
+ * months when it spans two: « Du lun. 28 décembre au dim. 3 janvier ».
+ */
+export function periodLabel(from: CivilDate, to: CivilDate): string {
+  const start =
+    monthOf(from) === monthOf(to)
+      ? `${shortWeekday(from)} ${dayOfMonth(from)}`
+      : `${shortWeekday(from)} ${dayAndMonth(from)}`;
+  return `Du ${start} au ${shortWeekday(to)} ${dayAndMonth(to)}`;
+}
+
+/** « 9 repas prévus » */
+export function plannedMealsLabel(count: number): string {
+  if (count === 0) return "Aucun repas prévu";
+  return count === 1 ? "1 repas prévu" : `${count} repas prévus`;
+}
+
+/** « Aujourd’hui », « Demain », or nothing for the other days. */
+export function relativeDayLabel(
+  date: CivilDate,
+  today: CivilDate,
+): string | null {
+  if (date === today) return "Aujourd’hui";
+  if (date === addDays(today, 1)) return "Demain";
+  return null;
+}
+
+/** « Ajouter un plat au déjeuner de samedi » */
+export const addDishLabel = (date: CivilDate, slot: MealSlot) =>
+  `Ajouter un plat au ${SLOT_NOUN[slot]} de ${dayNoun(date)}`;
+
+/** « Déjeuner de dimanche 20 décembre » */
+export const mealTitle = (date: CivilDate, slot: MealSlot) =>
+  `${SLOT_TITLE[slot]} de ${dayNoun(date)} ${dayDate(date)}`;
+
+/** « Retirer du déjeuner » */
+export const removeFromMealLabel = (slot: MealSlot) =>
+  `Retirer du ${SLOT_NOUN[slot]}`;
+
+/** « Gratin dauphinois retiré du déjeuner de dimanche. » */
+export const removedMessage = (
+  dishName: string,
+  date: CivilDate,
+  slot: MealSlot,
+) => `${dishName} retiré du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
+
+/** Anchor of a day, the target of its pill in the week strip. */
+export const dayAnchor = (date: CivilDate) => `jour-${date}`;
