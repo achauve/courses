@@ -24,6 +24,7 @@ import type { Store } from "@/lib/model/schema";
 
 import { countConflicts, listConflicts, type Conflict } from "./conflicts";
 import type { LocalDb } from "./db";
+import { selectHistory, type History } from "./history";
 import { getLocalDb } from "./instance";
 import {
   markSessionRevoked,
@@ -316,7 +317,23 @@ export function useConflicts(): Conflict[] | undefined {
 
 // What the screens need besides the hooks: they import nothing else from the
 // local database.
+/**
+ * The `weekCount` most recent weeks with a meal before `today`, the most
+ * recent first: the history. Asking for more weeks shows older ones.
+ */
+export function useHistory(
+  today: CivilDate,
+  weekCount: number,
+): History | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectHistory(snapshot, today, weekCount),
+    [today, weekCount],
+  );
+  return useSnapshotQuery(select);
+}
+
 export { countPlannedMeals } from "./queries";
+export type { History, HistoryWeek } from "./history";
 export type {
   CategoryView,
   DayMeals,

@@ -8,6 +8,8 @@ export type UndoNotice = {
   message: string;
   /** Undoes what the message announces; no « Annuler » button without it. */
   onUndo?: () => void;
+  /** Names the button of `onUndo` when it does something else: « Voir ». */
+  actionLabel?: string;
 };
 
 type UndoToastProps = {
@@ -97,7 +99,7 @@ function Toast({
             onDismiss();
           }}
         >
-          Annuler
+          {notice.actionLabel ?? "Annuler"}
         </button>
       ) : null}
     </div>
