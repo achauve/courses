@@ -13,6 +13,7 @@
 import {
   CONFLICT_KINDS,
   type ConflictKind,
+  type Dataset,
   type Rows,
 } from "@/lib/model/schema";
 import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
@@ -86,4 +87,34 @@ export function listConflicts(db: LocalDb): Promise<Conflict[]> {
     }
     return conflicts.sort((a, b) => b.at.localeCompare(a.at));
   });
+}
+
+/**
+ * The same list, from rows already read (a snapshot): what the screen of the
+ * conflicts uses, with the rest of the snapshot to describe each of them.
+ */
+export function selectConflicts(
+  dataset: Dataset,
+  names: Record<string, string>,
+): Conflict[] {
+  const conflicts: Conflict[] = [];
+  for (const table of TABLE_NAMES) {
+    const rows = dataset[table] as AnyRow[];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const row of rows) {
+      if (row.deletedAt !== null || row.conflictKind === null) continue;
+      conflicts.push({
+        table,
+        kind: row.conflictKind,
+        row,
+        original:
+          row.conflictOf === null ? null : (byId.get(row.conflictOf) ?? null),
+        by: row.conflictBy ?? "",
+        byName:
+          row.conflictBy === null ? null : (names[row.conflictBy] ?? null),
+        at: row.conflictAt ?? "",
+      } as Conflict);
+    }
+  }
+  return conflicts.sort((a, b) => b.at.localeCompare(a.at));
 }

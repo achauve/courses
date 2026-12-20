@@ -9,7 +9,11 @@ const screens = [
   { link: "Historique", path: "/historique", heading: "Historique" },
 ];
 // Reached from a screen, not from the navigation.
-const subScreens = [{ path: "/plats/categories", heading: "Catégories" }];
+const subScreens = [
+  { path: "/plats/categories", heading: "Catégories" },
+  // Reached from the counter of conflicts, shown only when there are some.
+  { path: "/conflits", heading: "Conflits à trier" },
+];
 
 async function expectScreen(
   page: Page,

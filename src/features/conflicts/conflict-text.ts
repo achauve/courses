@@ -1,0 +1,515 @@
+/**
+ * What the screen « Conflits à trier » says of each conflict
+ * (design/mockups/conflits.html): what kind of element, what happened, the
+ * two versions and the choices. Kept apart from the components.
+ */
+import {
+  dishCountLabel,
+  ingredientCountLabel,
+} from "@/features/dishes/dish-text";
+import {
+  dayAnchor,
+  dayNoun,
+  mealTitle,
+  SLOT_NOUN,
+} from "@/features/week/week-text";
+import type {
+  Category,
+  Conflict,
+  ConflictSnapshot,
+  ResolutionChoice,
+} from "@/lib/local-db/hooks";
+import { resolutionChoices } from "@/lib/local-db/hooks";
+import type { CivilDate } from "@/lib/model/dates";
+import type { Rows } from "@/lib/model/schema";
+import type { TableName } from "@/lib/model/tables";
+
+type AnyRow = Rows[TableName];
+
+export interface VersionView {
+  /** « Version en place », « Version d’Alex, mise de côté »… */
+  label: string;
+  value: string;
+  /** How the value shows: a free text in italics, a category as a tag. */
+  look: "plain" | "note" | "category";
+  category?: Category;
+  meta: string | null;
+  /** The choice this version offers; none when it cannot be kept. */
+  action: { choice: ResolutionChoice; label: string } | null;
+}
+
+export interface ConflictView {
+  /** Stable key of the conflict: its table and the row with the mention. */
+  key: string;
+  table: TableName;
+  rowId: string;
+  /** « Plat », « Liste de courses »… */
+  kindLabel: string;
+  /** The row whose mention the flag shows. */
+  flagged: AnyRow;
+  title: string;
+  text: string;
+  versions: [VersionView, VersionView];
+  /** « Garder les deux plats », when both can be kept. */
+  keepBoth: string | null;
+  /** The dish whose card « Ouvrir la fiche » opens. */
+  dishId: string | null;
+  /** Where else the element can be seen, for the others. */
+  link: { href: string; label: string } | null;
+  /** The message once a choice is made. */
+  done: Partial<Record<ResolutionChoice, string>>;
+}
+
+interface Words {
+  kind: string;
+  /** « ce plat » */
+  this: string;
+  /** « le plat » */
+  the: string;
+  plural: string | null;
+  keep: string;
+  remove: string;
+  removed: string;
+}
+
+const WORDS: Record<TableName, Words> = {
+  categories: {
+    kind: "Catégorie",
+    this: "cette catégorie",
+    the: "la catégorie",
+    plural: "catégories",
+    keep: "Garder la catégorie",
+    remove: "Supprimer la catégorie",
+    removed: "supprimée",
+  },
+  dishes: {
+    kind: "Plat",
+    this: "ce plat",
+    the: "le plat",
+    plural: "plats",
+    keep: "Garder le plat",
+    remove: "Supprimer le plat",
+    removed: "supprimé",
+  },
+  stores: {
+    kind: "Magasin",
+    this: "ce magasin",
+    the: "le magasin",
+    plural: "magasins",
+    keep: "Garder le magasin",
+    remove: "Supprimer le magasin",
+    removed: "supprimé",
+  },
+  dishCategories: {
+    kind: "Catégorie d’un plat",
+    this: "cette catégorie du plat",
+    the: "la catégorie du plat",
+    plural: null,
+    keep: "Garder la catégorie",
+    remove: "Retirer la catégorie",
+    removed: "retirée du plat",
+  },
+  dishIngredients: {
+    kind: "Ingrédient",
+    this: "cet ingrédient",
+    the: "l’ingrédient",
+    plural: "ingrédients",
+    keep: "Garder l’ingrédient",
+    remove: "Supprimer l’ingrédient",
+    removed: "supprimé",
+  },
+  mealDishes: {
+    kind: "Plat d’un repas",
+    this: "ce plat du repas",
+    the: "le plat du repas",
+    plural: null,
+    keep: "Garder au repas",
+    remove: "Retirer du repas",
+    removed: "retiré du repas",
+  },
+  mealNotes: {
+    kind: "Texte libre d’un repas",
+    this: "ce texte libre",
+    the: "le texte libre",
+    plural: "textes libres",
+    keep: "Garder le texte",
+    remove: "Supprimer le texte",
+    removed: "supprimé",
+  },
+  shoppingItems: {
+    kind: "Liste de courses",
+    this: "cet article",
+    the: "l’article",
+    plural: "articles",
+    keep: "Garder l’article",
+    remove: "Supprimer l’article",
+    removed: "supprimé",
+  },
+};
+
+/** « Dans « Gratin » » … the rows a conflict needs to be described. */
+class Lookup {
+  private readonly byTable = new Map<TableName, Map<string, AnyRow>>();
+
+  constructor(
+    private readonly snapshot: ConflictSnapshot,
+    readonly today: CivilDate,
+  ) {}
+
+  get<Table extends TableName>(
+    table: Table,
+    id: string | null,
+  ): Rows[Table] | undefined {
+    if (id === null) return undefined;
+    let rows = this.byTable.get(table);
+    if (rows === undefined) {
+      rows = new Map(
+        (this.snapshot[table] as AnyRow[]).map((row) => [row.id, row]),
+      );
+      this.byTable.set(table, rows);
+    }
+    return rows.get(id) as Rows[Table] | undefined;
+  }
+
+  live<Table extends TableName>(table: Table): Rows[Table][] {
+    return (this.snapshot[table] as Rows[Table][]).filter(
+      (row) => row.deletedAt === null,
+    );
+  }
+}
+
+type Meal = { date: CivilDate; slot: "lunch" | "dinner" };
+
+/** « dîner de lundi » */
+const mealNoun = ({ date, slot }: Meal) =>
+  `${SLOT_NOUN[slot]} de ${dayNoun(date)}`;
+
+/** « prévu au dîner de lundi », « prévu au dîner de lundi et 2 autres repas » */
+function plannedPhrase(meals: Meal[]): string {
+  const phrase = `prévu au ${mealNoun(meals[0])}`;
+  const others = meals.length - 1;
+  if (others === 0) return phrase;
+  return `${phrase} et ${others === 1 ? "1 autre repas" : `${others} autres repas`}`;
+}
+
+/** « Il sera retiré du dîner de lundi », « Il sera retiré des 3 repas à venir où il est prévu » */
+function removalPhrase(meals: Meal[]): string {
+  return meals.length === 1
+    ? `Il sera retiré du ${mealNoun(meals[0])}`
+    : `Il sera retiré des ${meals.length} repas à venir où il est prévu`;
+}
+
+/** « de Camille », « d’Alex » */
+export function ofName(name: string): string {
+  return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(name) ? `d’${name}` : `de ${name}`;
+}
+
+function upcomingMeals(lookup: Lookup, dishId: string) {
+  const seen = new Set<string>();
+  return lookup
+    .live("mealDishes")
+    .filter(
+      (mealDish) => mealDish.dishId === dishId && mealDish.date >= lookup.today,
+    )
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        Number(a.slot === "dinner") - Number(b.slot === "dinner"),
+    )
+    .filter(({ date, slot }) => {
+      const key = `${date} ${slot}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function ingredientLabel(lookup: Lookup, id: string | null): string {
+  return lookup.get("dishIngredients", id)?.label ?? "Article";
+}
+
+/** What a version shows of a row. */
+function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
+  switch (table) {
+    case "categories":
+      return {
+        value: (row as Rows["categories"]).label,
+        look: "category" as const,
+        category: row as Rows["categories"],
+      };
+    case "dishes":
+      return { value: (row as Rows["dishes"]).name, look: "plain" as const };
+    case "stores":
+      return { value: (row as Rows["stores"]).label, look: "plain" as const };
+    case "dishCategories": {
+      const category = lookup.get(
+        "categories",
+        (row as Rows["dishCategories"]).categoryId,
+      );
+      return category
+        ? { value: category.label, look: "category" as const, category }
+        : { value: "Catégorie supprimée", look: "plain" as const };
+    }
+    case "dishIngredients":
+      return {
+        value: (row as Rows["dishIngredients"]).label,
+        look: "plain" as const,
+      };
+    case "mealDishes":
+      return {
+        value:
+          lookup.get("dishes", (row as Rows["mealDishes"]).dishId)?.name ??
+          "Plat supprimé",
+        look: "plain" as const,
+      };
+    case "mealNotes":
+      return { value: (row as Rows["mealNotes"]).label, look: "note" as const };
+    case "shoppingItems": {
+      const item = row as Rows["shoppingItems"];
+      return {
+        value: item.label ?? ingredientLabel(lookup, item.dishIngredientId),
+        look: "plain" as const,
+      };
+    }
+  }
+}
+
+/** What else a version says of a row in place. */
+function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
+  switch (table) {
+    case "categories": {
+      const dishes = new Set(
+        lookup
+          .live("dishCategories")
+          .filter((link) => link.categoryId === row.id)
+          .map((link) => link.dishId)
+          .filter((id) => lookup.get("dishes", id)?.deletedAt === null),
+      );
+      return dishes.size === 0 ? "Aucun plat" : dishCountLabel(dishes.size);
+    }
+    case "dishes": {
+      const ingredients = lookup
+        .live("dishIngredients")
+        .filter((line) => line.dishId === row.id && line.conflictOf === null);
+      const meals = upcomingMeals(lookup, row.id);
+      return `${ingredientCountLabel(ingredients.length)} · ${
+        meals.length === 0 ? "aucun repas à venir" : plannedPhrase(meals)
+      }`;
+    }
+    case "stores": {
+      const count = lookup
+        .live("dishIngredients")
+        .filter((line) => line.defaultStoreId === row.id).length;
+      return count === 0
+        ? "Magasin habituel d’aucun ingrédient"
+        : `Magasin habituel de ${ingredientCountLabel(count).toLowerCase()}`;
+    }
+    case "dishCategories":
+      return null;
+    case "dishIngredients": {
+      const line = row as Rows["dishIngredients"];
+      const store = lookup.get("stores", line.defaultStoreId);
+      return store?.deletedAt === null ? store.label : "Sans magasin";
+    }
+    case "mealDishes":
+    case "mealNotes": {
+      const { date, slot } = row as Rows["mealNotes"];
+      return mealTitle(date, slot);
+    }
+    case "shoppingItems": {
+      const item = row as Rows["shoppingItems"];
+      const storeId =
+        item.kind === "manual" || item.storeOverridden
+          ? item.storeId
+          : (lookup.get("dishIngredients", item.dishIngredientId)
+              ?.defaultStoreId ?? null);
+      const store = lookup.get("stores", storeId);
+      return `${store?.deletedAt === null ? store.label : "Sans magasin"} · ${
+        item.checked ? "pris" : "à acheter"
+      }`;
+    }
+  }
+}
+
+/** What a copy holds: only the row, never what hangs from it. */
+const COPY_META: Partial<Record<TableName, string>> = {
+  dishes: "Le nom seul : ingrédients et repas restent sur l’autre version",
+  categories:
+    "Le libellé, la teinte et le pictogramme seuls : les plats restent sur l’autre version",
+  stores: "Le nom seul : les ingrédients restent sur l’autre version",
+};
+
+/** What deleting the row takes with it. */
+function removalMeta(lookup: Lookup, table: TableName, row: AnyRow) {
+  if (table === "dishes") {
+    const meals = upcomingMeals(lookup, row.id);
+    return meals.length === 0
+      ? "Il n’est prévu dans aucun repas à venir"
+      : removalPhrase(meals);
+  }
+  if (table === "categories") {
+    const meta = metaOf(lookup, table, row);
+    return meta === "Aucun plat"
+      ? "Aucun plat ne la porte"
+      : `Elle disparaîtra de ${meta}`;
+  }
+  return null;
+}
+
+/** The dish whose card shows the element. */
+function dishOf(table: TableName, row: AnyRow, inPlace: AnyRow): string | null {
+  if (table === "dishes") return inPlace.id;
+  if (table === "dishIngredients" || table === "dishCategories") {
+    return (row as Rows["dishIngredients"]).dishId;
+  }
+  if (table === "mealDishes") return (row as Rows["mealDishes"]).dishId;
+  return null;
+}
+
+function linkOf(table: TableName, row: AnyRow) {
+  if (table === "categories") {
+    return { href: "/plats/categories", label: "Voir les catégories" };
+  }
+  if (table === "shoppingItems") {
+    return { href: "/courses", label: "Voir la liste de courses" };
+  }
+  if (table === "mealNotes" || table === "mealDishes") {
+    const { date } = row as Rows["mealNotes"];
+    return { href: `/#${dayAnchor(date)}`, label: "Voir le repas" };
+  }
+  return null;
+}
+
+const quoted = (text: string) => `« ${text} »`;
+
+export const keyOf = (conflict: Pick<Conflict, "table" | "row">) =>
+  `${conflict.table}:${conflict.row.id}`;
+
+/** Everything the card of one conflict shows. */
+export function describeConflict(
+  conflict: Conflict,
+  snapshot: ConflictSnapshot,
+  today: CivilDate,
+): ConflictView {
+  const lookup = new Lookup(snapshot, today);
+  const { table, row, original, byName } = conflict;
+  const words = WORDS[table];
+  const choices = resolutionChoices({ table, row, original });
+  const offer = (choice: ResolutionChoice, label: string) =>
+    choices.includes(choice) ? { choice, label } : null;
+
+  const asideLabel = byName
+    ? `Version ${ofName(byName)}, mise de côté`
+    : "Version mise de côté";
+  const flagged = valueOf(lookup, table, row);
+  const base = {
+    key: keyOf(conflict),
+    table,
+    rowId: row.id,
+    kindLabel: words.kind,
+    flagged: row,
+    link: linkOf(table, row),
+  };
+
+  if (conflict.kind === "delete") {
+    const removal = removalMeta(lookup, table, row);
+    return {
+      ...base,
+      title:
+        table === "dishCategories" || table === "mealDishes"
+          ? (lookup.get("dishes", (row as Rows["mealDishes"]).dishId)?.name ??
+            flagged.value)
+          : flagged.value,
+      text: byName
+        ? `${byName} a supprimé ${words.this} pendant qu’une autre modification y était faite : rien n’a été supprimé.`
+        : `La suppression de ${words.this} a croisé une autre modification : rien n’a été supprimé.`,
+      versions: [
+        {
+          label: "Version conservée",
+          ...flagged,
+          meta: metaOf(lookup, table, row),
+          action: offer("keep", words.keep),
+        },
+        {
+          label: byName ? `Choix ${ofName(byName)}` : "Suppression demandée",
+          value: words.remove,
+          look: "plain",
+          meta: removal,
+          action: offer("remove", words.remove),
+        },
+      ],
+      keepBoth: null,
+      dishId: dishOf(table, row, row),
+      done: {
+        keep: `${quoted(flagged.value)} gardé.`,
+        remove: `${quoted(flagged.value)} ${words.removed}.`,
+      },
+    };
+  }
+
+  const aside = {
+    label: asideLabel,
+    ...flagged,
+    meta: COPY_META[table] ?? metaOf(lookup, table, row),
+  };
+
+  if (original === null || original.deletedAt !== null) {
+    return {
+      ...base,
+      title: flagged.value,
+      text: byName
+        ? `La version en place a été supprimée depuis : il ne reste que celle ${ofName(byName)}, mise de côté.`
+        : "La version en place a été supprimée depuis : il ne reste que celle mise de côté.",
+      versions: [
+        {
+          label: "Version en place",
+          value: "Supprimée depuis",
+          look: "plain",
+          meta: null,
+          action: offer("remove", "Ne rien garder"),
+        },
+        { ...aside, action: offer("keep", "Garder cette version") },
+      ],
+      keepBoth: null,
+      dishId: table === "dishes" ? null : dishOf(table, row, row),
+      done: {
+        keep: `${quoted(flagged.value)} gardé.`,
+        remove: "Le doublon est supprimé.",
+      },
+    };
+  }
+
+  const inPlace = valueOf(lookup, table, original);
+  return {
+    ...base,
+    title: inPlace.value,
+    text: byName
+      ? `Deux modifications de ${words.this} se sont croisées. Celle ${ofName(byName)} a été mise de côté : rien n’a été écrasé.`
+      : `Deux modifications de ${words.this} se sont croisées. L’une a été mise de côté : rien n’a été écrasé.`,
+    versions: [
+      {
+        label: "Version en place",
+        ...inPlace,
+        meta: metaOf(lookup, table, original),
+        action: offer("keepCurrent", "Garder cette version"),
+      },
+      {
+        ...aside,
+        action: offer(
+          "keepOther",
+          table === "dishes" ? "Garder ce nom" : "Garder cette version",
+        ),
+      },
+    ],
+    keepBoth:
+      choices.includes("keepBoth") && words.plural
+        ? `Garder les deux ${words.plural}`
+        : null,
+    dishId: dishOf(table, row, original),
+    done: {
+      keepCurrent: `${quoted(inPlace.value)} gardé, le doublon est supprimé.`,
+      keepOther: `${quoted(flagged.value)} gardé, le doublon est supprimé.`,
+      keepBoth: "Les deux versions sont gardées.",
+    },
+  };
+}

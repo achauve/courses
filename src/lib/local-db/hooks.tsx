@@ -21,8 +21,14 @@ import {
 
 import { WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
 import type { Store } from "@/lib/model/schema";
+import type { TableName } from "@/lib/model/tables";
 
-import { countConflicts, listConflicts, type Conflict } from "./conflicts";
+import {
+  countConflicts,
+  listConflicts,
+  selectConflicts,
+  type Conflict,
+} from "./conflicts";
 import type { LocalDb } from "./db";
 import { selectHistory, type History } from "./history";
 import { getLocalDb } from "./instance";
@@ -37,6 +43,11 @@ import {
 } from "./meta";
 import { countPendingChanges } from "./mutations";
 import { purgeDevice } from "./purge";
+import {
+  resolveConflict,
+  type ResolutionChoice,
+  type ResolveOptions,
+} from "./resolve";
 import {
   filterDishes,
   readSnapshot,
@@ -308,6 +319,42 @@ export function useAccountRecorder(): {
   );
 }
 
+/** What describes a conflict: every row of the device. */
+export type ConflictSnapshot = Snapshot;
+
+/**
+ * The conflicts left to sort, most recent first, read in one go with the
+ * rows that describe them (names of dishes, stores, meals…).
+ */
+export function useConflictBoard():
+  { conflicts: Conflict[]; snapshot: ConflictSnapshot } | undefined {
+  const names = useMemberNames();
+  const select = useCallback(
+    (snapshot: Snapshot) => ({
+      conflicts: selectConflicts(snapshot, names ?? {}),
+      snapshot,
+    }),
+    [names],
+  );
+  const board = useSnapshotQuery(select);
+  // Wait for the names: who made the change is in the wording of a card.
+  return names === undefined ? undefined : board;
+}
+
+/** Sorts a conflict out with an ordinary write (see ./resolve). */
+export function useConflictResolver(): (
+  conflict: { table: TableName; rowId: string },
+  choice: ResolutionChoice,
+  options: ResolveOptions,
+) => Promise<boolean> {
+  const db = useLocalDb();
+  return useCallback(
+    (conflict, choice, options) =>
+      resolveConflict(db, conflict, choice, options),
+    [db],
+  );
+}
+
 /** The conflicts left to sort, most recent first (see ./conflicts). */
 export function useConflicts(): Conflict[] | undefined {
   const db = useLocalDb();
@@ -360,6 +407,8 @@ export type {
 } from "./store";
 export type { Account, SignedOut } from "./meta";
 export type { Conflict } from "./conflicts";
+export { resolutionChoices } from "./resolve";
+export type { ResolutionChoice } from "./resolve";
 export type { ShoppingLine } from "@/lib/model/shopping-list";
 export type {
   Category,

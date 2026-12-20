@@ -14,6 +14,7 @@ import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import { readSnapshot, selectShoppingList } from "@/lib/local-db/queries";
+import { resolveConflict, type ResolutionChoice } from "@/lib/local-db/resolve";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { newId } from "@/lib/model/ids";
@@ -321,5 +322,201 @@ describe("two devices of the household", () => {
     expect(await a.db.dishes.get(ghost)).toBeUndefined();
     expect(await a.db.dishes.get(real)).toMatchObject({ name: "Bien réel" });
     expect((await journalOutcomes()).rejected).toBe(1);
+  });
+});
+
+describe("sorting a conflict out, on two devices", () => {
+  /** A dish renamed on each side: Bob's name goes to a flagged copy. */
+  async function renamedOnBothSides(): Promise<string> {
+    const dish = await a.store.dishes.save({
+      name: "Gratin",
+      categoryIds: [],
+      ingredients: [{ label: "Pommes de terre", defaultStoreId: null }],
+    });
+    await a.store.meals.addDishes(DINNER, [dish]);
+    await converge();
+    // The same line on both sides: only the name changes.
+    const [line] = await a.db.dishIngredients.toArray();
+    const ingredients = [
+      { id: line!.id, label: "Pommes de terre", defaultStoreId: null },
+    ];
+    await a.store.dishes.save({
+      id: dish,
+      name: "Gratin dauphinois",
+      categoryIds: [],
+      ingredients,
+    });
+    b.time = "2026-12-18T18:42:00.000Z";
+    await b.store.dishes.save({
+      id: dish,
+      name: "Gratin de mamie",
+      categoryIds: [],
+      ingredients,
+    });
+    await converge();
+    expect(await countConflicts(a.db)).toBe(1);
+    return dish;
+  }
+
+  async function sort(device: Device, choice: ResolutionChoice) {
+    const [conflict] = await listConflicts(device.db);
+    expect(
+      await resolveConflict(
+        device.db,
+        { table: conflict!.table, rowId: conflict!.row.id },
+        choice,
+        { today: WEEK, now: () => new Date(device.time) },
+      ),
+    ).toBe(true);
+  }
+
+  const liveDishes = async (device: Device) =>
+    (await device.db.dishes.toArray()).filter((row) => row.deletedAt === null);
+
+  it("keeps the version set aside on the dish in place, with its ingredients and meals", async () => {
+    const dish = await renamedOnBothSides();
+
+    await sort(a, "keepOther");
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      expect(await liveDishes(device)).toMatchObject([
+        { id: dish, name: "Gratin de mamie", conflictKind: null },
+      ]);
+      expect(
+        (await device.db.dishIngredients.toArray()).filter(
+          (line) => line.deletedAt === null,
+        ),
+      ).toMatchObject([{ dishId: dish, label: "Pommes de terre" }]);
+      expect(await device.db.mealDishes.toArray()).toMatchObject([
+        { dishId: dish, deletedAt: null },
+      ]);
+    }
+    expect(await journalOutcomes()).not.toHaveProperty("rejected");
+  });
+
+  it("keeps the version in place, the copy deleted everywhere", async () => {
+    const dish = await renamedOnBothSides();
+
+    await sort(b, "keepCurrent");
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      expect(await liveDishes(device)).toMatchObject([
+        { id: dish, name: "Gratin dauphinois" },
+      ]);
+    }
+  });
+
+  it("keeps both dishes, the copy without its mention", async () => {
+    const dish = await renamedOnBothSides();
+
+    await sort(b, "keepBoth");
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      const names = (await liveDishes(device)).map((row) => row.name).sort();
+      expect(names).toEqual(["Gratin dauphinois", "Gratin de mamie"]);
+      expect(await device.db.dishes.get(dish)).toMatchObject({
+        name: "Gratin dauphinois",
+      });
+    }
+    expect(await journalOutcomes()).not.toHaveProperty("rejected");
+  });
+
+  it("loses nothing when both devices sort the same conflict differently, offline", async () => {
+    await renamedOnBothSides();
+
+    // Alice keeps both, Bob deletes the copy, before either has synced.
+    await sort(a, "keepBoth");
+    b.time = "2026-12-18T19:00:00.000Z";
+    await sort(b, "keepCurrent");
+    await converge();
+
+    // The deletion of Bob met the change of Alice: the copy is kept, flagged
+    // as a conflict of deletion, to sort again. Nothing was lost.
+    for (const device of [a, b]) {
+      expect(await listConflicts(device.db)).toMatchObject([
+        {
+          table: "dishes",
+          kind: "delete",
+          row: { name: "Gratin de mamie", deletedAt: null },
+        },
+      ]);
+    }
+    await sort(b, "remove");
+    await converge();
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      expect((await liveDishes(device)).map((row) => row.name)).toEqual([
+        "Gratin dauphinois",
+      ]);
+    }
+  });
+
+  it("keeps or deletes a dish someone deleted while it was completed", async () => {
+    const kept = await newDish(a, "Curry");
+    const dropped = await newDish(a, "Tajine");
+    await a.store.meals.addDishes(DINNER, [dropped]);
+    await converge();
+    a.time = "2026-12-18T07:30:00.000Z";
+    await a.store.dishes.remove(kept, { today: WEEK });
+    await a.store.dishes.remove(dropped, { today: WEEK });
+    for (const id of [kept, dropped]) {
+      await b.store.dishes.save({
+        id,
+        name: id === kept ? "Curry" : "Tajine",
+        categoryIds: [],
+        ingredients: [{ label: "Épices", defaultStoreId: null }],
+      });
+    }
+    await converge();
+    expect(await countConflicts(b.db)).toBe(2);
+
+    const conflicts = await listConflicts(b.db);
+    const resolve = (id: string, choice: ResolutionChoice) =>
+      resolveConflict(b.db, { table: "dishes", rowId: id }, choice, {
+        today: WEEK,
+      });
+    expect(conflicts.map((conflict) => conflict.row.id).sort()).toEqual(
+      [kept, dropped].sort(),
+    );
+    await resolve(kept, "keep");
+    await resolve(dropped, "remove");
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      expect(await device.db.dishes.get(kept)).toMatchObject({
+        deletedAt: null,
+        conflictKind: null,
+      });
+      expect((await device.db.dishes.get(dropped))!.deletedAt).not.toBeNull();
+    }
+    expect(await journalOutcomes()).not.toHaveProperty("rejected");
+  });
+
+  it("sorts a free text of a meal corrected on both sides", async () => {
+    const note = await a.store.meals.addNote(DINNER, "Restes");
+    await converge();
+    await a.store.meals.renameNote(note, "Restes de gratin");
+    await b.store.meals.renameNote(note, "Restes de curry");
+    await converge();
+    expect(await countConflicts(a.db)).toBe(1);
+
+    await sort(a, "keepOther");
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      expect(
+        (await device.db.mealNotes.toArray()).filter(
+          (row) => row.deletedAt === null,
+        ),
+      ).toMatchObject([{ id: note, label: "Restes de curry" }]);
+    }
   });
 });
