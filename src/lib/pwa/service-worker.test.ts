@@ -19,6 +19,7 @@ class FakeWorker extends EventTarget {
 class FakeRegistration extends EventTarget {
   installing: FakeWorker | null = null;
   waiting: FakeWorker | null = null;
+  active: FakeWorker | null = null;
   update = vi.fn(() => Promise.resolve());
   unregister = vi.fn(() => Promise.resolve(true));
 
@@ -44,9 +45,17 @@ class FakeContainer extends EventTarget {
   getRegistrations = vi.fn(() => Promise.resolve([this.registration]));
 
   /** A (new) worker takes control of the page. */
-  takeControl() {
-    this.controller = {};
+  takeControl(worker: object = {}) {
+    this.controller = worker;
     this.dispatchEvent(new Event("controllerchange"));
+  }
+
+  /** A version of the app, installed on an earlier visit, serves the page. */
+  runExistingVersion() {
+    const worker = new FakeWorker();
+    worker.state = "activated";
+    this.registration.active = worker;
+    this.controller = worker;
   }
 }
 
@@ -108,8 +117,37 @@ test("the first installation is not an update", async () => {
   handle.dispose();
 });
 
+test("the first installation is not an update, whatever the order of its events", async () => {
+  const { handle, onUpdateReady } = start();
+  await flush();
+
+  // Seen on WebKit under load: the first worker already controls the page
+  // when its "installed" state is delivered, while it still shows as waiting.
+  const worker = container.registration.startUpdate();
+  container.registration.installing = null;
+  container.registration.waiting = worker;
+  container.controller = worker;
+  worker.setState("installed");
+  container.takeControl(worker);
+
+  expect(onUpdateReady).not.toHaveBeenCalled();
+  handle.dispose();
+});
+
+test("a worker that controls the page is not a version waiting", async () => {
+  const worker = new FakeWorker();
+  container.registration.waiting = worker;
+  container.controller = worker;
+
+  const { handle, onUpdateReady } = start();
+  await flush();
+
+  expect(onUpdateReady).not.toHaveBeenCalled();
+  handle.dispose();
+});
+
 test("reports a new version once it is installed and waiting", async () => {
-  container.controller = {};
+  container.runExistingVersion();
   const { handle, onUpdateReady } = start();
   await flush();
 
@@ -122,7 +160,7 @@ test("reports a new version once it is installed and waiting", async () => {
 });
 
 test("reports a version that was already waiting before this visit", async () => {
-  container.controller = {};
+  container.runExistingVersion();
   container.registration.waiting = new FakeWorker();
 
   const { handle, onUpdateReady } = start();
@@ -133,7 +171,7 @@ test("reports a version that was already waiting before this visit", async () =>
 });
 
 test("applies the waiting version, then reloads once it controls the page", async () => {
-  container.controller = {};
+  container.runExistingVersion();
   const waiting = new FakeWorker();
   container.registration.waiting = waiting;
   const { handle, reload } = start();
@@ -183,7 +221,7 @@ test("a failed check for a new version is ignored", async () => {
 });
 
 test("stops reporting once disposed", async () => {
-  container.controller = {};
+  container.runExistingVersion();
   const { handle, onUpdateReady, reload } = start();
   await flush();
   handle.dispose();
