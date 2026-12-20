@@ -15,7 +15,8 @@ export const SLOT_TITLE: Record<MealSlot, string> = {
   dinner: "Dîner",
 };
 
-const SLOT_NOUN: Record<MealSlot, string> = {
+/** A meal inside a sentence: « déjeuner », « dîner ». */
+export const SLOT_NOUN: Record<MealSlot, string> = {
   lunch: "déjeuner",
   dinner: "dîner",
 };
