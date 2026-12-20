@@ -72,13 +72,20 @@ describe("conflictLabel", () => {
 
 describe("deleting a dish planned in coming meals", () => {
   const entry = (id: string) => ({ dish: { id } }) as DayMeals["lunch"][number];
+  const noItems = { items: { lunch: [], dinner: [] } };
   const days: DayMeals[] = [
-    { date: "2026-12-20", lunch: [entry("gratin")], dinner: [entry("soupe")] },
-    { date: "2026-12-21", lunch: [], dinner: [] },
+    {
+      date: "2026-12-20",
+      lunch: [entry("gratin")],
+      dinner: [entry("soupe")],
+      ...noItems,
+    },
+    { date: "2026-12-21", lunch: [], dinner: [], ...noItems },
     {
       date: "2026-12-23",
       lunch: [entry("soupe")],
       dinner: [entry("quiche"), entry("gratin")],
+      ...noItems,
     },
   ];
 

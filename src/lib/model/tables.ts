@@ -164,6 +164,14 @@ export const TABLES = {
       },
     },
   },
+  mealNotes: {
+    sqlName: "meal_notes",
+    columns: {
+      date: { type: "date", nullable: false, indexed: true },
+      slot: { type: "text", nullable: false },
+      label: { type: "text", nullable: false },
+    },
+  },
 } as const satisfies Record<string, TableDef>;
 
 export type TableName = keyof typeof TABLES;

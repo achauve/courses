@@ -109,6 +109,14 @@ export interface LocalStore {
      */
     addDishes(meal: MealRef, dishIds: string[]): Promise<void>;
     removeDish(meal: MealRef, dishId: string): Promise<void>;
+    /** Adds a free text entry to a meal ("Restaurant"). Returns its id. */
+    addNote(meal: MealRef, label: string): Promise<string>;
+    /** Corrects the text of a free text entry. */
+    renameNote(id: string, label: string): Promise<void>;
+    /** Takes a free text entry out of its meal. */
+    removeNote(id: string): Promise<void>;
+    /** Puts back an entry taken out: the "Annuler" of a removal. */
+    restoreNote(id: string): Promise<void>;
   };
   shopping: {
     /** Adds an article typed by hand. */
@@ -351,6 +359,24 @@ export function createLocalStore(
       removeDish: ({ date, slot }, dishId) =>
         run(async (tx) => {
           await tx.remove("mealDishes", mealDishId(date, slot, dishId));
+        }),
+      addNote: ({ date, slot }, label) =>
+        run(async (tx) => {
+          const id = newId();
+          await tx.create("mealNotes", id, { date, slot, label });
+          return id;
+        }),
+      renameNote: (id, label) =>
+        run(async (tx) => {
+          await tx.update("mealNotes", id, { label });
+        }),
+      removeNote: (id) =>
+        run(async (tx) => {
+          await tx.remove("mealNotes", id);
+        }),
+      restoreNote: (id) =>
+        run(async (tx) => {
+          await tx.update("mealNotes", id, { deletedAt: null });
         }),
     },
 

@@ -41,7 +41,7 @@ Deux routes `POST`, en JSON. Chaque requête porte `schemaVersion` (`SYNC_SCHEMA
 
 ```jsonc
 // requête
-{ "schemaVersion": 2, "deviceId": "…", "mutations": [ /* dans l'ordre de la file, 200 au plus */ ] }
+{ "schemaVersion": 3, "deviceId": "…", "mutations": [ /* dans l'ordre de la file, 200 au plus */ ] }
 // réponse
 {
   "results": [{ "id": "…", "status": "applied" | "conflict" | "rejected", "conflict": { "kind": "edit" | "delete", "table": "…", "rowId": "…" }, "reason": "…" }],
@@ -58,7 +58,7 @@ Les trois statuts veulent dire « traitée » : l'appareil retire la mutation de
 
 ```jsonc
 // requête
-{ "schemaVersion": 2, "cursor": 344 }
+{ "schemaVersion": 3, "cursor": 344 }
 // réponse
 {
   "rows": { "dishes": [ … ] }, "cursor": 352, "hasMore": false,
@@ -80,13 +80,13 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 | 403 | `forbidden_origin` | État « erreur ». |
 | 500, 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant. |
 
-La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`. Version 2 (#48) : une catégorie a une teinte obligatoire, qu'un client de la version 1 n'envoie pas ; il reçoit `426` et garde sa file, que la version 4 de sa base locale complète après la mise à jour.
+La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`. Version 2 (#48) : une catégorie a une teinte obligatoire, qu'un client de la version 1 n'envoie pas ; il reçoit `426` et garde sa file, que la version 4 de sa base locale complète après la mise à jour. Version 3 (#53) : la table `mealNotes`. Un client de la version 2 retirerait ses lignes d'un pull tout en avançant son curseur, et ne les recevrait plus jamais ; il reçoit `426`.
 
 ## Côté serveur
 
 ### Un push
 
-Une seule transaction Postgres, sous un verrou consultatif qui sérialise les pushes : les versions sont alors attribuées dans l'ordre de validation, ce qui les rend utilisables comme curseur. Un pull lit les sept tables dans un même instantané.
+Une seule transaction Postgres, sous un verrou consultatif qui sérialise les pushes : les versions sont alors attribuées dans l'ordre de validation, ce qui les rend utilisables comme curseur. Un pull lit toutes les tables dans un même instantané.
 
 Pour chaque mutation, dans l'ordre :
 
@@ -117,6 +117,8 @@ Pas de conflit : champs différents de la même ligne, même valeur des deux cô
 **État coché** (`checked`, `checkedAt` des articles) : jamais de conflit ni de copie. Le geste le plus récent d'après `checkedAt` gagne ; une heure dans le futur est ramenée à l'heure du serveur ; à heure égale, le dernier arrivé gagne.
 
 **Une copie par ligne et par session hors ligne.** Quand une mutation part dans une copie, les modifications suivantes de la même ligne la rejoignent : dans le même push, le serveur les y applique ; pour celles encore dans la file, l'appareil les redirige vers la copie en recevant la réponse (`applyPushResponse`). Une suppression, elle, vise toujours l'original.
+
+**Entrées en texte libre d'un repas** (`mealNotes`) : la règle ordinaire, testée dans `conflicts.pgtest.ts`. Ajoutées hors ligne au même créneau, deux entrées sont deux lignes, sans mention, même de texte identique. Un texte corrigé des deux côtés donne une copie dans le même repas. Une entrée retirée d'un côté et corrigée de l'autre reste, avec la correction, marquée au nom de qui l'a retirée.
 
 **Trier un conflit** est une écriture ordinaire : supprimer la ligne, ou retirer sa mention.
 

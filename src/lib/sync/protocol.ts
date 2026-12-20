@@ -17,9 +17,13 @@ import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
  * Version of the protocol and of the rows it carries. Raise it when a device
  * running the previous code could no longer sync correctly.
  */
-export const SYNC_SCHEMA_VERSION = 2;
-/** Oldest version the server still accepts. */
-export const MIN_CLIENT_SCHEMA_VERSION = 2;
+export const SYNC_SCHEMA_VERSION = 3;
+/**
+ * Oldest version the server still accepts. Version 2 had no free text
+ * entries in meals: it would drop the rows of `mealNotes` from a pull and
+ * still move its cursor past them, losing them for good.
+ */
+export const MIN_CLIENT_SCHEMA_VERSION = 3;
 
 export const SYNC_PATHS = {
   push: "/api/sync/push",

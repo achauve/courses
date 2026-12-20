@@ -11,12 +11,26 @@ import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 import { pickCategoryColor } from "@/lib/model/categories";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import type { Category, CategoryColor, Rows } from "@/lib/model/schema";
-import { TABLE_NAMES, dexieStores, type TableName } from "@/lib/model/tables";
+import { dexieStores, type TableName } from "@/lib/model/tables";
 
 import type { MetaEntry } from "./meta";
 import type { Mutation } from "./mutations";
 
 export const LOCAL_DB_NAME = "courses";
+
+/**
+ * Tables of the first schema (version 1). Every table of the catalogue is
+ * either here or added by a later version below.
+ */
+export const FIRST_TABLES = [
+  "categories",
+  "dishes",
+  "stores",
+  "dishCategories",
+  "dishIngredients",
+  "mealDishes",
+  "shoppingItems",
+] as const satisfies readonly TableName[];
 
 /** Store of the queue of pending mutations. */
 export const MUTATIONS_STORE = "mutations";
@@ -36,8 +50,15 @@ export function createLocalDb(
   options?: DexieOptions,
 ): LocalDb {
   const db = new Dexie(name, options) as LocalDb;
-  // Version 1: one store per synchronised table, generated from the catalogue.
-  db.version(1).stores(dexieStores());
+  // Version 1: one store per synchronised table of the time, generated from
+  // the catalogue. A table added since gets its own version: declaring it in
+  // an older one would leave existing databases without it.
+  const stores = dexieStores();
+  const tablesOf = (tables: readonly TableName[], suffix = "") =>
+    Object.fromEntries(
+      tables.map((table) => [table, `${stores[table]}${suffix}`]),
+    );
+  db.version(1).stores(tablesOf(FIRST_TABLES));
   // Version 2: the queue of pending mutations. `seq` is assigned by IndexedDB
   // in increasing order: it is the order in which mutations must be sent.
   db.version(2).stores({
@@ -47,12 +68,9 @@ export function createLocalDb(
   // syncs (its identifier, its cursor), and an index on the conflict mention.
   // Rows without a mention have no entry in that index: counting the
   // conflicts to sort does not read the tables.
-  const stores = dexieStores();
   db.version(3)
     .stores({
-      ...Object.fromEntries(
-        TABLE_NAMES.map((table) => [table, `${stores[table]}, conflictKind`]),
-      ),
+      ...tablesOf(FIRST_TABLES, ", conflictKind"),
       [META_STORE]: "key",
     })
     .upgrade((transaction) =>
@@ -109,5 +127,8 @@ export function createLocalDb(
           };
         });
     });
+  // Version 5: free text entries of the meals ("Restaurant"), with the index
+  // on the conflict mention every table has.
+  db.version(5).stores(tablesOf(["mealNotes"], ", conflictKind"));
   return db;
 }

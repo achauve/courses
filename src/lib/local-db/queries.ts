@@ -16,6 +16,7 @@ import type {
   Dish,
   DishIngredient,
   MealDish,
+  MealNote,
   Store,
 } from "@/lib/model/schema";
 import {
@@ -76,11 +77,27 @@ export interface MealEntry {
   pending: boolean;
 }
 
+/** A free text entry of a meal ("Restaurant"). */
+export interface MealNoteEntry {
+  note: MealNote;
+  /** True while a change of this entry waits to be sent. */
+  pending: boolean;
+}
+
+/** One line of a meal: a dish, or free text. */
+export type MealItem =
+  ({ kind: "dish" } & MealEntry) | ({ kind: "note" } & MealNoteEntry);
+
 export interface DayMeals {
   date: CivilDate;
-  /** Dishes of each meal, in the order they were added. Empty: no meal. */
+  /** Dishes of each meal, in the order they were added. */
   lunch: MealEntry[];
   dinner: MealEntry[];
+  /**
+   * Everything in each meal, dishes and free text mixed, in the order they
+   * were added. Empty: no meal.
+   */
+  items: Record<MealSlot, MealItem[]>;
 }
 
 /** A meal to come where a dish is planned. */
@@ -276,7 +293,7 @@ export function selectMeals(
   const days = new Map<CivilDate, DayMeals>(
     windowDates(from, length).map((date) => [
       date,
-      { date, lunch: [], dinner: [] },
+      { date, lunch: [], dinner: [], items: { lunch: [], dinner: [] } },
     ]),
   );
 
@@ -293,18 +310,50 @@ export function selectMeals(
 
   // Order of addition: rows known to the server by creation time, then the
   // rows created on this device, in the order of the queue.
-  const addedAt = ({ mealDish }: MealEntry): [string, number] => [
-    mealDish.createdAt ?? "9999",
-    snapshot.pending.get(mealDish.id) ?? 0,
-  ];
-  const byAddition = (a: MealEntry, b: MealEntry) => {
-    const [aTime, aSeq] = addedAt(a);
-    const [bTime, bSeq] = addedAt(b);
-    return aTime.localeCompare(bTime) || aSeq - bSeq || byName(a.dish, b.dish);
+  const addedAt = (row: { id: string; createdAt: string | null }) =>
+    [row.createdAt ?? "9999", snapshot.pending.get(row.id) ?? 0] as const;
+  const itemRow = (item: MealItem) =>
+    item.kind === "dish" ? item.mealDish : item.note;
+  const itemName = (item: MealItem) =>
+    item.kind === "dish" ? item.dish.name : item.note.label;
+  const byAddition = (a: MealItem, b: MealItem) => {
+    const [aTime, aSeq] = addedAt(itemRow(a));
+    const [bTime, bSeq] = addedAt(itemRow(b));
+    return (
+      aTime.localeCompare(bTime) ||
+      aSeq - bSeq ||
+      collator.compare(itemName(a), itemName(b))
+    );
   };
+
+  for (const note of snapshot.mealNotes) {
+    const day = days.get(note.date);
+    if (!isLive(note) || day === undefined) continue;
+    day.items[note.slot].push({
+      kind: "note",
+      note,
+      pending: snapshot.pending.has(note.id),
+    });
+  }
   const slots: MealSlot[] = ["lunch", "dinner"];
   for (const day of days.values()) {
-    for (const slot of slots) day[slot].sort(byAddition);
+    for (const slot of slots) {
+      day.items[slot].push(
+        ...day[slot].map((entry) => ({ kind: "dish" as const, ...entry })),
+      );
+      day.items[slot].sort(byAddition);
+      day[slot] = day.items[slot].flatMap((item) =>
+        item.kind === "dish"
+          ? [
+              {
+                mealDish: item.mealDish,
+                dish: item.dish,
+                pending: item.pending,
+              },
+            ]
+          : [],
+      );
+    }
   }
   return [...days.values()];
 }
@@ -344,11 +393,16 @@ export function selectUpcomingMeals(
   );
 }
 
-/** Number of meals planned in the days given (a meal is a slot with a dish). */
+/**
+ * Number of meals planned in the days given: a meal is a slot with a dish or
+ * a free text entry ("Restaurant" is planned too).
+ */
 export function countPlannedMeals(days: DayMeals[]): number {
   return days.reduce(
     (count, day) =>
-      count + (day.lunch.length > 0 ? 1 : 0) + (day.dinner.length > 0 ? 1 : 0),
+      count +
+      (day.items.lunch.length > 0 ? 1 : 0) +
+      (day.items.dinner.length > 0 ? 1 : 0),
     0,
   );
 }
