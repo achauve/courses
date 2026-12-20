@@ -93,11 +93,31 @@
           <button class="btn btn--outline" type="button"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Liste de courses<span class="count">23</span></button>
           <button class="btn btn--ghost" type="button">Annuler</button>
           <button class="btn btn--danger" type="button">Réessayer</button>
+          <button class="btn btn--destructive" type="button">Supprimer</button>
+          <button class="btn btn--primary" type="button" aria-disabled="true">Désactivé</button>
         </div>
         <div class="line">
           <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat"><span class="icon icon-plus" aria-hidden="true"></span></button>
           <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat (créneau sans repas)"><span class="icon icon-plus" aria-hidden="true"></span></button>
           <span class="badge badge--today">Aujourd’hui</span>
+        </div>
+
+        <h4>Champs, filtres et choix</h4>
+        <div class="line">
+          <input class="input" style="max-width: 13rem" type="text" value="Gratin dauphinois" aria-label="Exemple de champ">
+          <input class="input input--error" style="max-width: 13rem" type="text" value="camile@example.com" aria-label="Exemple de champ en erreur">
+        </div>
+        <div class="chips">
+          <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Long</button>
+          <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+          <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+        </div>
+        <div class="line">
+          <button class="storebtn" type="button"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+          <button class="storebtn storebtn--none" type="button"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+        </div>
+        <div class="line">
+          <span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span>
         </div>
 
         <h4>Synchronisation</h4>
@@ -106,6 +126,7 @@
           <span class="state"><span class="iconbtn"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></span>Synchro</span>
           <span class="state"><span class="iconbtn iconbtn--warning"><span class="icon icon-cloud-off" aria-hidden="true"></span></span>Hors ligne</span>
           <span class="state"><span class="iconbtn iconbtn--error"><span class="icon icon-triangle-alert" aria-hidden="true"></span></span>Erreur</span>
+          <span class="state"><span class="iconbtn iconbtn--warning"><span class="icon icon-key-round" aria-hidden="true"></span></span>Reconnexion requise</span>
           <span class="state"><span class="pending" style="margin: 0 0.5rem"><span class="icon icon-cloud-upload" aria-hidden="true"></span></span>Plat en attente d’envoi</span>
         </div>
         <div class="banner banner--warning">
@@ -163,11 +184,31 @@
           <button class="btn btn--outline" type="button"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Liste de courses<span class="count">23</span></button>
           <button class="btn btn--ghost" type="button">Annuler</button>
           <button class="btn btn--danger" type="button">Réessayer</button>
+          <button class="btn btn--destructive" type="button">Supprimer</button>
+          <button class="btn btn--primary" type="button" aria-disabled="true">Désactivé</button>
         </div>
         <div class="line">
           <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat"><span class="icon icon-plus" aria-hidden="true"></span></button>
           <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat (créneau sans repas)"><span class="icon icon-plus" aria-hidden="true"></span></button>
           <span class="badge badge--today">Aujourd’hui</span>
+        </div>
+
+        <h4>Champs, filtres et choix</h4>
+        <div class="line">
+          <input class="input" style="max-width: 13rem" type="text" value="Gratin dauphinois" aria-label="Exemple de champ">
+          <input class="input input--error" style="max-width: 13rem" type="text" value="camile@example.com" aria-label="Exemple de champ en erreur">
+        </div>
+        <div class="chips">
+          <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Long</button>
+          <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+          <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+        </div>
+        <div class="line">
+          <button class="storebtn" type="button"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+          <button class="storebtn storebtn--none" type="button"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+        </div>
+        <div class="line">
+          <span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span>
         </div>
 
         <h4>Synchronisation</h4>
@@ -176,6 +217,7 @@
           <span class="state"><span class="iconbtn"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></span>Synchro</span>
           <span class="state"><span class="iconbtn iconbtn--warning"><span class="icon icon-cloud-off" aria-hidden="true"></span></span>Hors ligne</span>
           <span class="state"><span class="iconbtn iconbtn--error"><span class="icon icon-triangle-alert" aria-hidden="true"></span></span>Erreur</span>
+          <span class="state"><span class="iconbtn iconbtn--warning"><span class="icon icon-key-round" aria-hidden="true"></span></span>Reconnexion requise</span>
           <span class="state"><span class="pending" style="margin: 0 0.5rem"><span class="icon icon-cloud-upload" aria-hidden="true"></span></span>Plat en attente d’envoi</span>
         </div>
         <div class="banner banner--warning">

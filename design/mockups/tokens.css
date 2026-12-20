@@ -43,6 +43,9 @@
   --input: #94836f; /* contour de champ ou de zone cliquable, ≥ 3:1 */
   --ring: #a64b25;
 
+  /* Voile derrière un panneau ou une boîte de dialogue */
+  --overlay: rgb(43 33 25 / 0.45);
+
   /* Jour courant */
   --today: #fae9da;
   --today-foreground: #2b2119;
@@ -115,6 +118,8 @@
   --border: #3b332a;
   --input: #7d6f60;
   --ring: #e5906a;
+
+  --overlay: rgb(0 0 0 / 0.6);
 
   --today: #33251b;
   --today-foreground: #f3ebdf;

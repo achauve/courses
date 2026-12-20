@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|edition:Modifier|suppression:Supprimer">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Catégories — maquette</title>
+    <!--
+      Gestion des catégories par le foyer : liste, création, renommage (avec couleur
+      et pictogramme), suppression avec confirmation. Jeu initial : Rapide, Normal,
+      Long, Froid ; « Végé » est un exemple de catégorie créée par le foyer.
+
+        ?vue=liste|edition|suppression
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="liste"]):not([data-vue="suppression"]) [data-vue-only="liste suppression"],
+      html:not([data-vue="edition"]) [data-vue-only="edition"],
+      html:not([data-vue="suppression"]) [data-vue-only="suppression"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html" aria-current="page"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="#"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="#"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <a class="backlink" href="plats.html"><span class="icon icon-arrow-left" aria-hidden="true"></span>Plats</a>
+            <h1 class="page-title">Catégories</h1>
+            <p class="page-sub">
+              <span>Pour trier vos plats et choisir plus vite. Un plat peut en porter plusieurs.</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : aucune action d'en-tête -->
+          <div class="topbar__actions">
+
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content narrow">
+          <ul class="catlist">
+            <li>
+              <div class="catrow">
+                <span class="catrow__name"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="catrow__count">3 plats</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Rapide"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Rapide"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow">
+                <span class="catrow__name"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span><span class="catrow__count">4 plats</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Normal"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Normal"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow">
+                <span class="catrow__name"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span><span class="catrow__count">3 plats</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Long"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Long"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow">
+                <span class="catrow__name"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="catrow__count">4 plats</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Froid"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Froid"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li data-vue-only="liste suppression">
+              <div class="catrow">
+                <span class="catrow__name"><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span><span class="catrow__count">4 plats</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Végé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Végé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li data-vue-only="edition">
+              <form class="cateditor" aria-label="Modifier la catégorie Végé">
+                <div class="field">
+                  <label class="label" for="cat-nom">Nom</label>
+                  <input class="input" id="cat-nom" type="text" value="Végé" autocomplete="off">
+                </div>
+                <div class="field" role="radiogroup" aria-labelledby="cat-couleur">
+                  <span class="label" id="cat-couleur">Couleur</span>
+                  <div class="optgroup">
+                    <button class="opt opt--hue opt--sage" type="button" role="radio" aria-checked="true" aria-label="Sauge"><span class="icon icon-check" aria-hidden="true"></span></button>
+                    <button class="opt opt--hue opt--sand" type="button" role="radio" aria-checked="false" aria-label="Sable"></button>
+                    <button class="opt opt--hue opt--clay" type="button" role="radio" aria-checked="false" aria-label="Argile"></button>
+                    <button class="opt opt--hue opt--sky" type="button" role="radio" aria-checked="false" aria-label="Ciel"></button>
+                    <button class="opt opt--hue opt--plum" type="button" role="radio" aria-checked="false" aria-label="Prune"></button>
+                    <button class="opt opt--hue opt--honey" type="button" role="radio" aria-checked="false" aria-label="Miel"></button>
+                  </div>
+                </div>
+                <div class="field" role="radiogroup" aria-labelledby="cat-picto">
+                  <span class="label" id="cat-picto">Pictogramme</span>
+                  <div class="optgroup">
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Aucun pictogramme"><span class="icon icon-ban" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Éclair"><span class="icon icon-zap" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Horloge"><span class="icon icon-clock" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Sablier"><span class="icon icon-hourglass" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Flocon"><span class="icon icon-snowflake" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="true" aria-label="Feuille"><span class="icon icon-leaf" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Flamme"><span class="icon icon-flame" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Étoile"><span class="icon icon-star" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Invités"><span class="icon icon-users" aria-hidden="true"></span></button>
+                    <button class="opt" type="button" role="radio" aria-checked="false" aria-label="Bol"><span class="icon icon-soup" aria-hidden="true"></span></button>
+                  </div>
+                </div>
+                <div class="cateditor__foot">
+                  <span class="cateditor__preview">Aperçu <span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="cateditor__actions">
+                    <button class="btn btn--outline" type="button">Annuler</button>
+                    <button class="btn btn--primary" type="submit">Enregistrer</button>
+                  </span>
+                </div>
+              </form>
+            </li>
+          </ul>
+
+          <form class="catadd">
+            <div class="field">
+              <label class="label" for="cat-nouvelle">Nouvelle catégorie</label>
+              <input class="input" id="cat-nouvelle" type="text" placeholder="Ex. Plat du dimanche" autocomplete="off">
+            </div>
+            <button class="btn btn--primary" type="submit"><span class="icon icon-plus" aria-hidden="true"></span>Ajouter</button>
+          </form>
+          <p class="hint catadd__hint">Une couleur lui est attribuée automatiquement&nbsp;; vous pourrez la changer et choisir un pictogramme.</p>
+        </main>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html" aria-current="page"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="#"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="scrim scrim--top" data-vue-only="suppression"></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="suppression-titre" aria-describedby="suppression-texte" data-vue-only="suppression">
+      <h2 class="dialog__title" id="suppression-titre">Supprimer la catégorie «&nbsp;Végé&nbsp;»&nbsp;?</h2>
+      <p class="dialog__text" id="suppression-texte">Elle sera retirée des 4 plats qui la portent. Les plats eux-mêmes ne sont pas supprimés.</p>
+      <div class="dialog__actions">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--destructive" type="button">Supprimer</button>
+      </div>
+    </div>
+  </body>
+</html>

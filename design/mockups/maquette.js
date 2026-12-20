@@ -3,7 +3,8 @@
  *
  * Applique les variantes de la maquette sur <html> :
  *   thème     classe .dark                 ?theme=light|dark (défaut : système)
- *   état      data-etat="…"                ?etat=a-jour|synchro|hors-ligne|erreur
+ *   état      data-etat="…"                ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+ *   écran     data-vue="…"                 ?vue=…  (liste propre à chaque page, lue dans data-vues)
  *
  * et ajoute un petit panneau « Maquette » pour en changer à la main.
  * Le panneau est masqué quand la page est dans une iframe (planche index.html)
@@ -14,12 +15,20 @@
   var params = new URLSearchParams(location.search);
   var groups = [
     { key: "theme", label: "Thème", options: [["light", "Clair"], ["dark", "Sombre"]] },
-    { key: "etat", label: "État", options: [["a-jour", "À jour"], ["synchro", "Synchro"], ["hors-ligne", "Hors ligne"], ["erreur", "Erreur"]] },
   ];
   var state = {
     theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-    etat: root.dataset.etat || "a-jour",
   };
+  // Les pages sans coque applicative (connexion) n'ont pas d'état de synchronisation.
+  if (root.dataset.etat) {
+    groups.push({ key: "etat", label: "Synchronisation", options: [["a-jour", "À jour"], ["synchro", "Synchro"], ["hors-ligne", "Hors ligne"], ["erreur", "Erreur"], ["reconnexion", "Reconnexion"]] });
+    state.etat = root.dataset.etat;
+  }
+  // Écrans de la page : data-vues="cle:Libellé|cle:Libellé", le premier est celui par défaut.
+  if (root.dataset.vues) {
+    groups.unshift({ key: "vue", label: "Écran", options: root.dataset.vues.split("|").map(function (v) { return v.split(":"); }) });
+    state.vue = root.dataset.vue;
+  }
   groups.forEach(function (g) {
     var v = params.get(g.key);
     if (v && g.options.some(function (o) { return o[0] === v; })) state[g.key] = v;
@@ -27,9 +36,18 @@
 
   function apply() {
     root.classList.toggle("dark", state.theme === "dark");
-    root.dataset.etat = state.etat;
+    if (state.etat) root.dataset.etat = state.etat;
+    if (state.vue) root.dataset.vue = state.vue;
+    // Fond d'un panneau : inerte seulement dans les écrans où le panneau est ouvert.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-inert-vues]"), function (el) {
+      var behind = el.dataset.inertVues.split(" ").indexOf(state.vue) !== -1;
+      el.inert = behind;
+      if (behind) el.setAttribute("aria-hidden", "true");
+      else el.removeAttribute("aria-hidden");
+    });
   }
   apply();
+  document.addEventListener("DOMContentLoaded", apply);
 
   var framed = window.self !== window.top;
   if (framed) {
@@ -59,8 +77,8 @@
     ".mk__panel{width:268px;padding:12px;border-radius:12px;background:var(--foreground);box-shadow:0 8px 24px rgb(0 0 0/.25)}" +
     ".mk__group+.mk__group{margin-top:10px}" +
     ".mk__label{margin-bottom:4px;opacity:.7}" +
-    ".mk__options{display:flex;gap:4px}" +
-    ".mk__options button{flex:1;min-height:32px;padding:0 4px;border:1px solid color-mix(in srgb,var(--background) 35%,transparent);border-radius:8px;background:none;color:inherit;font:inherit;cursor:pointer}" +
+    ".mk__options{display:flex;flex-wrap:wrap;gap:4px}" +
+    ".mk__options button{flex:1 0 auto;min-height:32px;padding:0 8px;border:1px solid color-mix(in srgb,var(--background) 35%,transparent);border-radius:8px;background:none;color:inherit;font:inherit;cursor:pointer}" +
     ".mk__options button[aria-pressed=true]{background:var(--background);color:var(--foreground);border-color:var(--background)}";
 
   document.addEventListener("DOMContentLoaded", function () {
