@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { MealEntry } from "@/lib/local-db/hooks";
+import type { MealItem } from "@/lib/local-db/hooks";
 
 import {
   addDishLabel,
@@ -19,7 +19,7 @@ import {
 } from "./week-text";
 import { msUntilMidnight } from "./use-today";
 
-const planned = [{}] as MealEntry[];
+const planned = [{ kind: "note" }] as MealItem[];
 
 describe("the four cases of a day", () => {
   it.each([
@@ -27,11 +27,11 @@ describe("the four cases of a day", () => {
     ["lunch", planned, [], "déjeuner prévu"],
     ["dinner", [], planned, "dîner prévu"],
     ["none", [], [], "aucun repas prévu"],
-  ] as [DayCase, MealEntry[], MealEntry[], string][])(
+  ] as [DayCase, MealItem[], MealItem[], string][])(
     "%s",
     (expected, lunch, dinner, label) => {
-      expect(dayCase({ lunch, dinner })).toBe(expected);
-      expect(dayPlanLabel({ lunch, dinner })).toBe(label);
+      expect(dayCase({ items: { lunch, dinner } })).toBe(expected);
+      expect(dayPlanLabel({ items: { lunch, dinner } })).toBe(label);
     },
   );
 });

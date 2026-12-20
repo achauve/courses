@@ -6,11 +6,17 @@ import { Plus } from "lucide-react";
 import { ICON_BUTTON } from "@/components/ui/styles";
 import { CategoryTags } from "@/features/categories/category-tag";
 import { PendingMark } from "@/features/dishes/dish-badges";
-import type { DayMeals, MealEntry } from "@/lib/local-db/hooks";
-import type { MealRef } from "@/lib/local-db/hooks";
+import type {
+  DayMeals,
+  MealEntry,
+  MealItem,
+  MealNote,
+  MealRef,
+} from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 
+import { NoteRow } from "./note-row";
 import {
   addDishLabel,
   dayAnchor,
@@ -27,13 +33,15 @@ type WeekDayProps = {
   onOpenDish: (meal: MealRef, entry: MealEntry) => void;
   /** The « + » of a meal: opens the choice of dishes. */
   onAddDish?: (meal: MealRef) => void;
+  onRenameNote?: (note: MealNote, label: string) => void;
+  onRemoveNote?: (meal: MealRef, note: MealNote) => void;
 };
 
 /**
  * A day: a card on mobile, a row of the week table from 1024 px, with its two
  * meals always in place, planned or not.
  */
-export function WeekDay({ day, today, onOpenDish, onAddDish }: WeekDayProps) {
+export function WeekDay({ day, today, ...actions }: WeekDayProps) {
   const isToday = day.date === today;
   const relative = relativeDayLabel(day.date, today);
   const titleId = `${dayAnchor(day.date)}-titre`;
@@ -82,10 +90,9 @@ export function WeekDay({ day, today, onOpenDish, onAddDish }: WeekDayProps) {
             key={slot}
             date={day.date}
             slot={slot}
-            entries={day[slot]}
+            items={day.items[slot]}
             isToday={isToday}
-            onOpenDish={onOpenDish}
-            onAddDish={onAddDish}
+            {...actions}
           />
         ))}
       </div>
@@ -93,25 +100,26 @@ export function WeekDay({ day, today, onOpenDish, onAddDish }: WeekDayProps) {
   );
 }
 
-type MealProps = {
+type MealProps = Omit<WeekDayProps, "day" | "today"> & {
   date: CivilDate;
   slot: MealSlot;
-  entries: MealEntry[];
+  /** Dishes and free texts, in the order they were added. */
+  items: MealItem[];
   isToday: boolean;
-  onOpenDish: (meal: MealRef, entry: MealEntry) => void;
-  onAddDish?: (meal: MealRef) => void;
 };
 
 function Meal({
   date,
   slot,
-  entries,
+  items,
   isToday,
   onOpenDish,
   onAddDish,
+  onRenameNote,
+  onRemoveNote,
 }: MealProps) {
   const meal = { date, slot };
-  const empty = entries.length === 0;
+  const empty = items.length === 0;
   const headingId = `${dayAnchor(date)}-${slot}`;
 
   return (
@@ -154,15 +162,28 @@ function Meal({
       </div>
       {empty ? null : (
         <ul className="pb-1 lg:col-start-1 lg:row-start-1 lg:pb-0">
-          {entries.map((entry) => (
-            <li key={entry.mealDish.id}>
-              <DishRow
-                entry={entry}
-                isToday={isToday}
-                onOpen={() => onOpenDish(meal, entry)}
-              />
-            </li>
-          ))}
+          {items.map((item) =>
+            item.kind === "dish" ? (
+              <li key={item.mealDish.id}>
+                <DishRow
+                  entry={item}
+                  isToday={isToday}
+                  onOpen={() => onOpenDish(meal, item)}
+                />
+              </li>
+            ) : (
+              <li key={item.note.id}>
+                <NoteRow
+                  note={item.note}
+                  slot={slot}
+                  pending={item.pending}
+                  isToday={isToday}
+                  onRename={(label) => onRenameNote?.(item.note, label)}
+                  onRemove={() => onRemoveNote?.(meal, item.note)}
+                />
+              </li>
+            ),
+          )}
         </ul>
       )}
     </section>

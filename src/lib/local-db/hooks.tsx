@@ -39,7 +39,9 @@ import {
   selectCategories,
   selectDish,
   selectDishes,
+  selectLastMealDates,
   selectMeals,
+  selectNoteUses,
   selectShoppingList,
   selectStores,
   selectUpcomingMeals,
@@ -48,6 +50,7 @@ import {
   type DishFilter,
   type DishList,
   type DishView,
+  type NoteUse,
   type ShoppingListView,
   type Snapshot,
   type UpcomingMeal,
@@ -116,7 +119,10 @@ function useSnapshotQuery<Result>(
   return useLiveQuery(query);
 }
 
-/** The categories, sorted by label, each with its number of dishes. */
+/**
+ * The categories in display order (the initial four first, then by label),
+ * each with its number of dishes.
+ */
 export function useCategories(): CategoryView[] | undefined {
   return useSnapshotQuery(selectCategories);
 }
@@ -177,6 +183,32 @@ export function useUpcomingMeals(
   const select = useCallback(
     (snapshot: Snapshot) => selectUpcomingMeals(snapshot, dishId, today),
     [dishId, today],
+  );
+  return useSnapshotQuery(select);
+}
+
+/**
+ * The last day before `today` each dish was in a meal, by dish, however long
+ * ago.
+ */
+export function useLastMealDates(
+  today: CivilDate,
+): Map<string, CivilDate> | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectLastMealDates(snapshot, today),
+    [today],
+  );
+  return useSnapshotQuery(select);
+}
+
+/**
+ * The free texts already written in a meal, one per text, the most recently
+ * used first, with their last and next day.
+ */
+export function useNoteUses(today: CivilDate): NoteUse[] | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectNoteUses(snapshot, today),
+    [today],
   );
   return useSnapshotQuery(select);
 }
@@ -267,6 +299,9 @@ export type {
   DishView,
   IngredientView,
   MealEntry,
+  MealItem,
+  MealNoteEntry,
+  NoteUse,
   ShoppingListView,
   ShoppingSection,
   UpcomingMeal,
@@ -288,6 +323,7 @@ export type {
   CategoryColor,
   CategoryIcon,
   ConflictKind,
+  MealNote,
   Store,
 } from "@/lib/model/schema";
 export { CATEGORY_COLORS, CATEGORY_ICONS } from "@/lib/model/schema";

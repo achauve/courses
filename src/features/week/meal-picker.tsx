@@ -1,8 +1,8 @@
 "use client";
 
 import { cn } from "cn";
-import { Check, Plus, Search } from "lucide-react";
-import { useRef, useState } from "react";
+import { Check, Plus, Search, StickyNote } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -26,26 +26,40 @@ import { capitalize } from "@/features/dishes/dish-text";
 import {
   useCategories,
   useDishes,
+  useLastMealDates,
   useLocalStore,
   useMeals,
+  useNoteUses,
+  type DishView,
+  type MealRef,
 } from "@/lib/local-db/hooks";
-import type { DishView } from "@/lib/local-db/hooks";
-import type { MealRef } from "@/lib/local-db/hooks";
-import { addDays, type CivilDate } from "@/lib/model/dates";
+import type { CivilDate } from "@/lib/model/dates";
+import { normalizeLabel } from "@/lib/model/labels";
 
 import {
   addButtonLabel,
   alreadyInMealLabel,
+  CREATE_DISH_HINT,
+  createDishLabel,
   creationSubtitle,
-  LAST_TIME_LOOKBACK_DAYS,
-  lastMealDates,
+  firstDishText,
   lastTimeLabel,
-  noResultText,
+  matchingNotes,
+  NO_DISH_TEXT,
+  noDishContains,
+  NOTE_HINT,
+  noteAsIsLabel,
+  noteUseLabel,
   pickerSubtitle,
   pickerTitle,
+  withQueryTitle,
 } from "./meal-picker-text";
 
-const ADD_FAILED = "Les plats n’ont pas pu être ajoutés. Réessayez.";
+const ADD_FAILED = "L’ajout n’a pas abouti. Réessayez.";
+
+/** A row the size of a dish, checked or not, in the panel. */
+const ROW =
+  "flex min-h-14 w-full items-center gap-3 rounded-md p-2 text-left transition-colors duration-150 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 type MealPickerProps = {
   meal: MealRef;
@@ -54,15 +68,18 @@ type MealPickerProps = {
 };
 
 /**
- * Chooses the dishes of a meal: search, one category, several dishes checked
- * then added at once. A dish that does not exist yet is created from here,
- * with the dish form, and joins the meal right away.
+ * Chooses what goes in a meal: search, one category, several dishes checked
+ * then added at once. What was typed can also become a dish, created here
+ * with the dish form and added right away, or be noted as is: a free text,
+ * checked like a dish. Free texts already written come back while typing.
  */
 export function MealPicker({ meal, today, onClose }: MealPickerProps) {
   const store = useLocalStore();
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  /** Free texts checked, by comparison key, as they will be written. */
+  const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
   const [creating, setCreating] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const adding = useRef(false);
@@ -71,17 +88,21 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
   const category = categories?.find((item) => item.id === categoryId) ?? null;
   const list = useDishes({ search, categoryId: category?.id });
   const [day] = useMeals(meal.date, 1) ?? [];
-  const past = useMeals(
-    addDays(today, -LAST_TIME_LOOKBACK_DAYS),
-    LAST_TIME_LOOKBACK_DAYS,
-  );
+  const lastDates = useLastMealDates(today);
+  const noteUses = useNoteUses(today);
 
-  const inMeal = new Set(day?.[meal.slot].map((entry) => entry.dish.id));
-  const lastDates = past
-    ? lastMealDates(past, today)
-    : new Map<string, CivilDate>();
+  const items = day?.items[meal.slot] ?? [];
+  const inMeal = new Set(
+    items.flatMap((item) => (item.kind === "dish" ? [item.dish.id] : [])),
+  );
+  const notesInMeal = new Set(
+    items.flatMap((item) =>
+      item.kind === "note" ? [normalizeLabel(item.note.label)] : [],
+    ),
+  );
   const query = search.trim();
   const loaded = list !== undefined && categories !== undefined;
+  const noted = matchingNotes(noteUses ?? [], query);
 
   const toggle = (dishId: string) => {
     setError(null);
@@ -91,15 +112,29 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
       return next;
     });
   };
+  const toggleNote = (label: string) => {
+    setError(null);
+    const key = normalizeLabel(label);
+    setNotes((current) => {
+      const next = new Map(current);
+      if (!next.delete(key)) next.set(key, label);
+      return next;
+    });
+  };
 
-  // A dish added meanwhile (here or on another device) is no longer to add.
+  // What was added meanwhile (here or on another device) is no longer to add.
   const toAdd = [...selected].filter((dishId) => !inMeal.has(dishId));
+  const notesToAdd = [...notes]
+    .filter(([key]) => !notesInMeal.has(key))
+    .map(([, label]) => label);
+  const nothingToAdd = toAdd.length === 0 && notesToAdd.length === 0;
 
   const add = async () => {
-    if (toAdd.length === 0 || adding.current) return;
+    if (nothingToAdd || adding.current) return;
     adding.current = true;
     try {
-      await store.meals.addDishes(meal, toAdd);
+      if (toAdd.length > 0) await store.meals.addDishes(meal, toAdd);
+      for (const label of notesToAdd) await store.meals.addNote(meal, label);
       onClose();
     } catch (failure) {
       console.error(failure);
@@ -118,6 +153,27 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
       console.error(failure);
       setSelected((current) => new Set(current).add(dishId));
     }
+  };
+
+  const noteRow = (label: string, text: ReactNode, hint: string) => {
+    const key = normalizeLabel(label);
+    const there = notesInMeal.has(key);
+    return (
+      <CheckRow
+        checked={notes.has(key)}
+        inMeal={there}
+        note={there ? alreadyInMealLabel(meal.slot) : hint}
+        onToggle={() => toggleNote(label)}
+      >
+        <span className="inline-flex items-baseline gap-1.5 italic">
+          <StickyNote
+            aria-hidden="true"
+            className="size-4 flex-none self-center text-muted-foreground"
+          />
+          {text}
+        </span>
+      </CheckRow>
+    );
   };
 
   return (
@@ -150,14 +206,14 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
             <ul aria-label="Plats" className="-mx-2">
               {list.dishes.map((dish) => (
                 <li key={dish.id}>
-                  <PickRow
+                  <DishRow
                     dish={dish}
                     inMeal={inMeal.has(dish.id)}
                     checked={selected.has(dish.id)}
                     note={
                       inMeal.has(dish.id)
                         ? alreadyInMealLabel(meal.slot)
-                        : lastDates.has(dish.id)
+                        : lastDates?.has(dish.id)
                           ? lastTimeLabel(lastDates.get(dish.id)!)
                           : null
                     }
@@ -168,25 +224,81 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
             </ul>
           ) : null}
 
-          {loaded && list.dishes.length > 0 && query !== "" ? (
-            <button
-              type="button"
-              className="-mx-2 mt-1 flex min-h-14 w-[calc(100%+1rem)] items-center gap-3 rounded-md p-2 text-left font-semibold text-primary hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              onClick={() => setCreating(capitalize(query))}
-            >
-              <Plus aria-hidden="true" className="size-5 w-6" />
-              Créer « {capitalize(query)} »
-            </button>
+          {loaded && list.dishes.length === 0 && query !== "" ? (
+            noted.length > 0 ? (
+              <p className="pt-2 text-sm text-muted-foreground">
+                {noDishContains(query)}
+              </p>
+            ) : (
+              <Empty
+                title={
+                  category
+                    ? `Aucun plat nommé « ${query} » dans « ${category.label} »`
+                    : `Aucun plat nommé « ${query} »`
+                }
+                text={NO_DISH_TEXT}
+              />
+            )
           ) : null}
 
-          {loaded && list.dishes.length === 0 ? (
+          {loaded && list.dishes.length === 0 && query === "" ? (
             <Empty
-              query={query}
-              category={category?.label ?? null}
-              bookEmpty={list.total === 0}
-              meal={meal}
-              onCreate={(name) => setCreating(name)}
-            />
+              title={
+                list.total === 0
+                  ? "Votre carnet de plats est vide"
+                  : `Aucun plat dans « ${category?.label} »`
+              }
+              text={
+                list.total === 0
+                  ? firstDishText(meal.date, meal.slot)
+                  : "Choisissez une autre catégorie, ou créez un plat."
+              }
+            >
+              <Button
+                className={cn(BUTTON_PRIMARY, "mt-3")}
+                onClick={() => setCreating("")}
+              >
+                <Plus aria-hidden="true" />
+                Créer un plat
+              </Button>
+            </Empty>
+          ) : null}
+
+          {loaded && noted.length > 0 ? (
+            <>
+              <SectionLabel>Déjà noté</SectionLabel>
+              <ul aria-label="Textes libres déjà notés" className="-mx-2">
+                {noted.map((use) => (
+                  <li key={use.label}>
+                    {noteRow(use.label, use.label, noteUseLabel(use))}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+
+          {loaded && query !== "" ? (
+            <>
+              <SectionLabel>{withQueryTitle(query)}</SectionLabel>
+              <ul aria-label={withQueryTitle(query)} className="-mx-2">
+                <li>
+                  <button
+                    type="button"
+                    className={cn(ROW, "mt-1 font-semibold text-primary")}
+                    onClick={() => setCreating(capitalize(query))}
+                  >
+                    <Plus aria-hidden="true" className="size-5 w-6 flex-none" />
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      {createDishLabel(capitalize(query))}
+                      <span className="text-[0.8125rem]/[1.125rem] font-normal text-muted-foreground">
+                        {CREATE_DISH_HINT}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+                <li>{noteRow(query, noteAsIsLabel(query), NOTE_HINT)}</li>
+              </ul>
+            </>
           ) : null}
         </SheetBody>
 
@@ -204,17 +316,17 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
               BUTTON_PRIMARY,
               "flex-1 aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:hover:bg-muted lg:min-w-32 lg:flex-none",
             )}
-            aria-disabled={toAdd.length === 0}
+            aria-disabled={nothingToAdd}
             onClick={add}
           >
-            {addButtonLabel(toAdd.length)}
+            {addButtonLabel(toAdd.length, notesToAdd.length)}
           </Button>
         </SheetFooter>
 
         {creating !== null ? (
           <DishFormPanel
             dishId={null}
-            initialName={creating}
+            initialName={creating || undefined}
             subtitle={creationSubtitle(meal.date, meal.slot)}
             submitLabel="Créer et ajouter"
             onSaved={createdDish}
@@ -227,17 +339,32 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
   );
 }
 
-type PickRowProps = {
-  dish: DishView;
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <h3 className="mt-4 mb-1 text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+      {children}
+    </h3>
+  );
+}
+
+type CheckRowProps = {
   /** Already in the meal: shown checked, cannot be unchecked. */
   inMeal: boolean;
   checked: boolean;
-  /** « Dernière fois : … » or « Déjà au dîner ». */
+  /** The line under the name. */
   note: string | null;
   onToggle: () => void;
+  children: ReactNode;
 };
 
-function PickRow({ dish, inMeal, checked, note, onToggle }: PickRowProps) {
+/** A dish or a free text to check (`.pickrow`), on the whole width. */
+function CheckRow({
+  inMeal,
+  checked,
+  note,
+  onToggle,
+  children,
+}: CheckRowProps) {
   const on = inMeal || checked;
   return (
     <button
@@ -245,11 +372,7 @@ function PickRow({ dish, inMeal, checked, note, onToggle }: PickRowProps) {
       role="checkbox"
       aria-checked={on}
       aria-disabled={inMeal || undefined}
-      className={cn(
-        "flex min-h-14 w-full items-center gap-3 rounded-md p-2 text-left transition-colors duration-150 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-        on && "bg-accent",
-        inMeal && "cursor-default",
-      )}
+      className={cn(ROW, on && "bg-accent", inMeal && "cursor-default")}
       onClick={inMeal ? undefined : onToggle}
     >
       <span
@@ -263,13 +386,7 @@ function PickRow({ dish, inMeal, checked, note, onToggle }: PickRowProps) {
         <Check className="size-4" />
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium">{dish.name}</span>
-        <ConflictFlag row={dish} />
-        {dish.categories.length > 0 ? (
-          <span className="flex flex-wrap gap-1">
-            <CategoryTags categories={dish.categories} />
-          </span>
-        ) : null}
+        {children}
         {note ? (
           <span className="basis-full text-[0.8125rem]/[1.125rem] text-muted-foreground">
             {note}
@@ -280,30 +397,25 @@ function PickRow({ dish, inMeal, checked, note, onToggle }: PickRowProps) {
   );
 }
 
-type EmptyProps = {
-  query: string;
-  category: string | null;
-  /** No dish at all in the book. */
-  bookEmpty: boolean;
-  meal: MealRef;
-  onCreate: (name: string) => void;
-};
+type DishRowProps = Omit<CheckRowProps, "children"> & { dish: DishView };
 
-function Empty({ query, category, bookEmpty, meal, onCreate }: EmptyProps) {
-  let title: string;
-  let text: string;
-  if (query !== "") {
-    title = `Aucun plat nommé « ${query} »`;
-    text = noResultText(meal.date, meal.slot);
-  } else if (bookEmpty) {
-    title = "Votre carnet de plats est vide";
-    text = noResultText(meal.date, meal.slot, true);
-  } else {
-    title = `Aucun plat dans « ${category} »`;
-    text = "Choisissez une autre catégorie, ou créez un plat.";
-  }
-  const name = capitalize(query);
+function DishRow({ dish, ...row }: DishRowProps) {
+  return (
+    <CheckRow {...row}>
+      <span className="font-medium">{dish.name}</span>
+      <ConflictFlag row={dish} />
+      {dish.categories.length > 0 ? (
+        <span className="flex flex-wrap gap-1">
+          <CategoryTags categories={dish.categories} />
+        </span>
+      ) : null}
+    </CheckRow>
+  );
+}
 
+type EmptyProps = { title: string; text: string; children?: ReactNode };
+
+function Empty({ title, text, children }: EmptyProps) {
   return (
     <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
       <span className="grid size-14 place-items-center rounded-full bg-accent text-primary">
@@ -311,13 +423,7 @@ function Empty({ query, category, bookEmpty, meal, onCreate }: EmptyProps) {
       </span>
       <h3 className="font-display text-xl/7 font-semibold">{title}</h3>
       <p className="max-w-80 text-sm text-muted-foreground">{text}</p>
-      <Button
-        className={cn(BUTTON_PRIMARY, "mt-3")}
-        onClick={() => onCreate(name)}
-      >
-        <Plus aria-hidden="true" />
-        {name !== "" ? `Créer « ${name} »` : "Créer un plat"}
-      </Button>
+      {children}
     </div>
   );
 }

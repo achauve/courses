@@ -8,7 +8,7 @@ import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { addDays } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
-import { mealDishId, type MealSlot } from "@/lib/model/ids";
+import { mealDishId, newId, type MealSlot } from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 
 import { WeekScreen } from "./week-screen";
@@ -69,6 +69,23 @@ function withMeals(meals: [number, MealSlot, string][]): Dataset {
       };
     }),
   };
+}
+
+/** A free text in a meal of the week, `offset` days from today. */
+function withNote(
+  data: Dataset,
+  offset: number,
+  slot: MealSlot,
+  label: string,
+): Dataset {
+  const note = {
+    ...newRowDefaults(),
+    id: newId(),
+    date: addDays(TODAY, offset),
+    slot,
+    label,
+  };
+  return { ...data, mealNotes: [...data.mealNotes, note] };
 }
 
 describe("WeekScreen", () => {
@@ -190,6 +207,95 @@ describe("WeekScreen", () => {
     ).toBeVisible();
     expect(screen.queryByText(/retiré du dîner/)).not.toBeInTheDocument();
     expect(screen.getByText("9 repas prévus")).toBeVisible();
+  });
+
+  it("shows a free text in its meal, changes it or takes it out from its menu", async () => {
+    const user = await renderScreen(
+      withNote(buildDemoData(TODAY), 0, "dinner", "Restes du bourguignon"),
+    );
+    const dinner = within(day(/^Samedi/)).getByRole("region", {
+      name: "Dîner",
+    });
+    const row = within(dinner).getByRole("button", {
+      name: "Restes du bourguignon (texte libre, sans plat)",
+    });
+    expect(row).toHaveAttribute("aria-haspopup", "menu");
+
+    await user.click(row);
+    const menu = await screen.findByRole("menu", {
+      name: "Restes du bourguignon",
+    });
+    // A menu, not the sheet of a dish.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Modifier le texte" }),
+    );
+    const field = await within(dinner).findByRole("textbox", {
+      name: "Modifier le texte libre « Restes du bourguignon »",
+    });
+    expect(field).toHaveFocus();
+    await user.clear(field);
+    await user.type(field, "Restes de pot-au-feu{Enter}");
+
+    const renamed = await within(dinner).findByRole("button", {
+      name: /^Restes de pot-au-feu \(texte libre, sans plat\)/,
+    });
+    expect(renamed).toHaveFocus();
+    const { mealNotes } = await readDataset(db);
+    expect(mealNotes.map((note) => note.label)).toContain(
+      "Restes de pot-au-feu",
+    );
+
+    // Escape leaves the text as it was.
+    await user.click(renamed);
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Modifier le texte" }),
+    );
+    await user.type(
+      await within(dinner).findByRole("textbox"),
+      " et purée{Escape}",
+    );
+    expect(
+      await within(dinner).findByRole("button", {
+        name: /^Restes de pot-au-feu \(texte libre, sans plat\)/,
+      }),
+    ).toBeVisible();
+
+    await user.click(
+      within(dinner).getByRole("button", { name: /Restes de pot-au-feu/ }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Retirer du dîner" }),
+    );
+    expect(
+      await screen.findByText(
+        "« Restes de pot-au-feu » retiré du dîner de samedi.",
+      ),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(dinner).queryByRole("button", { name: /Restes de pot-au-feu/ }),
+      ).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(
+      await within(dinner).findByRole("button", {
+        name: /Restes de pot-au-feu/,
+      }),
+    ).toBeVisible();
+  });
+
+  it("counts a meal with only a free text as planned", async () => {
+    await renderScreen(withNote(withMeals([]), 3, "lunch", "Restaurant"));
+
+    const tuesday = day(/^Mardi/);
+    expect(within(tuesday).getAllByText("Rien de prévu")).toHaveLength(1);
+    expect(screen.getByText("1 repas prévu")).toBeVisible();
+    const pills = within(
+      screen.getByRole("navigation", { name: "Jours de la semaine" }),
+    ).getAllByRole("link");
+    expect(pills[3]).toHaveAccessibleName(/déjeuner prévu$/);
   });
 
   it("changes the dish from its sheet", async () => {
@@ -331,7 +437,7 @@ describe("WeekScreen", () => {
       ).toBeVisible();
       await user.click(
         within(dialog).getByRole("button", {
-          name: "Créer « Tajine de poulet »",
+          name: /^Créer le plat « Tajine de poulet »/,
         }),
       );
 
@@ -362,6 +468,125 @@ describe("WeekScreen", () => {
       expect(
         await within(lunch).findByRole("button", { name: /Tajine de poulet/ }),
       ).toBeVisible();
+    });
+
+    it("adds a free text with the dishes, and offers the texts already written", async () => {
+      const user = await renderScreen(buildDemoData(TODAY));
+      const dialog = await openPicker(
+        user,
+        "Ajouter un plat au déjeuner de dimanche",
+      );
+      const search = within(dialog).getByRole("searchbox", {
+        name: "Rechercher un plat",
+      });
+      await user.type(search, "tabou");
+      await user.click(
+        await within(dialog).findByRole("checkbox", { name: /^Taboulé/ }),
+      );
+
+      await user.clear(search);
+      await user.type(search, "restau");
+      expect(
+        await within(dialog).findByText("Aucun plat ne contient « restau »."),
+      ).toBeVisible();
+      const noted = within(dialog).getByRole("list", {
+        name: "Textes libres déjà notés",
+      });
+      // Demo history: a restaurant on Wednesday.
+      const restaurant = within(noted).getByRole("checkbox", {
+        name: /^Restaurant/,
+      });
+      expect(restaurant).toHaveTextContent(
+        "Déjà noté, sans plat · dernière fois mer. 16 déc.",
+      );
+      expect(
+        within(dialog).getByRole("checkbox", {
+          name: /^Noter « restau » tel quel/,
+        }),
+      ).toHaveTextContent(
+        "Sans plat : rien n’est ajouté à la liste de courses",
+      );
+      expect(
+        within(dialog).getByRole("button", {
+          name: /^Créer le plat « Restau »/,
+        }),
+      ).toHaveTextContent("Avec ses ingrédients, pour la liste de courses");
+
+      await user.click(restaurant);
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Ajouter 1 plat et 1 texte libre",
+        }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      const lunch = within(day(/^Dimanche/)).getByRole("region", {
+        name: "Déjeuner",
+      });
+      expect(
+        await within(lunch).findByRole("button", {
+          name: /^Restaurant \(texte libre, sans plat\)/,
+        }),
+      ).toBeVisible();
+      expect(
+        within(lunch).getByRole("button", { name: /Taboulé/ }),
+      ).toBeVisible();
+    });
+
+    it("notes as is what no dish is called, without pushing either gesture", async () => {
+      const user = await renderScreen(buildDemoData(TODAY));
+      const dialog = await openPicker(
+        user,
+        "Ajouter un plat au dîner de lundi",
+      );
+      await user.type(
+        within(dialog).getByRole("searchbox", { name: "Rechercher un plat" }),
+        "chez les parents",
+      );
+
+      expect(
+        await within(dialog).findByText(
+          "Aucun plat nommé « chez les parents »",
+        ),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByText(
+          "Créez-le pour l’ajouter à vos plats, ou notez-le tel quel pour ce seul repas.",
+        ),
+      ).toBeVisible();
+      expect(
+        within(dialog).queryByRole("list", {
+          name: "Textes libres déjà notés",
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("button", { name: "Choisissez un plat" }),
+      ).toHaveAttribute("aria-disabled", "true");
+
+      await user.click(
+        within(dialog).getByRole("checkbox", {
+          name: /^Noter « chez les parents » tel quel/,
+        }),
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Ajouter 1 texte libre" }),
+      );
+      const dinner = within(day(/^Lundi/)).getByRole("region", {
+        name: "Dîner",
+      });
+      expect(
+        await within(dinner).findByRole("button", {
+          name: /^chez les parents \(texte libre, sans plat\)/,
+        }),
+      ).toBeVisible();
+      const { mealNotes } = await readDataset(db);
+      expect(
+        mealNotes.find((note) => note.label === "chez les parents"),
+      ).toMatchObject({
+        date: "2026-12-21",
+        slot: "dinner",
+      });
     });
   });
 });

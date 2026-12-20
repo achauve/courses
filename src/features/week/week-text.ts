@@ -24,9 +24,10 @@ export const SLOT_NOUN: Record<MealSlot, string> = {
 /** Which meals a day has: the four cases of the design. */
 export type DayCase = "both" | "lunch" | "dinner" | "none";
 
-export function dayCase(day: Pick<DayMeals, "lunch" | "dinner">): DayCase {
-  const lunch = day.lunch.length > 0;
-  const dinner = day.dinner.length > 0;
+/** Free texts count: a meal with only « Restaurant » is planned. */
+export function dayCase(day: Pick<DayMeals, "items">): DayCase {
+  const lunch = day.items.lunch.length > 0;
+  const dinner = day.items.dinner.length > 0;
   if (lunch && dinner) return "both";
   if (lunch) return "lunch";
   if (dinner) return "dinner";
@@ -34,7 +35,7 @@ export function dayCase(day: Pick<DayMeals, "lunch" | "dinner">): DayCase {
 }
 
 /** Read with the two dots of a day in the week strip. */
-export function dayPlanLabel(day: Pick<DayMeals, "lunch" | "dinner">): string {
+export function dayPlanLabel(day: Pick<DayMeals, "items">): string {
   switch (dayCase(day)) {
     case "both":
       return "déjeuner et dîner prévus";
@@ -128,6 +129,20 @@ export const removedMessage = (
   date: CivilDate,
   slot: MealSlot,
 ) => `${dishName} retiré du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
+
+/** « « Restes du bourguignon » retiré du dîner de dimanche. » */
+export const noteRemovedMessage = (
+  label: string,
+  date: CivilDate,
+  slot: MealSlot,
+) => `« ${label} » retiré du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
+
+/** Read after the text of a free text entry, by screen readers only. */
+export const FREE_TEXT_MENTION = "(texte libre, sans plat)";
+
+/** Name of the field that changes a free text in place. */
+export const editNoteLabel = (label: string) =>
+  `Modifier le texte libre « ${label} »`;
 
 /** Anchor of a day, the target of its pill in the week strip. */
 export const dayAnchor = (date: CivilDate) => `jour-${date}`;
