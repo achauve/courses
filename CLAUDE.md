@@ -17,7 +17,7 @@ Application web sécurisée pour gérer les menus de la semaine et générer les
 Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package.json`.
 
 - `pnpm dev` : serveur de développement.
-- `pnpm build` : build de production.
+- `pnpm build` : build de production, puis génération du service worker `public/sw.js` (`scripts/build-service-worker.mjs`).
 - `pnpm lint` : ESLint.
 - `pnpm typecheck` : `next typegen` puis `tsc --noEmit`.
 - `pnpm format` / `pnpm format:check` : Prettier (écriture / vérification).
@@ -39,16 +39,21 @@ pnpm lint && pnpm typecheck && pnpm format:check && pnpm test && pnpm build
 ```text
 design/                     Design system et maquettes : référence visuelle, tokens dans mockups/tokens.css
 e2e/                        Tests de bout en bout Playwright (*.spec.ts)
-src/app/                    Layout racine (police, thème, viewport) et globals.css (tokens du design, thème Tailwind)
+public/icons/               Icônes de l'application installée, générées par scripts/generate-icons.mjs
+scripts/                    Scripts Node : build du service worker, génération des icônes
+src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
 src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, /courses, /historique
 src/components/app-shell/   Coque : AppShell, Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator
+src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
 src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`
 src/features/<domaine>/     Écrans : composants client rendus par les pages de src/app/(app)/
 src/db/                     Postgres, côté serveur uniquement : migrations SQL (`migrations/`), exécution, données de démonstration
 src/lib/                    Utilitaires partagés (`cn` dans utils.ts, nom de l'application, état de synchronisation)
 src/lib/local-db/           Base locale Dexie, côté navigateur uniquement
 src/lib/model/              Modèle de données partagé client/serveur : catalogue des tables, schémas Zod, identifiants, liste de courses
-src/test/setup.ts           Initialisation de Vitest (matchers jest-dom, nettoyage du DOM)
+src/lib/pwa/                Enregistrement et mise à jour du service worker, stockage persistant, détection de l'installation
+src/service-worker/sw.ts    Source du service worker (Serwist), compilée dans public/sw.js par `pnpm build`
+src/test/                   Initialisation de Vitest (setup.ts) et simulation d'un navigateur pour les tests (browser.ts)
 ```
 
 Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm).
@@ -63,6 +68,13 @@ Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system
 - Tests unitaires à côté du code testé (`*.test.ts` ou `*.test.tsx`), avec Testing Library et des requêtes par rôle accessible.
 - Tests de bout en bout dans `e2e/`, exécutés sur le build de production.
 - Textes d'interface en français, `lang="fr"` sur la balise `<html>`.
+
+## Installation et mode hors ligne
+
+- Les écrans doivent s'ouvrir sans réseau : pas de chargement de données dans les Server Components, chaque route d'écran reste un document statique.
+- Un nouvel écran s'ajoute à la liste `SCREENS` de `scripts/build-service-worker.mjs` (documents mis en cache à l'installation) et aux tests de `e2e/pwa.spec.ts`.
+- Le service worker est un fichier statique généré après `next build`, pas une route Next.js. Il n'est enregistré qu'en production : le mode hors ligne s'essaie avec `pnpm build && pnpm start`.
+- Le service worker ne met en cache aucune réponse d'API : seuls les fichiers du build et les charges RSC de navigation passent par lui.
 
 ## Modèle de données
 
