@@ -42,7 +42,7 @@ semaine.html?etat=hors-ligne
 | `plats.html` | `liste`, `filtre`, `aucun`, `vide`, `conflit` |
 | `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `magasin`, `suppression`, `conflit` |
 | `categories.html` | `liste`, `edition`, `suppression` |
-| `ajout-plat.html` | `choix`, `recherche`, `aucun`, `creation`, `detail`, `retire`, `derniere` |
+| `ajout-plat.html` | `choix`, `recherche`, `aucun`, `libre`, `creation`, `detail`, `retire`, `texte`, `texte-retire`, `derniere` |
 | `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
 | `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` |
 | `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `vide` |
@@ -243,6 +243,7 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Poignée d'ingrédient, monter, descendre | `GripVertical`, `ArrowUp`, `ArrowDown` |
 | Magasin d'un ingrédient, ouvrir le choix | `Store`, `ChevronDown` |
 | Options d'un article, ligne cochée en partie | `Ellipsis`, `Minus` |
+| Texte libre dans un repas | `StickyNote` |
 | Conflit (doublon) | `Copy` |
 | Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
 | Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
@@ -342,10 +343,32 @@ Depuis la vue semaine ([`ajout-plat.html`](mockups/ajout-plat.html)). Le « + »
 - **Titre** : le repas visé (« Ajouter au dîner », « Lundi 21 décembre »).
 - **Recherche et filtre** identiques à ceux de l'écran Plats, fixes en haut du panneau.
 - **Sélection multiple** : chaque plat est une case à cocher sur toute la largeur de la ligne. Le bouton du pied compte (« Ajouter 2 plats ») ; la sélection est conservée quand on change de recherche ou de filtre. Sans sélection, le bouton est désactivé et dit quoi faire.
-- **Création à la volée** : sous les résultats, « Créer « … » » reprend le texte cherché ; sans résultat, c'est l'action principale. Le formulaire de plat s'ouvre avec le nom rempli, et son bouton devient « Créer et ajouter » : le plat rejoint le carnet et le repas en un geste.
+- **Création à la volée** : dès qu'on a tapé quelque chose, un bloc « Avec « … » » sous les résultats propose « Créer le plat « … » » ou de le noter tel quel (voir « Texte libre dans un repas »). Le formulaire de plat s'ouvre avec le nom rempli, et son bouton devient « Créer et ajouter » : le plat rejoint le carnet et le repas en un geste.
 - Un plat déjà présent dans le repas apparaît coché et non modifiable dans cette liste (non maquetté : le repas d'exemple est vide). Un même plat ne figure qu'une fois par repas.
 - **Fiche d'un plat du repas** : toucher un plat dans la semaine ouvre sa fiche (catégories, ingrédients en lecture avec leur magasin), avec « Modifier le plat » et « Retirer du déjeuner ».
 - **Retirer** est immédiat, sans confirmation : un message temporaire l'annonce et propose « Annuler » pendant quelques secondes. Le plat reste dans le carnet.
+
+### Texte libre dans un repas
+
+Décision du client (ticket #52) : un repas peut contenir une ligne de texte libre, sans plat (« restaurant », « restes », « chez les parents »). Elle se place à côté des plats, un repas peut en avoir plusieurs et mêler les deux. Elle n'a ni catégories ni ingrédients : rien dans la liste de courses, rien dans le carnet de plats.
+
+- **L'ajouter** ([`ajout-plat.html?vue=libre`](mockups/ajout-plat.html?vue=libre)) : on tape dans la recherche du panneau d'ajout. Dès qu'il y a du texte, un bloc « Avec « restau » » propose deux gestes l'un sous l'autre, chacun avec une ligne qui dit ce qu'il fait : « Créer le plat « Restau » » (ouvre le formulaire de plat ; « avec ses ingrédients, pour la liste de courses ») et « Noter « restau » tel quel » (une case à cocher ; « sans plat : rien n'est ajouté à la liste de courses »). Le texte est gardé tel que tapé. La note se coche comme un plat et part avec eux : « Ajouter 1 plat et 1 texte libre ».
+- **Déjà noté** : quand la saisie contient un texte libre déjà utilisé dans un repas (semaine ou historique), il est proposé au-dessus, sous « Déjà noté », avec sa dernière date. C'est la seule mémoire : pas de liste à gérer, rien n'est proposé tant qu'on n'a rien tapé, et un texte qui n'est plus dans aucun repas n'est plus proposé.
+- **Sans résultat** ([`ajout-plat.html?vue=aucun`](mockups/ajout-plat.html?vue=aucun)) : le message invite à créer le plat ou à le noter tel quel ; les deux gestes sont ceux du bloc ci-dessus, aucun n'est mis en avant.
+- **Dans la semaine** ([`semaine.html`](mockups/semaine.html), dimanche soir et jeudi midi) : en italique, derrière une icône de note, sans étiquettes ni points de conduite. Mobile et desktop, même traitement.
+- **Pas de fiche** : un appui ouvre un menu ([`ajout-plat.html?vue=texte`](mockups/ajout-plat.html?vue=texte)) : « Modifier le texte » (champ sur place, non maquetté) et « Retirer du dîner ». Le retrait est immédiat et annulable, comme pour un plat ([`?vue=texte-retire`](mockups/ajout-plat.html?vue=texte-retire)).
+- **Dans l'historique** ([`historique.html`](mockups/historique.html)) : même italique et même icône, dans la suite des plats du repas. « Reprendre ce repas » reprend aussi ses textes libres.
+- **Accessibilité** : l'icône est décorative ; le nom de la ligne se termine par « (texte libre, sans plat) » pour les lecteurs d'écran, et le bouton annonce un menu (`aria-haspopup="menu"`).
+- **Vocabulaire** : l'interface dit « texte libre » et « noter tel quel », jamais « entrée », qui désigne aussi le premier plat d'un repas.
+
+À valider :
+
+1. **Deux gestes nommés et décrits** sous la recherche, « Créer le plat « … » » et « Noter « … » tel quel », plutôt qu'un choix à faire après coup.
+2. **La note se coche comme un plat** et part avec la sélection, au lieu d'être ajoutée d'un appui.
+3. **Reproposer les textes déjà notés seulement quand la saisie les contient**, tirés des repas existants, sans liste à gérer.
+4. **Italique et icône de note** pour distinguer le texte libre d'un plat, dans la semaine et l'historique.
+5. **Un menu « Modifier le texte / Retirer du … »** à la place de la fiche.
+6. **« Texte libre »** comme nom dans l'interface, plutôt qu'« entrée ».
 
 ## Liste de courses
 
@@ -384,7 +407,7 @@ Propositions par défaut, à valider (voir Questions) : un article ajouté à la
 
 - **Regroupés par semaine**, du lundi au dimanche, de la plus récente à la plus ancienne ; à l'intérieur d'une semaine, les jours dans l'ordre. La semaine en cours s'arrête à hier (« Semaine en cours, jusqu'à hier »). Les semaines plus anciennes se chargent à la demande.
 - **Un jour par ligne**, avec son déjeuner et son dîner : l'un sous l'autre sur mobile, en deux colonnes sur desktop. Un jour sans repas n'apparaît pas.
-- **Un plat supprimé depuis garde son nom**, suivi de « (plat supprimé) ».
+- **Un plat supprimé depuis garde son nom**, suivi de « (plat supprimé) ». Un texte libre s'affiche en italique derrière une icône de note.
 - Pas d'étiquettes de catégorie ni de « + » : l'écran se lit, il ne se modifie pas.
 - **Historique vide** : on explique qu'il se remplit tout seul.
 
@@ -634,7 +657,7 @@ Présentés avec le ticket #3, sans objection : catégories en étiquettes color
 12. **Bouton flottant « Nouveau plat »** sur mobile, seul bouton flottant de l'application.
 13. **Magasin d'un ingrédient : sous le libellé sur mobile, à côté sur desktop**, et **chaque nouvelle ligne reprend le magasin de la précédente**. Le choix se fait dans un panneau du bas (mobile) ou un menu (desktop), où l'on peut aussi créer un magasin. Un ingrédient peut rester sans magasin.
 
-### À valider (ticket #27)
+### Validés par le client (ticket #27)
 
 1. **Liste de courses par magasin, au nom collant** sur mobile ; cartes sur deux colonnes sur desktop. Articles par ordre alphabétique dans chaque magasin.
 2. **Toute la ligne coche l'article** ; le reste (pour quels plats, autre magasin) passe par le bouton « … ».
@@ -706,5 +729,7 @@ Chacune a une proposition par défaut, celle que suivent les maquettes.
 - Contrastes calculés sur les valeurs des tokens, pour tous les couples texte / fond et contour / fond utilisés par les nouveaux écrans, dans les deux thèmes.
 - Ouverture directe en `file://` dans Chrome, sans serveur : styles, variantes par URL et planche fonctionnent. Aucune requête réseau.
 - Bloc `@theme` compilé avec Tailwind 4.3 (ticket #3).
+
+Ticket #52 : écrans touchés (semaine, ajout à un repas, historique, liste de courses) mesurés de la même façon sur 34 combinaisons aux deux largeurs, sans écart.
 
 Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.

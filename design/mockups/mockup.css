@@ -3001,3 +3001,67 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   Ticket #52 — texte libre dans un repas (« restaurant », « restes »…)
+   ========================================================================== */
+
+/* Dans la semaine : pas de catégories ni de points de conduite, en italique
+   derrière une icône de note ; un appui ouvre un menu, pas une fiche. */
+.dishes__free {
+  position: relative;
+}
+
+.dish--free {
+  width: calc(100% + 1rem);
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
+.dish--free .dish__name,
+.pickrow__name--free,
+.hmeal__free {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  font-style: italic;
+}
+
+.dish--free .dish__name {
+  font-weight: 400;
+}
+
+.dish--free .icon,
+.pickrow__name--free .icon,
+.hmeal__free .icon {
+  flex: none;
+  align-self: center;
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted-foreground);
+}
+
+.dishes__free .menu {
+  top: 2.75rem;
+}
+
+.pickrow__note {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.pickrow--create .pickrow__main {
+  font-weight: 600;
+}
+
+.pickrow--create .pickrow__note {
+  font-weight: 400;
+}
+
+.sheet__body .resultline {
+  padding-top: 0.5rem;
+}
