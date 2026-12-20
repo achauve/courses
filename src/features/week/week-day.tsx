@@ -24,7 +24,7 @@ type WeekDayProps = {
   day: DayMeals;
   today: CivilDate;
   onOpenDish: (meal: MealRef, entry: MealEntry) => void;
-  /** The « + » of a meal; the choice of dishes comes with #15. */
+  /** The « + » of a meal: opens the choice of dishes. */
   onAddDish?: (meal: MealRef) => void;
 };
 
