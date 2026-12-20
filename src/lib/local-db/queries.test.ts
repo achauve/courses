@@ -16,6 +16,8 @@ import {
   selectMeals,
   selectShoppingList,
   selectStores,
+  selectUpcomingMeals,
+  type MealItem,
 } from "./queries";
 import { seedLocalDb } from "./seed";
 import { createLocalStore, type LocalStore } from "./store";
@@ -227,7 +229,12 @@ describe("meals", () => {
       "2026-12-27",
     ]);
     // The demo week leaves its fifth day empty.
-    expect(days[4]).toEqual({ date: "2026-12-25", lunch: [], dinner: [] });
+    expect(days[4]).toEqual({
+      date: "2026-12-25",
+      lunch: [],
+      dinner: [],
+      items: { lunch: [], dinner: [] },
+    });
     expect(days.flatMap((day) => [...day.lunch, ...day.dinner])).toHaveLength(
       10,
     );
@@ -288,6 +295,99 @@ describe("meals", () => {
         .flatMap((day) => [...day.lunch, ...day.dinner])
         .some((entry) => entry.dish.id === past.dishId),
     ).toBe(false);
+  });
+});
+
+describe("free text entries of the meals", () => {
+  const meal = { date: "2026-12-25", slot: "lunch" } as const;
+  const lines = (items: MealItem[]) =>
+    items.map((item) =>
+      item.kind === "dish" ? item.dish.name : `« ${item.note.label} »`,
+    );
+
+  it("mixes them with the dishes, in the order they were added", async () => {
+    await store.meals.addDishes(meal, [dishNamed("Taboulé").id]);
+    await store.meals.addNote(meal, "Restes");
+    await store.meals.addDishes(meal, [dishNamed("Ratatouille").id]);
+    const removed = await store.meals.addNote(meal, "Restaurant");
+    await store.meals.removeNote(removed);
+
+    const day = selectMeals(await readSnapshot(db), START)[4];
+
+    expect(lines(day.items.lunch)).toEqual([
+      "Taboulé",
+      "« Restes »",
+      "Ratatouille",
+    ]);
+    expect(day.items.lunch.every((item) => item.pending)).toBe(true);
+    // The dishes alone, as before.
+    expect(names(day.lunch.map((entry) => entry.dish))).toEqual([
+      "Taboulé",
+      "Ratatouille",
+    ]);
+  });
+
+  it("count as a planned meal, and add nothing to the shopping list", async () => {
+    const snapshot = await readSnapshot(db);
+    const before = selectMeals(snapshot, START);
+    const list = selectShoppingList(snapshot, START);
+    await store.meals.addNote(meal, "Restaurant");
+
+    const after = await readSnapshot(db);
+    expect(countPlannedMeals(selectMeals(after, START))).toBe(
+      countPlannedMeals(before) + 1,
+    );
+    expect(selectShoppingList(after, START)).toEqual(list);
+  });
+
+  it("stay in the history, after the dishes known to the server", async () => {
+    const history = selectMeals(await readSnapshot(db), "2026-12-18", 3);
+
+    expect(lines(history[0].items.lunch)).toEqual(["« Restaurant »"]);
+    expect(lines(history[2].items.dinner)).toEqual(["« Restes »"]);
+    expect(history[0].lunch).toEqual([]);
+  });
+});
+
+describe("upcoming meals of a dish", () => {
+  it("gives every meal from today on, however far, once and in time order", async () => {
+    const dish = dishNamed("Gratin dauphinois").id;
+    await store.meals.addDishes({ date: "2027-12-24", slot: "dinner" }, [dish]);
+    await store.meals.addDishes({ date: "2026-12-21", slot: "lunch" }, [dish]);
+    // Past, then taken out: not to come.
+    await store.meals.addDishes({ date: "2026-12-20", slot: "lunch" }, [dish]);
+    await store.meals.addDishes({ date: "2026-12-30", slot: "lunch" }, [dish]);
+    await store.meals.removeDish({ date: "2026-12-30", slot: "lunch" }, dish);
+
+    const planned = data.mealDishes
+      .filter((row) => row.dishId === dish && row.date >= START)
+      .map(({ date, slot }) => ({ date, slot }));
+    expect(selectUpcomingMeals(await readSnapshot(db), dish, START)).toEqual(
+      [
+        { date: "2026-12-21", slot: "lunch" },
+        ...planned,
+        { date: "2027-12-24", slot: "dinner" },
+      ].sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          Number(a.slot === "dinner") - Number(b.slot === "dinner"),
+      ),
+    );
+  });
+
+  it("are exactly the meals deleting the dish takes it out of", async () => {
+    const dish = dishNamed("Gratin dauphinois").id;
+    await store.meals.addDishes({ date: "2027-06-01", slot: "lunch" }, [dish]);
+    const upcoming = selectUpcomingMeals(await readSnapshot(db), dish, START);
+    expect(upcoming.length).toBeGreaterThan(1);
+
+    await store.dishes.remove(dish, { today: START });
+
+    const removed = (await db.mealDishes.where("dishId").equals(dish).toArray())
+      .filter((row) => row.deletedAt !== null)
+      .map(({ date, slot }) => ({ date, slot }));
+    expect(removed).toEqual(expect.arrayContaining(upcoming));
+    expect(removed).toHaveLength(upcoming.length);
   });
 });
 

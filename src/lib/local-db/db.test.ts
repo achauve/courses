@@ -2,6 +2,7 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
+import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { ROW_SCHEMAS } from "@/lib/model/schema";
 import { buildShoppingList } from "@/lib/model/shopping-list";
 import {
@@ -12,11 +13,19 @@ import {
   type ColumnDef,
 } from "@/lib/model/tables";
 
-import { META_STORE, MUTATIONS_STORE, type LocalDb } from "./db";
+import { FIRST_TABLES, META_STORE, MUTATIONS_STORE, type LocalDb } from "./db";
 import { seedLocalDb } from "./seed";
 import { createTestDb } from "./testing";
 
 const START = "2026-12-21";
+
+/** Store definitions of the first schema, as an older version declared it. */
+function firstStores(suffix = ""): Record<string, string> {
+  const stores = dexieStores();
+  return Object.fromEntries(
+    FIRST_TABLES.map((table) => [table, `${stores[table]}${suffix}`]),
+  );
+}
 let db: LocalDb;
 
 beforeEach(() => {
@@ -65,7 +74,7 @@ describe("local database schema", () => {
     const name = db.name;
     const data = buildDemoData(START);
     const v1 = new Dexie(name);
-    v1.version(1).stores(dexieStores());
+    v1.version(1).stores(firstStores());
     await v1.table("dishes").bulkAdd(data.dishes);
     v1.close();
 
@@ -77,7 +86,7 @@ describe("local database schema", () => {
     const name = db.name;
     const data = buildDemoData(START);
     const v2 = new Dexie(name);
-    v2.version(1).stores(dexieStores());
+    v2.version(1).stores(firstStores());
     v2.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
     await v2.table("dishes").bulkAdd(data.dishes);
     await v2.table(MUTATIONS_STORE).add({
@@ -99,6 +108,102 @@ describe("local database schema", () => {
       { fields: { name: "Renommé" }, baseVersion: 12, knownVersion: 12 },
     ]);
     expect(await db.meta.count()).toBe(0);
+  });
+});
+
+describe("hue and pictogram of the categories (version 4)", () => {
+  it("gives them to the categories and to the creations still queued", async () => {
+    const name = db.name;
+    const v3 = new Dexie(name);
+    v3.version(1).stores(firstStores());
+    v3.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v3.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    const unstyled = (id: string, label: string, deletedAt: string | null) => ({
+      id,
+      label,
+      createdAt: null,
+      updatedAt: null,
+      serverVersion: null,
+      deletedAt,
+      conflictOf: null,
+      conflictKind: null,
+      conflictBy: null,
+      conflictAt: null,
+    });
+    const veggie = "00000000-0000-4000-8000-0000000000a1";
+    const gone = "00000000-0000-4000-8000-0000000000a2";
+    await v3
+      .table("categories")
+      .bulkAdd([
+        unstyled(gone, "Ancienne", "2026-12-01T08:00:00.000Z"),
+        unstyled(veggie, "Végé", null),
+        ...INITIAL_CATEGORIES.map(({ id, label }) => unstyled(id, label, null)),
+      ]);
+    await v3.table(MUTATIONS_STORE).add({
+      id: "00000000-0000-4000-8000-000000000001",
+      batchId: "00000000-0000-4000-8000-000000000002",
+      table: "categories",
+      rowId: veggie,
+      type: "create",
+      fields: { label: "Végé" },
+      baseVersion: 0,
+      knownVersion: 0,
+      actedAt: "2026-12-19T18:42:00.000Z",
+    });
+    v3.close();
+
+    // The initial ones get the hue and pictogram of the mockups; the
+    // household's own get a hue left free, without pictogram.
+    const styles = Object.fromEntries(
+      (await db.categories.toArray()).map((row) => [
+        row.label,
+        [row.color, row.icon],
+      ]),
+    );
+    expect(styles).toEqual({
+      Rapide: ["honey", "zap"],
+      Normal: ["sand", "clock"],
+      Long: ["clay", "hourglass"],
+      Froid: ["sky", "snowflake"],
+      Végé: ["sage", null],
+      Ancienne: ["plum", null],
+    });
+    for (const row of await db.categories.toArray()) {
+      expect(ROW_SCHEMAS.categories.safeParse(row).success).toBe(true);
+    }
+    // The server would refuse the creation without its hue.
+    expect(await db.mutations.toArray()).toMatchObject([
+      { fields: { label: "Végé", color: "sage", icon: null } },
+    ]);
+  });
+});
+
+describe("free text entries of the meals (version 5)", () => {
+  it("adds their store to a version 4 database, which keeps everything else", async () => {
+    const name = db.name;
+    const data = buildDemoData(START);
+    const v4 = new Dexie(name);
+    v4.version(1).stores(firstStores());
+    v4.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v4.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v4.version(4).stores({});
+    await v4.table("mealDishes").bulkAdd(data.mealDishes);
+    await v4.table(META_STORE).put({ key: "cursor", value: 42 });
+    v4.close();
+
+    expect(await db.mealDishes.count()).toBe(data.mealDishes.length);
+    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 42 });
+    expect(await db.mealNotes.count()).toBe(0);
+    expect(db.mealNotes.schema.indexes.map((index) => index.name)).toEqual([
+      "date",
+      "conflictKind",
+    ]);
   });
 });
 

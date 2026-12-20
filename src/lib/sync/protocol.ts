@@ -17,9 +17,13 @@ import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
  * Version of the protocol and of the rows it carries. Raise it when a device
  * running the previous code could no longer sync correctly.
  */
-export const SYNC_SCHEMA_VERSION = 1;
-/** Oldest version the server still accepts. */
-export const MIN_CLIENT_SCHEMA_VERSION = 1;
+export const SYNC_SCHEMA_VERSION = 3;
+/**
+ * Oldest version the server still accepts. Version 2 had no free text
+ * entries in meals: it would drop the rows of `mealNotes` from a pull and
+ * still move its cursor past them, losing them for good.
+ */
+export const MIN_CLIENT_SCHEMA_VERSION = 3;
 
 export const SYNC_PATHS = {
   push: "/api/sync/push",
@@ -118,6 +122,14 @@ export const pushResponseSchema = z.object({
 
 export type PushResponse = z.infer<typeof pushResponseSchema>;
 
+/** Someone who syncs, with the name their session gives. */
+export const memberSchema = z.object({
+  id: idSchema,
+  displayName: z.string().min(1),
+});
+
+export type Member = z.infer<typeof memberSchema>;
+
 export const pullResponseSchema = z.object({
   /** Rows above the cursor, deleted ones included. */
   rows: rowsSchema,
@@ -125,6 +137,11 @@ export const pullResponseSchema = z.object({
   cursor: z.number().int().min(0),
   /** True when more rows are waiting above the new cursor. */
   hasMore: z.boolean(),
+  /**
+   * Everyone the server has seen sync, to name the author of a conflict
+   * (`conflictBy`). Always sent by the server; absent only in tests.
+   */
+  members: z.array(memberSchema).optional(),
 });
 
 export type PullResponse = z.infer<typeof pullResponseSchema>;

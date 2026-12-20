@@ -15,6 +15,30 @@ export const LABEL_MAX_LENGTH = 120;
 export const MEAL_SLOTS = ["lunch", "dinner"] as const;
 export const CONFLICT_KINDS = ["edit", "delete"] as const;
 export const SHOPPING_ITEM_KINDS = ["planned", "manual"] as const;
+/**
+ * Hues of the category tags, in the order the palette shows them (design
+ * tokens `--tag-<hue>`). A new category gets the least used one.
+ */
+export const CATEGORY_COLORS = [
+  "sage",
+  "sand",
+  "clay",
+  "sky",
+  "plum",
+  "honey",
+] as const;
+/** Pictograms a category may carry (Lucide icon names), or none. */
+export const CATEGORY_ICONS = [
+  "zap",
+  "clock",
+  "hourglass",
+  "snowflake",
+  "leaf",
+  "flame",
+  "star",
+  "users",
+  "soup",
+] as const;
 
 export const idSchema = z.uuid();
 /** Calendar date without time zone, "YYYY-MM-DD". */
@@ -26,6 +50,8 @@ export const labelSchema = z.string().trim().min(1).max(LABEL_MAX_LENGTH);
 export const mealSlotSchema = z.enum(MEAL_SLOTS);
 export const conflictKindSchema = z.enum(CONFLICT_KINDS);
 export const shoppingItemKindSchema = z.enum(SHOPPING_ITEM_KINDS);
+export const categoryColorSchema = z.enum(CATEGORY_COLORS);
+export const categoryIconSchema = z.enum(CATEGORY_ICONS);
 
 /**
  * Columns shared by every synchronised row, as seen on a device.
@@ -112,6 +138,8 @@ function checkDeterministicId(
 
 export const categoryFieldsSchema = z.object({
   label: labelSchema,
+  color: categoryColorSchema,
+  icon: categoryIconSchema.nullable(),
 });
 
 export const categorySchema = z
@@ -189,6 +217,24 @@ export const mealDishSchema = z
     checkDeterministicId(row, mealDishId(row.date, row.slot, row.dishId), ctx);
   });
 
+// --- Meal note ------------------------------------------------------------
+
+/**
+ * A line of free text in a meal, next to its dishes ("Restaurant",
+ * "Restes"): no ingredients, no categories, nothing on the shopping list.
+ * Its identifier is random: two notes added to the same meal on two devices
+ * are two lines, and its text can be corrected.
+ */
+export const mealNoteFieldsSchema = z.object({
+  date: civilDateSchema,
+  slot: mealSlotSchema,
+  label: labelSchema,
+});
+
+export const mealNoteSchema = z
+  .object({ ...syncShape, ...mealNoteFieldsSchema.shape })
+  .superRefine(checkConflictMarker);
+
 // --- Shopping item --------------------------------------------------------
 
 /**
@@ -264,15 +310,19 @@ export const ROW_SCHEMAS = {
   dishIngredients: dishIngredientSchema,
   mealDishes: mealDishSchema,
   shoppingItems: shoppingItemSchema,
+  mealNotes: mealNoteSchema,
 } as const satisfies Record<TableName, z.ZodType>;
 
 export type Category = z.infer<typeof categorySchema>;
+export type CategoryColor = (typeof CATEGORY_COLORS)[number];
+export type CategoryIcon = (typeof CATEGORY_ICONS)[number];
 export type Dish = z.infer<typeof dishSchema>;
 export type Store = z.infer<typeof storeSchema>;
 export type DishCategory = z.infer<typeof dishCategorySchema>;
 export type DishIngredient = z.infer<typeof dishIngredientSchema>;
 export type MealDish = z.infer<typeof mealDishSchema>;
 export type ShoppingItem = z.infer<typeof shoppingItemSchema>;
+export type MealNote = z.infer<typeof mealNoteSchema>;
 
 export type ConflictKind = z.infer<typeof conflictKindSchema>;
 export type ShoppingItemKind = z.infer<typeof shoppingItemKindSchema>;

@@ -205,6 +205,92 @@ describe("edit against edit: the incoming version goes to a copy", () => {
   });
 });
 
+describe("free text entries of a meal", () => {
+  const meal = ["2026-12-24", "dinner"] as const;
+
+  it("added offline to the same meal on both sides: both are kept", async () => {
+    // A meal of its own: the other tests of this file write in `meal`.
+    const newYear = ["2026-12-31", "dinner"] as const;
+    const ofA = newId();
+    const ofB = newId();
+    await a.apply(
+      a.create("mealNotes", ofA, fields.mealNote(...newYear, "Restes")),
+    );
+    const response = await b.push([
+      b.create("mealNotes", ofB, fields.mealNote(...newYear, "Restes")),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    // Same text, two gestures: two lines, as the household wrote them.
+    const notes = await rowsWhere(database, "mealNotes", "date", newYear[0]);
+    expect(notes.map((row) => row.id).sort()).toEqual([ofA, ofB].sort());
+    for (const row of notes) {
+      expect(row).toMatchObject({ label: "Restes", deletedAt: null });
+      expect(row).toMatchObject(NO_MENTION);
+    }
+  });
+
+  it("text corrected on both sides: the incoming version goes to a copy", async () => {
+    const id = newId();
+    await a.apply(a.create("mealNotes", id, fields.mealNote(...meal, "Resto")));
+    await bothSync();
+
+    await a.apply(a.update("mealNotes", id, { label: "Restaurant" }));
+    const correction = b.update("mealNotes", id, { label: "Chez Paul" });
+    expect(statuses(await b.push([correction]))).toEqual(["conflict"]);
+
+    expect(await readRow(database, "mealNotes", id)).toMatchObject({
+      label: "Restaurant",
+      ...NO_MENTION,
+    });
+    // The copy stays in the same meal, next to the original.
+    expect(
+      await readRow(database, "mealNotes", conflictCopyId(correction.id)),
+    ).toMatchObject({
+      date: meal[0],
+      slot: meal[1],
+      label: "Chez Paul",
+      deletedAt: null,
+      conflictOf: id,
+      conflictKind: "edit",
+      conflictBy: BOB.userId,
+    });
+  });
+
+  it.each(["A first", "B first"] as const)(
+    "taken out by A while B corrects it: kept with the correction and flagged (%s)",
+    async (order) => {
+      const id = newId();
+      await a.apply(
+        a.create("mealNotes", id, fields.mealNote(...meal, "Resto")),
+      );
+      await bothSync();
+
+      const removal = [a.remove("mealNotes", id, { at: at("12:05") })];
+      const correction = [b.update("mealNotes", id, { label: "Restaurant" })];
+      if (order === "A first") {
+        expect(statuses(await a.push(removal))).toEqual(["applied"]);
+        expect(statuses(await b.push(correction))).toEqual(["conflict"]);
+      } else {
+        expect(statuses(await b.push(correction))).toEqual(["applied"]);
+        expect(statuses(await a.push(removal))).toEqual(["conflict"]);
+      }
+
+      expect(await readRow(database, "mealNotes", id)).toMatchObject({
+        label: "Restaurant",
+        deletedAt: null,
+        conflictOf: null,
+        conflictKind: "delete",
+        conflictBy: ALICE.userId,
+        conflictAt: at("12:05"),
+      });
+      expect(
+        await rowsWhere(database, "mealNotes", "conflictOf", id),
+      ).toHaveLength(0);
+    },
+  );
+});
+
 describe("merged without a mention", () => {
   it("ingredient line: A changes the label, B another field", async () => {
     const dishId = newId();

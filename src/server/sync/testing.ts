@@ -185,8 +185,17 @@ export async function rowsWhere(
 
 export const fields = {
   dish: (name: string) => ({ name }),
-  category: (label: string) => ({ label }),
+  category: (label: string, color = "plum", icon: string | null = null) => ({
+    label,
+    color,
+    icon,
+  }),
   store: (label: string, position = 1) => ({ label, position }),
+  mealNote: (date: string, slot: MealSlot, label: string) => ({
+    date,
+    slot,
+    label,
+  }),
   ingredient: (dishId: string, label: string, position = 1) => ({
     dishId,
     label,

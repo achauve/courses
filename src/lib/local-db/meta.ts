@@ -13,6 +13,7 @@ export interface MetaEntry {
 
 const CURSOR = "cursor";
 const DEVICE_ID = "deviceId";
+const MEMBERS = "members";
 
 /**
  * Highest `serverVersion` received by a pull; 0 before the first one. The
@@ -46,4 +47,34 @@ export function readDeviceId(db: LocalDb): Promise<string> {
     await db.meta.put({ key: DEVICE_ID, value: deviceId });
     return deviceId;
   });
+}
+
+/**
+ * Names of the people who sync, by account: what a conflict mention shows
+ * instead of an identifier. Empty until the first pull.
+ */
+export async function readMemberNames(
+  db: LocalDb,
+): Promise<Record<string, string>> {
+  const entry = await db.meta.get(MEMBERS);
+  return entry?.value !== null && typeof entry?.value === "object"
+    ? (entry.value as Record<string, string>)
+    : {};
+}
+
+/** Adds or renames people; a name once known is never forgotten. */
+export async function storeMembers(
+  db: LocalDb,
+  members: { id: string; displayName: string }[],
+): Promise<void> {
+  if (members.length === 0) return;
+  const names = { ...(await readMemberNames(db)) };
+  let changed = false;
+  for (const { id, displayName } of members) {
+    if (names[id] !== displayName) {
+      names[id] = displayName;
+      changed = true;
+    }
+  }
+  if (changed) await db.meta.put({ key: MEMBERS, value: names });
 }

@@ -1,23 +1,16 @@
 "use client";
 
-import { CookingPot, Plus, Search, X } from "lucide-react";
+import { CookingPot, Plus, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
-import { Input } from "@/components/ui/input";
-import {
-  BUTTON_OUTLINE,
-  BUTTON_PRIMARY,
-  FIELD,
-  ICON_BUTTON,
-} from "@/components/ui/styles";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY } from "@/components/ui/styles";
 import { useCategories, useDishes } from "@/lib/local-db/hooks";
-import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 import { useSyncStatus } from "@/lib/sync-status";
 
 import { DishDetail } from "./dish-detail";
+import { CategoryFilter, DishSearchField } from "./dish-filters";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
 import {
@@ -92,54 +85,17 @@ export function DishesScreen() {
       {loaded && !isEmpty ? (
         <>
           <div className="mt-3 flex flex-col gap-1 lg:mt-5 lg:flex-row lg:items-start lg:gap-4">
-            <div className="relative lg:flex-[0_0_20rem]">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Rechercher un plat"
-                aria-label="Rechercher un plat"
-                autoComplete="off"
-                enterKeyHint="search"
-                maxLength={LABEL_MAX_LENGTH}
-                className={`${FIELD} pr-11 pl-10.5 [&::-webkit-search-cancel-button]:hidden`}
-              />
-              {search !== "" ? (
-                <button
-                  type="button"
-                  aria-label="Effacer la recherche"
-                  onClick={() => setSearch("")}
-                  className={`${ICON_BUTTON} absolute top-0 right-0`}
-                >
-                  <X aria-hidden="true" />
-                </button>
-              ) : null}
-            </div>
-            <div
-              role="group"
-              aria-label="Filtrer par catégorie"
-              className="-mx-4 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:gap-y-0 lg:overflow-visible lg:px-0"
-            >
-              <Chip
-                pressed={category === null}
-                onClick={() => setCategoryId(null)}
-              >
-                Tous
-              </Chip>
-              {categories.map((item) => (
-                <Chip
-                  key={item.id}
-                  pressed={item.id === category?.id}
-                  onClick={() => setCategoryId(item.id)}
-                >
-                  {item.label}
-                </Chip>
-              ))}
-            </div>
+            <DishSearchField
+              value={search}
+              onChange={setSearch}
+              className="lg:flex-[0_0_20rem]"
+            />
+            <CategoryFilter
+              categories={categories}
+              value={category?.id ?? null}
+              onChange={setCategoryId}
+              className="lg:mx-0 lg:flex-wrap lg:gap-y-0 lg:overflow-visible lg:px-0"
+            />
           </div>
 
           {narrowed && list.dishes.length > 0 ? (

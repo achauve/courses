@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { INITIAL_CATEGORIES } from "./initial-data";
+import { CATEGORY_COLORS, CATEGORY_ICONS } from "./schema";
 import { ROW_SCHEMAS } from "./schema";
 import {
   SERVER_ONLY_COLUMNS,
@@ -122,6 +123,7 @@ describe("Dexie stores", () => {
       dishIngredients: "id, dishId",
       mealDishes: "id, date, dishId",
       shoppingItems: "id, mealDishId",
+      mealNotes: "id, date",
     });
   });
 });
@@ -144,5 +146,33 @@ describe("initial categories", () => {
       "Long",
       "Froid",
     ]);
+  });
+
+  it("get from the server migration the hue and pictogram they have here", () => {
+    const sql = readFileSync(
+      "src/db/migrations/0004_category_style_and_members.sql",
+      "utf8",
+    );
+    const styled = [
+      ...sql.matchAll(/\('([0-9a-f-]{36})'::uuid, '([a-z]+)', '([a-z]+)'\)/g),
+    ].map(([, id, color, icon]) => ({ id, color, icon }));
+    expect(styled).toEqual(
+      INITIAL_CATEGORIES.map(({ id, color, icon }) => ({ id, color, icon })),
+    );
+  });
+
+  it("are allowed by the checks of the server migration, and so is every other value", () => {
+    const sql = readFileSync(
+      "src/db/migrations/0004_category_style_and_members.sql",
+      "utf8",
+    );
+    const allowed = (constraint: string) =>
+      [
+        ...new RegExp(`${constraint}\\s+check \\(\\w+ in \\(([^)]*)\\)`)
+          .exec(sql)![1]!
+          .matchAll(/'([a-z]+)'/g),
+      ].map(([, value]) => value);
+    expect(allowed("categories_color_check")).toEqual([...CATEGORY_COLORS]);
+    expect(allowed("categories_icon_check")).toEqual([...CATEGORY_ICONS]);
   });
 });

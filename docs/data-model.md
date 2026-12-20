@@ -1,6 +1,6 @@
 # Modèle de données
 
-Tickets #9 et #37. Ce document décrit le modèle partagé entre l'appareil (base locale Dexie) et le serveur (Postgres), tel qu'il découle de l'[ADR 0001](adr/0001-offline-sync.md), puis la façon dont un écran lit et écrit ces données : c'est le **contrat des tickets de fonctionnalités** (voir [Lire et écrire depuis un écran](#lire-et-écrire-depuis-un-écran)). La synchronisation elle-même (#18) et l'authentification (#10) ne sont pas encore écrites.
+Tickets #9 et #37. Ce document décrit le modèle partagé entre l'appareil (base locale Dexie) et le serveur (Postgres), tel qu'il découle de l'[ADR 0001](adr/0001-offline-sync.md), puis la façon dont un écran lit et écrit ces données : c'est le **contrat des tickets de fonctionnalités** (voir [Lire et écrire depuis un écran](#lire-et-écrire-depuis-un-écran)). La synchronisation est décrite dans [sync.md](sync.md) ; l'authentification (#10) n'est pas encore écrite.
 
 ## Où se trouve quoi
 
@@ -12,6 +12,7 @@ Tickets #9 et #37. Ce document décrit le modèle partagé entre l'appareil (bas
 | `src/lib/model/shopping-list.ts` | Calcul de la liste de courses à partir des repas. |
 | `src/lib/model/demo-data.ts` | Données de démonstration. |
 | `src/lib/model/positions.ts` | Ordre d'affichage par positions fractionnaires. |
+| `src/lib/model/categories.ts` | Teinte d'une nouvelle catégorie. |
 | `src/lib/local-db/hooks.tsx` | **Seul fichier qu'un écran importe** : lectures réactives et accès aux écritures. |
 | `src/lib/local-db/store.ts` | Écritures : une fonction par geste du foyer. |
 | `src/lib/local-db/queries.ts` | Lectures : fonctions pures sur une photographie de la base, et types des vues. |
@@ -26,12 +27,13 @@ Les lignes portent les mêmes noms de propriétés en camelCase dans la base loc
 
 | Table (Postgres) | Champs métier | Identifiant |
 |---|---|---|
-| `categories` | `label` | Aléatoire ; déterministe pour le jeu initial (Rapide, Normal, Long, Froid). |
+| `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`) | Aléatoire ; déterministe pour le jeu initial (Rapide, Normal, Long, Froid). |
 | `dishes` | `name` | Aléatoire. |
 | `stores` | `label`, `position` (ordre d'affichage) | Aléatoire. |
 | `dish_categories` | `dish_id`, `category_id` | Déterministe : plat + catégorie. |
 | `dish_ingredients` | `dish_id`, `label` (texte libre), `position`, `default_store_id` (facultatif) | Aléatoire. |
 | `meal_dishes` | `date` (date civile), `slot` (`lunch` ou `dinner`), `dish_id` | Déterministe : date + créneau + plat. |
+| `meal_notes` | `date`, `slot`, `label` (texte libre : « Restaurant », « Restes ») | Aléatoire. |
 | `shopping_items` | `kind` (`planned` ou `manual`), `label`, `meal_dish_id`, `dish_ingredient_id`, `store_id`, `store_overridden`, `checked`, `checked_at` | Déterministe pour `planned` (plat du repas + ingrédient) ; aléatoire pour `manual`. |
 
 Chaque table porte en plus les colonnes de synchro de l'ADR (§ 6.1) :
@@ -51,7 +53,16 @@ Règle de conflit par champ, portée par le catalogue : duplication partout, sau
 
 Un repas est le couple date + créneau. Il existe dès qu'un plat y est planifié : chaque plat d'un repas est une ligne de `meal_dishes`. Un créneau sans ligne est un créneau sans repas, ce qui rend chaque créneau facultatif sans rien stocker.
 
-Une table `meals` n'aurait eu aucun champ au-delà de sa clé, et aurait créé de faux conflits : une personne retire le dernier plat d'un repas (ce qui supprimerait la ligne du repas) pendant que l'autre, hors ligne, y ajoute un plat. Sans ligne parente, les deux gestes se combinent sans conflit, et « le même créneau rempli des deux côtés » réunit simplement les plats (ADR § 9, point 3). Si un repas doit un jour porter une note, une table pourra être ajoutée sans toucher à `meal_dishes`.
+Une table `meals` n'aurait eu aucun champ au-delà de sa clé, et aurait créé de faux conflits : une personne retire le dernier plat d'un repas (ce qui supprimerait la ligne du repas) pendant que l'autre, hors ligne, y ajoute un plat. Sans ligne parente, les deux gestes se combinent sans conflit, et « le même créneau rempli des deux côtés » réunit simplement les plats (ADR § 9, point 3). Les entrées en texte libre ont pris ce chemin (#53) : `meal_notes`, à côté de `meal_dishes`.
+
+### Une entrée en texte libre a sa propre table
+
+Un repas peut contenir, à côté de ses plats, des lignes de texte libre (« Restaurant », « Restes », « Chez les parents ») : plusieurs par repas, mêlées aux plats, sans ingrédients ni catégories. Elles sont dans `meal_notes` (date, créneau, libellé), et non dans `meal_dishes` avec un `dish_id` facultatif.
+
+- **Identifiant aléatoire.** Celui d'un plat dans un repas est déterministe (date + créneau + plat) : le même plat ajouté des deux côtés est une seule ligne, et le rajouter restaure la ligne retirée. Pour un texte, c'est le mauvais choix. Deux « Restes » notés hors ligne au même créneau sont deux gestes, gardés tous les deux. Un texte se corrige, ce qui changerait un identifiant tiré du libellé. Une même table aurait porté les deux règles selon que `dish_id` est vide ou non.
+- **Règle de conflit ordinaire**, sans exception (voir [sync.md](sync.md#règle-de-conflit)). Ajouts concurrents au même créneau : deux lignes, sans mention. Texte corrigé des deux côtés : une copie en conflit, dans le même repas. Entrée retirée d'un côté et corrigée de l'autre : elle reste, avec la correction, marquée « supprimée par » l'auteur du retrait.
+- **Rien à exclure ailleurs.** `meal_dishes` garde sa clé étrangère obligatoire vers `dishes`. La liste de courses (`buildShoppingList`), les repas à venir d'un plat et sa suppression lisent `meal_dishes` seulement, et ignorent donc les entrées libres sans condition nouvelle. La bibliothèque de plats ne les voit pas.
+- **Coût** : la lecture d'un repas réunit deux tables. L'ordre d'ajout est celui des plats : heure de création sur le serveur, puis rang dans la file pour ce qui n'est pas encore envoyé.
 
 ### Le menu de la semaine n'est pas une entité
 
@@ -79,7 +90,7 @@ Contrepartie : le calcul se fait à chaque affichage, sur quelques dizaines de l
 
 ## Lire et écrire depuis un écran
 
-Un écran est un composant client qui importe `@/lib/local-db/hooks` et rien d'autre de la base : ni Dexie, ni `src/db/`, ni appel réseau. Il lit avec les hooks, écrit avec le store, et se met à jour tout seul.
+Un écran est un composant client qui importe `@/lib/local-db/hooks` et rien d'autre de la base : ni Dexie, ni `src/db/`, ni appel réseau. Ce fichier réexporte aussi les types des vues et des saisies (`DishView`, `DayMeals`, `MealEntry`, `UpcomingMeal`, `DishInput`, `MealRef`, `Category`, `Store`…), `countPlannedMeals` et les listes `CATEGORY_COLORS`, `CATEGORY_ICONS`. Il lit avec les hooks, écrit avec le store, et se met à jour tout seul.
 
 ```tsx
 "use client";
@@ -104,10 +115,12 @@ Chaque hook renvoie `undefined` tant que la première lecture n'a pas répondu, 
 |---|---|---|
 | `useDishes({ search?, categoryId? })` | `{ dishes, total }` : plats triés par nom, chacun avec `categories`, `ingredients` (dans l'ordre, avec `defaultStore`) et `pending` | Liste des plats, choix d'un plat pour un repas. Recherche par nom sans accents ni casse, filtre par catégorie, combinables ; `total` donne « 3 plats sur 15 ». Changer le filtre ne relit pas la base : pas d'état de chargement entre deux frappes. |
 | `useDish(id)` | Le plat, ou `null` s'il n'existe pas ou a été supprimé | Fiche et formulaire d'un plat. |
-| `useCategories()` | Catégories triées par libellé, avec `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). |
+| `useCategories()` | Catégories triées par libellé, avec `color`, `icon` et `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). Les catégories d'un plat (`useDishes`, `useDish`) portent aussi `color` et `icon`. |
 | `useStores()` | Magasins dans l'ordre d'affichage | Choix du magasin d'un ingrédient, gestion des magasins. |
-| `useMeals(from, length = 7)` | Un élément par jour de la fenêtre, avec ou sans repas : `{ date, lunch, dinner }`, chaque créneau étant la liste de ses plats dans l'ordre d'ajout | Vue semaine ; historique avec une fenêtre passée. `countPlannedMeals(days)` donne le nombre de repas prévus. |
+| `useMeals(from, length = 7)` | Un élément par jour de la fenêtre, avec ou sans repas : `{ date, lunch, dinner, items }`. `lunch` et `dinner` sont les plats de chaque créneau dans l'ordre d'ajout. `items.lunch` et `items.dinner` sont tout le repas, plats et entrées libres mêlés, dans l'ordre d'ajout : `{ kind: "dish", dish, mealDish, pending }` ou `{ kind: "note", note, pending }`. | Vue semaine ; historique avec une fenêtre passée. `countPlannedMeals(days)` donne le nombre de repas prévus ; un repas qui n'a qu'une entrée libre compte. |
+| `useUpcomingMeals(dishId, today)` | Les repas `{ date, slot }` où le plat est prévu à partir d'aujourd'hui inclus, dans l'ordre, quel que soit leur éloignement | Confirmation de suppression d'un plat : ce sont exactement les repas dont `store.dishes.remove(id, { today })` le retire (même règle, `isUpcoming`). |
 | `useShoppingList(from, length = 7)` | `{ lines, sections, remainingCount }` : les lignes de `buildShoppingList`, les mêmes rangées par magasin (dans l'ordre des magasins, « sans magasin » en dernier), et le nombre de lignes restant à acheter | Liste de courses, pastille de l'onglet Courses. |
+| `useMemberNames()` | Prénoms des personnes qui synchronisent, par compte : `{ [conflictBy]: "Camille" }`. Vide avant la première synchro | Mention d'un conflit, « Conflit · Camille, 18/12 à 19:42 ». |
 | `usePendingChangeCount()` | Nombre de modifications faites sur cet appareil et pas encore envoyées | Indicateur de synchro (déjà branché dans la coque), bandeaux « Vos 2 modifications… ». |
 
 Règles communes aux lectures :
@@ -125,10 +138,11 @@ Règles communes aux lectures :
 |---|---|
 | `store.dishes.save({ id?, name, categoryIds, ingredients })` | Crée le plat (sans `id`) ou l'enregistre tel que le formulaire le présente : nom, catégories, lignes d'ingrédients `{ id?, label, defaultStoreId }` dans l'ordre voulu. Une ligne absente de la liste est supprimée. Seul ce qui a changé est écrit. Renvoie l'identifiant du plat. |
 | `store.dishes.remove(id, { today? })` | Supprime le plat et le retire des repas à partir d'aujourd'hui ; les repas passés le gardent. |
-| `store.categories.create({ label })`, `.rename(id, label)`, `.remove(id)` | Supprimer une catégorie ne supprime aucun plat. |
+| `store.categories.create({ label, color?, icon? })`, `.rename(id, label)`, `.update(id, { label?, color?, icon? })`, `.remove(id)` | Sans `color`, une nouvelle catégorie reçoit la teinte la moins utilisée par les catégories vivantes (la première de la palette à égalité) ; sans `icon`, aucun pictogramme. Supprimer une catégorie ne supprime aucun plat. |
 | `store.stores.create({ label })`, `.rename(id, label)`, `.move(id, index)`, `.remove(id)` | Un magasin créé se place en dernier ; `move` le met à l'indice voulu de la liste de `useStores()` en n'écrivant que lui. |
 | `store.meals.addDishes({ date, slot }, dishIds)` | Ajoute des plats à un repas. Un plat déjà présent est ignoré ; un plat retiré auparavant revient (c'est aussi le « Annuler » d'un retrait). |
 | `store.meals.removeDish({ date, slot }, dishId)` | Retire un plat d'un repas. |
+| `store.meals.addNote({ date, slot }, label)`, `.renameNote(id, label)`, `.removeNote(id)`, `.restoreNote(id)` | Entrée en texte libre d'un repas. `addNote` renvoie son identifiant ; `restoreNote` est le « Annuler » d'un retrait. Deux entrées de même texte restent deux lignes. |
 | `store.shopping.addItem({ label, storeId })`, `.updateItem(id, { label?, storeId? })`, `.removeItem(id)` | Articles ajoutés à la main. |
 | `store.shopping.setChecked(line, checked)` | Coche ou décoche une ligne de `useShoppingList()`, c'est-à-dire tous les articles qu'elle regroupe. |
 | `store.shopping.moveToStore(line, storeId)` | Déplace une ligne vers un autre magasin (`null` : sans magasin) pour cette liste, sans toucher au magasin par défaut des ingrédients. |
@@ -174,14 +188,16 @@ Table locale `mutations` (version 2 du schéma Dexie ; `knownVersion` depuis la 
 
 Ce que la file offre à la synchro (#18), dans `src/lib/local-db/mutations.ts` : `listPendingMutations(db, limit?)` (dans l'ordre), `countPendingMutations`, `countPendingChanges` (par geste), `listPendingRowIds`, `acknowledgeMutations(db, ids)`.
 
-`serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro. La version 3 du schéma Dexie ajoute la table `meta` (identifiant de l'appareil, curseur de lecture) et un index sur `conflictKind`.
+`serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro. La version 3 du schéma Dexie ajoute la table `meta` (identifiant de l'appareil, curseur de lecture, prénoms des personnes) et un index sur `conflictKind`. La version 5 ajoute la table `mealNotes`. La version 4 donne une teinte et un pictogramme aux catégories d'une base existante : ceux des maquettes pour le jeu initial, une teinte encore libre pour les autres, et la même teinte aux créations de catégorie encore en file (le serveur refuse une catégorie sans teinte).
 
 L'envoi de la file, l'application des lignes reçues et le rejeu des mutations en attente sont décrits dans [sync.md](sync.md).
 
 ## Ce qui n'est pas encore fait
 
 - **Écran « Conflits à trier »** : les données sont prêtes (`useConflicts`, voir [sync.md](sync.md)), l'écran reste à faire.
+- **Entrées libres à l'écran** (#54) : la vue semaine et l'historique lisent encore `lunch` et `dinner`, les plats seuls ; ils passeront à `items`.
 - **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère, la table des comptes venant avec #10.
+- **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)) ; #10 en fera la table des comptes.
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.
 
 ## Commandes

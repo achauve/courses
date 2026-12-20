@@ -71,21 +71,27 @@ describe("migrations", () => {
 
   it("create the initial categories with their deterministic identifiers", async () => {
     const { rows } = await query(
-      "select id, label from categories order by server_version",
+      "select id, label, color, icon from categories order by id",
     );
     expect(rows).toEqual(
-      INITIAL_CATEGORIES.map(({ id, label }) => ({ id, label })),
+      INITIAL_CATEGORIES.map(({ id, label, color, icon }) => ({
+        id,
+        label,
+        color,
+        icon,
+      })).sort((a, b) => a.id.localeCompare(b.id)),
     );
   });
 });
 
 describe("Postgres schema and catalogue", () => {
   it("has exactly the catalogue tables, besides the server-only ones", async () => {
-    // `schema_migrations` and the journal of writes are never synchronised.
+    // `schema_migrations`, the journal of writes and the members are never
+    // synchronised as tables.
     const { rows } = await query(
       `select table_name from information_schema.tables
        where table_schema = current_schema()
-         and table_name not in ('schema_migrations', 'sync_journal')`,
+         and table_name not in ('schema_migrations', 'sync_journal', 'members')`,
     );
     expect(rows.map((row) => row.table_name).sort()).toEqual(
       TABLE_NAMES.map((table) => TABLES[table].sqlName).sort(),
@@ -157,6 +163,7 @@ describe("demo data", () => {
       dishIngredients: data.dishIngredients.length,
       mealDishes: data.mealDishes.length,
       shoppingItems: 4,
+      mealNotes: data.mealNotes.length,
     });
     const second = await seed(database.client, data);
     expect(Object.values(second).every((count) => count === 0)).toBe(true);

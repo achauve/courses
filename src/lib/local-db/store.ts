@@ -8,6 +8,7 @@
  * Deletions are logical and do not cascade: the children of a deleted row
  * stay as they are, and the reads leave them out.
  */
+import { pickCategoryColor } from "@/lib/model/categories";
 import { toCivilDate, type CivilDate } from "@/lib/model/dates";
 import {
   dishCategoryId,
@@ -18,14 +19,28 @@ import {
 } from "@/lib/model/ids";
 import { assignPositions } from "@/lib/model/positions";
 import type { ShoppingLineSource } from "@/lib/model/shopping-list";
+import type { CategoryColor, CategoryIcon } from "@/lib/model/schema";
 
 import type { LocalDb } from "./db";
+import { isUpcoming } from "./queries";
 import {
   RowNotFoundError,
   write,
   type WriteContext,
   type WriteOptions,
 } from "./write";
+
+export interface CategoryInput {
+  label: string;
+  color?: CategoryColor;
+  icon?: CategoryIcon | null;
+}
+
+export interface CategoryChanges {
+  label?: string;
+  color?: CategoryColor;
+  icon?: CategoryIcon | null;
+}
 
 export interface DishIngredientInput {
   /** Identifier of an existing line; leave out for a new line. */
@@ -55,8 +70,14 @@ export interface ShoppingLineRef {
 
 export interface LocalStore {
   categories: {
-    create(input: { label: string }): Promise<string>;
+    /**
+     * Without a color, the category gets the hue the fewest categories use;
+     * without an icon, none.
+     */
+    create(input: CategoryInput): Promise<string>;
     rename(id: string, label: string): Promise<void>;
+    /** Changes the name, the hue or the pictogram (null: none). */
+    update(id: string, changes: CategoryChanges): Promise<void>;
     /** The dishes keep their other categories; no dish is deleted. */
     remove(id: string): Promise<void>;
   };
@@ -88,6 +109,14 @@ export interface LocalStore {
      */
     addDishes(meal: MealRef, dishIds: string[]): Promise<void>;
     removeDish(meal: MealRef, dishId: string): Promise<void>;
+    /** Adds a free text entry to a meal ("Restaurant"). Returns its id. */
+    addNote(meal: MealRef, label: string): Promise<string>;
+    /** Corrects the text of a free text entry. */
+    renameNote(id: string, label: string): Promise<void>;
+    /** Takes a free text entry out of its meal. */
+    removeNote(id: string): Promise<void>;
+    /** Puts back an entry taken out: the "Annuler" of a removal. */
+    restoreNote(id: string): Promise<void>;
   };
   shopping: {
     /** Adds an article typed by hand. */
@@ -161,15 +190,26 @@ export function createLocalStore(
 
   return {
     categories: {
-      create: ({ label }) =>
+      create: ({ label, color, icon = null }) =>
         run(async (tx) => {
           const id = newId();
-          await tx.create("categories", id, { label });
+          const used = (await tx.all("categories"))
+            .filter(isLive)
+            .map((category) => category.color);
+          await tx.create("categories", id, {
+            label,
+            color: color ?? pickCategoryColor(used),
+            icon,
+          });
           return id;
         }),
       rename: (id, label) =>
         run(async (tx) => {
           await tx.update("categories", id, { label });
+        }),
+      update: (id, changes) =>
+        run(async (tx) => {
+          await tx.update("categories", id, changes);
         }),
       remove: (id) =>
         run(async (tx) => {
@@ -296,7 +336,7 @@ export function createLocalStore(
           await tx.remove("dishes", id);
           const planned = await tx.where("mealDishes", "dishId", id);
           for (const mealDish of planned) {
-            if (isLive(mealDish) && mealDish.date >= today) {
+            if (isUpcoming(mealDish, today)) {
               await tx.remove("mealDishes", mealDish.id);
             }
           }
@@ -319,6 +359,24 @@ export function createLocalStore(
       removeDish: ({ date, slot }, dishId) =>
         run(async (tx) => {
           await tx.remove("mealDishes", mealDishId(date, slot, dishId));
+        }),
+      addNote: ({ date, slot }, label) =>
+        run(async (tx) => {
+          const id = newId();
+          await tx.create("mealNotes", id, { date, slot, label });
+          return id;
+        }),
+      renameNote: (id, label) =>
+        run(async (tx) => {
+          await tx.update("mealNotes", id, { label });
+        }),
+      removeNote: (id) =>
+        run(async (tx) => {
+          await tx.remove("mealNotes", id);
+        }),
+      restoreNote: (id) =>
+        run(async (tx) => {
+          await tx.update("mealNotes", id, { deletedAt: null });
         }),
     },
 

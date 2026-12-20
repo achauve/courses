@@ -69,6 +69,10 @@ type DishFormProps = {
   onDeleted: () => void;
   /** Leaves the form for another dish: the original of a conflict copy. */
   onOpenDish: (dishId: string) => void;
+  /** Under the title: what happens to the dish once saved. */
+  subtitle?: string;
+  /** Text of the save button, « Enregistrer » by default. */
+  submitLabel?: string;
 };
 
 /**
@@ -83,6 +87,8 @@ export function DishForm({
   onSaved,
   onDeleted,
   onOpenDish,
+  subtitle,
+  submitLabel = "Enregistrer",
 }: DishFormProps) {
   const localStore = useLocalStore();
   const loadedCategories = useCategories();
@@ -197,6 +203,7 @@ export function DishForm({
       <SheetContent variant="full" initialFocus={dish ? undefined : nameRef}>
         <SheetHeader closeLabel="Fermer sans enregistrer">
           <SheetTitle>{dish ? "Modifier le plat" : "Nouveau plat"}</SheetTitle>
+          {subtitle ? <SheetDescription>{subtitle}</SheetDescription> : null}
           {dish?.conflictKind ? (
             <SheetDescription className="mt-1">
               <ConflictFlag dish={dish} />
@@ -372,7 +379,7 @@ export function DishForm({
               type="submit"
               className={`${BUTTON_PRIMARY} flex-2 lg:min-w-32 lg:flex-none`}
             >
-              Enregistrer
+              {submitLabel}
             </Button>
           </SheetFooter>
         </form>

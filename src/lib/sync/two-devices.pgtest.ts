@@ -233,6 +233,8 @@ describe("two devices of the household", () => {
           row: { name: "Gratin de pommes de terre", conflictOf: dish },
           original: { id: dish, name: "Gratin dauphinois" },
           by: BOB.userId,
+          // The name the session of Bob gave the server.
+          byName: "Bob",
           at: "2026-12-18T18:42:00.000Z",
         },
       ]);
