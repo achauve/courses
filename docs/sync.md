@@ -41,7 +41,7 @@ Deux routes `POST`, en JSON. Chaque requête porte `schemaVersion` (`SYNC_SCHEMA
 
 ```jsonc
 // requête
-{ "schemaVersion": 1, "deviceId": "…", "mutations": [ /* dans l'ordre de la file, 200 au plus */ ] }
+{ "schemaVersion": 2, "deviceId": "…", "mutations": [ /* dans l'ordre de la file, 200 au plus */ ] }
 // réponse
 {
   "results": [{ "id": "…", "status": "applied" | "conflict" | "rejected", "conflict": { "kind": "edit" | "delete", "table": "…", "rowId": "…" }, "reason": "…" }],
@@ -58,12 +58,17 @@ Les trois statuts veulent dire « traitée » : l'appareil retire la mutation de
 
 ```jsonc
 // requête
-{ "schemaVersion": 1, "cursor": 344 }
+{ "schemaVersion": 2, "cursor": 344 }
 // réponse
-{ "rows": { "dishes": [ … ] }, "cursor": 352, "hasMore": false }
+{
+  "rows": { "dishes": [ … ] }, "cursor": 352, "hasMore": false,
+  "members": [{ "id": "…", "displayName": "Camille" }]
+}
 ```
 
 Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par pages de 500 dans l'ordre des versions, toutes tables confondues. L'appareil redemande tant que `hasMore` est vrai.
+
+`members` donne le prénom de chaque personne que le serveur a vue synchroniser. Chaque pull enregistre celui de la session qui le fait (table `members`, migration `0004`). L'appareil les garde dans sa table `meta` et ne les oublie jamais : c'est ce qui remplace l'identifiant `conflictBy` par un prénom dans une mention de conflit.
 
 **Réponses d'erreur** (`{ "error": "…" }`) :
 
@@ -75,7 +80,7 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 | 403 | `forbidden_origin` | État « erreur ». |
 | 500, 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant. |
 
-La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`.
+La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`. Version 2 (#48) : une catégorie a une teinte obligatoire, qu'un client de la version 1 n'envoie pas ; il reçoit `426` et garde sa file, que la version 4 de sa base locale complète après la mise à jour.
 
 ## Côté serveur
 
@@ -151,9 +156,9 @@ Une vérification périodique qui ne trouve rien à envoyer depuis l'état « à
 `src/lib/local-db/conflicts.ts` : un conflit à trier est une ligne **vivante** qui porte une mention.
 
 - `useConflictCount()` : le compteur global, affiché par la coque à côté de l'état de synchro (`ConflictCounter`). Il lit un index, pas les tables.
-- `useConflicts()` : la liste, la plus récente d'abord. Chaque entrée donne `table`, `kind` (`edit` ou `delete`), `row` (la ligne qui porte la mention), `original` (pour une copie, la ligne d'origine ; `null` sinon), `by` (compte de l'auteur) et `at` (heure de son geste).
+- `useConflicts()` : la liste, la plus récente d'abord. Chaque entrée donne `table`, `kind` (`edit` ou `delete`), `row` (la ligne qui porte la mention), `original` (pour une copie, la ligne d'origine ; `null` sinon), `by` (compte de l'auteur), `byName` (son prénom, `null` tant qu'aucun pull ne l'a donné) et `at` (heure de son geste).
 
-L'écran « Conflits à trier » n'est pas fait : le compteur n'est pas encore un lien. Le prénom à afficher dans la mention viendra des comptes (#10) ; `by` est un identifiant de compte.
+L'écran « Conflits à trier » n'est pas fait : le compteur n'est pas encore un lien. Le prénom à afficher dans la mention vient de la session qui synchronise (`displayName`, voir `members` plus haut) : `useMemberNames()` le donne pour n'importe quelle ligne (`conflictBy`), `useConflicts()` le joint à chaque conflit. Tant que #10 n'existe pas, le serveur ne connaît que l'identité de développement (« Développement ») ; #10 remplacera `members` par la table des comptes, sans changer ce que reçoit l'appareil.
 
 ## Tests
 

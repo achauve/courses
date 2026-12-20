@@ -25,7 +25,13 @@ export async function addInitialCategories(db: LocalDb): Promise<void> {
   );
   if (missing.length === 0) return;
   await db.categories.bulkAdd(
-    missing.map(({ id, label }) => ({ ...newRowDefaults(), id, label })),
+    missing.map(({ id, label, color, icon }) => ({
+      ...newRowDefaults(),
+      id,
+      label,
+      color,
+      icon,
+    })),
   );
 }
 

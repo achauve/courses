@@ -83,6 +83,12 @@ export interface DayMeals {
   dinner: MealEntry[];
 }
 
+/** A meal to come where a dish is planned. */
+export interface UpcomingMeal {
+  date: CivilDate;
+  slot: MealSlot;
+}
+
 export interface ShoppingSection {
   /** Null for the articles without a store, always last. */
   store: Store | null;
@@ -301,6 +307,41 @@ export function selectMeals(
     for (const slot of slots) day[slot].sort(byAddition);
   }
   return [...days.values()];
+}
+
+/**
+ * Whether a dish planned in a meal counts as "to come" on `today`: today's
+ * meals included. The same rule decides what deleting a dish takes out of
+ * the meals (`dishes.remove`).
+ */
+export function isUpcoming(
+  mealDish: Pick<MealDish, "date" | "deletedAt">,
+  today: CivilDate,
+): boolean {
+  return mealDish.deletedAt === null && mealDish.date >= today;
+}
+
+/**
+ * The meals from `today` on where the dish is planned, in time order: what
+ * deleting it would take it out of. Exact, however far ahead it is planned.
+ */
+export function selectUpcomingMeals(
+  snapshot: Snapshot,
+  dishId: string,
+  today: CivilDate,
+): UpcomingMeal[] {
+  const slots: MealSlot[] = ["lunch", "dinner"];
+  const meals = new Map<string, UpcomingMeal>();
+  for (const mealDish of snapshot.mealDishes) {
+    if (mealDish.dishId !== dishId || !isUpcoming(mealDish, today)) continue;
+    const { date, slot } = mealDish;
+    meals.set(`${date} ${slot}`, { date, slot });
+  }
+  return [...meals.values()].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      slots.indexOf(a.slot) - slots.indexOf(b.slot),
+  );
 }
 
 /** Number of meals planned in the days given (a meal is a slot with a dish). */

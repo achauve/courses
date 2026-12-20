@@ -187,10 +187,12 @@ export function buildDemoData(startDate: CivilDate): Dataset {
   const nicoiseTomatoes = ingredientId("salade-nicoise", 0);
 
   return {
-    categories: INITIAL_CATEGORIES.map(({ id, label }) => ({
+    categories: INITIAL_CATEGORIES.map(({ id, label, color, icon }) => ({
       ...defaults,
       id,
       label,
+      color,
+      icon,
     })),
     dishes: DISHES.map((dish) => ({
       ...defaults,

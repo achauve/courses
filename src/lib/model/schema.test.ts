@@ -31,7 +31,13 @@ function issuePaths(result: {
 
 describe("labels", () => {
   it("trims labels and rejects empty or oversized ones", () => {
-    const row = { ...newRowDefaults(), id: newId(), label: "  Rapide  " };
+    const row = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "  Rapide  ",
+      color: "honey",
+      icon: "zap",
+    };
     expect(categorySchema.parse(row).label).toBe("Rapide");
     expect(categorySchema.safeParse({ ...row, label: "   " }).success).toBe(
       false,
@@ -42,8 +48,43 @@ describe("labels", () => {
   });
 
   it("rejects identifiers that are not UUIDs", () => {
-    const row = { ...newRowDefaults(), id: "42", label: "Rapide" };
+    const row = {
+      ...newRowDefaults(),
+      id: "42",
+      label: "Rapide",
+      color: "honey",
+      icon: null,
+    };
     expect(issuePaths(categorySchema.safeParse(row))).toEqual(["id"]);
+  });
+});
+
+describe("category", () => {
+  const row = {
+    ...newRowDefaults(),
+    id: newId(),
+    label: "Végé",
+    color: "sage",
+    icon: "leaf",
+  };
+
+  it("has one of the six hues and, if any, one of the pictograms", () => {
+    expect(categorySchema.safeParse(row).success).toBe(true);
+    expect(categorySchema.safeParse({ ...row, icon: null }).success).toBe(true);
+  });
+
+  it("rejects a missing or unknown hue and an unknown pictogram", () => {
+    const withoutColor: Partial<typeof row> = { ...row };
+    delete withoutColor.color;
+    expect(issuePaths(categorySchema.safeParse(withoutColor))).toEqual([
+      "color",
+    ]);
+    expect(
+      issuePaths(categorySchema.safeParse({ ...row, color: "red" })),
+    ).toEqual(["color"]);
+    expect(
+      issuePaths(categorySchema.safeParse({ ...row, icon: "pizza" })),
+    ).toEqual(["icon"]);
   });
 });
 
@@ -89,7 +130,13 @@ describe("sync columns", () => {
 });
 
 describe("conflict marker", () => {
-  const base = { ...newRowDefaults(), id: newId(), label: "Express" };
+  const base = {
+    ...newRowDefaults(),
+    id: newId(),
+    label: "Express",
+    color: "sage",
+    icon: null,
+  };
   const author = newId();
 
   it("accepts a conflict copy pointing to its original", () => {

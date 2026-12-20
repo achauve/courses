@@ -71,6 +71,8 @@ export const TABLES = {
     sqlName: "categories",
     columns: {
       label: { type: "text", nullable: false },
+      color: { type: "text", nullable: false },
+      icon: { type: "text", nullable: true },
     },
   },
   dishes: {

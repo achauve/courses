@@ -5,7 +5,7 @@ import { conflictCopyId, newId } from "@/lib/model/ids";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { pullResponseSchema } from "@/lib/sync/protocol";
 
-import { readChanges } from "./pull";
+import { readChanges, recordMember } from "./pull";
 import {
   ALICE,
   BOB,
@@ -42,6 +42,24 @@ describe("pull", () => {
     expect(pullResponseSchema.parse(response)).toEqual(response);
   });
 
+  it("names everyone it has seen sync, with the latest name of their session", async () => {
+    await recordMember(database.client, ALICE);
+    await recordMember(database.client, BOB);
+    await recordMember(database.client, { ...BOB, displayName: "Robert" });
+
+    const { members } = await pull(0);
+
+    expect(members).toEqual(
+      expect.arrayContaining([
+        { id: ALICE.userId, displayName: ALICE.displayName },
+        { id: BOB.userId, displayName: "Robert" },
+      ]),
+    );
+    expect(members!.filter((member) => member.id === BOB.userId)).toHaveLength(
+      1,
+    );
+  });
+
   it("gives only what changed above the cursor, deletions included", async () => {
     const device = new TestDevice(database, ALICE);
     const kept = newId();
@@ -65,7 +83,7 @@ describe("pull", () => {
     expect(response.cursor).toBe(response.rows.dishes![0]!.serverVersion);
     expect(response.hasMore).toBe(false);
     // Nothing new: the cursor does not move.
-    expect(await pull(response.cursor)).toEqual({
+    expect(await pull(response.cursor)).toMatchObject({
       rows: {},
       cursor: response.cursor,
       hasMore: false,

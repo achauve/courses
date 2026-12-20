@@ -13,6 +13,7 @@ import type { ShoppingLineSource } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
+import { addInitialCategories } from "./init";
 import { advanceCursor } from "./meta";
 import {
   acknowledgeMutations,
@@ -65,7 +66,7 @@ describe("atomicity of a write and its mutation", () => {
         table: "categories",
         rowId: id,
         type: "create",
-        fields: { label: "Végétarien" },
+        fields: { label: "Végétarien", color: "sage", icon: null },
         baseVersion: 0,
         knownVersion: 0,
         actedAt: NOW,
@@ -205,6 +206,8 @@ describe("updates", () => {
     await db.categories.add({
       id: category.id,
       label: category.label,
+      color: category.color,
+      icon: category.icon,
       createdAt: "2026-12-01T08:00:00.000Z",
       updatedAt: "2026-12-10T08:00:00.000Z",
       serverVersion: 42,
@@ -524,6 +527,43 @@ describe("saving a dish", () => {
     ]);
     expect(queued.some((m) => m.rowId === sugar.id)).toBe(false);
     expect(await countPendingChanges(db)).toBe(1);
+  });
+});
+
+describe("categories", () => {
+  it("gives a new category the least used hue, without pictogram", async () => {
+    await addInitialCategories(db);
+    const veggie = await store.categories.create({ label: "Végé" });
+    const guests = await store.categories.create({ label: "Invités" });
+
+    // The initial categories leave sage, then plum.
+    expect(await db.categories.get(veggie)).toMatchObject({
+      color: "sage",
+      icon: null,
+    });
+    expect(await db.categories.get(guests)).toMatchObject({
+      color: "plum",
+      icon: null,
+    });
+  });
+
+  it("keeps the hue and pictogram chosen, and changes them alone", async () => {
+    const id = await store.categories.create({
+      label: "Fêtes",
+      color: "plum",
+      icon: "star",
+    });
+    await store.categories.update(id, { color: "honey", icon: null });
+
+    expect(await db.categories.get(id)).toMatchObject({
+      label: "Fêtes",
+      color: "honey",
+      icon: null,
+    });
+    expect((await mutations()).map((mutation) => mutation.fields)).toEqual([
+      { label: "Fêtes", color: "plum", icon: "star" },
+      { color: "honey", icon: null },
+    ]);
   });
 });
 
