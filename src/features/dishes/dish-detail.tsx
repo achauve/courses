@@ -1,6 +1,7 @@
 "use client";
 
 import { Pencil } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +24,10 @@ type DishDetailProps = {
   onEdit: (dishId: string) => void;
   /** Opens another dish: the original of a conflict copy. */
   onOpenDish: (dishId: string) => void;
+  /** Under the title: the meal the dish was opened from. */
+  subtitle?: string;
+  /** More buttons in the foot, after « Modifier le plat ». */
+  actions?: ReactNode;
 };
 
 /** A dish in reading: its categories, its ingredients and their store. */
@@ -31,6 +36,8 @@ export function DishDetail({
   onClose,
   onEdit,
   onOpenDish,
+  subtitle,
+  actions,
 }: DishDetailProps) {
   const dish = useDish(dishId);
   // Still reading the local database: nothing to show yet.
@@ -46,6 +53,7 @@ export function DishDetail({
       <SheetContent>
         <SheetHeader closeLabel="Fermer">
           <SheetTitle>{dish?.name ?? "Plat introuvable"}</SheetTitle>
+          {subtitle ? <SheetDescription>{subtitle}</SheetDescription> : null}
           {dish?.conflictKind ? (
             <SheetDescription className="mt-1">
               <ConflictFlag dish={dish} />
@@ -100,7 +108,11 @@ export function DishDetail({
                 </p>
               )}
             </SheetBody>
-            <SheetFooter>
+            <SheetFooter
+              className={
+                actions ? "flex-col lg:flex-row-reverse lg:justify-start" : ""
+              }
+            >
               <Button
                 variant="outline"
                 className={`${BUTTON_OUTLINE} flex-1 lg:min-w-32 lg:flex-none`}
@@ -109,6 +121,7 @@ export function DishDetail({
                 <Pencil aria-hidden="true" />
                 Modifier le plat
               </Button>
+              {actions}
             </SheetFooter>
           </>
         ) : (

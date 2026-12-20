@@ -1,12 +1,191 @@
 "use client";
 
-import { PageHeader } from "@/components/app-shell/page-header";
+import { cn } from "cn";
+import { useCallback, useRef, useState } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
+import { Button } from "@/components/ui/button";
+import { BUTTON_OUTLINE } from "@/components/ui/styles";
+import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
+import { DishDetail } from "@/features/dishes/dish-detail";
+import { DishFormPanel } from "@/features/dishes/dish-form-panel";
+import { useLocalStore, useMeals } from "@/lib/local-db/hooks";
+import {
+  countPlannedMeals,
+  type DayMeals,
+  type MealEntry,
+} from "@/lib/local-db/queries";
+import type { MealRef } from "@/lib/local-db/store";
+import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
+
+import { useToday } from "./use-today";
+import { WeekDay } from "./week-day";
+import { WeekStrip } from "./week-strip";
+import {
+  mealTitle,
+  periodLabel,
+  plannedMealsLabel,
+  removedMessage,
+  removeFromMealLabel,
+} from "./week-text";
+
+/** The panel opened over the week. */
+type Panel =
+  /** `meal: null` for a dish opened from another one (a conflict copy). */
+  | { kind: "detail"; dishId: string; meal: MealRef | null }
+  | { kind: "form"; dishId: string };
+
+/**
+ * The meals of the seven days starting today: a strip of days and a card
+ * per day on mobile, a table from 1024 px. Each day has its two meals, lunch
+ * and dinner, planned or not.
+ */
 export function WeekScreen() {
+  const today = useToday();
+  // The date of the device is unknown while the page is rendered on the
+  // server: the week shows up once the page runs on the device.
+  if (today === null) return <PageHeader title="Cette semaine" />;
+  return <Week today={today} />;
+}
+
+function Week({ today }: { today: CivilDate }) {
+  const days = useMeals(today);
+  const store = useLocalStore();
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [notice, setNotice] = useState<UndoNotice | null>(null);
+  const noticeCount = useRef(0);
+
+  const closePanel = () => setPanel(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
+  const notify = (message: string, onUndo?: () => void) => {
+    noticeCount.current += 1;
+    setNotice({ id: noticeCount.current, message, onUndo });
+  };
+
+  const removeDish = async (meal: MealRef, entry: MealEntry) => {
+    setPanel(null);
+    try {
+      await store.meals.removeDish(meal, entry.dish.id);
+    } catch {
+      notify("Le plat n’a pas pu être retiré du repas. Réessayez.");
+      return;
+    }
+    notify(removedMessage(entry.dish.name, meal.date, meal.slot), () => {
+      store.meals.addDishes(meal, [entry.dish.id]).catch(() => {
+        notify("Le plat n’a pas pu être remis dans le repas.");
+      });
+    });
+  };
+
+  const description = days ? (
+    <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
+      <span>{periodLabel(today, addDays(today, WEEK_LENGTH - 1))}</span>
+      <span>{plannedMealsLabel(countPlannedMeals(days))}</span>
+    </p>
+  ) : null;
+
+  const detail = panel?.kind === "detail" ? panel : null;
+  const detailEntry =
+    detail?.meal && days
+      ? findEntry(days, detail.meal, detail.dishId)
+      : undefined;
+
   return (
-    <PageHeader
-      title="Cette semaine"
-      description="Les menus des sept prochains jours s’afficheront ici."
-    />
+    <>
+      <PageHeader title="Cette semaine" description={description} />
+
+      {days ? (
+        <>
+          <WeekStrip days={days} today={today} />
+          <div className="mt-2 flex flex-col gap-3 lg:mt-5 lg:block lg:overflow-hidden lg:rounded-xl lg:border lg:border-border lg:bg-card lg:shadow-sm">
+            <div
+              aria-hidden="true"
+              className="hidden grid-cols-[9.5rem_repeat(2,minmax(0,1fr))] bg-muted text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase lg:grid [&>span]:px-4 [&>span]:py-2.5"
+            >
+              <span />
+              <span>Déjeuner</span>
+              <span>Dîner</span>
+            </div>
+            {days.map((day) => (
+              <WeekDay
+                key={day.date}
+                day={day}
+                today={today}
+                onOpenDish={(meal, entry) =>
+                  setPanel({ kind: "detail", dishId: entry.dish.id, meal })
+                }
+              />
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      {detail ? (
+        <DishDetail
+          key={detail.dishId}
+          dishId={detail.dishId}
+          subtitle={
+            detail.meal
+              ? mealTitle(detail.meal.date, detail.meal.slot)
+              : undefined
+          }
+          actions={
+            detail.meal && detailEntry ? (
+              <RemoveButton
+                label={removeFromMealLabel(detail.meal.slot)}
+                onClick={() => removeDish(detail.meal!, detailEntry)}
+              />
+            ) : null
+          }
+          onClose={closePanel}
+          onEdit={(dishId) => setPanel({ kind: "form", dishId })}
+          onOpenDish={(dishId) =>
+            setPanel({ kind: "detail", dishId, meal: null })
+          }
+        />
+      ) : null}
+      {panel?.kind === "form" ? (
+        <DishFormPanel
+          key={panel.dishId}
+          dishId={panel.dishId}
+          onClose={closePanel}
+          onOpenDish={(dishId) =>
+            setPanel({ kind: "detail", dishId, meal: null })
+          }
+        />
+      ) : null}
+
+      <UndoToast notice={notice} onDismiss={dismissNotice} />
+    </>
+  );
+}
+
+function findEntry(
+  days: DayMeals[],
+  meal: MealRef,
+  dishId: string,
+): MealEntry | undefined {
+  const day = days.find((item) => item.date === meal.date);
+  return day?.[meal.slot].find((entry) => entry.dish.id === dishId);
+}
+
+function RemoveButton({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="outline"
+      className={cn(
+        BUTTON_OUTLINE,
+        "border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive lg:mr-auto lg:min-w-32 dark:border-destructive dark:hover:bg-destructive/10",
+      )}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
   );
 }
