@@ -282,6 +282,11 @@ export type Rows = {
   [Table in TableName]: z.infer<(typeof ROW_SCHEMAS)[Table]>;
 };
 
+/** Business fields of each table: a row without its sync columns. */
+export type Fields = {
+  [Table in TableName]: Omit<Rows[Table], keyof typeof syncShape>;
+};
+
 /** Every row of the model, by table. */
 export type Dataset = { [Table in TableName]: Rows[Table][] };
 

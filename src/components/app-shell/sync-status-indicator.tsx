@@ -1,6 +1,7 @@
 import {
   CloudCheck,
   CloudOff,
+  CloudUpload,
   RefreshCw,
   TriangleAlert,
   type LucideIcon,
@@ -45,8 +46,25 @@ const SYNC_STATUS_DISPLAY: Record<SyncStatus, SyncStatusDisplay> = {
   },
 };
 
+/**
+ * Changes saved on this device and not sent yet, while nothing else is wrong:
+ * "up to date" would be untrue. Offline and error keep their own display,
+ * which already says that changes are waiting.
+ */
+function pendingDisplay(count: number): SyncStatusDisplay {
+  const changes = count === 1 ? "1 modification" : `${count} modifications`;
+  return {
+    label: `${changes} en attente`,
+    announcement: `Synchronisation : ${changes} en attente d'envoi`,
+    icon: CloudUpload,
+    tone: "warning",
+  };
+}
+
 type SyncStatusIndicatorProps = {
   status: SyncStatus;
+  /** Changes made on this device that the server does not have yet. */
+  pendingCount?: number;
   /** `compact`: icon only (mobile header). `row`: icon and label (sidebar). */
   variant: "compact" | "row";
 };
@@ -57,9 +75,17 @@ type SyncStatusIndicatorProps = {
  */
 export function SyncStatusIndicator({
   status,
+  pendingCount = 0,
   variant,
 }: SyncStatusIndicatorProps) {
-  const { label, announcement, icon: Icon, tone } = SYNC_STATUS_DISPLAY[status];
+  const {
+    label,
+    announcement,
+    icon: Icon,
+    tone,
+  } = status === "synced" && pendingCount > 0
+    ? pendingDisplay(pendingCount)
+    : SYNC_STATUS_DISPLAY[status];
 
   const icon = (
     <Icon
@@ -77,6 +103,7 @@ export function SyncStatusIndicator({
       <div
         role="status"
         data-sync-status={status}
+        data-pending-changes={pendingCount}
         className={cn(
           "relative grid size-11 flex-none place-items-center text-muted-foreground before:absolute before:inset-1.5 before:rounded-full",
           tone === "warning" && "text-warning before:bg-warning-soft",
@@ -93,6 +120,7 @@ export function SyncStatusIndicator({
     <div
       role="status"
       data-sync-status={status}
+      data-pending-changes={pendingCount}
       className={cn(
         "flex min-h-11 items-center gap-3 rounded-lg px-3 py-1 text-[0.8125rem]/4.5 font-semibold text-foreground",
         tone === "warning" && "text-warning",
