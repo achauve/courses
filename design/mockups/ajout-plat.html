@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-etat="a-jour" data-vue="choix" data-vues="choix:Choisir|recherche:Recherche|aucun:Sans résultat|creation:Créer|detail:Fiche|retire:Retiré|derniere:Dernière fois">
+<html lang="fr" data-etat="a-jour" data-vue="choix" data-vues="choix:Choisir|recherche:Recherche|aucun:Sans résultat|libre:Noter tel quel|creation:Créer|detail:Fiche|retire:Retiré|texte:Texte libre : menu|texte-retire:Texte libre retiré|derniere:Dernière fois">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,7 +9,7 @@
       qui monte du bas sur mobile, boîte de dialogue sur desktop) ; toucher un plat
       d'un repas ouvre sa fiche, d'où on le retire du repas.
 
-        ?vue=choix|recherche|aucun|creation|detail|retire|derniere
+        ?vue=choix|recherche|aucun|libre|creation|detail|retire|texte|texte-retire|derniere
         ?theme=light|dark
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -22,21 +22,25 @@
     <link rel="stylesheet" href="mockup.css">
     <style>
       /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
-      html:not([data-vue="choix"]):not([data-vue="recherche"]):not([data-vue="aucun"]):not([data-vue="creation"]):not([data-vue="detail"]):not([data-vue="derniere"]) [data-vue-only="choix recherche aucun creation detail derniere"],
+      html:not([data-vue="choix"]):not([data-vue="recherche"]):not([data-vue="aucun"]):not([data-vue="libre"]):not([data-vue="creation"]):not([data-vue="detail"]):not([data-vue="derniere"]) [data-vue-only="choix recherche aucun libre creation detail derniere"],
+      html:not([data-vue="choix"]):not([data-vue="recherche"]):not([data-vue="aucun"]):not([data-vue="libre"]):not([data-vue="creation"]):not([data-vue="detail"]):not([data-vue="retire"]):not([data-vue="texte"]):not([data-vue="derniere"]) [data-vue-only="choix recherche aucun libre creation detail retire texte derniere"],
+      html:not([data-vue="texte"]) [data-vue-only="texte"],
       html:not([data-vue="choix"]) [data-vue-only="choix"],
       html:not([data-vue="recherche"]) [data-vue-only="recherche"],
       html:not([data-vue="aucun"]) [data-vue-only="aucun"],
+      html:not([data-vue="libre"]) [data-vue-only="libre"],
       html:not([data-vue="creation"]) [data-vue-only="creation"],
       html:not([data-vue="detail"]) [data-vue-only="detail"],
       html:not([data-vue="derniere"]) [data-vue-only="derniere"],
-      html:not([data-vue="retire"]) [data-vue-only="retire"] {
+      html:not([data-vue="retire"]) [data-vue-only="retire"],
+      html:not([data-vue="texte-retire"]) [data-vue-only="texte-retire"] {
         display: none !important;
       }
     </style>
   </head>
   <body>
     <!-- La semaine, en fond. Dans l'écran « retire », le gratin a quitté le déjeuner de dimanche. -->
-    <div class="app" data-inert-vues="choix recherche aucun creation detail derniere">
+    <div class="app" data-inert-vues="choix recherche aucun libre creation detail derniere">
       <!-- Navigation principale — desktop -->
       <aside class="sidebar">
         <a class="brand" href="semaine.html">
@@ -65,7 +69,7 @@
             <h1 class="page-title">Cette semaine</h1>
             <p class="page-sub">
               <span>Du sam. 19 au ven. 25 décembre</span>
-              <span>9 repas prévus</span>
+              <span>10 repas prévus</span>
             </p>
           </div>
           <!-- Mobile : état de synchronisation + compte -->
@@ -140,8 +144,8 @@
         <a class="daypill" href="#jeu-24">
           <span class="daypill__dow">jeu.</span>
           <span class="daypill__num">24</span>
-          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
-          <span class="sr-only">dîner prévu</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
         </a>
         <a class="daypill" href="#ven-25">
           <span class="daypill__dow">ven.</span>
@@ -220,7 +224,7 @@
                     <span class="dish__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span></span>
                   </a>
                 </li>
-                <li data-vue-only="choix recherche aucun creation detail derniere">
+                <li data-vue-only="choix recherche aucun libre creation detail derniere">
                   <a class="dish" href="#">
                     <span class="dish__name">Gratin dauphinois</span>
                     <span class="dish__tags"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
@@ -239,6 +243,15 @@
                     <span class="dish__name">Soupe de potimarron</span>
                     <span class="dish__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
                   </a>
+                </li>
+                <li class="dishes__free" data-vue-only="choix recherche aucun libre creation detail retire texte derniere">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Restes du bourguignon<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                  <div class="menu" role="menu" aria-label="Restes du bourguignon" data-vue-only="texte">
+                    <button class="menu__item" type="button" role="menuitem"><span class="icon icon-pencil" aria-hidden="true"></span>Modifier le texte</button>
+                    <button class="menu__item" type="button" role="menuitem"><span class="icon icon-x" aria-hidden="true"></span>Retirer du dîner</button>
+                  </div>
                 </li>
               </ul>
             </section>
@@ -350,12 +363,18 @@
               <h2 class="day__name" id="jeu-24-titre">Jeudi <span class="day__date">24 décembre</span></h2>
             </header>
             <div class="day__meals">
-            <section class="meal meal--empty">
+            <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
-                <span class="meal__none">Rien de prévu</span>
-                <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
               </div>
+              <ul class="dishes">
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Chez les parents<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
             </section>
             <section class="meal">
               <div class="meal__head">
@@ -643,7 +662,21 @@
             </button>
           </li>
         </ul>
-        <button class="pickrow pickrow--create" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Créer «&nbsp;Po&nbsp;»</button>
+        <h3 class="sectionlabel">Avec «&nbsp;po&nbsp;»</h3>
+        <ul class="pick">
+          <li>
+            <button class="pickrow pickrow--create" type="button"><span class="icon icon-plus" aria-hidden="true"></span><span class="pickrow__main"><span class="pickrow__name">Créer le plat «&nbsp;Po&nbsp;»</span><span class="pickrow__note">Avec ses ingrédients, pour la liste de courses</span></span></button>
+          </li>
+          <li>
+            <button class="pickrow" type="button" role="checkbox" aria-checked="false">
+              <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
+              <span class="pickrow__main">
+                <span class="pickrow__name pickrow__name--free"><span class="icon icon-sticky-note" aria-hidden="true"></span>Noter «&nbsp;po&nbsp;» tel quel</span>
+                <span class="pickrow__note">Sans plat&nbsp;: rien n'est ajouté à la liste de courses</span>
+              </span>
+            </button>
+          </li>
+        </ul>
       </div>
       <footer class="sheet__foot">
         <button class="btn btn--primary btn--wide" type="button">Ajouter 2 plats</button>
@@ -679,12 +712,86 @@
         <div class="empty empty--plain">
           <span class="empty__mark"><span class="icon icon-search" aria-hidden="true"></span></span>
           <h3 class="empty__title">Aucun plat nommé «&nbsp;tajine de poulet&nbsp;»</h3>
-          <p class="empty__text">Créez-le maintenant&nbsp;: il rejoindra vos plats et le dîner de lundi.</p>
-          <button class="btn btn--primary" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Créer «&nbsp;Tajine de poulet&nbsp;»</button>
+          <p class="empty__text">Créez-le pour l'ajouter à vos plats, ou notez-le tel quel pour ce seul repas.</p>
         </div>
+        <h3 class="sectionlabel">Avec «&nbsp;tajine de poulet&nbsp;»</h3>
+        <ul class="pick">
+          <li>
+            <button class="pickrow pickrow--create" type="button"><span class="icon icon-plus" aria-hidden="true"></span><span class="pickrow__main"><span class="pickrow__name">Créer le plat «&nbsp;Tajine de poulet&nbsp;»</span><span class="pickrow__note">Avec ses ingrédients, pour la liste de courses</span></span></button>
+          </li>
+          <li>
+            <button class="pickrow" type="button" role="checkbox" aria-checked="false">
+              <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
+              <span class="pickrow__main">
+                <span class="pickrow__name pickrow__name--free"><span class="icon icon-sticky-note" aria-hidden="true"></span>Noter «&nbsp;tajine de poulet&nbsp;» tel quel</span>
+                <span class="pickrow__note">Sans plat&nbsp;: rien n'est ajouté à la liste de courses</span>
+              </span>
+            </button>
+          </li>
+        </ul>
       </div>
       <footer class="sheet__foot">
         <button class="btn btn--primary btn--wide" type="button" aria-disabled="true">Choisissez un plat</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="libre"></div>
+    <section class="sheet sheet--tall" role="dialog" aria-modal="true" aria-labelledby="libre-titre" data-vue-only="libre">
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="libre-titre">Ajouter au dîner</h2>
+          <p class="sheet__sub">Lundi 21 décembre</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__fixed">
+        <div class="search search--filled">
+          <span class="icon icon-search" aria-hidden="true"></span>
+          <input class="input" id="libre-recherche" type="search" value="restau" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+          <button class="iconbtn" type="button" aria-label="Effacer la recherche"><span class="icon icon-x" aria-hidden="true"></span></button>
+        </div>
+        <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+          <button class="chip" type="button" aria-pressed="true">Tous</button>
+          <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+          <button class="chip" type="button" aria-pressed="false"><span class="icon icon-clock" aria-hidden="true"></span>Normal</button>
+          <button class="chip" type="button" aria-pressed="false"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</button>
+          <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+          <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+        </div>
+      </div>
+      <div class="sheet__body">
+        <p class="resultline">Aucun plat ne contient «&nbsp;restau&nbsp;».</p>
+        <h3 class="sectionlabel">Déjà noté</h3>
+        <ul class="pick" aria-label="Textes libres déjà notés">
+          <li>
+            <button class="pickrow" type="button" role="checkbox" aria-checked="true">
+              <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
+              <span class="pickrow__main">
+                <span class="pickrow__name pickrow__name--free"><span class="icon icon-sticky-note" aria-hidden="true"></span>Restaurant</span>
+                <span class="pickrow__note">Déjà noté, sans plat · dernière fois mer. 16 déc.</span>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <h3 class="sectionlabel">Avec «&nbsp;restau&nbsp;»</h3>
+        <ul class="pick">
+          <li>
+            <button class="pickrow pickrow--create" type="button"><span class="icon icon-plus" aria-hidden="true"></span><span class="pickrow__main"><span class="pickrow__name">Créer le plat «&nbsp;Restau&nbsp;»</span><span class="pickrow__note">Avec ses ingrédients, pour la liste de courses</span></span></button>
+          </li>
+          <li>
+            <button class="pickrow" type="button" role="checkbox" aria-checked="false">
+              <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
+              <span class="pickrow__main">
+                <span class="pickrow__name pickrow__name--free"><span class="icon icon-sticky-note" aria-hidden="true"></span>Noter «&nbsp;restau&nbsp;» tel quel</span>
+                <span class="pickrow__note">Sans plat&nbsp;: rien n'est ajouté à la liste de courses</span>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--primary btn--wide" type="button">Ajouter 1 texte libre</button>
       </footer>
     </section>
 
@@ -946,6 +1053,11 @@
 
     <div class="toast" role="status" data-vue-only="retire">
       <span class="toast__text">Gratin dauphinois retiré du déjeuner de dimanche.</span>
+      <button class="toast__action" type="button">Annuler</button>
+    </div>
+
+    <div class="toast" role="status" data-vue-only="texte-retire">
+      <span class="toast__text">«&nbsp;Restes du bourguignon&nbsp;» retiré du dîner de dimanche.</span>
       <button class="toast__action" type="button">Annuler</button>
     </div>
   </body>

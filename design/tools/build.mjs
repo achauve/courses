@@ -112,13 +112,15 @@ const SLOTS = [
   ["diner", "Dîner", "au dîner"],
 ];
 const D = (name, pending) => ({ name, tags: dishNamed(name).cats, pending });
+// Texte libre noté dans un repas, sans plat : ni catégories, ni ingrédients, ni fiche (ticket #52).
+const F = (text) => ({ free: text });
 const DAYS = [
   { id: "sam-19", dow: "sam.", name: "Samedi", num: 19, de: "de samedi", today: true, meals: {
     dejeuner: [D("Croque-monsieur"), D("Salade verte", true)],
     diner: [D("Bœuf bourguignon")] } },
   { id: "dim-20", dow: "dim.", name: "Dimanche", num: 20, de: "de dimanche", tomorrow: true, meals: {
     dejeuner: [D("Poulet rôti"), D("Gratin dauphinois")],
-    diner: [D("Soupe de potimarron")] } },
+    diner: [D("Soupe de potimarron"), F("Restes du bourguignon")] } },
   { id: "lun-21", dow: "lun.", name: "Lundi", num: 21, de: "de lundi", meals: {
     dejeuner: [D("Salade de lentilles")] } },
   { id: "mar-22", dow: "mar.", name: "Mardi", num: 22, de: "de mardi", meals: {
@@ -127,6 +129,7 @@ const DAYS = [
     dejeuner: [D("Quiche lorraine"), D("Salade verte")],
     diner: [D("Omelette aux champignons")] } },
   { id: "jeu-24", dow: "jeu.", name: "Jeudi", num: 24, de: "de jeudi", meals: {
+    dejeuner: [F("Chez les parents")],
     diner: [D("Huîtres"), D("Chapon rôti aux marrons"), D("Bûche glacée")] } },
   { id: "ven-25", dow: "ven.", name: "Vendredi", num: 25, de: "de vendredi", meals: {} },
 ];
@@ -285,6 +288,17 @@ ${body}
 
 /* ------------------------------------------------------------- Vue semaine */
 
+const freeMenu = (d, label, vues) => `
+                <div class="menu" role="menu" aria-label="${d.free}"${only(vues)}>
+                  <button class="menu__item" type="button" role="menuitem">${icon("pencil")}Modifier le texte</button>
+                  <button class="menu__item" type="button" role="menuitem">${icon("x")}Retirer du ${label.toLowerCase()}</button>
+                </div>`;
+// Une ligne de texte libre : pas de lien vers une fiche, un menu à la place.
+const weekFree = (d, label, menuVues) => `              <li class="dishes__free"${menuVues ? only(AJOUT_VUES.filter((v) => v !== "texte-retire").join(" ")) : ""}>
+                <button class="dish dish--free" type="button" aria-haspopup="menu">
+                  <span class="dish__name">${icon("sticky-note")}<span>${d.free}<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                </button>${menuVues ? freeMenu(d, label, menuVues) : ""}
+              </li>`;
 const weekDish = (d, vues) => `              <li${only(vues)}>
                 <a class="dish" href="#">
                   <span class="dish__name">${d.name}${d.pending ? pendingMark : ""}</span>
@@ -308,7 +322,7 @@ const weekMeal = (day, [slot, label, au], removed) => {
               <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat ${au} ${day.de}">${icon("plus")}</button>
             </div>
             <ul class="dishes">
-${dishes.map((d) => weekDish(d, removed && removed.day === day.id && removed.name === d.name ? removed.vues : "")).join("\n")}
+${dishes.map((d) => (d.free ? weekFree(d, label, removed && removed.menu === d.free ? removed.menuVues : "") : weekDish(d, removed && removed.day === day.id && removed.name === d.name ? removed.vues : ""))).join("\n")}
             </ul>
           </section>`;
 };
@@ -773,7 +787,7 @@ const HISTORY = [
   { title: "Du 14 au 18 décembre", note: "Semaine en cours, jusqu'à hier", days: [
     H("lun.", 14, "décembre", { diner: ["Soupe de potimarron"] }),
     H("mar.", 15, "décembre", { dejeuner: ["Salade de lentilles"], diner: ["Pâtes au pesto", "Salade verte"] }),
-    H("mer.", 16, "décembre", { diner: ["Omelette aux champignons"] }),
+    H("mer.", 16, "décembre", { dejeuner: [F("Restaurant")], diner: ["Omelette aux champignons"] }),
     H("jeu.", 17, "décembre", { dejeuner: ["Croque-monsieur"], diner: ["Poulet rôti", "Gratin dauphinois"] }),
     H("ven.", 18, "décembre", { diner: ["Quiche lorraine", "Salade verte"] }),
   ] },
@@ -781,28 +795,35 @@ const HISTORY = [
     H("lun.", 7, "décembre", { diner: ["Pâtes au pesto"] }),
     H("mar.", 8, "décembre", { diner: ["Tajine d'agneau"] }),
     H("mer.", 9, "décembre", { dejeuner: ["Salade verte"], diner: ["Soupe de potimarron"] }),
-    H("ven.", 11, "décembre", { diner: ["Croque-monsieur"] }),
+    H("ven.", 11, "décembre", { diner: ["Croque-monsieur", F("Restes de soupe")] }),
     H("sam.", 12, "décembre", { dejeuner: ["Omelette aux champignons"], diner: ["Bœuf bourguignon"] }),
-    H("dim.", 13, "décembre", { dejeuner: ["Poulet rôti", "Gratin dauphinois"] }),
+    H("dim.", 13, "décembre", { dejeuner: ["Poulet rôti", "Gratin dauphinois"], diner: [F("Chez les parents")] }),
   ] },
   { title: "Du 30 novembre au 6 décembre", days: [
     H("lun.", 30, "novembre", { diner: ["Quiche lorraine"] }),
     H("mer.", 2, "décembre", { diner: ["Salade de lentilles"] }),
     H("ven.", 4, "décembre", { diner: ["Pâtes au pesto", "Salade verte"] }),
-    H("sam.", 5, "décembre", { diner: ["Tajine d'agneau"] }),
+    H("sam.", 5, "décembre", { dejeuner: [F("Restaurant")], diner: ["Tajine d'agneau"] }),
     H("dim.", 6, "décembre", { dejeuner: ["Poulet rôti"] }),
   ] },
 ];
 const mealsIn = (week) => week.days.reduce((n, d) => n + Object.keys(d.meals).length, 0);
-// Dernière fois qu'un plat a été préparé : « jeu. 17 déc. ».
+// Dernière fois qu'un plat a été préparé (« jeu. 17 déc. »), ou qu'un texte libre a été noté.
 const LAST_COOKED = {};
+const LAST_NOTED = {};
 for (const week of HISTORY) {
   for (const day of [...week.days].reverse()) {
     for (const names of Object.values(day.meals)) {
-      for (const name of names) LAST_COOKED[name] ??= `${day.dow} ${day.num} ${MONTH_SHORT[day.month]}`;
+      for (const name of names) {
+        const when = `${day.dow} ${day.num} ${MONTH_SHORT[day.month]}`;
+        if (typeof name === "string") LAST_COOKED[name] ??= when;
+        else LAST_NOTED[name.free] ??= when;
+      }
     }
   }
 }
+// Textes libres déjà notés qui contiennent la saisie : seule mémoire, aucune liste à tenir.
+const notedMatching = (typed) => Object.keys(LAST_NOTED).filter((text) => text.toLowerCase().includes(typed.toLowerCase()));
 /* ------------------------------------------------ Ajout d'un plat à un repas */
 
 // last : montre quand le plat a été préparé pour la dernière fois (proposition, écran « derniere »).
@@ -818,7 +839,45 @@ const pickRow = (d, checked, last) => `          <li>
             </button>
           </li>`;
 
-const picker = ({ vues, id, value, pressed, dishes, checked, count, create, empty, last = false }) => `    <div class="scrim"${only(vues)}></div>
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const addLabel = (dishes, notes) => {
+  const parts = [dishes && plural(dishes, "plat", "plats"), notes && plural(notes, "texte libre", "textes libres")].filter(Boolean);
+  return parts.length ? `Ajouter ${parts.join(" et ")}` : "Choisissez un plat";
+};
+
+// Texte libre déjà noté, proposé quand la saisie le contient.
+const notedRow = (text, checked) => `          <li>
+            <button class="pickrow" type="button" role="checkbox" aria-checked="${checked}">
+              <span class="pickrow__box">${icon("check")}</span>
+              <span class="pickrow__main">
+                <span class="pickrow__name pickrow__name--free">${icon("sticky-note")}${text}</span>
+                <span class="pickrow__note">Déjà noté, sans plat · dernière fois ${LAST_NOTED[text]}</span>
+              </span>
+            </button>
+          </li>`;
+
+// Dès qu'on a tapé quelque chose : deux gestes distincts, chacun dit ce qu'il fait.
+const typedChoices = (typed, noteChecked) => `
+        <h3 class="sectionlabel">Avec «&nbsp;${typed}&nbsp;»</h3>
+        <ul class="pick">
+          <li>
+            <button class="pickrow pickrow--create" type="button">${icon("plus")}<span class="pickrow__main"><span class="pickrow__name">Créer le plat «&nbsp;${capitalize(typed)}&nbsp;»</span><span class="pickrow__note">Avec ses ingrédients, pour la liste de courses</span></span></button>
+          </li>
+          <li>
+            <button class="pickrow" type="button" role="checkbox" aria-checked="${noteChecked}">
+              <span class="pickrow__box">${icon("check")}</span>
+              <span class="pickrow__main">
+                <span class="pickrow__name pickrow__name--free">${icon("sticky-note")}Noter «&nbsp;${typed}&nbsp;» tel quel</span>
+                <span class="pickrow__note">Sans plat&nbsp;: rien n'est ajouté à la liste de courses</span>
+              </span>
+            </button>
+          </li>
+        </ul>`;
+
+// typed : texte saisi (propose « Créer le plat » et « Noter tel quel ») ; noted : textes libres cochés.
+const picker = ({ vues, id, value, pressed, dishes, checked, count, notes = 0, typed, noted = [], empty, last = false }) => {
+  const suggestions = typed ? notedMatching(typed) : [];
+  return `    <div class="scrim"${only(vues)}></div>
     <section class="sheet sheet--tall" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
       <span class="sheet__grabber" aria-hidden="true"></span>
       <header class="sheet__head">
@@ -837,19 +896,23 @@ const picker = ({ vues, id, value, pressed, dishes, checked, count, create, empt
       <div class="sheet__body">${dishes.length ? `
         <ul class="pick" aria-label="Plats">
 ${dishes.map((d) => pickRow(d, checked.includes(d.name), last)).join("\n")}
-        </ul>` : ""}${create ? `
-        <button class="pickrow pickrow--create" type="button">${icon("plus")}Créer «&nbsp;${create}&nbsp;»</button>` : ""}${empty ? `
+        </ul>` : ""}${empty ? `
         <div class="empty empty--plain">
           <span class="empty__mark">${icon("search")}</span>
-          <h3 class="empty__title">Aucun plat nommé «&nbsp;${empty.toLowerCase()}&nbsp;»</h3>
-          <p class="empty__text">Créez-le maintenant&nbsp;: il rejoindra vos plats et le dîner de lundi.</p>
-          <button class="btn btn--primary" type="button">${icon("plus")}Créer «&nbsp;${empty}&nbsp;»</button>
-        </div>` : ""}
+          <h3 class="empty__title">Aucun plat nommé «&nbsp;${typed}&nbsp;»</h3>
+          <p class="empty__text">Créez-le pour l'ajouter à vos plats, ou notez-le tel quel pour ce seul repas.</p>
+        </div>` : ""}${!dishes.length && !empty && typed ? `
+        <p class="resultline">Aucun plat ne contient «&nbsp;${typed}&nbsp;».</p>` : ""}${suggestions.length ? `
+        <h3 class="sectionlabel">Déjà noté</h3>
+        <ul class="pick" aria-label="Textes libres déjà notés">
+${suggestions.map((text) => notedRow(text, noted.includes(text))).join("\n")}
+        </ul>` : ""}${typed ? typedChoices(typed, noted.includes(typed)) : ""}
       </div>
       <footer class="sheet__foot">
-        <button class="btn btn--primary btn--wide" type="button"${count ? "" : ' aria-disabled="true"'}>${count ? `Ajouter ${plural(count, "plat", "plats")}` : "Choisissez un plat"}</button>
+        <button class="btn btn--primary btn--wide" type="button"${count + notes ? "" : ' aria-disabled="true"'}>${addLabel(count, notes)}</button>
       </footer>
     </section>`;
+};
 
 const dishDetail = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="detail-titre"${only(vues)}>
@@ -874,7 +937,8 @@ const dishDetail = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
       </footer>
     </section>`;
 
-const PICK_VUES = "choix recherche aucun creation detail derniere";
+const PICK_VUES = "choix recherche aucun libre creation detail derniere";
+const AJOUT_VUES = ["choix", "recherche", "aucun", "libre", "creation", "detail", "retire", "texte", "texte-retire", "derniere"];
 
 const ajoutPlat = () =>
   htmlPage({
@@ -884,25 +948,30 @@ Depuis la vue semaine : « + » sur un repas ouvre le choix des plats (panneau
 qui monte du bas sur mobile, boîte de dialogue sur desktop) ; toucher un plat
 d'un repas ouvre sa fiche, d'où on le retire du repas.
 
-  ?vue=choix|recherche|aucun|creation|detail|retire|derniere
+  ?vue=choix|recherche|aucun|libre|creation|detail|retire|texte|texte-retire|derniere
   ?theme=light|dark`,
     vues: [
       ["choix", "Choisir"],
       ["recherche", "Recherche"],
       ["aucun", "Sans résultat"],
+      ["libre", "Noter tel quel"],
       ["creation", "Créer"],
       ["detail", "Fiche"],
       ["retire", "Retiré"],
+      ["texte", "Texte libre : menu"],
+      ["texte-retire", "Texte libre retiré"],
       ["derniere", "Dernière fois"],
     ],
     body: `    <!-- La semaine, en fond. Dans l'écran « retire », le gratin a quitté le déjeuner de dimanche. -->
-${shell({ page: "semaine", behind: PICK_VUES, main: weekMain({ day: "dim-20", name: GRATIN.name, vues: PICK_VUES }) })}
+${shell({ page: "semaine", behind: PICK_VUES, main: weekMain({ day: "dim-20", name: GRATIN.name, vues: PICK_VUES, menu: "Restes du bourguignon", menuVues: "texte" }) })}
 
 ${picker({ vues: "choix", id: "choix", value: "", pressed: "tous", dishes: DISHES, checked: ["Omelette aux champignons", "Soupe de potimarron"], count: 2 })}
 
-${picker({ vues: "recherche", id: "recherche", value: "po", pressed: "normal", dishes: FILTERED, checked: ["Soupe de potimarron"], count: 2, create: "Po" })}
+${picker({ vues: "recherche", id: "recherche", value: "po", pressed: "normal", dishes: FILTERED, checked: ["Soupe de potimarron"], count: 2, typed: "po" })}
 
-${picker({ vues: "aucun", id: "aucun", value: "tajine de poulet", pressed: "tous", dishes: [], checked: [], count: 0, empty: "Tajine de poulet" })}
+${picker({ vues: "aucun", id: "aucun", value: "tajine de poulet", pressed: "tous", dishes: [], checked: [], count: 0, typed: "tajine de poulet", empty: true })}
+
+${picker({ vues: "libre", id: "libre", value: "restau", pressed: "tous", dishes: [], checked: [], count: 0, notes: 1, typed: "restau", noted: ["Restaurant"] })}
 
 ${dishForm({ vues: "creation", id: "creation", title: "Nouveau plat", sub: "Il sera ajouté au dîner de lundi 21 décembre.", name: "Tajine de poulet", primary: "Créer et ajouter" })}
 
@@ -910,7 +979,9 @@ ${dishDetail({ vues: "detail" })}
 
 ${picker({ vues: "derniere", id: "derniere", value: "", pressed: "tous", dishes: DISHES, checked: [], count: 0, last: true })}
 
-${toast({ vues: "retire", text: "Gratin dauphinois retiré du déjeuner de dimanche.", action: "Annuler" })}`,
+${toast({ vues: "retire", text: "Gratin dauphinois retiré du déjeuner de dimanche.", action: "Annuler" })}
+
+${toast({ vues: "texte-retire", text: "«&nbsp;Restes du bourguignon&nbsp;» retiré du dîner de dimanche.", action: "Annuler" })}`,
   });
 
 /* ------------------------------------------------------------------ Connexion */
@@ -1045,6 +1116,7 @@ const buildShop = ({ moved, extra = [], takeAll = false } = {}) => {
   for (const day of DAYS) {
     for (const slot of SLOTS) {
       for (const meal of day.meals[slot[0]] ?? []) {
+        if (meal.free) continue;
         const dish = dishNamed(meal.name);
         storesOf(dish).forEach((home, i) => {
           const label = dish.ingredients[i];
@@ -1390,7 +1462,10 @@ ${confirmDialog({ vues: "suppression", id: "suppression", title: "Supprimer le m
 
 /* ------------------------------------------------------------------ Historique */
 
-const pastDish = (name) => (dishNamed(name) ? name : `${name} <span class="hmeal__gone">(plat supprimé)</span>`);
+const pastDish = (name) => {
+  if (typeof name !== "string") return `<span class="hmeal__free">${icon("sticky-note")}${name.free}<span class="sr-only"> (texte libre)</span></span>`;
+  return dishNamed(name) ? name : `${name} <span class="hmeal__gone">(plat supprimé)</span>`;
+};
 
 const pastMeal = (day, [slot, label]) => {
   const names = day.meals[slot];
@@ -1731,7 +1806,7 @@ const BOARD = [
   {
     id: "ajout",
     title: "Ajouter un plat à un repas",
-    text: "Depuis la vue semaine, «&nbsp;+&nbsp;» ouvre le choix des plats : un panneau qui monte du bas sur mobile, une boîte de dialogue sur desktop. On coche un ou plusieurs plats, on filtre par nom ou par catégorie, et si le plat n'existe pas on le crée sans quitter le repas. Toucher un plat de la semaine ouvre sa fiche, d'où on le retire du repas ; le retrait est immédiat et annulable.",
+    text: "Depuis la vue semaine, «&nbsp;+&nbsp;» ouvre le choix des plats : un panneau qui monte du bas sur mobile, une boîte de dialogue sur desktop. On coche un ou plusieurs plats, on filtre par nom ou par catégorie, et si le plat n'existe pas on le crée sans quitter le repas. Ce qu'on a tapé peut aussi être noté tel quel, sans plat («&nbsp;restaurant&nbsp;», «&nbsp;restes&nbsp;») : en italique avec une icône de note, sans catégories ni fiche, il n'ajoute rien à la liste de courses ; un appui ouvre un menu pour le modifier ou le retirer. Toucher un plat de la semaine ouvre sa fiche, d'où on le retire du repas ; le retrait est immédiat et annulable.",
     rows: [
       [
         phone("Choix", "ajout-plat.html?theme=light", "Ajout d'un plat, choix, mobile, thème clair"),
@@ -1740,12 +1815,20 @@ const BOARD = [
         phone("Aucun résultat", "ajout-plat.html?theme=light&vue=aucun", "Ajout d'un plat, recherche sans résultat"),
       ],
       [
+        phone("Noter tel quel", "ajout-plat.html?theme=light&vue=libre", "Ajout d'un texte libre à un repas"),
+        phone("Noter tel quel (sombre)", "ajout-plat.html?theme=dark&vue=libre", "Ajout d'un texte libre à un repas, thème sombre"),
+        phone("Texte libre : menu", "ajout-plat.html?theme=light&vue=texte#dim-20", "Menu d'un texte libre dans la semaine"),
+        phone("Texte libre retiré", "ajout-plat.html?theme=light&vue=texte-retire#dim-20", "Texte libre retiré d'un repas, annulation possible"),
+      ],
+      [
         phone("Création à la volée", "ajout-plat.html?theme=light&vue=creation", "Ajout d'un plat, création à la volée"),
         phone("Fiche d'un plat du repas", "ajout-plat.html?theme=light&vue=detail", "Fiche d'un plat prévu, retrait du repas"),
         phone("Plat retiré", "ajout-plat.html?theme=light&vue=retire", "Plat retiré d'un repas, annulation possible"),
         phone("Plat retiré (sombre)", "ajout-plat.html?theme=dark&vue=retire", "Plat retiré d'un repas, thème sombre"),
       ],
       [desktop("Choix — desktop", "ajout-plat.html?theme=light", "Ajout d'un plat, choix, desktop, thème clair")],
+      [desktop("Noter tel quel — desktop, sombre", "ajout-plat.html?theme=dark&vue=libre", "Ajout d'un texte libre, desktop, thème sombre")],
+      [desktop("Texte libre : menu — desktop", "ajout-plat.html?theme=light&vue=texte", "Menu d'un texte libre, desktop")],
       [desktop("Fiche d'un plat du repas — desktop, sombre", "ajout-plat.html?theme=dark&vue=detail", "Fiche d'un plat prévu, desktop, thème sombre")],
     ],
   },
