@@ -1,0 +1,327 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import { visitAndWaitForServiceWorker } from "./service-worker";
+
+const dishRows = (page: Page) =>
+  page.getByRole("list", { name: "Plats" }).getByRole("button");
+
+const dishRow = (page: Page, name: string) =>
+  dishRows(page).filter({ hasText: name });
+
+const ingredientLabels = (form: Locator) =>
+  form
+    .getByRole("textbox", { name: /^Ingrédient \d+$/ })
+    .evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    );
+
+async function openNewDishForm(page: Page, button: string) {
+  await page.getByRole("button", { name: button }).click();
+  const form = page.getByRole("dialog", { name: "Nouveau plat" });
+  await expect(form.getByRole("textbox", { name: "Nom" })).toBeFocused();
+  return form;
+}
+
+async function addIngredient(form: Locator, label: string) {
+  const draft = form.getByRole("textbox", { name: "Nouvel ingrédient" });
+  await draft.fill(label);
+  await draft.press("Enter");
+  await expect(draft).toHaveValue("");
+  await expect(draft).toBeFocused();
+}
+
+/** Opens the store picker of a line and creates a store from it. */
+async function createStore(
+  page: Page,
+  form: Locator,
+  line: string,
+  store: string,
+) {
+  await form.getByRole("button", { name: `Magasin de ${line} :` }).click();
+  await page.getByRole("textbox", { name: "Nouveau magasin" }).fill(store);
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(
+    form.getByRole("button", { name: `Magasin de ${line} : ${store}` }),
+  ).toBeVisible();
+}
+
+/**
+ * Takes a line with the keyboard. The line follows the keyboard one timer
+ * tick after the key, and the form waits as long before it listens to Escape
+ * again: a person cannot be that fast, a test can.
+ */
+async function takeLine(page: Page, handle: Locator) {
+  await handle.focus();
+  await page.keyboard.press("Space");
+  await expect(handle).toHaveAttribute("aria-pressed", "true");
+  await nextTick(page);
+}
+
+const nextTick = (page: Page) =>
+  page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+async function saveForm(page: Page, form: Locator) {
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+async function openEditForm(page: Page, name: string) {
+  await dishRow(page, name).click();
+  await page.getByRole("button", { name: "Modifier le plat" }).click();
+  const form = page.getByRole("dialog", { name: "Modifier le plat" });
+  await expect(form).toBeVisible();
+  return form;
+}
+
+/**
+ * The life of a dish, from an empty notebook: create it with ingredients and
+ * stores, find it by search and by filter, change it, delete it.
+ */
+async function dishJourney(page: Page) {
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+
+  await page.goto("/plats");
+  await expect(
+    page.getByRole("heading", { name: "Votre carnet de plats est vide" }),
+  ).toBeVisible();
+
+  // Create a dish; the stores are created on the way.
+  let form = await openNewDishForm(page, "Ajouter un premier plat");
+  await form.getByRole("textbox", { name: "Nom" }).fill("Gratin dauphinois");
+  await form.getByRole("textbox", { name: "Nom" }).press("Enter");
+  await addIngredient(form, "Pommes de terre");
+  await expect(
+    form.getByRole("button", { name: "Magasin de Pommes de terre : aucun" }),
+  ).toBeVisible();
+  await createStore(page, form, "Pommes de terre", "Marché");
+  // Each new line takes the store of the previous one.
+  await addIngredient(form, "Ail");
+  await expect(
+    form.getByRole("button", { name: "Magasin de Ail : Marché" }),
+  ).toBeVisible();
+  await addIngredient(form, "Crème fraîche");
+  await createStore(page, form, "Crème fraîche", "Supermarché");
+  await addIngredient(form, "Lait");
+  await expect(
+    form.getByRole("button", { name: "Magasin de Lait : Supermarché" }),
+  ).toBeVisible();
+  await form.getByRole("button", { name: "Long", exact: true }).click();
+  await saveForm(page, form);
+
+  await expect(dishRows(page)).toHaveText([
+    /^Gratin dauphinoisLong4 ingrédients$/,
+  ]);
+
+  // A second dish, with a store chosen among the existing ones.
+  form = await openNewDishForm(page, "Nouveau plat");
+  await form.getByRole("textbox", { name: "Nom" }).fill("Salade verte");
+  await addIngredient(form, "Batavia");
+  await form
+    .getByRole("button", { name: "Magasin de Batavia : aucun" })
+    .click();
+  await page.getByRole("radio", { name: "Marché", exact: true }).click();
+  await expect(
+    form.getByRole("button", { name: "Magasin de Batavia : Marché" }),
+  ).toBeVisible();
+  await form.getByRole("button", { name: "Froid", exact: true }).click();
+  await form.getByRole("button", { name: "Rapide", exact: true }).click();
+  await saveForm(page, form);
+
+  await expect(dishRows(page)).toHaveText([
+    /^Gratin dauphinois/,
+    /^Salade verte/,
+  ]);
+  await expect(page.getByText("2 plats", { exact: true })).toBeVisible();
+
+  // Find it by search, without accents nor capitals.
+  const search = page.getByRole("searchbox", { name: "Rechercher un plat" });
+  await search.fill("GRAT");
+  await expect(dishRows(page)).toHaveText([/^Gratin dauphinois/]);
+  await expect(page.getByText("1 plat sur 2")).toBeVisible();
+  await search.fill("tajine");
+  await expect(
+    page.getByRole("heading", { name: "Aucun plat nommé « tajine »" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Effacer la recherche" }).click();
+  await expect(dishRows(page)).toHaveCount(2);
+
+  // Find it by filter: one category at a time.
+  const filter = page.getByRole("group", { name: "Filtrer par catégorie" });
+  await filter.getByRole("button", { name: "Long", exact: true }).click();
+  await expect(dishRows(page)).toHaveText([/^Gratin dauphinois/]);
+  await filter.getByRole("button", { name: "Froid", exact: true }).click();
+  await expect(dishRows(page)).toHaveText([/^Salade verte/]);
+  await expect(
+    filter.getByRole("button", { name: "Long", exact: true }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Tout afficher" }).click();
+  await expect(dishRows(page)).toHaveCount(2);
+
+  // Read it: ingredients and their store.
+  await dishRow(page, "Gratin dauphinois").click();
+  const detail = page.getByRole("dialog", { name: "Gratin dauphinois" });
+  await expect(detail.getByRole("listitem")).toHaveText([
+    "Pommes de terreMarché",
+    "AilMarché",
+    "Crème fraîcheSupermarché",
+    "LaitSupermarché",
+  ]);
+
+  // Change it: name, a label, a deletion, the order of the lines.
+  await detail.getByRole("button", { name: "Modifier le plat" }).click();
+  form = page.getByRole("dialog", { name: "Modifier le plat" });
+  await form.getByRole("textbox", { name: "Nom" }).fill("Gratin de mamie");
+  await form
+    .getByRole("textbox", { name: "Ingrédient 3" })
+    .fill("Crème entière");
+  await form.getByRole("button", { name: "Supprimer Lait" }).click();
+  // With the menu of the handle…
+  await form.getByRole("button", { name: "Déplacer Ail" }).click();
+  await page.getByRole("menuitem", { name: "Monter" }).click();
+  expect(await ingredientLabels(form)).toEqual([
+    "Ail",
+    "Pommes de terre",
+    "Crème entière",
+  ]);
+  // …and with the keyboard: Space takes the line, the arrows move it.
+  const handle = form.getByRole("button", { name: "Déplacer Ail" });
+  await takeLine(page, handle);
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByText("Ail, position 2 sur 3")).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByText("Ail, position 3 sur 3")).toHaveCount(1);
+  await page.keyboard.press("Space");
+  await expect
+    .poll(() => ingredientLabels(form))
+    .toEqual(["Pommes de terre", "Crème entière", "Ail"]);
+  await saveForm(page, form);
+
+  await expect(dishRows(page)).toHaveText([
+    /^Gratin de mamieLong3 ingrédients$/,
+    /^Salade verte/,
+  ]);
+  await dishRow(page, "Gratin de mamie").click();
+  await expect(
+    page.getByRole("dialog", { name: "Gratin de mamie" }).getByRole("listitem"),
+  ).toHaveText([
+    "Pommes de terreMarché",
+    "Crème entièreSupermarché",
+    "AilMarché",
+  ]);
+  await page.getByRole("button", { name: "Fermer", exact: true }).click();
+
+  // Leaving with changes asks first.
+  form = await openEditForm(page, "Salade verte");
+  await form.getByRole("textbox", { name: "Nom" }).fill("Salade composée");
+  await form.getByRole("button", { name: "Annuler" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
+    .getByRole("button", { name: "Quitter" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(dishRow(page, "Salade verte")).toBeVisible();
+
+  // Everything is on the device: it survives a reload.
+  await page.reload();
+  await expect(dishRows(page)).toHaveText([
+    /^Gratin de mamie/,
+    /^Salade verte/,
+  ]);
+
+  // Delete it, after a confirmation.
+  form = await openEditForm(page, "Gratin de mamie");
+  await form.getByRole("button", { name: "Supprimer ce plat" }).click();
+  const question = page.getByRole("alertdialog", {
+    name: "Supprimer « Gratin de mamie » ?",
+  });
+  await expect(question).toContainText(
+    "Ce plat n’est prévu dans aucun repas à venir.",
+  );
+  await question.getByRole("button", { name: "Supprimer" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(dishRows(page)).toHaveText([/^Salade verte/]);
+  await expect(page.getByText("1 plat", { exact: true })).toBeVisible();
+
+  expect(pageErrors).toEqual([]);
+}
+
+test("a dish is created, found, changed and deleted", async ({ page }) => {
+  await dishJourney(page);
+});
+
+test("the same journey works without network", async ({ page, context }) => {
+  await visitAndWaitForServiceWorker(page);
+  await context.setOffline(true);
+
+  await dishJourney(page);
+
+  // Nothing has been sent: the changes wait on the device.
+  await expect(
+    page.locator("[data-pending-changes]").first(),
+  ).not.toHaveAttribute("data-pending-changes", "0");
+});
+
+test("the form requires a name and keeps what was typed", async ({ page }) => {
+  await page.goto("/plats");
+  const form = await openNewDishForm(page, "Ajouter un premier plat");
+  await addIngredient(form, "Potiron");
+
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+
+  await expect(form.getByRole("alert")).toHaveText("Donnez un nom au plat.");
+  await expect(form.getByRole("textbox", { name: "Nom" })).toBeFocused();
+  expect(await ingredientLabels(form)).toEqual(["Potiron"]);
+
+  // Escape closes what is on top, one thing at a time: the store picker…
+  await form.getByRole("button", { name: "Magasin de Potiron :" }).click();
+  // The picker is ready once the focus is on the store of the line.
+  await expect(page.getByRole("radio", { name: "Sans magasin" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(form).toBeVisible();
+  // …or the move of a line started with the keyboard.
+  const handle = form.getByRole("button", { name: "Déplacer Potiron" });
+  await takeLine(page, handle);
+  await page.keyboard.press("Escape");
+  await expect(handle).not.toHaveAttribute("aria-pressed", "true");
+  await expect(form).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await nextTick(page);
+
+  // On the form itself, Escape asks before losing the ingredient.
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
+    .getByRole("button", { name: "Continuer la saisie" })
+    .click();
+  await expect(form).toBeVisible();
+  expect(await ingredientLabels(form)).toEqual(["Potiron"]);
+});
+
+test("a line of the form is moved by dragging its handle", async ({ page }) => {
+  await page.goto("/plats");
+  const form = await openNewDishForm(page, "Ajouter un premier plat");
+  await addIngredient(form, "Un");
+  await addIngredient(form, "Deux");
+  await addIngredient(form, "Trois");
+
+  const from = await form
+    .getByRole("button", { name: "Déplacer Un" })
+    .boundingBox();
+  const to = await form
+    .getByRole("button", { name: "Déplacer Trois" })
+    .boundingBox();
+  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2 + 4, {
+    steps: 12,
+  });
+  await page.mouse.up();
+
+  await expect
+    .poll(() => ingredientLabels(form))
+    .toEqual(["Deux", "Trois", "Un"]);
+  // The drag did not open the menu of the handle.
+  await expect(page.getByRole("menu")).toHaveCount(0);
+});
