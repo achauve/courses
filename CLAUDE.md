@@ -38,17 +38,17 @@ pnpm lint && pnpm typecheck && pnpm format:check && pnpm test && pnpm build
 
 ```text
 design/                     Design system et maquettes : référence visuelle, tokens dans mockups/tokens.css
-e2e/                        Tests de bout en bout Playwright (*.spec.ts)
+e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; service-worker.ts attend le service worker avant un test hors ligne
 public/icons/               Icônes de l'application installée, générées par scripts/generate-icons.mjs
 scripts/                    Scripts Node : build du service worker, génération des icônes
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
 src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, /courses, /historique
 src/components/app-shell/   Coque : AppShell, Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator
 src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
-src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`
+src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`, et composants du design écrits à la main : Sheet (panneau), ConfirmDialog (confirmation), Chip (pastille à bascule) ; styles.ts : classes des boutons de 44 px et des champs du design
 src/features/<domaine>/     Écrans : composants client rendus par les pages de src/app/(app)/
 src/db/                     Postgres, côté serveur uniquement : migrations SQL (`migrations/`), exécution, données de démonstration
-src/lib/                    Utilitaires partagés (`cn` dans utils.ts, nom de l'application, état de synchronisation)
+src/lib/                    Utilitaires partagés (`cn` dans utils.ts, nom de l'application, état de synchronisation, `useIsDesktop`)
 src/lib/local-db/           Base locale Dexie, côté navigateur uniquement
 src/lib/model/              Modèle de données partagé client/serveur : catalogue des tables, schémas Zod, identifiants, liste de courses
 src/lib/pwa/                Enregistrement et mise à jour du service worker, stockage persistant, détection de l'installation

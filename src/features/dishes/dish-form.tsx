@@ -1,0 +1,477 @@
+"use client";
+
+import { Check, CircleAlert, Trash2 } from "lucide-react";
+import { useId, useRef, useState, type FormEvent } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, FIELD } from "@/components/ui/styles";
+import {
+  useCategories,
+  useLocalStore,
+  useMeals,
+  useStores,
+} from "@/lib/local-db/hooks";
+import type { DishView } from "@/lib/local-db/queries";
+import { toCivilDate } from "@/lib/model/dates";
+import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+
+import { ConflictFlag, ConflictNote } from "./dish-badges";
+import {
+  commitDraft,
+  draftStoreId,
+  initialDishFormValues,
+  isDirty,
+  moveLine,
+  removeLine,
+  toDishInput,
+  toggleCategory,
+  updateLine,
+  validateDishForm,
+  type DishFormErrors,
+  type DishFormValues,
+} from "./dish-form-state";
+import { deletionConsequence, mealsWithDish } from "./dish-text";
+import {
+  IngredientLines,
+  type IngredientLinesHandle,
+  type StoreTarget,
+} from "./ingredient-lines";
+import { StorePicker } from "./store-picker";
+
+const SAVE_FAILED =
+  "L’enregistrement a échoué : rien n’a été modifié. Réessayez.";
+const DELETE_FAILED =
+  "La suppression a échoué : le plat est toujours là. Réessayez.";
+
+/** How far ahead a deletion looks for meals that plan the dish. */
+const UPCOMING_DAYS = 366;
+
+type DishFormProps = {
+  /** The dish to change; `null` to create one. */
+  dish: DishView | null;
+  /** Name of a new dish, when it comes from a search without result. */
+  initialName?: string;
+  /** The form was left without saving. */
+  onClose: () => void;
+  onSaved: (dishId: string) => void;
+  onDeleted: () => void;
+  /** Leaves the form for another dish: the original of a conflict copy. */
+  onOpenDish: (dishId: string) => void;
+};
+
+/**
+ * Creates or changes a dish: name, categories, ingredients and their store.
+ * Nothing is written before "Enregistrer", and leaving with changes asks
+ * first. Mount it when the panel opens: it reads `dish` once.
+ */
+export function DishForm({
+  dish,
+  initialName,
+  onClose,
+  onSaved,
+  onDeleted,
+  onOpenDish,
+}: DishFormProps) {
+  const localStore = useLocalStore();
+  const loadedCategories = useCategories();
+  const loadedStores = useStores();
+  const categories = loadedCategories ?? [];
+  const stores = loadedStores ?? [];
+
+  const [initial] = useState(() => initialDishFormValues(dish, initialName));
+  const [values, setValues] = useState(initial);
+  const [errors, setErrors] = useState<DishFormErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [picker, setPicker] = useState<{
+    target: StoreTarget;
+    anchor: HTMLElement;
+  } | null>(null);
+  /** What leaving the form leads to, while the household is asked. */
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  // Escape drops a line being moved with the keyboard: it must not close the
+  // form as well.
+  const movingLine = useRef(false);
+
+  const linesRef = useRef<IngredientLinesHandle>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const draftRef = useRef<HTMLInputElement>(null);
+  const nameId = useId();
+  const nameErrorId = useId();
+  const categoriesHintId = useId();
+  const ingredientsHintId = useId();
+
+  const update = (change: (current: DishFormValues) => DishFormValues) =>
+    setValues(change);
+
+  /** Leaves the form, after a confirmation when changes would be lost. */
+  function leave(then: () => void) {
+    if (saving) return;
+    if (isDirty(values, initial)) setLeaving(() => then);
+    else then();
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    const found = validateDishForm(values);
+    setErrors(found);
+    if (found.name) {
+      nameRef.current?.focus();
+      return;
+    }
+    setSaving(true);
+    try {
+      onSaved(await localStore.dishes.save(toDishInput(values, dish?.id)));
+    } catch (error) {
+      console.error(error);
+      setErrors({ save: SAVE_FAILED });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const pickerLine =
+    picker && picker.target !== "draft"
+      ? values.lines.find(
+          (line) => line.key === (picker.target as { key: string }).key,
+        )
+      : undefined;
+
+  function selectStore(storeId: string | null) {
+    if (!picker) return;
+    const { target } = picker;
+    update((current) =>
+      target === "draft"
+        ? { ...current, draftStoreId: storeId }
+        : updateLine(current, target.key, { storeId }),
+    );
+    setPicker(null);
+  }
+
+  // The lines show the name of their store: wait for the stores, so that no
+  // line reads "Sans magasin" for an instant.
+  if (loadedCategories === undefined || loadedStores === undefined) {
+    return null;
+  }
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open, details) => {
+        if (open) return;
+        if (details.reason === "escape-key") {
+          if (movingLine.current) {
+            // The key is for the line: the form stays open, lets it through.
+            details.cancel();
+            details.allowPropagation();
+            return;
+          }
+          // A picker or a menu opened an instant ago may not listen yet:
+          // Escape closes it, never the form under it.
+          if (picker !== null) {
+            details.cancel();
+            setPicker(null);
+            return;
+          }
+          if (linesRef.current?.closeMenu()) {
+            details.cancel();
+            return;
+          }
+        }
+        leave(onClose);
+      }}
+    >
+      <SheetContent variant="full" initialFocus={dish ? undefined : nameRef}>
+        <SheetHeader closeLabel="Fermer sans enregistrer">
+          <SheetTitle>{dish ? "Modifier le plat" : "Nouveau plat"}</SheetTitle>
+          {dish?.conflictKind ? (
+            <SheetDescription className="mt-1">
+              <ConflictFlag dish={dish} />
+            </SheetDescription>
+          ) : null}
+        </SheetHeader>
+        <form
+          noValidate
+          onSubmit={save}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <SheetBody className="flex flex-col gap-6">
+            {dish?.conflictKind ? (
+              <ConflictNote
+                dish={dish}
+                onOpenOriginal={(id) => leave(() => onOpenDish(id))}
+              />
+            ) : null}
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={nameId} className="text-sm font-semibold">
+                Nom
+              </label>
+              <Input
+                ref={nameRef}
+                id={nameId}
+                value={values.name}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  update((current) => ({ ...current, name }));
+                  if (errors.name) setErrors({});
+                }}
+                onKeyDown={(event) => {
+                  // Enter goes on to the ingredients; saving is explicit.
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+                    return;
+                  }
+                  event.preventDefault();
+                  draftRef.current?.focus();
+                }}
+                placeholder="Ex. Gratin dauphinois"
+                autoComplete="off"
+                enterKeyHint="next"
+                maxLength={LABEL_MAX_LENGTH}
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? nameErrorId : undefined}
+                className={FIELD}
+              />
+              {errors.name ? (
+                <p
+                  id={nameErrorId}
+                  role="alert"
+                  className="flex items-center gap-1.5 text-sm text-destructive"
+                >
+                  <CircleAlert aria-hidden="true" className="size-4" />
+                  {errors.name}
+                </p>
+              ) : null}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Catégories"
+              aria-describedby={categoriesHintId}
+              className="flex flex-col gap-1.5"
+            >
+              <span className="text-sm font-semibold">Catégories</span>
+              <span
+                id={categoriesHintId}
+                className="text-sm text-muted-foreground"
+              >
+                {categories.length > 0
+                  ? "Autant que vous voulez, ou aucune."
+                  : "Aucune catégorie pour l’instant."}
+              </span>
+              {categories.length > 0 ? (
+                <div className="flex flex-wrap gap-x-2">
+                  {categories.map((category) => {
+                    const pressed = values.categoryIds.includes(category.id);
+                    return (
+                      <Chip
+                        key={category.id}
+                        pressed={pressed}
+                        onClick={() =>
+                          update((current) =>
+                            toggleCategory(current, category.id),
+                          )
+                        }
+                      >
+                        {pressed ? <Check aria-hidden="true" /> : null}
+                        {category.label}
+                      </Chip>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Ingrédients"
+              aria-describedby={ingredientsHintId}
+              className="flex flex-col gap-1.5"
+            >
+              <span className="text-sm font-semibold">Ingrédients</span>
+              <span
+                id={ingredientsHintId}
+                className="text-sm text-muted-foreground"
+              >
+                Un par ligne. Le magasin est facultatif : chaque nouvelle ligne
+                reprend celui de la précédente.
+              </span>
+              <IngredientLines
+                ref={linesRef}
+                lines={values.lines}
+                draftLabel={values.draftLabel}
+                draftStoreId={draftStoreId(values)}
+                stores={stores}
+                draftInputRef={draftRef}
+                onLabelChange={(key, label) =>
+                  update((current) => updateLine(current, key, { label }))
+                }
+                onRemove={(key) =>
+                  update((current) => removeLine(current, key))
+                }
+                onMove={(from, to) =>
+                  update((current) => moveLine(current, from, to))
+                }
+                onDraftChange={(draftLabel) =>
+                  update((current) => ({ ...current, draftLabel }))
+                }
+                onCommitDraft={() => update(commitDraft)}
+                onPickStore={(target, anchor) => setPicker({ target, anchor })}
+                onMovingChange={(moving) => {
+                  if (moving) movingLine.current = true;
+                  // Released after the key event that ended the move.
+                  else window.setTimeout(() => (movingLine.current = false), 0);
+                }}
+              />
+            </div>
+
+            {dish ? (
+              <div className="border-t border-border pt-4">
+                <Button
+                  variant="ghost"
+                  className="-ml-3 h-11 gap-2 rounded-lg px-3 text-sm font-semibold text-destructive hover:bg-destructive-soft hover:text-destructive dark:hover:bg-destructive-soft"
+                  onClick={() => setDeleting(true)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Supprimer ce plat
+                </Button>
+              </div>
+            ) : null}
+          </SheetBody>
+          {errors.save ? (
+            <p
+              role="alert"
+              className="flex flex-none items-center gap-1.5 border-t border-border px-4 pt-3 text-sm text-destructive lg:px-6"
+            >
+              <CircleAlert aria-hidden="true" className="size-4 flex-none" />
+              {errors.save}
+            </p>
+          ) : null}
+          <SheetFooter className={errors.save ? "border-t-0" : undefined}>
+            <Button
+              variant="outline"
+              className={`${BUTTON_OUTLINE} flex-1 lg:min-w-32 lg:flex-none`}
+              onClick={() => leave(onClose)}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="submit"
+              className={`${BUTTON_PRIMARY} flex-2 lg:min-w-32 lg:flex-none`}
+            >
+              Enregistrer
+            </Button>
+          </SheetFooter>
+        </form>
+
+        {picker ? (
+          <StorePicker
+            anchor={picker.anchor}
+            ingredient={
+              picker.target === "draft"
+                ? values.draftLabel.trim() || null
+                : pickerLine?.label.trim() || "cet ingrédient"
+            }
+            value={
+              picker.target === "draft"
+                ? draftStoreId(values)
+                : (pickerLine?.storeId ?? null)
+            }
+            stores={stores}
+            onSelect={selectStore}
+            onClose={() => setPicker(null)}
+          />
+        ) : null}
+
+        <ConfirmDialog
+          open={leaving !== null}
+          onCancel={() => setLeaving(null)}
+          onConfirm={() => {
+            const then = leaving;
+            setLeaving(null);
+            then?.();
+          }}
+          title="Quitter sans enregistrer ?"
+          description={
+            dish
+              ? "Les modifications de ce plat ne seront pas enregistrées."
+              : "Ce nouveau plat ne sera pas enregistré."
+          }
+          cancelLabel="Continuer la saisie"
+          confirmLabel="Quitter"
+          destructive
+        />
+
+        {dish && deleting ? (
+          <DeleteDishDialog
+            dish={dish}
+            onCancel={() => setDeleting(false)}
+            onDeleted={onDeleted}
+            onFailed={() => {
+              setDeleting(false);
+              setErrors({ save: DELETE_FAILED });
+            }}
+          />
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+type DeleteDishDialogProps = {
+  dish: DishView;
+  onCancel: () => void;
+  onDeleted: () => void;
+  onFailed: () => void;
+};
+
+/** Asks before deleting a dish, and says which coming meals lose it. */
+function DeleteDishDialog({
+  dish,
+  onCancel,
+  onDeleted,
+  onFailed,
+}: DeleteDishDialogProps) {
+  const localStore = useLocalStore();
+  const [today] = useState(() => toCivilDate(new Date()));
+  const days = useMeals(today, UPCOMING_DAYS);
+  const removing = useRef(false);
+
+  return (
+    <ConfirmDialog
+      // The question waits for the meals: it must name them.
+      open={days !== undefined}
+      onCancel={onCancel}
+      onConfirm={async () => {
+        if (removing.current) return;
+        removing.current = true;
+        try {
+          await localStore.dishes.remove(dish.id, { today });
+        } catch (error) {
+          console.error(error);
+          removing.current = false;
+          onFailed();
+          return;
+        }
+        onDeleted();
+      }}
+      title={`Supprimer « ${dish.name} » ?`}
+      description={deletionConsequence(mealsWithDish(days ?? [], dish.id))}
+      confirmLabel="Supprimer"
+      destructive
+    />
+  );
+}

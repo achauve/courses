@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { PwaNotices } from "@/components/pwa/pwa-notices";
 import { useSyncState } from "@/lib/sync-status";
 
@@ -7,7 +9,9 @@ import { SyncStatusIndicator } from "./sync-status-indicator";
 
 type PageHeaderProps = {
   title: string;
-  description?: string;
+  description?: ReactNode;
+  /** Buttons of the screen, shown at the right of the title on desktop. */
+  actions?: ReactNode;
 };
 
 /**
@@ -15,7 +19,7 @@ type PageHeaderProps = {
  * right (on desktop the status sits at the foot of the sidebar). Application
  * notices (new version, installation) come right under it.
  */
-export function PageHeader({ title, description }: PageHeaderProps) {
+export function PageHeader({ title, description, actions }: PageHeaderProps) {
   const { status, pendingCount } = useSyncState();
 
   return (
@@ -26,11 +30,14 @@ export function PageHeader({ title, description }: PageHeaderProps) {
             {title}
           </h1>
           {description ? (
-            <p className="mt-0.5 text-sm text-muted-foreground lg:mt-1">
+            <div className="mt-0.5 text-sm text-muted-foreground lg:mt-1">
               {description}
-            </p>
+            </div>
           ) : null}
         </div>
+        {actions ? (
+          <div className="hidden flex-none gap-2 lg:flex">{actions}</div>
+        ) : null}
         <div className="-mr-1.5 flex flex-none lg:hidden">
           <SyncStatusIndicator
             status={status}
