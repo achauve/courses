@@ -4,6 +4,7 @@ import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
 import { readCursor, readDeviceId } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
+import { purgeDevice } from "@/lib/local-db/purge";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
@@ -676,6 +677,35 @@ describe("when a sync cannot be done", () => {
     await engine.sync();
 
     expect(statuses).toEqual(["syncing", "synced"]);
+  });
+});
+
+describe("on a device signed out", () => {
+  it("asks nothing of the server, whatever the session cookie", async () => {
+    await purgeDevice(db, { revocationPending: true });
+
+    await engine.sync();
+
+    expect(server.requests).toEqual([]);
+    expect(engine.getState().status).toBe("signedOut");
+  });
+
+  it("drops the answer of a pull that was on its way", async () => {
+    server.onPull = ({ cursor }) => {
+      // Signed out in another tab while the server answers.
+      void purgeDevice(db, { revocationPending: false });
+      return {
+        rows: { dishes: [serverDish(newId(), "Gratin", 3)] },
+        cursor: Math.max(cursor, 3),
+        hasMore: false,
+      };
+    };
+
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("signedOut");
+    expect(await db.dishes.count()).toBe(0);
+    expect(await readCursor(db)).toBe(0);
   });
 });
 

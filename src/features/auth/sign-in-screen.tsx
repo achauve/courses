@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, FIELD } from "@/components/ui/styles";
 import { APP_NAME } from "@/lib/app";
 import {
@@ -38,8 +39,9 @@ import {
   useAccount,
   useAccountRecorder,
   usePendingChangeCount,
+  useSignedOut,
 } from "@/lib/local-db/hooks";
-import { useSyncNow } from "@/lib/sync/hooks";
+import { useSyncAndWait, useSyncNow } from "@/lib/sync/hooks";
 import { cn } from "@/lib/utils";
 
 import { CodeInput } from "./code-input";
@@ -51,13 +53,14 @@ import {
   LINK_EXPIRED,
   NOT_ALLOWED,
   PRIVATE_NOTE,
-  SIGN_OUT_UNAVAILABLE,
+  SIGN_OUT_SYNC_TIMEOUT,
   UNAVAILABLE,
   VERIFY_UNAVAILABLE,
   countdown,
   invalidCodeMessage,
   pendingChangesSubject,
   tooManyRequestsMessage,
+  unsentChangesWarning,
 } from "./sign-in-text";
 
 type CodeError =
@@ -124,6 +127,8 @@ export function SignInScreen() {
   const account = useAccount();
   const recorder = useAccountRecorder();
   const syncNow = useSyncNow();
+  const syncAndWait = useSyncAndWait();
+  const signedOut = useSignedOut();
   const pendingCount = usePendingChangeCount() ?? 0;
   const location = useLocation();
   const hashToken = location ? LINK_TOKEN.exec(location.hash)?.[1] : undefined;
@@ -134,7 +139,8 @@ export function SignInScreen() {
   const [email, setEmail] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  // Changes that could not leave, while the person decides to lose them.
+  const [unsent, setUnsent] = useState<number | null>(null);
   // The link being checked: the address no longer holds it by then.
   const [checkingLink, setCheckingLink] = useState(false);
   const checkedTokens = useRef(new Set<string>());
@@ -238,21 +244,67 @@ export function SignInScreen() {
 
   async function leave() {
     setBusy(true);
-    const done = await signOut();
-    setBusy(false);
-    if (!done) {
-      setSignOutError(SIGN_OUT_UNAVAILABLE);
+    // What waits on the device leaves first, if it can.
+    if ((await recorder.countPendingChanges()) > 0) {
+      await Promise.race([
+        syncAndWait(),
+        new Promise((resolve) => setTimeout(resolve, SIGN_OUT_SYNC_TIMEOUT)),
+      ]);
+    }
+    const left = await recorder.countPendingChanges();
+    if (left > 0) {
+      setBusy(false);
+      setUnsent(left);
       return;
     }
-    setSignOutError(null);
-    await recorder.signedOut();
-    syncNow();
-    setStep({ kind: "signedOut" });
+    await purge();
   }
+
+  async function purge() {
+    setBusy(true);
+    setUnsent(null);
+    try {
+      // The device is emptied first: the server is told afterwards, by the
+      // effect below, and again until it answers.
+      await recorder.purge({ revocationPending: true });
+      setEmail(null);
+      setCode("");
+      setStep({ kind: "signedOut" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Signed out without the server knowing yet (offline, server down, page
+  // closed too soon): the session is revoked as soon as it can be, so that
+  // the cookie left on this device no longer opens it.
+  const revocationPending = signedOut?.revocationPending === true;
+  // Not while signing in again: the new session's cookie would go with the
+  // request, and the new session would be the one revoked.
+  const signingIn =
+    step.kind === "code" || checkingLink || hashToken !== undefined;
+  useEffect(() => {
+    if (!revocationPending || signingIn) return;
+    let asking = false;
+    const revoke = async () => {
+      if (asking) return;
+      asking = true;
+      if (await signOut()) await recorder.sessionRevoked();
+      asking = false;
+    };
+    void revoke();
+    window.addEventListener("online", revoke);
+    return () => window.removeEventListener("online", revoke);
+  }, [revocationPending, signingIn, recorder]);
 
   const waitingForLink =
     checkingLink || (hashToken !== undefined && step.kind === "start");
-  if (location === null || account === undefined || waitingForLink) {
+  if (
+    location === null ||
+    account === undefined ||
+    signedOut === undefined ||
+    waitingForLink
+  ) {
     return (
       <Shell>
         <Heading title="Connexion" text="Connexion en cours…" />
@@ -295,7 +347,6 @@ export function SignInScreen() {
             </>
           }
         />
-        {signOutError ? <FieldError>{signOutError}</FieldError> : null}
         <div className="flex flex-col gap-2">
           <Link
             href="/"
@@ -319,18 +370,26 @@ export function SignInScreen() {
           </Button>
         </div>
         <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-          Une fois déconnecté, les menus, plats et listes restent sur cet
-          appareil et vos modifications en attente sont gardées : elles
-          partiront à la prochaine connexion.
+          Se déconnecter efface de cet appareil les menus, plats et listes : ils
+          restent sur le serveur et reviendront à la prochaine connexion. Les
+          modifications en attente sont envoyées avant.
         </p>
+        <ConfirmDialog
+          open={unsent !== null}
+          onCancel={() => setUnsent(null)}
+          onConfirm={() => void purge()}
+          title="Perdre les modifications non envoyées ?"
+          description={unsentChangesWarning(unsent ?? 0)}
+          confirmLabel="Se déconnecter quand même"
+          destructive
+        />
       </Shell>
     );
   }
 
+  const emptied = step.kind === "signedOut" || signedOut !== null;
   const reconnecting =
-    step.kind !== "signedOut" &&
-    account !== null &&
-    (sessionExpired || account.signedIn);
+    !emptied && account !== null && (sessionExpired || account.signedIn);
   const error =
     step.kind === "email" || step.kind === "link" ? step.error : null;
 
@@ -344,11 +403,10 @@ export function SignInScreen() {
             : "Saisissez votre adresse e-mail : vous recevrez un lien et un code de connexion."
         }
       />
-      {step.kind === "signedOut" ? (
+      {emptied ? (
         <Banner title="Vous êtes déconnecté.">
-          Les données restent sur cet appareil.{" "}
-          {pendingChangesSubject(pendingCount)}{" "}
-          {pendingCount > 1 ? "partiront" : "partira"} à la prochaine connexion.
+          Les menus, plats et listes ont été effacés de cet appareil. Ils
+          reviendront à la prochaine connexion.
         </Banner>
       ) : reconnecting ? (
         <Banner title="Rien n'est perdu.">
@@ -381,11 +439,6 @@ export function SignInScreen() {
           </Link>
         ) : null}
       </EmailForm>
-      {step.kind === "signedOut" ? (
-        <Link href="/" className={linkClass}>
-          Retour à l&apos;application
-        </Link>
-      ) : null}
       <p className="border-t border-border pt-4 text-sm text-muted-foreground">
         {PRIVATE_NOTE}
       </p>

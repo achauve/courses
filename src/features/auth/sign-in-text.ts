@@ -13,8 +13,16 @@ export const LINK_EXPIRED =
   "Ce lien a expiré ou a déjà servi. Demandez un nouveau code.";
 export const VERIFY_UNAVAILABLE =
   "Vérification impossible pour le moment. Vérifiez votre connexion, puis réessayez.";
-export const SIGN_OUT_UNAVAILABLE =
-  "Déconnexion impossible sans réseau : réessayez une fois connecté à Internet.";
+/** How long signing out waits for the changes to leave before asking. */
+export const SIGN_OUT_SYNC_TIMEOUT = 10_000;
+
+/** The changes that could not leave before signing out, in the question. */
+export function unsentChangesWarning(count: number): string {
+  return count === 1
+    ? "Une modification n’a pas pu être envoyée. Se déconnecter l’efface de cet appareil : elle sera perdue. Annulez pour vous déconnecter plus tard, une fois la synchronisation faite."
+    : `${count} modifications n’ont pas pu être envoyées. Se déconnecter les efface de cet appareil : elles seront perdues. Annulez pour vous déconnecter plus tard, une fois la synchronisation faite.`;
+}
+
 export const IPHONE_NOTE =
   "Sur iPhone, le lien reçu par e-mail s'ouvre dans Safari, pas dans l'application installée. Pour vous connecter ici, saisissez le code.";
 export const PRIVATE_NOTE =

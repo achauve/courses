@@ -111,6 +111,7 @@ Décrite dans `docs/auth.md`.
 - Aucun e-mail réel en développement ni en test : transport `capture` (dossier `.mail-outbox/`). Aucun test n'appelle l'API de Resend.
 - Les jetons, codes et adresses ne sont stockés que hachés (`src/server/auth/tokens.ts`). Toute modification des règles de la connexion passe par `src/server/auth/routes.pgtest.ts`.
 - `pnpm test:e2e` a besoin de `DATABASE_URL` (base migrée) pour `e2e/auth.spec.ts`.
+- Se déconnecter vide l'appareil (`purgeDevice`) ; une session expirée ne vide rien. Toute nouvelle transaction qui écrit dans la base locale commence par `refuseIfSignedOut`, sur une portée qui inclut `meta`.
 
 ## Pas encore écrit
 

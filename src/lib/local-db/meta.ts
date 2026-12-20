@@ -41,6 +41,8 @@ export async function advanceCursor(
  */
 export function readDeviceId(db: LocalDb): Promise<string> {
   return db.transaction("rw", db.meta, async () => {
+    // A sync that began before signing out creates no identifier after it.
+    await refuseIfSignedOut(db);
     const entry = await db.meta.get(DEVICE_ID);
     if (typeof entry?.value === "string") return entry.value;
     const deviceId = newId();
@@ -80,16 +82,17 @@ export async function storeMembers(
 }
 
 const ACCOUNT = "account";
+const SIGNED_OUT = "signedOut";
 
 /**
  * Who signed in on this device, as the server named them. The session itself
  * is an HttpOnly cookie that the page cannot read: this is what the screens
- * know of it, offline too. Kept after signing out, to fill in the address.
+ * know of it, offline too. Signing out erases it with everything else.
  */
 export interface Account {
   email: string;
   displayName: string;
-  /** False once signed out on this device. */
+  /** Always true since signing out erases the account; kept for old rows. */
   signedIn: boolean;
 }
 
@@ -109,22 +112,69 @@ export async function readAccount(db: LocalDb): Promise<Account | null> {
   return isAccount(entry?.value) ? entry.value : null;
 }
 
+/**
+ * Signed in: the account is stored, and the device is no longer signed out,
+ * so writes and syncs are allowed again.
+ */
 export async function storeAccount(
   db: LocalDb,
   account: Account,
 ): Promise<void> {
-  await db.meta.put({ key: ACCOUNT, value: account });
+  await db.transaction("rw", db.meta, async () => {
+    await db.meta.put({ key: ACCOUNT, value: account });
+    await db.meta.delete(SIGNED_OUT);
+  });
 }
 
-/** Signed out: the address and the name stay, to sign in again. */
-export async function markSignedOut(db: LocalDb): Promise<void> {
+/**
+ * Left by signing out, in the transaction that empties the device (see
+ * ./purge): until the next sign-in, nothing may be written or synced.
+ */
+export interface SignedOut {
+  /**
+   * The server has not confirmed that the session is revoked: the cookie of
+   * this device may still open it, and the sign-in screen asks again.
+   */
+  revocationPending: boolean;
+}
+
+/** The mark of a device signed out, or null. */
+export async function readSignedOut(db: LocalDb): Promise<SignedOut | null> {
+  const entry = await db.meta.get(SIGNED_OUT);
+  const value = entry?.value as Partial<SignedOut> | undefined;
+  return typeof value?.revocationPending === "boolean"
+    ? { revocationPending: value.revocationPending }
+    : null;
+}
+
+/** A write refused because the device was signed out meanwhile. */
+export class DeviceSignedOutError extends Error {
+  constructor() {
+    super("This device was signed out: nothing more is written");
+    this.name = "DeviceSignedOutError";
+  }
+}
+
+/**
+ * Throws `DeviceSignedOutError` if the device is signed out. Call it first,
+ * inside a transaction that covers `db.meta`.
+ */
+export async function refuseIfSignedOut(db: LocalDb): Promise<void> {
+  if ((await readSignedOut(db)) !== null) throw new DeviceSignedOutError();
+}
+
+export async function markSignedOut(
+  db: LocalDb,
+  signedOut: SignedOut,
+): Promise<void> {
+  await db.meta.put({ key: SIGNED_OUT, value: signedOut });
+}
+
+/** The server revoked the session: nothing is left to ask it. */
+export async function markSessionRevoked(db: LocalDb): Promise<void> {
   await db.transaction("rw", db.meta, async () => {
-    const account = await readAccount(db);
-    if (account !== null) {
-      await db.meta.put({
-        key: ACCOUNT,
-        value: { ...account, signedIn: false },
-      });
+    if ((await readSignedOut(db)) !== null) {
+      await markSignedOut(db, { revocationPending: false });
     }
   });
 }
@@ -144,12 +194,18 @@ export async function readDeviceSetting(
   return typeof entry?.value === "string" ? entry.value : null;
 }
 
-/** Sets a setting of this device; `null` forgets it. */
+/**
+ * Sets a setting of this device; `null` forgets it. Refused once the device
+ * is signed out (`DeviceSignedOutError`), like any other write.
+ */
 export async function storeDeviceSetting(
   db: LocalDb,
   key: string,
   value: string | null,
 ): Promise<void> {
-  if (value === null) await db.meta.delete(SETTING + key);
-  else await db.meta.put({ key: SETTING + key, value });
+  await db.transaction("rw", db.meta, async () => {
+    await refuseIfSignedOut(db);
+    if (value === null) await db.meta.delete(SETTING + key);
+    else await db.meta.put({ key: SETTING + key, value });
+  });
 }

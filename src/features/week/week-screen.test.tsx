@@ -572,6 +572,7 @@ describe("WeekScreen", () => {
       await user.click(
         within(dialog).getByRole("button", { name: "Ajouter 1 texte libre" }),
       );
+      // The picker closes once the note is written.
       await waitFor(() =>
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
       );

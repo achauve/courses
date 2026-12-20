@@ -24,17 +24,21 @@ import type { Store } from "@/lib/model/schema";
 
 import { countConflicts, listConflicts, type Conflict } from "./conflicts";
 import type { LocalDb } from "./db";
+import { selectHistory, type History } from "./history";
 import { getLocalDb } from "./instance";
 import {
-  markSignedOut,
+  markSessionRevoked,
   readAccount,
   readDeviceSetting,
   readMemberNames,
+  readSignedOut,
   storeAccount,
   storeDeviceSetting,
   type Account,
+  type SignedOut,
 } from "./meta";
 import { countPendingChanges } from "./mutations";
+import { purgeDevice } from "./purge";
 import {
   filterDishes,
   readSnapshot,
@@ -285,16 +289,39 @@ export function useDeviceSetting(
   return [value, setValue];
 }
 
+/**
+ * Whether the device was signed out (and emptied) since the last sign-in:
+ * `null` if not, `undefined` until the database has answered.
+ */
+export function useSignedOut(): SignedOut | null | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => readSignedOut(db), [db]);
+  return useLiveQuery(query);
+}
+
+/** Reads now (not live) whether the device is signed out. */
+export function useReadSignedOut(): () => Promise<SignedOut | null> {
+  const db = useLocalDb();
+  return useCallback(() => readSignedOut(db), [db]);
+}
+
 /** What the sign-in screen records on this device. */
 export function useAccountRecorder(): {
   signedIn: (account: Omit<Account, "signedIn">) => Promise<void>;
-  signedOut: () => Promise<void>;
+  /** Changes still waiting to leave, read now (not live). */
+  countPendingChanges: () => Promise<number>;
+  /** Empties the device (see ./purge). */
+  purge: (options: { revocationPending: boolean }) => Promise<void>;
+  /** The server confirmed that the session is revoked. */
+  sessionRevoked: () => Promise<void>;
 } {
   const db = useLocalDb();
   return useMemo(
     () => ({
       signedIn: (account) => storeAccount(db, { ...account, signedIn: true }),
-      signedOut: () => markSignedOut(db),
+      countPendingChanges: () => countPendingChanges(db),
+      purge: (options) => purgeDevice(db, options),
+      sessionRevoked: () => markSessionRevoked(db),
     }),
     [db],
   );
@@ -309,7 +336,23 @@ export function useConflicts(): Conflict[] | undefined {
 
 // What the screens need besides the hooks: they import nothing else from the
 // local database.
+/**
+ * The `weekCount` most recent weeks with a meal before `today`, the most
+ * recent first: the history. Asking for more weeks shows older ones.
+ */
+export function useHistory(
+  today: CivilDate,
+  weekCount: number,
+): History | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectHistory(snapshot, today, weekCount),
+    [today, weekCount],
+  );
+  return useSnapshotQuery(select);
+}
+
 export { countPlannedMeals } from "./queries";
+export type { History, HistoryWeek } from "./history";
 export type {
   CategoryView,
   DayMeals,
@@ -335,7 +378,7 @@ export type {
   MealRef,
   ShoppingLineRef,
 } from "./store";
-export type { Account } from "./meta";
+export type { Account, SignedOut } from "./meta";
 export type { Conflict } from "./conflicts";
 export type { ShoppingLine } from "@/lib/model/shopping-list";
 export type {
