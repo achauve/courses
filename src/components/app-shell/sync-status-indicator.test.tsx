@@ -48,3 +48,49 @@ test("compact variant shows the icon only", () => {
     screen.queryByText("Hors ligne", { ignore: ".sr-only" }),
   ).not.toBeInTheDocument();
 });
+
+describe("with changes waiting to be sent", () => {
+  test("says how many instead of claiming to be up to date", () => {
+    render(
+      <SyncStatusIndicator status="synced" pendingCount={2} variant="row" />,
+    );
+
+    const indicator = screen.getByRole("status");
+
+    expect(indicator).toHaveTextContent(
+      "Synchronisation : 2 modifications en attente d'envoi",
+    );
+    expect(indicator).toHaveAttribute("data-pending-changes", "2");
+    expect(
+      screen.getByText("2 modifications en attente", { ignore: ".sr-only" }),
+    ).toBeInTheDocument();
+    expect(indicator).not.toHaveTextContent("à jour");
+  });
+
+  test("uses the singular for one change", () => {
+    render(
+      <SyncStatusIndicator
+        status="synced"
+        pendingCount={1}
+        variant="compact"
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Synchronisation : 1 modification en attente d'envoi",
+    );
+  });
+
+  test.each(["syncing", "offline", "error"] as const)(
+    "keeps the %s display, which has priority",
+    (status) => {
+      render(
+        <SyncStatusIndicator status={status} pendingCount={3} variant="row" />,
+      );
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        ANNOUNCEMENTS[status],
+      );
+    },
+  );
+});

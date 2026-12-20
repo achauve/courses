@@ -1,0 +1,377 @@
+/**
+ * Write API of the screens: one function per gesture of the household.
+ *
+ * Every function runs in one transaction that changes the rows and queues the
+ * matching mutations (see ./write). Screens never touch Dexie: they call the
+ * store returned by `useLocalStore` and read through the hooks of ./hooks.
+ *
+ * Deletions are logical and do not cascade: the children of a deleted row
+ * stay as they are, and the reads leave them out.
+ */
+import { toCivilDate, type CivilDate } from "@/lib/model/dates";
+import {
+  dishCategoryId,
+  mealDishId,
+  newId,
+  plannedShoppingItemId,
+  type MealSlot,
+} from "@/lib/model/ids";
+import { assignPositions } from "@/lib/model/positions";
+import type { ShoppingLineSource } from "@/lib/model/shopping-list";
+
+import type { LocalDb } from "./db";
+import {
+  RowNotFoundError,
+  write,
+  type WriteContext,
+  type WriteOptions,
+} from "./write";
+
+export interface DishIngredientInput {
+  /** Identifier of an existing line; leave out for a new line. */
+  id?: string;
+  label: string;
+  defaultStoreId: string | null;
+}
+
+export interface DishInput {
+  /** Identifier of the dish to change; leave out to create one. */
+  id?: string;
+  name: string;
+  categoryIds: string[];
+  /** Every line of the dish, in display order. */
+  ingredients: DishIngredientInput[];
+}
+
+export interface MealRef {
+  date: CivilDate;
+  slot: MealSlot;
+}
+
+/** What a gesture on a line of the shopping list applies to. */
+export interface ShoppingLineRef {
+  sources: ShoppingLineSource[];
+}
+
+export interface LocalStore {
+  categories: {
+    create(input: { label: string }): Promise<string>;
+    rename(id: string, label: string): Promise<void>;
+    /** The dishes keep their other categories; no dish is deleted. */
+    remove(id: string): Promise<void>;
+  };
+  stores: {
+    /** Added after the last store. */
+    create(input: { label: string }): Promise<string>;
+    rename(id: string, label: string): Promise<void>;
+    /** Moves a store to `index` in the list returned by `useStores`. */
+    move(id: string, index: number): Promise<void>;
+    /** Its ingredients and articles show as "without store". */
+    remove(id: string): Promise<void>;
+  };
+  dishes: {
+    /**
+     * Creates or changes a dish with its categories and ingredients, as the
+     * dish form saves it: in one gesture. Lines left out are deleted.
+     */
+    save(input: DishInput): Promise<string>;
+    /**
+     * Deletes a dish and takes it out of the meals from `today` on. Past
+     * meals keep it.
+     */
+    remove(id: string, options?: { today?: CivilDate }): Promise<void>;
+  };
+  meals: {
+    /**
+     * Adds dishes to a meal. A dish already in the meal is left alone; one
+     * that was taken out comes back (this is also how a removal is undone).
+     */
+    addDishes(meal: MealRef, dishIds: string[]): Promise<void>;
+    removeDish(meal: MealRef, dishId: string): Promise<void>;
+  };
+  shopping: {
+    /** Adds an article typed by hand. */
+    addItem(input: { label: string; storeId: string | null }): Promise<string>;
+    /** Changes an article typed by hand. */
+    updateItem(
+      id: string,
+      changes: { label?: string; storeId?: string | null },
+    ): Promise<void>;
+    /** Deletes an article typed by hand. */
+    removeItem(id: string): Promise<void>;
+    /** Checks or unchecks a line: every article it stands for. */
+    setChecked(line: ShoppingLineRef, checked: boolean): Promise<void>;
+    /**
+     * Moves a line to another store (null: no store) for this occurrence,
+     * without changing the default store of the ingredients.
+     */
+    moveToStore(line: ShoppingLineRef, storeId: string | null): Promise<void>;
+  };
+}
+
+const byPosition = (a: { position: number }, b: { position: number }) =>
+  a.position - b.position;
+
+const isLive = (row: { deletedAt: string | null }) => row.deletedAt === null;
+
+/** Creates the planned row of a list occurrence, or changes the existing one. */
+async function writePlannedItem(
+  tx: WriteContext,
+  source: Extract<ShoppingLineSource, { kind: "planned" }>,
+  changes: { checked: boolean } | { storeId: string | null },
+): Promise<void> {
+  const id = plannedShoppingItemId(source.mealDishId, source.dishIngredientId);
+  const current = await tx.get("shoppingItems", id);
+  const checkedAt = "checked" in changes ? { checkedAt: tx.now } : {};
+  const moved = "storeId" in changes ? { storeOverridden: true } : {};
+
+  if (current === undefined) {
+    // Nothing to remember for an article that was never touched.
+    if ("checked" in changes && !changes.checked) return;
+    await tx.create("shoppingItems", id, {
+      kind: "planned",
+      label: null,
+      mealDishId: source.mealDishId,
+      dishIngredientId: source.dishIngredientId,
+      storeId: null,
+      storeOverridden: false,
+      checked: false,
+      checkedAt: null,
+      ...changes,
+      ...checkedAt,
+      ...moved,
+    });
+    return;
+  }
+  if ("checked" in changes && current.checked === changes.checked) return;
+  await tx.update("shoppingItems", id, {
+    ...changes,
+    ...checkedAt,
+    ...moved,
+    deletedAt: null,
+  });
+}
+
+export function createLocalStore(
+  db: LocalDb,
+  options: WriteOptions = {},
+): LocalStore {
+  const run = <Result>(gesture: (tx: WriteContext) => Promise<Result>) =>
+    write(db, gesture, options);
+
+  return {
+    categories: {
+      create: ({ label }) =>
+        run(async (tx) => {
+          const id = newId();
+          await tx.create("categories", id, { label });
+          return id;
+        }),
+      rename: (id, label) =>
+        run(async (tx) => {
+          await tx.update("categories", id, { label });
+        }),
+      remove: (id) =>
+        run(async (tx) => {
+          await tx.remove("categories", id);
+        }),
+    },
+
+    stores: {
+      create: ({ label }) =>
+        run(async (tx) => {
+          const last = (await tx.all("stores"))
+            .filter(isLive)
+            .reduce((max, store) => Math.max(max, store.position), 0);
+          const id = newId();
+          await tx.create("stores", id, { label, position: last + 1 });
+          return id;
+        }),
+      rename: (id, label) =>
+        run(async (tx) => {
+          await tx.update("stores", id, { label });
+        }),
+      move: (id, index) =>
+        run(async (tx) => {
+          const others = (await tx.all("stores"))
+            .filter((store) => isLive(store) && store.id !== id)
+            .sort(byPosition);
+          const target = Math.max(0, Math.min(index, others.length));
+          const order = [
+            ...others.slice(0, target),
+            { id, position: null },
+            ...others.slice(target),
+          ];
+          const position = assignPositions(order).get(id)!;
+          await tx.update("stores", id, { position });
+        }),
+      remove: (id) =>
+        run(async (tx) => {
+          await tx.remove("stores", id);
+        }),
+    },
+
+    dishes: {
+      save: (input) =>
+        run(async (tx) => {
+          const id = input.id ?? newId();
+          if (input.id === undefined) {
+            await tx.create("dishes", id, { name: input.name });
+          } else {
+            await tx.update("dishes", id, { name: input.name });
+          }
+
+          // Categories: one link per category, with a deterministic
+          // identifier. A link removed earlier is restored, not recreated.
+          const links = await tx.where("dishCategories", "dishId", id);
+          const linkById = new Map(links.map((link) => [link.id, link]));
+          const wanted = new Set(input.categoryIds);
+          for (const categoryId of wanted) {
+            const linkId = dishCategoryId(id, categoryId);
+            const link = linkById.get(linkId);
+            if (link === undefined) {
+              await tx.create("dishCategories", linkId, {
+                dishId: id,
+                categoryId,
+              });
+            } else if (!isLive(link)) {
+              await tx.update("dishCategories", linkId, { deletedAt: null });
+            }
+          }
+          for (const link of links) {
+            if (isLive(link) && !wanted.has(link.categoryId)) {
+              await tx.remove("dishCategories", link.id);
+            }
+          }
+
+          // Ingredients: the lines given are kept in that order, the others
+          // are deleted. Only the lines that moved get a new position.
+          const current = (
+            await tx.where("dishIngredients", "dishId", id)
+          ).filter(isLive);
+          const currentById = new Map(current.map((line) => [line.id, line]));
+          const lines = input.ingredients.map((line) => {
+            // A line of another dish, or a deleted one, is not ours to change.
+            if (line.id !== undefined && !currentById.has(line.id)) {
+              throw new RowNotFoundError("dishIngredients", line.id);
+            }
+            return {
+              ...line,
+              id: line.id ?? newId(),
+              isNew: line.id === undefined,
+            };
+          });
+          const positions = assignPositions(
+            lines.map((line) => ({
+              id: line.id,
+              position: currentById.get(line.id)?.position ?? null,
+            })),
+          );
+          const keptIds = new Set(lines.map((line) => line.id));
+          for (const line of current) {
+            if (!keptIds.has(line.id)) {
+              await tx.remove("dishIngredients", line.id);
+            }
+          }
+          for (const line of lines) {
+            const fields = {
+              label: line.label,
+              defaultStoreId: line.defaultStoreId,
+              position: positions.get(line.id)!,
+            };
+            if (line.isNew) {
+              await tx.create("dishIngredients", line.id, {
+                dishId: id,
+                ...fields,
+              });
+            } else {
+              await tx.update("dishIngredients", line.id, fields);
+            }
+          }
+          return id;
+        }),
+
+      remove: (id, { today = toCivilDate(new Date()) } = {}) =>
+        run(async (tx) => {
+          await tx.remove("dishes", id);
+          const planned = await tx.where("mealDishes", "dishId", id);
+          for (const mealDish of planned) {
+            if (isLive(mealDish) && mealDish.date >= today) {
+              await tx.remove("mealDishes", mealDish.id);
+            }
+          }
+        }),
+    },
+
+    meals: {
+      addDishes: ({ date, slot }, dishIds) =>
+        run(async (tx) => {
+          for (const dishId of new Set(dishIds)) {
+            const id = mealDishId(date, slot, dishId);
+            const current = await tx.get("mealDishes", id);
+            if (current === undefined) {
+              await tx.create("mealDishes", id, { date, slot, dishId });
+            } else if (!isLive(current)) {
+              await tx.update("mealDishes", id, { deletedAt: null });
+            }
+          }
+        }),
+      removeDish: ({ date, slot }, dishId) =>
+        run(async (tx) => {
+          await tx.remove("mealDishes", mealDishId(date, slot, dishId));
+        }),
+    },
+
+    shopping: {
+      addItem: ({ label, storeId }) =>
+        run(async (tx) => {
+          const id = newId();
+          await tx.create("shoppingItems", id, {
+            kind: "manual",
+            label,
+            mealDishId: null,
+            dishIngredientId: null,
+            storeId,
+            storeOverridden: false,
+            checked: false,
+            checkedAt: null,
+          });
+          return id;
+        }),
+      updateItem: (id, changes) =>
+        run(async (tx) => {
+          await tx.update("shoppingItems", id, changes);
+        }),
+      removeItem: (id) =>
+        run(async (tx) => {
+          await tx.remove("shoppingItems", id);
+        }),
+      setChecked: ({ sources }, checked) =>
+        run(async (tx) => {
+          for (const source of sources) {
+            if (source.kind === "planned") {
+              await writePlannedItem(tx, source, { checked });
+              continue;
+            }
+            const item = await tx.get("shoppingItems", source.itemId);
+            if (item !== undefined && item.checked !== checked) {
+              await tx.update("shoppingItems", source.itemId, {
+                checked,
+                checkedAt: tx.now,
+              });
+            }
+          }
+        }),
+      moveToStore: ({ sources }, storeId) =>
+        run(async (tx) => {
+          for (const source of sources) {
+            if (source.kind === "planned") {
+              await writePlannedItem(tx, source, { storeId });
+            } else {
+              await tx.update("shoppingItems", source.itemId, { storeId });
+            }
+          }
+        }),
+    },
+  };
+}

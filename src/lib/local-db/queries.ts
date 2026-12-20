@@ -1,0 +1,358 @@
+/**
+ * Reads of the screens, as pure functions of a snapshot of the local
+ * database. The hooks of ./hooks run them again whenever the database
+ * changes; nothing here knows about Dexie or React.
+ *
+ * Deleted rows are left out, and so are the children of a deleted row.
+ * Conflict copies are kept and placed right after their original, so that a
+ * screen can show them with the conflict mention (ADR 0001, § 6.2).
+ */
+import { WEEK_LENGTH, windowDates, type CivilDate } from "@/lib/model/dates";
+import type { MealSlot } from "@/lib/model/ids";
+import { searchKey } from "@/lib/model/labels";
+import type {
+  Category,
+  Dataset,
+  Dish,
+  DishIngredient,
+  MealDish,
+  Store,
+} from "@/lib/model/schema";
+import {
+  buildShoppingList,
+  type ShoppingLine,
+} from "@/lib/model/shopping-list";
+import { TABLE_NAMES } from "@/lib/model/tables";
+
+import type { LocalDb } from "./db";
+
+/** Every row of the local database, and what is still waiting to be sent. */
+export interface Snapshot extends Dataset {
+  /**
+   * Rows with a pending mutation, with the place of their first pending
+   * mutation in the queue.
+   */
+  pending: ReadonlyMap<string, number>;
+}
+
+export interface CategoryView extends Category {
+  /** Number of dishes that carry this category. */
+  dishCount: number;
+}
+
+export interface IngredientView extends DishIngredient {
+  /** Null without a default store, or when that store has been deleted. */
+  defaultStore: Store | null;
+}
+
+export interface DishView extends Dish {
+  /** Sorted by label. */
+  categories: Category[];
+  /** In display order. */
+  ingredients: IngredientView[];
+  /** True while a change of the dish, its categories or its lines waits. */
+  pending: boolean;
+}
+
+export interface DishFilter {
+  /** Text typed in the search field: matches the name, accents ignored. */
+  search?: string;
+  /** Keeps the dishes of this category only. */
+  categoryId?: string | null;
+}
+
+export interface DishList {
+  /** Dishes matching the filter, sorted by name. */
+  dishes: DishView[];
+  /** Number of dishes without the filter ("3 plats sur 15"). */
+  total: number;
+}
+
+export interface MealEntry {
+  mealDish: MealDish;
+  /** The dish, even deleted: past meals keep showing it. */
+  dish: DishView;
+  /** True while this entry or its dish has a change waiting to be sent. */
+  pending: boolean;
+}
+
+export interface DayMeals {
+  date: CivilDate;
+  /** Dishes of each meal, in the order they were added. Empty: no meal. */
+  lunch: MealEntry[];
+  dinner: MealEntry[];
+}
+
+export interface ShoppingSection {
+  /** Null for the articles without a store, always last. */
+  store: Store | null;
+  lines: ShoppingLine[];
+}
+
+export interface ShoppingListView {
+  /** Every line, sorted by label. */
+  lines: ShoppingLine[];
+  /** The same lines by store, in the order of the stores. */
+  sections: ShoppingSection[];
+  /** Number of lines still to buy. */
+  remainingCount: number;
+}
+
+const collator = new Intl.Collator("fr", {
+  sensitivity: "base",
+  numeric: true,
+});
+const byLabel = (a: { label: string }, b: { label: string }) =>
+  collator.compare(a.label, b.label);
+const byName = (a: { name: string }, b: { name: string }) =>
+  collator.compare(a.name, b.name);
+const byPosition = (a: { position: number }, b: { position: number }) =>
+  a.position - b.position;
+const isLive = (row: { deletedAt: string | null }) => row.deletedAt === null;
+
+/** Reads the whole local database in one consistent read. */
+export function readSnapshot(db: LocalDb): Promise<Snapshot> {
+  return db.transaction("r", db.tables, async () => {
+    const [tables, mutations] = await Promise.all([
+      Promise.all(TABLE_NAMES.map((table) => db.table(table).toArray())),
+      db.mutations.orderBy("seq").toArray(),
+    ]);
+    const pending = new Map<string, number>();
+    for (const mutation of mutations) {
+      if (!pending.has(mutation.rowId)) {
+        pending.set(mutation.rowId, mutation.seq);
+      }
+    }
+    return {
+      ...(Object.fromEntries(
+        TABLE_NAMES.map((table, index) => [table, tables[index]]),
+      ) as Dataset),
+      pending,
+    };
+  });
+}
+
+/**
+ * Sorts originals and puts each conflict copy right after the row it was
+ * copied from. A copy whose original is not in the list is sorted as a row
+ * of its own.
+ */
+function withCopiesAfterOriginals<
+  Row extends { id: string; conflictOf: string | null },
+>(rows: Row[], compare: (a: Row, b: Row) => number): Row[] {
+  const ids = new Set(rows.map((row) => row.id));
+  const copies = new Map<string, Row[]>();
+  const roots: Row[] = [];
+  for (const row of rows) {
+    if (row.conflictOf !== null && ids.has(row.conflictOf)) {
+      copies.set(row.conflictOf, [...(copies.get(row.conflictOf) ?? []), row]);
+    } else {
+      roots.push(row);
+    }
+  }
+  return roots
+    .sort(compare)
+    .flatMap((row) => [row, ...(copies.get(row.id) ?? []).sort(compare)]);
+}
+
+/** Views of every dish, deleted ones included, by identifier. */
+function dishViews(snapshot: Snapshot): Map<string, DishView> {
+  const categories = new Map(
+    snapshot.categories.filter(isLive).map((row) => [row.id, row]),
+  );
+  const stores = new Map(
+    snapshot.stores.filter(isLive).map((row) => [row.id, row]),
+  );
+  const views = new Map<string, DishView>(
+    snapshot.dishes.map((dish) => [
+      dish.id,
+      {
+        ...dish,
+        categories: [],
+        ingredients: [],
+        pending: snapshot.pending.has(dish.id),
+      },
+    ]),
+  );
+
+  for (const link of snapshot.dishCategories) {
+    const view = views.get(link.dishId);
+    if (view === undefined) continue;
+    if (snapshot.pending.has(link.id)) view.pending = true;
+    const category = categories.get(link.categoryId);
+    if (isLive(link) && category !== undefined) view.categories.push(category);
+  }
+  for (const line of snapshot.dishIngredients) {
+    const view = views.get(line.dishId);
+    if (view === undefined) continue;
+    if (snapshot.pending.has(line.id)) view.pending = true;
+    if (!isLive(line)) continue;
+    view.ingredients.push({
+      ...line,
+      defaultStore:
+        line.defaultStoreId === null
+          ? null
+          : (stores.get(line.defaultStoreId) ?? null),
+    });
+  }
+  for (const view of views.values()) {
+    view.categories.sort(byLabel);
+    view.ingredients = withCopiesAfterOriginals(view.ingredients, byPosition);
+  }
+  return views;
+}
+
+/** The dishes of the household, sorted by name. */
+export function selectDishes(snapshot: Snapshot): DishView[] {
+  return withCopiesAfterOriginals(
+    [...dishViews(snapshot).values()].filter(isLive),
+    byName,
+  );
+}
+
+/** One dish with its categories and ingredients; null if absent or deleted. */
+export function selectDish(snapshot: Snapshot, id: string): DishView | null {
+  const view = dishViews(snapshot).get(id);
+  return view !== undefined && isLive(view) ? view : null;
+}
+
+/** Search by name and filter by category, combined. */
+export function filterDishes(
+  dishes: DishView[],
+  { search = "", categoryId = null }: DishFilter = {},
+): DishView[] {
+  const wanted = searchKey(search);
+  return dishes.filter(
+    (dish) =>
+      (wanted === "" || searchKey(dish.name).includes(wanted)) &&
+      (categoryId === null ||
+        dish.categories.some((category) => category.id === categoryId)),
+  );
+}
+
+/** The categories of the household, sorted by label, with their use. */
+export function selectCategories(snapshot: Snapshot): CategoryView[] {
+  const liveDishes = new Set(
+    snapshot.dishes.filter(isLive).map((dish) => dish.id),
+  );
+  const dishCounts = new Map<string, number>();
+  for (const link of snapshot.dishCategories) {
+    if (isLive(link) && liveDishes.has(link.dishId)) {
+      dishCounts.set(
+        link.categoryId,
+        (dishCounts.get(link.categoryId) ?? 0) + 1,
+      );
+    }
+  }
+  return withCopiesAfterOriginals(
+    snapshot.categories
+      .filter(isLive)
+      .map((row) => ({ ...row, dishCount: dishCounts.get(row.id) ?? 0 })),
+    byLabel,
+  );
+}
+
+/** The stores of the household, in display order. */
+export function selectStores(snapshot: Snapshot): Store[] {
+  return withCopiesAfterOriginals(snapshot.stores.filter(isLive), byPosition);
+}
+
+/**
+ * The meals of the `length` days starting at `from`: one entry per day, with
+ * or without meals.
+ */
+export function selectMeals(
+  snapshot: Snapshot,
+  from: CivilDate,
+  length = WEEK_LENGTH,
+): DayMeals[] {
+  const dishes = dishViews(snapshot);
+  const days = new Map<CivilDate, DayMeals>(
+    windowDates(from, length).map((date) => [
+      date,
+      { date, lunch: [], dinner: [] },
+    ]),
+  );
+
+  for (const mealDish of snapshot.mealDishes) {
+    const day = days.get(mealDish.date);
+    const dish = dishes.get(mealDish.dishId);
+    if (!isLive(mealDish) || day === undefined || dish === undefined) continue;
+    day[mealDish.slot].push({
+      mealDish,
+      dish,
+      pending: snapshot.pending.has(mealDish.id) || dish.pending,
+    });
+  }
+
+  // Order of addition: rows known to the server by creation time, then the
+  // rows created on this device, in the order of the queue.
+  const addedAt = ({ mealDish }: MealEntry): [string, number] => [
+    mealDish.createdAt ?? "9999",
+    snapshot.pending.get(mealDish.id) ?? 0,
+  ];
+  const byAddition = (a: MealEntry, b: MealEntry) => {
+    const [aTime, aSeq] = addedAt(a);
+    const [bTime, bSeq] = addedAt(b);
+    return aTime.localeCompare(bTime) || aSeq - bSeq || byName(a.dish, b.dish);
+  };
+  const slots: MealSlot[] = ["lunch", "dinner"];
+  for (const day of days.values()) {
+    for (const slot of slots) day[slot].sort(byAddition);
+  }
+  return [...days.values()];
+}
+
+/** Number of meals planned in the days given (a meal is a slot with a dish). */
+export function countPlannedMeals(days: DayMeals[]): number {
+  return days.reduce(
+    (count, day) =>
+      count + (day.lunch.length > 0 ? 1 : 0) + (day.dinner.length > 0 ? 1 : 0),
+    0,
+  );
+}
+
+/**
+ * The shopping list of the `length` days starting at `from`, by store.
+ * A deleted store counts as no store; a deleted dish brings no ingredient.
+ */
+export function selectShoppingList(
+  snapshot: Snapshot,
+  from: CivilDate,
+  length = WEEK_LENGTH,
+): ShoppingListView {
+  const stores = selectStores(snapshot);
+  const known = new Set(stores.map((store) => store.id));
+  const liveStore = (id: string | null) =>
+    id !== null && known.has(id) ? id : null;
+
+  const lines = buildShoppingList(
+    {
+      dishes: snapshot.dishes.filter(isLive),
+      dishIngredients: snapshot.dishIngredients.map((line) => ({
+        ...line,
+        defaultStoreId: liveStore(line.defaultStoreId),
+      })),
+      mealDishes: snapshot.mealDishes,
+      shoppingItems: snapshot.shoppingItems.map((item) => ({
+        ...item,
+        storeId: liveStore(item.storeId),
+      })),
+    },
+    from,
+    length,
+  );
+
+  const sections: ShoppingSection[] = [...stores, null]
+    .map((store) => ({
+      store,
+      lines: lines.filter((line) => line.storeId === (store?.id ?? null)),
+    }))
+    .filter((section) => section.lines.length > 0);
+
+  return {
+    lines,
+    sections,
+    remainingCount: lines.filter((line) => !line.checked).length,
+  };
+}

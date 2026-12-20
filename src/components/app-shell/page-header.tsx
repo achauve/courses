@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncStatus } from "@/lib/sync-status";
+import { useSyncState } from "@/lib/sync-status";
 
 import { SyncStatusIndicator } from "./sync-status-indicator";
 
@@ -14,7 +14,7 @@ type PageHeaderProps = {
  * right (on desktop the status sits at the foot of the sidebar).
  */
 export function PageHeader({ title, description }: PageHeaderProps) {
-  const syncStatus = useSyncStatus();
+  const { status, pendingCount } = useSyncState();
 
   return (
     <header className="flex items-start justify-between gap-3 lg:items-end">
@@ -29,7 +29,11 @@ export function PageHeader({ title, description }: PageHeaderProps) {
         ) : null}
       </div>
       <div className="-mr-1.5 flex flex-none lg:hidden">
-        <SyncStatusIndicator status={syncStatus} variant="compact" />
+        <SyncStatusIndicator
+          status={status}
+          pendingCount={pendingCount}
+          variant="compact"
+        />
       </div>
     </header>
   );

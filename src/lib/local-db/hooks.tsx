@@ -1,0 +1,179 @@
+"use client";
+
+/**
+ * What a screen needs from the local database: live reads and the store of
+ * writes. A screen imports from this file only and never touches Dexie.
+ *
+ * Every read hook returns `undefined` until its first result, then a value
+ * that follows the database: a write from this screen, from another tab or
+ * from the sync engine re-renders the components that read what changed.
+ */
+import { liveQuery } from "dexie";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+
+import { WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
+import type { Store } from "@/lib/model/schema";
+
+import type { LocalDb } from "./db";
+import { getLocalDb } from "./instance";
+import { countPendingChanges } from "./mutations";
+import {
+  filterDishes,
+  readSnapshot,
+  selectCategories,
+  selectDish,
+  selectDishes,
+  selectMeals,
+  selectShoppingList,
+  selectStores,
+  type CategoryView,
+  type DayMeals,
+  type DishFilter,
+  type DishList,
+  type DishView,
+  type ShoppingListView,
+  type Snapshot,
+} from "./queries";
+import { createLocalStore, type LocalStore } from "./store";
+
+const LocalDbContext = createContext<LocalDb | null>(null);
+
+/**
+ * Replaces the local database for the components below. The application does
+ * not need it; tests use it to give each test a database of its own.
+ */
+export function LocalDbProvider({
+  db,
+  children,
+}: {
+  db: LocalDb;
+  children: ReactNode;
+}) {
+  return <LocalDbContext value={db}>{children}</LocalDbContext>;
+}
+
+function useLocalDb(): LocalDb {
+  return useContext(LocalDbContext) ?? getLocalDb();
+}
+
+/** The functions that write to the local database (see ./store). */
+export function useLocalStore(): LocalStore {
+  const db = useLocalDb();
+  return useMemo(() => createLocalStore(db), [db]);
+}
+
+/**
+ * Runs a query and runs it again whenever the rows it read change.
+ * `query` must keep its identity between renders (`useCallback`): a new
+ * function is a new query, whose result is `undefined` until it answers.
+ */
+function useLiveQuery<Result>(
+  query: () => Promise<Result>,
+): Result | undefined {
+  const [state, setState] = useState<
+    | { query: unknown; value: Result; failed: false }
+    | { query: unknown; error: unknown; failed: true }
+  >();
+
+  useEffect(() => {
+    const subscription = liveQuery(query).subscribe({
+      next: (value) => setState({ query, value, failed: false }),
+      error: (error: unknown) => setState({ query, error, failed: true }),
+    });
+    return () => subscription.unsubscribe();
+  }, [query]);
+
+  if (state === undefined || state.query !== query) return undefined;
+  // A local database that cannot be read is not something a screen can work
+  // around: let the nearest error boundary show it.
+  if (state.failed) throw state.error;
+  return state.value;
+}
+
+function useSnapshotQuery<Result>(
+  select: (snapshot: Snapshot) => Result,
+): Result | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => readSnapshot(db).then(select), [db, select]);
+  return useLiveQuery(query);
+}
+
+/** The categories, sorted by label, each with its number of dishes. */
+export function useCategories(): CategoryView[] | undefined {
+  return useSnapshotQuery(selectCategories);
+}
+
+/** The stores, in display order. */
+export function useStores(): Store[] | undefined {
+  return useSnapshotQuery(selectStores);
+}
+
+/**
+ * The dishes with their categories and ingredients, sorted by name.
+ * `filter` narrows the list without reading the database again.
+ */
+export function useDishes(filter: DishFilter = {}): DishList | undefined {
+  const all = useSnapshotQuery(selectDishes);
+  const { search, categoryId } = filter;
+  return useMemo(
+    () =>
+      all && {
+        dishes: filterDishes(all, { search, categoryId }),
+        total: all.length,
+      },
+    [all, search, categoryId],
+  );
+}
+
+/** One dish; `null` when it does not exist or has been deleted. */
+export function useDish(
+  id: string | null | undefined,
+): DishView | null | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => (id ? selectDish(snapshot, id) : null),
+    [id],
+  );
+  return useSnapshotQuery(select);
+}
+
+/** The meals of the `length` days starting at `from`, one entry per day. */
+export function useMeals(
+  from: CivilDate,
+  length = WEEK_LENGTH,
+): DayMeals[] | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectMeals(snapshot, from, length),
+    [from, length],
+  );
+  return useSnapshotQuery(select);
+}
+
+/** The shopping list of the `length` days starting at `from`, by store. */
+export function useShoppingList(
+  from: CivilDate,
+  length = WEEK_LENGTH,
+): ShoppingListView | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectShoppingList(snapshot, from, length),
+    [from, length],
+  );
+  return useSnapshotQuery(select);
+}
+
+/**
+ * Number of changes made on this device that the server does not have yet:
+ * one per gesture. `undefined` until the database has answered.
+ */
+export function usePendingChangeCount(): number | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => countPendingChanges(db), [db]);
+  return useLiveQuery(query);
+}
