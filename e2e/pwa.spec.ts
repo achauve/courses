@@ -31,6 +31,8 @@ test.describe("offline", () => {
     page,
     context,
   }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
     await visitAndWaitForServiceWorker(page);
     await context.setOffline(true);
 
@@ -38,6 +40,15 @@ test.describe("offline", () => {
       // A full document load, as when the app is started from the home screen.
       await page.goto(screen.path);
       await expectScreen(page, screen);
+
+      // The shell reads the local database while loading: it opens offline.
+      await expect
+        .poll(() =>
+          page.evaluate(async () =>
+            (await indexedDB.databases()).map((database) => database.name),
+          ),
+        )
+        .toContain("courses");
 
       // The styles and the fonts come from the cache too.
       const heading = page.getByRole("heading", { level: 1 });
@@ -49,6 +60,8 @@ test.describe("offline", () => {
         }),
       ).toBe(true);
     }
+
+    expect(pageErrors).toEqual([]);
   });
 
   test("navigation between the screens works without network", async ({
