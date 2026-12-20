@@ -43,7 +43,7 @@
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3 et #13. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13 et #27. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -54,6 +54,10 @@
       <a href="#conflit">Conflit</a>
       <a href="#categories">Catégories</a>
       <a href="#ajout">Ajout à un repas</a>
+      <a href="#courses">Liste de courses</a>
+      <a href="#magasins">Magasins</a>
+      <a href="#historique">Historique</a>
+      <a href="#conflits">Conflits à trier</a>
       <a href="#connexion">Connexion</a>
       <a href="fondations.html">Fondations : couleurs, typographie, composants</a>
     </div>
@@ -338,6 +342,170 @@
       <figure class="desktop">
         <figcaption>Fiche d'un plat du repas — desktop, sombre <a href="ajout-plat.html?theme=dark&amp;vue=detail">Ouvrir</a></figcaption>
         <iframe src="ajout-plat.html?theme=dark&amp;vue=detail" title="Fiche d'un plat prévu, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="courses">Liste de courses</h2>
+    <p>Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie. Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>En magasin <a href="courses.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light" title="Liste de courses, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>En magasin (sombre) <a href="courses.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark" title="Liste de courses, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Articles pris masqués <a href="courses.html?theme=light&amp;vue=masque">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=masque" title="Liste de courses, articles pris masqués" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Hors ligne <a href="courses.html?theme=light&amp;etat=hors-ligne">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;etat=hors-ligne" title="Liste de courses, hors ligne" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Fiche d'un article <a href="courses.html?theme=light&amp;vue=article">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=article" title="Liste de courses, fiche d'un article" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Article déplacé <a href="courses.html?theme=light&amp;vue=deplace">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=deplace" title="Liste de courses, article déplacé vers un autre magasin" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Ajout à la main <a href="courses.html?theme=light&amp;vue=ajout">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=ajout" title="Liste de courses, ajout d'un article à la main" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Doublon né d'un conflit <a href="courses.html?theme=light&amp;vue=conflit">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=conflit" title="Liste de courses, article en conflit" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Liste vide <a href="courses.html?theme=light&amp;vue=vide">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=vide" title="Liste de courses vide" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Tout est pris (sombre) <a href="courses.html?theme=dark&amp;vue=termine">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=termine" title="Liste de courses, tout est pris, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Liste — desktop <a href="courses.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light" title="Liste de courses, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Fiche d'un article — desktop, sombre <a href="courses.html?theme=dark&amp;vue=article">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=article" title="Liste de courses, fiche d'un article, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="magasins">Magasins</h2>
+    <p>Depuis la liste de courses. Le foyer crée ses magasins : rien n'est prérempli. L'ordre de la liste est celui des sections de la liste de courses ; il se change en glissant la poignée, ou par «&nbsp;Monter / Descendre&nbsp;». Supprimer un magasin dit combien d'ingrédients passent «&nbsp;Sans magasin&nbsp;».</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Liste <a href="magasins.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=light" title="Magasins, liste, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Renommer <a href="magasins.html?theme=light&amp;vue=renommer">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=light&amp;vue=renommer" title="Magasins, renommage" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Glissement <a href="magasins.html?theme=light&amp;vue=reordonner">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=light&amp;vue=reordonner" title="Magasins, ligne en cours de glissement" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Monter / Descendre (sombre) <a href="magasins.html?theme=dark&amp;vue=deplacer">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=dark&amp;vue=deplacer" title="Magasins, menu déplacer, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Suppression <a href="magasins.html?theme=light&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=light&amp;vue=suppression" title="Magasins, confirmation de suppression" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun magasin <a href="magasins.html?theme=light&amp;vue=vide">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=light&amp;vue=vide" title="Magasins, aucun magasin" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Suppression — desktop, sombre <a href="magasins.html?theme=dark&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=dark&amp;vue=suppression" title="Magasins, suppression, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="historique">Historique</h2>
+    <p>Les repas déjà passés, en lecture, regroupés par semaine du lundi au dimanche, de la plus récente à la plus ancienne. Un plat supprimé depuis garde son nom. <strong>Propositions à valider</strong> : toucher un repas permet de le reprendre dans un créneau des sept jours affichés ; le choix d'un plat pour un repas indique quand il a été préparé pour la dernière fois.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Historique <a href="historique.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="historique.html?theme=light" title="Historique, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Historique (sombre) <a href="historique.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="historique.html?theme=dark" title="Historique, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Proposition : reprendre un repas <a href="historique.html?theme=light&amp;vue=reprise">Ouvrir</a></figcaption>
+        <iframe src="historique.html?theme=light&amp;vue=reprise" title="Historique, reprendre un repas" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Historique vide <a href="historique.html?theme=light&amp;vue=vide">Ouvrir</a></figcaption>
+        <iframe src="historique.html?theme=light&amp;vue=vide" title="Historique vide" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Proposition : « Dernière fois » <a href="ajout-plat.html?theme=light&amp;vue=derniere">Ouvrir</a></figcaption>
+        <iframe src="ajout-plat.html?theme=light&amp;vue=derniere" title="Ajout d'un plat, date de dernière préparation" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Historique — desktop <a href="historique.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="historique.html?theme=light" title="Historique, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Reprendre un repas — desktop, sombre <a href="historique.html?theme=dark&amp;vue=reprise">Ouvrir</a></figcaption>
+        <iframe src="historique.html?theme=dark&amp;vue=reprise" title="Historique, reprendre un repas, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="conflits">Conflits à trier</h2>
+    <p><strong>Proposition</strong> pour l'écran vers lequel mène le compteur «&nbsp;conflits à trier&nbsp;». Chaque conflit montre ses deux versions côte à côte et les choix possibles : garder l'une, garder l'autre, ou les deux. Rien n'est écrasé ni supprimé sans ce choix, et rien ne presse.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Conflits à trier <a href="conflits.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="conflits.html?theme=light" title="Conflits à trier, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Conflits à trier (sombre) <a href="conflits.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="conflits.html?theme=dark" title="Conflits à trier, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Un conflit réglé <a href="conflits.html?theme=light&amp;vue=resolu">Ouvrir</a></figcaption>
+        <iframe src="conflits.html?theme=light&amp;vue=resolu" title="Conflits à trier, un conflit réglé" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun conflit <a href="conflits.html?theme=light&amp;vue=vide">Ouvrir</a></figcaption>
+        <iframe src="conflits.html?theme=light&amp;vue=vide" title="Conflits à trier, aucun conflit" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Conflits à trier — desktop <a href="conflits.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="conflits.html?theme=light" title="Conflits à trier, desktop, thème clair" loading="lazy"></iframe>
       </figure>
     </div>
 

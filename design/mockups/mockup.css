@@ -2447,3 +2447,557 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
     box-shadow: var(--elevation-sm);
   }
 }
+
+/* ==========================================================================
+   Ticket #27 — liste de courses, magasins, historique, conflits à trier
+   ========================================================================== */
+
+/* ---------------------------------------------------------- Liste de courses */
+
+.shopadd {
+  margin: 0.75rem -0.375rem 0;
+}
+
+.shopadd--filled .input {
+  border-style: solid;
+}
+
+.shoptools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* Un magasin : son nom reste en haut de l'écran pendant qu'on parcourt ses articles */
+.shopsection {
+  margin-top: 0.75rem;
+}
+
+.shopsection__title {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  margin: 0 -1rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  font-family: var(--typeface-display);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.shopsection__name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.shopsection__name .icon {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--muted-foreground);
+}
+
+.shopsection__count {
+  flex: none;
+  color: var(--muted-foreground);
+  font-family: var(--typeface-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* Section où tout est pris : repliée, une ligne suffit */
+.shopsection__toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.shopsection__toggle .shopsection__count {
+  margin-left: auto;
+}
+
+.shopsection__toggle > .icon {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--muted-foreground);
+}
+
+.shopsection--done .shopsection__name {
+  color: var(--muted-foreground);
+}
+
+.shopsection--done .shopsection__name .icon {
+  color: var(--primary);
+}
+
+.shoplist {
+  padding: 0;
+  list-style: none;
+}
+
+.shoprow {
+  display: flex;
+  align-items: center;
+  margin-right: -0.375rem;
+}
+
+.shoprow + .shoprow {
+  border-top: 1px solid var(--border);
+}
+
+/* Toute la ligne coche l'article : une cible large, pour le pouce */
+.shopcheck {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 3.5rem;
+  padding: 0.5rem 0.25rem 0.5rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.shopcheck__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.shopcheck__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  font-weight: 500;
+}
+
+.shopcheck__meta {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ligne cochée en partie : le détail compte, on le laisse passer à la ligne */
+.shopcheck[aria-checked="mixed"] .shopcheck__meta {
+  white-space: normal;
+}
+
+.shopcheck[aria-checked="mixed"] .pickrow__box {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* Article pris : il s'efface sans disparaître */
+.shopcheck[aria-checked="true"] .pickrow__box {
+  border-color: var(--input);
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.shoprow--done .shopcheck__label {
+  color: var(--muted-foreground);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+.shoptaken .sectionlabel {
+  margin-top: 0.75rem;
+}
+
+.optionlist {
+  margin: 0 -0.75rem;
+}
+
+.menu__note {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.plainlist__sub {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+/* --------------------------------------------------------------- Magasins */
+
+.catlist--sortable {
+  overflow: visible;
+}
+
+.catrow--sortable {
+  position: relative;
+  padding-left: 0.25rem;
+}
+
+.catrow__label {
+  font-weight: 500;
+}
+
+/* Magasin : le nombre d'ingrédients toujours sous le nom */
+.catrow--sortable .catrow__name,
+.catrow--fixed .catrow__name {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.catrow--dragging {
+  z-index: 1;
+  border-radius: var(--radius);
+  background: var(--accent);
+  box-shadow: var(--elevation-md);
+  transform: translateY(-0.375rem) scale(1.02);
+}
+
+.catrow--dragging .ingredient__grip {
+  color: var(--primary);
+  cursor: grabbing;
+}
+
+.catrow--fixed {
+  gap: 0.75rem;
+  padding-right: 1rem;
+  color: var(--muted-foreground);
+}
+
+.catrow__fixed {
+  flex: none;
+  font-size: 0.875rem;
+}
+
+.catlist--sortable .cateditor {
+  border-radius: 0;
+}
+
+/* ------------------------------------------------------------- Historique */
+
+.hweek {
+  margin-top: 1rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--card);
+}
+
+.hweek__head {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.hweek__title {
+  font-family: var(--typeface-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.hweek__sub {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.hdays {
+  padding: 0;
+  list-style: none;
+}
+
+.hday {
+  display: grid;
+  grid-template-columns: 3.75rem minmax(0, 1fr);
+  padding: 0.25rem 0.5rem 0.25rem 1rem;
+}
+
+.hday + .hday {
+  border-top: 1px solid var(--border);
+}
+
+.hday__date {
+  padding-top: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.hday__meals {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hmeal {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.5rem;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: none;
+  line-height: 1.5rem;
+  text-align: left;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+
+.hmeal:hover {
+  background: var(--accent);
+}
+
+.hmeal__slot {
+  flex: none;
+  width: 5.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hmeal__dishes {
+  min-width: 0;
+}
+
+.hmeal__gone {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.hmeal--none {
+  display: none;
+}
+
+.hmore {
+  display: flex;
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+/* Reprendre un repas : un jour par ligne, deux créneaux au choix */
+.slotpick {
+  padding: 0;
+  list-style: none;
+}
+
+.slotpick > li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3.25rem;
+}
+
+.slotpick > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.slotpick__day {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.slotpick__day small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.125rem;
+}
+
+.slotpick .chips {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+}
+
+.pickrow__last {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* ------------------------------------------------------- Conflits à trier */
+
+.conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.conflict {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--card);
+}
+
+.conflict__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.conflict__kind,
+.version__label {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.conflict__title {
+  margin-top: 0.5rem;
+  font-family: var(--typeface-display);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.conflict__text {
+  margin-top: 0.125rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.versions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.version {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+.version__value {
+  font-weight: 600;
+}
+
+.version__meta {
+  flex: 1;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.version .btn {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+}
+
+.conflict__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin-top: 0.25rem;
+}
+
+@media (min-width: 64rem) {
+  /* Liste de courses : les magasins en deux colonnes de cartes */
+  .shopadd {
+    max-width: 36rem;
+    margin-top: 1.25rem;
+  }
+
+  .shoptools {
+    margin-top: 0.5rem;
+  }
+
+  .shopgrid {
+    columns: 2;
+    column-gap: 1.5rem;
+    margin-top: 1rem;
+  }
+
+  .shopsection {
+    break-inside: avoid;
+    margin: 0 0 1.5rem;
+    padding: 0.25rem 1rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 4px);
+    background: var(--card);
+    box-shadow: var(--elevation-sm);
+  }
+
+  .shopsection--done {
+    padding-bottom: 0.25rem;
+  }
+
+  .shopsection__title {
+    position: static;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .shopsection--done .shopsection__title {
+    border-bottom: 0;
+  }
+
+  /* Historique : un jour par ligne, déjeuner et dîner en colonnes */
+  .hweek {
+    box-shadow: var(--elevation-sm);
+  }
+
+  .hday {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    padding-left: 1.25rem;
+  }
+
+  .hweek__head {
+    padding-left: 1.25rem;
+  }
+
+  .hday__meals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 1rem;
+  }
+
+  .hmeal--none {
+    display: block;
+  }
+
+  .versions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
