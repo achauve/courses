@@ -13,7 +13,12 @@ import { liveQuery } from "dexie";
 import type { z } from "zod";
 
 import type { LocalDb } from "@/lib/local-db/db";
-import { readCursor, readDeviceId } from "@/lib/local-db/meta";
+import {
+  DeviceSignedOutError,
+  readCursor,
+  readDeviceId,
+  readSignedOut,
+} from "@/lib/local-db/meta";
 import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
 
 import { applyPullResponse, applyPushResponse } from "./apply";
@@ -217,6 +222,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   async function runOnce(): Promise<void> {
+    // Signed out on this device: nothing is asked of the server until the
+    // next sign-in, even if the cookie of the session still opens it.
+    if ((await readSignedOut(db)) !== null) {
+      setState({ status: "signedOut", failure: null });
+      return;
+    }
     if (!isOnline()) {
       setState({ status: "offline", failure: null });
       return;
@@ -237,6 +248,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         lastSyncedAt: now().toISOString(),
       });
     } catch (error) {
+      // Signed out while syncing: the answer of the server was dropped.
+      if (error instanceof DeviceSignedOutError) {
+        setState({ status: "signedOut", failure: null });
+        return;
+      }
       if (!(error instanceof SyncStop)) {
         console.error("Sync failed", error);
         setState({ status: "error", failure: "server" });

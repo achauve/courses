@@ -57,6 +57,12 @@ export function SyncStarter() {
   return null;
 }
 
+/** Asks for a sync now, and gives its end (before signing out). */
+export function useSyncAndWait(): () => Promise<void> {
+  const engine = useSyncEngine();
+  return useCallback(() => engine.sync(), [engine]);
+}
+
 /** Asks for a sync now, without waiting for it (after signing in, say). */
 export function useSyncNow(): () => void {
   const engine = useSyncEngine();

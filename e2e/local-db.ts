@@ -52,3 +52,38 @@ function isReady(names: string[]): Promise<boolean> {
     };
   });
 }
+
+/** What the local database of the page holds: rows by table, and `meta`. */
+export function readLocalDb(page: Page): Promise<{
+  counts: Record<string, number>;
+  meta: { key: string; value: unknown }[];
+}> {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("courses");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const names = [...db.objectStoreNames];
+    const transaction = db.transaction(names, "readonly");
+    const all = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const counts = Object.fromEntries(
+      await Promise.all(
+        names.map(async (name) => [
+          name,
+          await all(transaction.objectStore(name).count()),
+        ]),
+      ),
+    ) as Record<string, number>;
+    const meta = (await all(transaction.objectStore("meta").getAll())) as {
+      key: string;
+      value: unknown;
+    }[];
+    db.close();
+    return { counts, meta };
+  });
+}

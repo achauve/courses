@@ -4,6 +4,7 @@ import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { SyncStarter } from "@/lib/sync/hooks";
 
 import { Sidebar } from "./sidebar";
+import { SignedOutRedirect } from "./signed-out-redirect";
 import { TabBar } from "./tab-bar";
 
 /**
@@ -18,14 +19,16 @@ import { TabBar } from "./tab-bar";
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <PwaProvider serviceWorker={process.env.NODE_ENV === "production"}>
-      <SyncStarter />
-      <div className="flex min-h-dvh flex-col lg:flex-row lg:items-start">
-        <Sidebar />
-        <main className="mx-auto w-full max-w-160 min-w-0 flex-1 pt-[calc(1rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(6rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:max-w-6xl lg:px-8 lg:pt-7 lg:pb-12">
-          {children}
-        </main>
-        <TabBar />
-      </div>
+      <SignedOutRedirect>
+        <SyncStarter />
+        <div className="flex min-h-dvh flex-col lg:flex-row lg:items-start">
+          <Sidebar />
+          <main className="mx-auto w-full max-w-160 min-w-0 flex-1 pt-[calc(1rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(6rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:max-w-6xl lg:px-8 lg:pt-7 lg:pb-12">
+            {children}
+          </main>
+          <TabBar />
+        </div>
+      </SignedOutRedirect>
     </PwaProvider>
   );
 }

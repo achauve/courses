@@ -10,6 +10,8 @@ import {
   typeCode,
   withDatabase,
 } from "./auth";
+import { readLocalDb } from "./local-db";
+import { visitAndWaitForServiceWorker } from "./service-worker";
 
 /**
  * Sign-in on the production build, from the request to the synced data. The
@@ -82,20 +84,110 @@ test("signs in with the code, sends what waited on the device, and signs out", a
     "courses_session",
   );
 
-  // Signing out ends the session on the server; the data stays here.
+  // Signing out ends the session on the server and empties the device.
   await page
     .getByRole("link", { name: `Compte de ${member.displayName}` })
     .first()
     .click();
   await page.getByRole("button", { name: "Se déconnecter" }).click();
-  await expect(page.getByRole("status")).toContainText("Vous êtes déconnecté.");
+  await expect(page.getByRole("status")).toContainText(
+    "Vous êtes déconnecté. Les menus, plats et listes ont été effacés de cet appareil.",
+  );
+  await expect
+    .poll(async () => (await readLocalDb(page)).meta)
+    .toEqual([{ key: "signedOut", value: { revocationPending: false } }]);
+  const { counts } = await readLocalDb(page);
+  // Only the starting categories, and the mark checked above.
+  expect({ ...counts, categories: 0, meta: 0 }).toEqual(
+    Object.fromEntries(Object.keys(counts).map((name) => [name, 0])),
+  );
   expect(
     (await page.request.post("/api/sync/pull", { data: pull })).status(),
   ).toBe(401);
+  // Only the sign-in screen is left, with no address filled in.
+  await page.goto("/plats");
+  await expect(page).toHaveURL("/connexion");
+  await expect(page.getByLabel("Adresse e-mail")).toHaveValue("");
+
+  // Signing in again brings the data back from the server.
+  await resetSignIn(member.id);
+  const again = await askForCode(page, member.email);
+  await typeCode(page, codeOf(again));
+  await expect(page).toHaveURL("/");
+  await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
   await page.goto("/plats");
   await expect(
     page.getByRole("button", { name: new RegExp(dishName) }),
   ).toBeVisible();
+});
+
+test("offline, asks before losing the changes that could not leave", async ({
+  page,
+  context,
+}, testInfo) => {
+  const member = memberOf(testInfo);
+  await visitAndWaitForServiceWorker(page);
+  await page.goto("/connexion");
+  await typeCode(page, codeOf(await askForCode(page, member.email)));
+  await expect(page).toHaveURL("/");
+  await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
+
+  await context.setOffline(true);
+  await page
+    .getByRole("link", { name: "Plats", exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL("/plats");
+  await page
+    .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
+    .filter({ visible: true })
+    .first()
+    .click();
+  const form = page.getByRole("dialog", { name: "Nouveau plat" });
+  await form.getByRole("textbox", { name: "Nom" }).fill("Plat hors ligne");
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(indicator(page)).toHaveAttribute("data-pending-changes", "1");
+
+  await page
+    .getByRole("link", { name: `Compte de ${member.displayName}` })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  const question = page.getByRole("alertdialog", {
+    name: "Perdre les modifications non envoyées ?",
+  });
+  await expect(question).toContainText(
+    "Une modification n’a pas pu être envoyée.",
+  );
+
+  // Cancelled: nothing is erased.
+  await question.getByRole("button", { name: "Annuler" }).click();
+  await expect(question).toBeHidden();
+  expect((await readLocalDb(page)).counts.mutations).toBe(1);
+
+  // Confirmed: the device is emptied, offline.
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Se déconnecter quand même" })
+    .click();
+  await expect(page.getByRole("status")).toContainText("Vous êtes déconnecté.");
+  const purged = await readLocalDb(page);
+  expect(purged.counts.mutations).toBe(0);
+  expect(purged.counts.dishes).toBe(0);
+  expect(purged.meta).toEqual([
+    { key: "signedOut", value: { revocationPending: true } },
+  ]);
+
+  // Back online, the session is revoked: the cookie opens nothing anymore.
+  await context.setOffline(false);
+  await expect
+    .poll(async () => (await readLocalDb(page)).meta)
+    .toEqual([{ key: "signedOut", value: { revocationPending: false } }]);
+  expect(
+    (await page.request.post("/api/sync/pull", { data: pull })).status(),
+  ).toBe(401);
 });
 
 test("signs in with the link of the email", async ({ page }, testInfo) => {

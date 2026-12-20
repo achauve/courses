@@ -10,6 +10,7 @@ import { toCivilDate } from "@/lib/model/dates";
 import { newRowDefaults } from "@/lib/model/schema";
 
 import type { LocalDb } from "./db";
+import { readSignedOut } from "./meta";
 import { seedLocalDb } from "./seed";
 
 /**
@@ -47,11 +48,14 @@ export function installInitialData(db: LocalDb): void {
 
 /**
  * Development only: fills an empty database with the demo data, with meals
- * starting today. Does nothing once the household has a dish.
+ * starting today. Does nothing once the household has a dish, or once
+ * the device is signed out.
  */
 export async function loadDemoData(db: LocalDb): Promise<boolean> {
   const { buildDemoData } = await import("@/lib/model/demo-data");
   if ((await db.dishes.count()) > 0) return false;
+  // A device signed out stays empty until the next sign-in.
+  if ((await readSignedOut(db)) !== null) return false;
   await seedLocalDb(db, buildDemoData(toCivilDate(new Date())));
   return true;
 }

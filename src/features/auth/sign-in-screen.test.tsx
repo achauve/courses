@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
-import { readAccount, storeAccount } from "@/lib/local-db/meta";
+import { readAccount, readSignedOut, storeAccount } from "@/lib/local-db/meta";
+import { purgeDevice } from "@/lib/local-db/purge";
+import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { SyncEngineProvider } from "@/lib/sync/hooks";
 import { idleSyncEngine } from "@/lib/sync/testing";
@@ -207,8 +209,13 @@ describe("the link of the email", () => {
 });
 
 describe("signed in", () => {
-  it("shows the account, and signing out keeps everything on the device", async () => {
+  it("shows the account, and signing out empties the device", async () => {
     await storeAccount(db, { ...CAMILLE, signedIn: true });
+    await createLocalStore(db).stores.create({ label: "Marché" });
+    // The change leaves before signing out.
+    engine.sync = vi.fn(async () => {
+      await db.mutations.clear();
+    });
     answers["/api/auth/logout"] = json(200, {});
     const user = renderScreen();
 
@@ -218,13 +225,19 @@ describe("signed in", () => {
     await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Vous êtes déconnecté. Les données restent sur cet appareil.",
+      "Vous êtes déconnecté. Les menus, plats et listes ont été effacés de cet appareil.",
     );
-    expect(await readAccount(db)).toEqual({ ...CAMILLE, signedIn: false });
-    expect(screen.getByLabelText("Adresse e-mail")).toHaveValue(CAMILLE.email);
+    expect(engine.sync).toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(await db.stores.count()).toBe(0);
+    expect(await readAccount(db)).toBeNull();
+    expect(screen.getByLabelText("Adresse e-mail")).toHaveValue("");
+    await waitFor(async () =>
+      expect(await readSignedOut(db)).toEqual({ revocationPending: false }),
+    );
   });
 
-  it("cannot sign out offline, and says so", async () => {
+  it("empties the device offline too, and revokes the session once back online", async () => {
     await storeAccount(db, { ...CAMILLE, signedIn: true });
     const user = renderScreen();
 
@@ -232,10 +245,65 @@ describe("signed in", () => {
       await screen.findByRole("button", { name: "Se déconnecter" }),
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Déconnexion impossible sans réseau",
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Vous êtes déconnecté.",
     );
-    expect(await readAccount(db)).toEqual({ ...CAMILLE, signedIn: true });
+    expect(await readAccount(db)).toBeNull();
+    expect(await readSignedOut(db)).toEqual({ revocationPending: true });
+
+    answers["/api/auth/logout"] = json(200, {});
+    window.dispatchEvent(new Event("online"));
+    await waitFor(async () =>
+      expect(await readSignedOut(db)).toEqual({ revocationPending: false }),
+    );
+  });
+
+  it("says how many changes would be lost, and lets the person cancel", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    const store = createLocalStore(db);
+    await store.stores.create({ label: "Marché" });
+    await store.stores.create({ label: "Primeur" });
+    // Offline: nothing leaves.
+    const user = renderScreen();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Se déconnecter" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Perdre les modifications non envoyées ?",
+    });
+    expect(dialog).toHaveTextContent(
+      "2 modifications n’ont pas pu être envoyées.",
+    );
+    expect(dialog).toHaveTextContent("elles seront perdues");
+
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+    );
+    expect(await db.stores.count()).toBe(2);
+    expect(await db.mutations.count()).toBe(2);
+    expect(await readSignedOut(db)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Se déconnecter quand même" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Vous êtes déconnecté.",
+    );
+    expect(await db.stores.count()).toBe(0);
+    expect(await db.mutations.count()).toBe(0);
+  });
+
+  it("shows the device as emptied when it opens after signing out", async () => {
+    await purgeDevice(db, { revocationPending: false });
+    renderScreen();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Les menus, plats et listes ont été effacés de cet appareil.",
+    );
+    expect(screen.getByLabelText("Adresse e-mail")).toHaveValue("");
   });
 
   it("asks to sign in again when the session expired, the address filled in", async () => {
