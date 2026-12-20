@@ -222,4 +222,146 @@ describe("WeekScreen", () => {
     expect(within(day(/^Lundi/)).getByText("Demain")).toBeVisible();
     expect(screen.getByText("Du dim. 20 au sam. 26 décembre")).toBeVisible();
   });
+
+  describe("adding dishes to a meal", () => {
+    const openPicker = async (
+      user: ReturnType<typeof userEvent.setup>,
+      label: string,
+    ) => {
+      await user.click(screen.getByRole("button", { name: label }));
+      return screen.findByRole("dialog", { name: /^Ajouter au/ });
+    };
+    const pick = (dialog: HTMLElement, name: string) =>
+      within(dialog).getByRole("checkbox", { name: new RegExp(`^${name}`) });
+
+    it("adds several dishes at once to an empty meal", async () => {
+      const user = await renderScreen(buildDemoData(TODAY));
+      const dialog = await openPicker(
+        user,
+        "Ajouter un plat au déjeuner de dimanche",
+      );
+      expect(dialog).toHaveAccessibleName("Ajouter au déjeuner");
+      expect(within(dialog).getByText("Dimanche 20 décembre")).toBeVisible();
+      const submit = within(dialog).getByRole("button", {
+        name: "Choisissez un plat",
+      });
+      expect(submit).toHaveAttribute("aria-disabled", "true");
+
+      await user.click(
+        await within(dialog).findByRole("checkbox", { name: /^Ratatouille/ }),
+      );
+      // The selection stays while searching.
+      await user.type(
+        within(dialog).getByRole("searchbox", { name: "Rechercher un plat" }),
+        "tab",
+      );
+      await user.click(
+        await within(dialog).findByRole("checkbox", { name: /^Taboulé/ }),
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Effacer la recherche" }),
+      );
+      expect(
+        await within(dialog).findByRole("checkbox", { name: /^Ratatouille/ }),
+      ).toBeChecked();
+
+      await user.click(
+        within(dialog).getByRole("button", { name: "Ajouter 2 plats" }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      const lunch = within(day(/^Dimanche/)).getByRole("region", {
+        name: "Déjeuner",
+      });
+      expect(
+        await within(lunch).findByRole("button", { name: /Ratatouille/ }),
+      ).toBeVisible();
+      expect(
+        within(lunch).getByRole("button", { name: /Taboulé/ }),
+      ).toBeVisible();
+      expect(screen.getByText("10 repas prévus")).toBeVisible();
+    });
+
+    it("shows the dishes already in the meal and the last time of each", async () => {
+      const user = await renderScreen(buildDemoData(TODAY));
+      const dialog = await openPicker(
+        user,
+        "Ajouter un plat au dîner de samedi",
+      );
+
+      const gratin = await within(dialog).findByRole("checkbox", {
+        name: /^Gratin dauphinois/,
+      });
+      expect(gratin).toBeChecked();
+      expect(gratin).toHaveAttribute("aria-disabled", "true");
+      expect(gratin).toHaveTextContent("Déjà au dîner");
+      await user.click(gratin);
+      expect(gratin).toBeChecked();
+      expect(
+        within(dialog).getByRole("button", { name: "Choisissez un plat" }),
+      ).toBeVisible();
+
+      // Demo history: a quiche three days ago, an omelette yesterday.
+      expect(pick(dialog, "Quiche lorraine")).toHaveTextContent(
+        "Dernière fois : mer. 16 déc.",
+      );
+      expect(pick(dialog, "Omelette aux champignons")).toHaveTextContent(
+        "Dernière fois : ven. 18 déc.",
+      );
+      expect(pick(dialog, "Ratatouille")).not.toHaveTextContent(
+        "Dernière fois",
+      );
+    });
+
+    it("creates a missing dish, which joins the meal", async () => {
+      const user = await renderScreen(buildDemoData(TODAY));
+      const dialog = await openPicker(
+        user,
+        "Ajouter un plat au déjeuner de dimanche",
+      );
+      await user.type(
+        within(dialog).getByRole("searchbox", { name: "Rechercher un plat" }),
+        "tajine de poulet",
+      );
+      expect(
+        await within(dialog).findByText(
+          "Aucun plat nommé « tajine de poulet »",
+        ),
+      ).toBeVisible();
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Créer « Tajine de poulet »",
+        }),
+      );
+
+      const form = await screen.findByRole("dialog", { name: "Nouveau plat" });
+      expect(
+        within(form).getByText(
+          "Il sera ajouté au déjeuner de dimanche 20 décembre.",
+        ),
+      ).toBeVisible();
+      expect(within(form).getByRole("textbox", { name: "Nom" })).toHaveValue(
+        "Tajine de poulet",
+      );
+      await user.click(
+        within(form).getByRole("button", { name: "Créer et ajouter" }),
+      );
+
+      const created = await within(dialog).findByRole("checkbox", {
+        name: /^Tajine de poulet/,
+      });
+      // Saved first, then added to the meal.
+      await waitFor(() =>
+        expect(created).toHaveTextContent("Déjà au déjeuner"),
+      );
+      await user.click(within(dialog).getByRole("button", { name: "Fermer" }));
+      const lunch = within(day(/^Dimanche/)).getByRole("region", {
+        name: "Déjeuner",
+      });
+      expect(
+        await within(lunch).findByRole("button", { name: /Tajine de poulet/ }),
+      ).toBeVisible();
+    });
+  });
 });

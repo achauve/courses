@@ -18,6 +18,7 @@ import {
 import type { MealRef } from "@/lib/local-db/store";
 import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
 
+import { MealPicker } from "./meal-picker";
 import { useToday } from "./use-today";
 import { WeekDay } from "./week-day";
 import { WeekStrip } from "./week-strip";
@@ -52,6 +53,7 @@ function Week({ today }: { today: CivilDate }) {
   const days = useMeals(today);
   const store = useLocalStore();
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [picker, setPicker] = useState<MealRef | null>(null);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
   const noticeCount = useRef(0);
 
@@ -114,6 +116,7 @@ function Week({ today }: { today: CivilDate }) {
                 onOpenDish={(meal, entry) =>
                   setPanel({ kind: "detail", dishId: entry.dish.id, meal })
                 }
+                onAddDish={setPicker}
               />
             ))}
           </div>
@@ -152,6 +155,15 @@ function Week({ today }: { today: CivilDate }) {
           onOpenDish={(dishId) =>
             setPanel({ kind: "detail", dishId, meal: null })
           }
+        />
+      ) : null}
+
+      {picker ? (
+        <MealPicker
+          key={`${picker.date}-${picker.slot}`}
+          meal={picker}
+          today={today}
+          onClose={() => setPicker(null)}
         />
       ) : null}
 

@@ -47,16 +47,29 @@ export function startServiceWorker({
   let disposed = false;
 
   const notifyIfWaiting = () => {
+    const waiting = registration?.waiting;
     // Without a controller, the waiting worker is the first install: it
-    // activates on its own and there is nothing to update from.
-    if (!disposed && registration?.waiting && container.controller) {
+    // activates on its own and there is nothing to update from. A worker
+    // that already controls the page is not waiting for anything either.
+    if (
+      !disposed &&
+      waiting &&
+      container.controller &&
+      container.controller !== waiting
+    ) {
       onUpdateReady();
     }
   };
 
   const onUpdateFound = () => {
     const installing = registration?.installing;
-    installing?.addEventListener("statechange", () => {
+    // Whether this install replaces a version is known now, not later:
+    // WebKit can let the first worker take control of the page before it
+    // delivers the "installed" state, which then looks like an update.
+    if (!installing || !registration?.active) {
+      return;
+    }
+    installing.addEventListener("statechange", () => {
       if (installing.state === "installed") {
         notifyIfWaiting();
       }

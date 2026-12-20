@@ -71,9 +71,12 @@ test("the app says that signing in again is required, and stays usable", async (
   await refused;
 
   // Not an error: the app does not lock, changes wait on the device.
-  await expect(page.getByRole("status")).toHaveText(
-    /Reconnexion requise pour synchroniser/,
-  );
+  // The sync indicator, not another status of the page (an install or update
+  // notice is one too).
+  const indicator = page
+    .getByRole("status")
+    .and(page.locator("[data-sync-status]"));
+  await expect(indicator).toHaveText(/Reconnexion requise pour synchroniser/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Cette semaine" }),
   ).toBeVisible();
