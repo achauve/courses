@@ -16,6 +16,11 @@ export interface SyncState {
   conflictCount: number;
 }
 
+/** Where the sync engine stands, followed live. */
+export function useSyncStatus(): SyncStatus {
+  return useSyncEngineState().status;
+}
+
 /**
  * The state of the sync engine, with what the local database knows: the
  * number of pending changes, read from the queue of mutations, and the

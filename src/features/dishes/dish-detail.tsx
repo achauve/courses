@@ -1,0 +1,124 @@
+"use client";
+
+import { Pencil } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { BUTTON_OUTLINE } from "@/components/ui/styles";
+import { useDish } from "@/lib/local-db/hooks";
+
+import { CategoryTags, ConflictFlag, ConflictNote } from "./dish-badges";
+
+type DishDetailProps = {
+  dishId: string;
+  onClose: () => void;
+  onEdit: (dishId: string) => void;
+  /** Opens another dish: the original of a conflict copy. */
+  onOpenDish: (dishId: string) => void;
+};
+
+/** A dish in reading: its categories, its ingredients and their store. */
+export function DishDetail({
+  dishId,
+  onClose,
+  onEdit,
+  onOpenDish,
+}: DishDetailProps) {
+  const dish = useDish(dishId);
+  // Still reading the local database: nothing to show yet.
+  if (dish === undefined) return null;
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <SheetContent>
+        <SheetHeader closeLabel="Fermer">
+          <SheetTitle>{dish?.name ?? "Plat introuvable"}</SheetTitle>
+          {dish?.conflictKind ? (
+            <SheetDescription className="mt-1">
+              <ConflictFlag dish={dish} />
+            </SheetDescription>
+          ) : null}
+        </SheetHeader>
+        {dish ? (
+          <>
+            <SheetBody>
+              {dish.conflictKind ? (
+                <div className="mb-4">
+                  <ConflictNote dish={dish} onOpenOriginal={onOpenDish} />
+                </div>
+              ) : null}
+
+              {dish.categories.length > 0 ? (
+                <div
+                  role="group"
+                  aria-label="Catégories"
+                  className="flex flex-wrap gap-1"
+                >
+                  <CategoryTags categories={dish.categories} />
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Aucune catégorie
+                </p>
+              )}
+
+              <h3 className="mt-4 mb-1 text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                Ingrédients
+              </h3>
+              {dish.ingredients.length > 0 ? (
+                <ul aria-label="Ingrédients">
+                  {dish.ingredients.map((ingredient) => (
+                    <li
+                      key={ingredient.id}
+                      className="flex items-baseline justify-between gap-4 border-t border-border py-2.5 first:border-t-0"
+                    >
+                      <span>{ingredient.label}</span>
+                      {ingredient.defaultStore ? (
+                        <span className="flex-none text-sm text-muted-foreground">
+                          {ingredient.defaultStore.label}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="py-2.5 text-sm text-muted-foreground">
+                  Aucun ingrédient
+                </p>
+              )}
+            </SheetBody>
+            <SheetFooter>
+              <Button
+                variant="outline"
+                className={`${BUTTON_OUTLINE} flex-1 lg:min-w-32 lg:flex-none`}
+                onClick={() => onEdit(dish.id)}
+              >
+                <Pencil aria-hidden="true" />
+                Modifier le plat
+              </Button>
+            </SheetFooter>
+          </>
+        ) : (
+          <SheetBody>
+            <p className="text-sm text-muted-foreground">
+              Ce plat a été supprimé.
+            </p>
+          </SheetBody>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
