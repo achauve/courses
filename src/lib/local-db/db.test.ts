@@ -1,5 +1,4 @@
-import "fake-indexeddb/auto";
-
+import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
@@ -9,18 +8,19 @@ import {
   TABLES,
   TABLE_NAMES,
   allColumns,
+  dexieStores,
   type ColumnDef,
 } from "@/lib/model/tables";
 
-import { createLocalDb, type LocalDb } from "./db";
+import { MUTATIONS_STORE, type LocalDb } from "./db";
 import { seedLocalDb } from "./seed";
+import { createTestDb } from "./testing";
 
 const START = "2026-12-21";
 let db: LocalDb;
-let counter = 0;
 
 beforeEach(() => {
-  db = createLocalDb(`courses-test-${++counter}`);
+  db = createTestDb();
 });
 
 afterEach(async () => {
@@ -28,10 +28,10 @@ afterEach(async () => {
 });
 
 describe("local database schema", () => {
-  it("has one store per catalogue table, keyed by id", async () => {
+  it("has one store per catalogue table, keyed by id, and the queue", async () => {
     await db.open();
     expect(db.tables.map((table) => table.name).sort()).toEqual(
-      [...TABLE_NAMES].sort(),
+      [...TABLE_NAMES, MUTATIONS_STORE].sort(),
     );
     for (const table of TABLE_NAMES) {
       expect(db.table(table).schema.primKey.name, table).toBe("id");
@@ -51,6 +51,25 @@ describe("local database schema", () => {
       for (const name of actual)
         expect(Object.keys(allColumns(table))).toContain(name);
     }
+  });
+
+  it("keeps the queue in insertion order, with unique mutation identifiers", async () => {
+    await db.open();
+    const { primKey, indexes } = db.mutations.schema;
+    expect(primKey).toMatchObject({ name: "seq", auto: true });
+    expect(indexes.find((index) => index.name === "id")?.unique).toBe(true);
+  });
+
+  it("upgrades a version 1 database without losing its rows", async () => {
+    const name = db.name;
+    const data = buildDemoData(START);
+    const v1 = new Dexie(name);
+    v1.version(1).stores(dexieStores());
+    await v1.table("dishes").bulkAdd(data.dishes);
+    v1.close();
+
+    expect(await db.dishes.count()).toBe(data.dishes.length);
+    expect(await db.mutations.count()).toBe(0);
   });
 });
 

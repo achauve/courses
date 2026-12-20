@@ -1,5 +1,6 @@
 # Install scripts that are deliberately not run.
-# esbuild comes with tsx (database scripts): its binary ships as an optional
+# esbuild is used by tsx (database scripts) and to bundle the service worker
+# (scripts/build-service-worker.mjs): its binary ships as an optional
 # dependency and the install script only double-checks it.
 allowBuilds:
   esbuild: false

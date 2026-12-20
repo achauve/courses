@@ -20,11 +20,14 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les r
    gh pr checks <numéro> -R achauve/courses --watch
    ```
 
-   Relever ensuite le SHA du commit dont les checks viennent d'être vus verts :
+   Lire ensuite le SHA du dernier commit et l'état de ses checks **dans un seul appel** :
 
    ```bash
-   gh pr view <numéro> -R achauve/courses --json headRefOid -q .headRefOid
+   gh pr view <numéro> -R achauve/courses --json headRefOid,statusCheckRollup \
+     -q '{sha: .headRefOid, checks: [.statusCheckRollup[] | {name, conclusion}]}'
    ```
+
+   Le SHA à merger est celui de cette réponse, et seulement si elle montre `Quality checks` et `E2E tests` en `SUCCESS`. Deux appels séparés pourraient épingler un commit poussé entre-temps, dont les checks n'ont pas été vus. Si un check y est encore en cours ou absent, attendre de nouveau puis relancer cet appel.
 
 5. **Squash merge de ce commit précis, et suppression de la branche.**
 
@@ -52,15 +55,25 @@ Les PR Dependabot n'ont pas de ticket : leur corps ne contient pas de `Closes #<
 
 Elles sont mergées sur ordre du chef de projet, **une à la fois**, avec la même commande que les autres PR :
 
-1. **Mettre la branche à jour avec `main`** en commentant la PR, plutôt qu'avec `gh pr update-branch` ou un push sur sa branche : Dependabot cesse de maintenir une PR dont la branche a été modifiée par quelqu'un d'autre.
+1. **Vérifier si la branche est en retard sur `main`.** La commande renvoie le nombre de commits de `main` absents de la branche (le nom de la branche se lit avec `gh pr view <numéro> -R achauve/courses --json headRefName -q .headRefName`) :
+
+   ```bash
+   gh api "repos/achauve/courses/compare/main...<branche>" --jq .behind_by
+   ```
+
+   Si le résultat est `0`, la branche est à jour : passer au point 3 sans rien commenter.
+
+2. **Sinon, demander le rebase à Dependabot** en commentant la PR, plutôt qu'avec `gh pr update-branch` ou un push sur sa branche : Dependabot cesse de maintenir une PR dont la branche a été modifiée par quelqu'un d'autre.
 
    ```bash
    gh pr comment <numéro> -R achauve/courses --body "@dependabot rebase"
    ```
 
-2. **Attendre les deux checks verts** (`Quality checks` et `E2E tests`) sur le commit produit par le rebase, puis relever son SHA, comme à l'étape 4 de la procédure.
-3. **Squash merge** avec `--squash --delete-branch --match-head-commit <sha>`, comme à l'étape 5.
-4. **Avant la PR Dependabot suivante, reprendre au point 1** : chaque merge modifie `package.json` et `pnpm-lock.yaml`, donc la suivante doit être rebasée et revalidée.
+   Le rebase n'est pas immédiat. Relancer la commande du point 1 jusqu'à ce qu'elle renvoie `0` **avant** de regarder les checks : tant qu'elle renvoie autre chose, les checks verts affichés sont ceux de l'ancien commit, validé contre un `main` dépassé.
+
+3. **Attendre les deux checks verts** (`Quality checks` et `E2E tests`) sur le commit à jour, puis lire son SHA et l'état des checks dans un seul appel, comme à l'étape 4 de la procédure.
+4. **Squash merge** avec `--squash --delete-branch --match-head-commit <sha>`, comme à l'étape 5.
+5. **Avant la PR Dependabot suivante, reprendre au point 1** : chaque merge fait avancer `main`, donc la suivante doit être remise à jour et revalidée. Deux mises à jour npm touchent en plus les mêmes fichiers (`package.json` et `pnpm-lock.yaml`), ce qui n'est pas le cas des mises à jour de GitHub Actions, qui ne modifient que `.github/workflows/`.
 
 Ce que Dependabot ouvre, d'après `.github/dependabot.yml` :
 

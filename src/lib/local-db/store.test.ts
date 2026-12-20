@@ -1,0 +1,607 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ZodError } from "zod";
+
+import { buildDemoData } from "@/lib/model/demo-data";
+import {
+  dishCategoryId,
+  mealDishId,
+  plannedShoppingItemId,
+} from "@/lib/model/ids";
+import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import { ROW_SCHEMAS, type Dataset } from "@/lib/model/schema";
+import type { ShoppingLineSource } from "@/lib/model/shopping-list";
+import { TABLE_NAMES } from "@/lib/model/tables";
+
+import type { LocalDb } from "./db";
+import {
+  acknowledgeMutations,
+  countPendingChanges,
+  countPendingMutations,
+  listPendingMutations,
+  listPendingRowIds,
+} from "./mutations";
+import { seedLocalDb } from "./seed";
+import { createLocalStore, type LocalStore } from "./store";
+import { createTestDb, readDataset, replayMutations } from "./testing";
+import { RowNotFoundError } from "./write";
+
+const NOW = "2026-12-20T10:00:00.000Z";
+const TODAY = "2026-12-21";
+const MONDAY_DINNER = { date: TODAY, slot: "dinner" } as const;
+
+let db: LocalDb;
+let store: LocalStore;
+
+beforeEach(() => {
+  db = createTestDb();
+  store = createLocalStore(db, { now: () => new Date(NOW) });
+});
+
+afterEach(async () => {
+  await db.delete();
+});
+
+const mutations = () => listPendingMutations(db);
+
+async function newDish(name = "Tarte aux pommes"): Promise<string> {
+  return store.dishes.save({ name, categoryIds: [], ingredients: [] });
+}
+
+describe("atomicity of a write and its mutation", () => {
+  it("queues one mutation for the row it creates", async () => {
+    const id = await store.categories.create({ label: "  Végétarien " });
+
+    expect(await db.categories.get(id)).toMatchObject({
+      label: "Végétarien",
+      serverVersion: null,
+      deletedAt: null,
+    });
+    expect(await mutations()).toEqual([
+      {
+        seq: expect.any(Number),
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        batchId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        table: "categories",
+        rowId: id,
+        type: "create",
+        fields: { label: "Végétarien" },
+        baseVersion: 0,
+        actedAt: NOW,
+      },
+    ]);
+  });
+
+  it("stores nothing at all when a gesture fails halfway", async () => {
+    const saving = store.dishes.save({
+      name: "Tarte aux pommes",
+      categoryIds: [INITIAL_CATEGORIES[0].id],
+      ingredients: [
+        { label: "Pommes", defaultStoreId: null },
+        { label: "   ", defaultStoreId: null },
+      ],
+    });
+
+    await expect(saving).rejects.toBeInstanceOf(ZodError);
+    expect(await db.dishes.count()).toBe(0);
+    expect(await db.dishCategories.count()).toBe(0);
+    expect(await db.dishIngredients.count()).toBe(0);
+    expect(await countPendingMutations(db)).toBe(0);
+  });
+
+  it("queues nothing for a row that does not exist", async () => {
+    await expect(
+      store.categories.rename(INITIAL_CATEGORIES[0].id, "Express"),
+    ).rejects.toBeInstanceOf(RowNotFoundError);
+    expect(await countPendingMutations(db)).toBe(0);
+  });
+
+  it("queues exactly what changed: replaying the queue rebuilds the rows", async () => {
+    const initial: Dataset = buildDemoData(TODAY);
+    await seedLocalDb(db, initial);
+    const [supermarket, market, bakery] = initial.stores;
+    const gratin = initial.dishes.find(
+      (dish) => dish.name === "Gratin dauphinois",
+    )!;
+    const lines = initial.dishIngredients.filter(
+      (line) => line.dishId === gratin.id,
+    );
+
+    // A session that touches every kind of row.
+    const vegetarian = await store.categories.create({ label: "Végétarien" });
+    await store.categories.rename(INITIAL_CATEGORIES[0].id, "Express");
+    await store.categories.remove(INITIAL_CATEGORIES[3].id);
+    const grocer = await store.stores.create({ label: "Épicerie" });
+    await store.stores.move(bakery.id, 0);
+    await store.stores.remove(market.id);
+    await store.dishes.save({
+      id: gratin.id,
+      name: "Gratin de mamie",
+      categoryIds: [vegetarian],
+      ingredients: [
+        { ...lines[2], defaultStoreId: grocer },
+        { id: lines[0].id, label: "Pommes de terre", defaultStoreId: null },
+        { label: "Muscade", defaultStoreId: supermarket.id },
+      ],
+    });
+    const soup = await store.dishes.save({
+      name: "Soupe de courge",
+      categoryIds: [INITIAL_CATEGORIES[1].id],
+      ingredients: [{ label: "Courge", defaultStoreId: null }],
+    });
+    await store.meals.addDishes(MONDAY_DINNER, [soup, gratin.id]);
+    await store.meals.removeDish(MONDAY_DINNER, soup);
+    await store.meals.addDishes(MONDAY_DINNER, [soup]);
+    await store.dishes.remove(initial.dishes[1].id, { today: TODAY });
+    const salt = await store.shopping.addItem({ label: "Sel", storeId: null });
+    await store.shopping.updateItem(salt, { storeId: supermarket.id });
+    await store.shopping.setChecked(
+      { sources: [{ kind: "manual", itemId: salt, checked: false }] },
+      true,
+    );
+    await store.shopping.removeItem(initial.shoppingItems[0].id);
+
+    const replayed = replayMutations(initial, await mutations());
+    const actual = await readDataset(db);
+    let compared = 0;
+    for (const table of TABLE_NAMES) {
+      for (const row of actual[table]) {
+        // Every stored row is valid, and equal to what the queue describes.
+        expect(ROW_SCHEMAS[table].parse(row), table).toEqual(row);
+        const { createdAt, updatedAt, serverVersion, ...written } = row;
+        expect(replayed.get(row.id), `${table} ${row.id}`).toMatchObject(
+          written,
+        );
+        expect([createdAt, updatedAt, serverVersion]).toEqual([
+          null,
+          null,
+          null,
+        ]);
+        compared++;
+      }
+    }
+    expect(compared).toBe(replayed.size);
+  });
+});
+
+describe("updates", () => {
+  it("queues only the fields that changed", async () => {
+    const id = await store.stores.create({ label: "Marché" });
+    await store.stores.rename(id, "Marché du samedi");
+
+    const [, update] = await mutations();
+    expect(update).toMatchObject({
+      type: "update",
+      table: "stores",
+      rowId: id,
+      fields: { label: "Marché du samedi" },
+    });
+    expect(Object.keys(update.fields)).toEqual(["label"]);
+  });
+
+  it("queues nothing when the value does not change", async () => {
+    const id = await store.stores.create({ label: "Marché" });
+    await store.stores.rename(id, "  Marché ");
+    expect(await countPendingMutations(db)).toBe(1);
+  });
+
+  it("carries the version of the row known when the gesture was made", async () => {
+    const [category] = INITIAL_CATEGORIES;
+    // A row as the server sent it.
+    await db.categories.add({
+      id: category.id,
+      label: category.label,
+      createdAt: "2026-12-01T08:00:00.000Z",
+      updatedAt: "2026-12-10T08:00:00.000Z",
+      serverVersion: 42,
+      deletedAt: null,
+      conflictOf: null,
+      conflictKind: null,
+      conflictBy: null,
+      conflictAt: null,
+    });
+
+    await store.categories.rename(category.id, "Express");
+    await store.categories.remove(category.id);
+
+    expect(
+      (await mutations()).map(({ type, baseVersion }) => [type, baseVersion]),
+    ).toEqual([
+      ["update", 42],
+      ["delete", 42],
+    ]);
+    // Only the server changes the version.
+    expect((await db.categories.get(category.id))?.serverVersion).toBe(42);
+  });
+
+  it("refuses an invalid value and keeps the row", async () => {
+    const id = await store.stores.create({ label: "Marché" });
+    await expect(store.stores.rename(id, "")).rejects.toBeInstanceOf(ZodError);
+    expect((await db.stores.get(id))?.label).toBe("Marché");
+    expect(await countPendingMutations(db)).toBe(1);
+  });
+});
+
+describe("logical deletion", () => {
+  it("marks the row instead of deleting it", async () => {
+    const id = await store.categories.create({ label: "Végétarien" });
+    await store.categories.remove(id);
+
+    expect(await db.categories.get(id)).toMatchObject({
+      label: "Végétarien",
+      deletedAt: NOW,
+    });
+    const [, deletion] = await mutations();
+    expect(deletion).toMatchObject({ type: "delete", rowId: id, fields: {} });
+  });
+
+  it("deletes once", async () => {
+    const id = await store.categories.create({ label: "Végétarien" });
+    await store.categories.remove(id);
+    await store.categories.remove(id);
+    expect(await countPendingMutations(db)).toBe(2);
+  });
+
+  it("does not cascade to the children of the row", async () => {
+    const category = await store.categories.create({ label: "Végétarien" });
+    const dish = await store.dishes.save({
+      name: "Dahl",
+      categoryIds: [category],
+      ingredients: [{ label: "Lentilles corail", defaultStoreId: null }],
+    });
+    await store.categories.remove(category);
+    await store.dishes.remove(dish);
+
+    expect(await db.dishCategories.toArray()).toMatchObject([
+      { deletedAt: null },
+    ]);
+    expect(await db.dishIngredients.toArray()).toMatchObject([
+      { deletedAt: null },
+    ]);
+  });
+
+  it("takes a deleted dish out of the coming meals and keeps the past ones", async () => {
+    const dish = await newDish();
+    await store.meals.addDishes({ date: "2026-12-18", slot: "lunch" }, [dish]);
+    await store.meals.addDishes({ date: TODAY, slot: "lunch" }, [dish]);
+    await store.meals.addDishes({ date: "2026-12-24", slot: "dinner" }, [dish]);
+
+    await store.dishes.remove(dish, { today: TODAY });
+
+    const byDate = Object.fromEntries(
+      (await db.mealDishes.toArray()).map((row) => [row.date, row.deletedAt]),
+    );
+    expect(byDate).toEqual({
+      "2026-12-18": null,
+      [TODAY]: NOW,
+      "2026-12-24": NOW,
+    });
+    // One gesture: the dish and its two coming meals.
+    const last = (await mutations()).slice(-3);
+    expect(last.map((mutation) => mutation.table).sort()).toEqual([
+      "dishes",
+      "mealDishes",
+      "mealDishes",
+    ]);
+    expect(new Set(last.map((mutation) => mutation.batchId)).size).toBe(1);
+  });
+});
+
+describe("deterministic identifiers", () => {
+  it("plans a dish once per meal, under the identifier of its natural key", async () => {
+    const dish = await newDish();
+    await store.meals.addDishes(MONDAY_DINNER, [dish, dish]);
+    await store.meals.addDishes(MONDAY_DINNER, [dish]);
+
+    const rows = await db.mealDishes.toArray();
+    expect(rows.map((row) => row.id)).toEqual([
+      mealDishId(TODAY, "dinner", dish),
+    ]);
+    expect(
+      (await mutations()).filter((m) => m.table === "mealDishes"),
+    ).toHaveLength(1);
+  });
+
+  it("restores a dish taken out of a meal instead of creating it again", async () => {
+    const dish = await newDish();
+    await store.meals.addDishes(MONDAY_DINNER, [dish]);
+    await store.meals.removeDish(MONDAY_DINNER, dish);
+    await store.meals.addDishes(MONDAY_DINNER, [dish]);
+
+    expect(await db.mealDishes.toArray()).toMatchObject([
+      { id: mealDishId(TODAY, "dinner", dish), deletedAt: null },
+    ]);
+    expect(
+      (await mutations())
+        .filter((m) => m.table === "mealDishes")
+        .map((m) => [m.type, m.fields]),
+    ).toEqual([
+      ["create", { date: TODAY, slot: "dinner", dishId: dish }],
+      ["delete", {}],
+      ["update", { deletedAt: null }],
+    ]);
+  });
+
+  it("links a dish and a category under the identifier of the pair", async () => {
+    const [quick, , long] = INITIAL_CATEGORIES;
+    const dish = await store.dishes.save({
+      name: "Dahl",
+      categoryIds: [quick.id, quick.id],
+      ingredients: [],
+    });
+    const save = (categoryIds: string[]) =>
+      store.dishes.save({
+        id: dish,
+        name: "Dahl",
+        categoryIds,
+        ingredients: [],
+      });
+    await save([long.id]);
+    await save([quick.id, long.id]);
+
+    const links = await db.dishCategories.toArray();
+    expect(links.map((link) => link.id).sort()).toEqual(
+      [dishCategoryId(dish, quick.id), dishCategoryId(dish, long.id)].sort(),
+    );
+    expect(links.every((link) => link.deletedAt === null)).toBe(true);
+    expect(
+      (await mutations())
+        .filter((m) => m.rowId === dishCategoryId(dish, quick.id))
+        .map((m) => m.type),
+    ).toEqual(["create", "delete", "update"]);
+  });
+
+  it("keeps the state of a planned article under the identifier of its occurrence", async () => {
+    const data = buildDemoData(TODAY);
+    await seedLocalDb(db, data);
+    const mealDish = data.mealDishes.find((row) => row.date === TODAY)!;
+    // An occurrence the demo data says nothing about.
+    const ingredient = data.dishIngredients.find(
+      (line) =>
+        line.dishId === mealDish.dishId &&
+        !data.shoppingItems.some((item) => item.dishIngredientId === line.id),
+    )!;
+    const id = plannedShoppingItemId(mealDish.id, ingredient.id);
+    const source: ShoppingLineSource = {
+      kind: "planned",
+      itemId: id,
+      mealDishId: mealDish.id,
+      dishIngredientId: ingredient.id,
+      dishId: mealDish.dishId,
+      dishName: "",
+      date: mealDish.date,
+      slot: mealDish.slot,
+      checked: false,
+    };
+    expect(await db.shoppingItems.get(id)).toBeUndefined();
+
+    // Unchecking an article nobody touched leaves nothing to remember.
+    await store.shopping.setChecked({ sources: [source] }, false);
+    expect(await countPendingMutations(db)).toBe(0);
+
+    await store.shopping.setChecked({ sources: [source] }, true);
+    await store.shopping.setChecked({ sources: [source] }, true);
+    await store.shopping.moveToStore({ sources: [source] }, null);
+
+    expect(await db.shoppingItems.get(id)).toMatchObject({
+      kind: "planned",
+      label: null,
+      mealDishId: mealDish.id,
+      dishIngredientId: ingredient.id,
+      checked: true,
+      checkedAt: NOW,
+      storeOverridden: true,
+      storeId: null,
+    });
+    expect((await mutations()).map((m) => [m.type, m.fields])).toEqual([
+      ["create", expect.objectContaining({ checked: true, checkedAt: NOW })],
+      ["update", { storeOverridden: true }],
+    ]);
+  });
+});
+
+describe("saving a dish", () => {
+  const input = {
+    name: "Tarte aux pommes",
+    categoryIds: [INITIAL_CATEGORIES[1].id],
+    ingredients: [
+      { label: "Pâte brisée", defaultStoreId: null },
+      { label: "Pommes", defaultStoreId: null },
+      { label: "Sucre", defaultStoreId: null },
+    ],
+  };
+
+  async function savedLines() {
+    return (await db.dishIngredients.toArray())
+      .filter((line) => line.deletedAt === null)
+      .sort((a, b) => a.position - b.position);
+  }
+
+  it("creates the dish, its links and its lines in one gesture", async () => {
+    const id = await store.dishes.save(input);
+
+    expect((await db.dishes.get(id))?.name).toBe("Tarte aux pommes");
+    expect((await savedLines()).map((l) => [l.label, l.position])).toEqual([
+      ["Pâte brisée", 1],
+      ["Pommes", 2],
+      ["Sucre", 3],
+    ]);
+    const queued = await mutations();
+    expect(queued.map((m) => m.table)).toEqual([
+      "dishes",
+      "dishCategories",
+      "dishIngredients",
+      "dishIngredients",
+      "dishIngredients",
+    ]);
+    expect(queued.every((m) => m.type === "create")).toBe(true);
+    expect(await countPendingChanges(db)).toBe(1);
+  });
+
+  it("refuses a line that does not belong to the dish", async () => {
+    const tart = await store.dishes.save(input);
+    const dahl = await store.dishes.save({
+      name: "Dahl",
+      categoryIds: [],
+      ingredients: [{ label: "Lentilles corail", defaultStoreId: null }],
+    });
+    const [lentils] = await db.dishIngredients
+      .where("dishId")
+      .equals(dahl)
+      .toArray();
+    const before = await countPendingMutations(db);
+
+    await expect(
+      store.dishes.save({ ...input, id: tart, ingredients: [lentils] }),
+    ).rejects.toBeInstanceOf(RowNotFoundError);
+    expect(await countPendingMutations(db)).toBe(before);
+    expect((await db.dishIngredients.get(lentils.id))?.dishId).toBe(dahl);
+  });
+
+  it("queues nothing when the form is saved unchanged", async () => {
+    const id = await store.dishes.save(input);
+    const lines = await savedLines();
+    await acknowledgeMutations(
+      db,
+      (await mutations()).map((m) => m.id),
+    );
+
+    await store.dishes.save({ ...input, id, ingredients: lines });
+    expect(await countPendingMutations(db)).toBe(0);
+  });
+
+  it("queues one mutation per line added, changed, moved or removed", async () => {
+    const id = await store.dishes.save(input);
+    const [pastry, apples, sugar] = await savedLines();
+    await acknowledgeMutations(
+      db,
+      (await mutations()).map((m) => m.id),
+    );
+
+    await store.dishes.save({
+      ...input,
+      id,
+      ingredients: [
+        // Sugar dragged above the apples, which are renamed; the pastry is
+        // removed and a line is added.
+        sugar,
+        { ...apples, label: "Pommes reinettes" },
+        { label: "Cannelle", defaultStoreId: null },
+      ],
+    });
+
+    expect((await savedLines()).map((line) => line.label)).toEqual([
+      "Sucre",
+      "Pommes reinettes",
+      "Cannelle",
+    ]);
+    const queued = await mutations();
+    expect(
+      queued.map((m) => [m.type, m.rowId === pastry.id, m.fields]),
+    ).toEqual([
+      ["delete", true, {}],
+      // Sugar keeps its position: the renamed line moves behind it instead.
+      ["update", false, { label: "Pommes reinettes", position: 4 }],
+      [
+        "create",
+        false,
+        { dishId: id, label: "Cannelle", defaultStoreId: null, position: 5 },
+      ],
+    ]);
+    expect(queued.some((m) => m.rowId === sugar.id)).toBe(false);
+    expect(await countPendingChanges(db)).toBe(1);
+  });
+});
+
+describe("stores", () => {
+  it("adds a store after the last one and moves it by writing one row", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    const supermarket = await store.stores.create({ label: "Supermarché" });
+    const bakery = await store.stores.create({ label: "Boulangerie" });
+    const before = await countPendingMutations(db);
+
+    await store.stores.move(bakery, 1);
+
+    const ordered = await db.stores.toArray();
+    ordered.sort((a, b) => a.position - b.position);
+    expect(ordered.map((row) => row.id)).toEqual([market, bakery, supermarket]);
+    expect(await countPendingMutations(db)).toBe(before + 1);
+  });
+});
+
+describe("shopping list", () => {
+  it("checks every article of a line, with the time of the gesture", async () => {
+    const salt = await store.shopping.addItem({ label: "Sel", storeId: null });
+    const pepper = await store.shopping.addItem({
+      label: "Poivre",
+      storeId: null,
+    });
+    const sources: ShoppingLineSource[] = [
+      { kind: "manual", itemId: salt, checked: false },
+      { kind: "manual", itemId: pepper, checked: false },
+    ];
+
+    await store.shopping.setChecked({ sources }, true);
+
+    expect(await db.shoppingItems.toArray()).toMatchObject([
+      { checked: true, checkedAt: NOW },
+      { checked: true, checkedAt: NOW },
+    ]);
+    // Checking again is not a new gesture on the server.
+    await store.shopping.setChecked({ sources }, true);
+    expect(await countPendingMutations(db)).toBe(4);
+  });
+
+  it("moves a manual article to another store", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    const salt = await store.shopping.addItem({ label: "Sel", storeId: null });
+    await store.shopping.moveToStore(
+      { sources: [{ kind: "manual", itemId: salt, checked: false }] },
+      market,
+    );
+    expect(await db.shoppingItems.get(salt)).toMatchObject({
+      storeId: market,
+      storeOverridden: false,
+    });
+  });
+});
+
+describe("queue of mutations", () => {
+  it("keeps the order of the gestures", async () => {
+    const first = await store.categories.create({ label: "Un" });
+    const second = await store.categories.create({ label: "Deux" });
+    await store.categories.rename(first, "Premier");
+
+    const queued = await mutations();
+    expect(queued.map((m) => m.rowId)).toEqual([first, second, first]);
+    const sequence = queued.map((m) => m.seq);
+    expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
+    expect(new Set(queued.map((m) => m.id)).size).toBe(3);
+    expect((await listPendingMutations(db, 2)).map((m) => m.seq)).toEqual(
+      sequence.slice(0, 2),
+    );
+  });
+
+  it("counts pending changes by gesture and forgets acknowledged mutations", async () => {
+    const dish = await store.dishes.save({
+      name: "Dahl",
+      categoryIds: [],
+      ingredients: [{ label: "Lentilles corail", defaultStoreId: null }],
+    });
+    await store.categories.create({ label: "Végétarien" });
+
+    expect(await countPendingMutations(db)).toBe(3);
+    expect(await countPendingChanges(db)).toBe(2);
+    expect((await listPendingRowIds(db)).has(dish)).toBe(true);
+
+    const queued = await mutations();
+    await acknowledgeMutations(
+      db,
+      queued.slice(0, 2).map((m) => m.id),
+    );
+
+    expect(await countPendingChanges(db)).toBe(1);
+    expect((await listPendingRowIds(db)).has(dish)).toBe(false);
+    // The rows stay: only the queue is emptied.
+    expect(await db.dishes.get(dish)).toBeDefined();
+  });
+});

@@ -1,6 +1,6 @@
 # Modèle de données
 
-Ticket #9. Ce document décrit le modèle partagé entre l'appareil (base locale Dexie) et le serveur (Postgres), tel qu'il découle de l'[ADR 0001](adr/0001-offline-sync.md). La synchronisation elle-même (#18) et l'authentification (#10) ne sont pas encore écrites.
+Tickets #9 et #37. Ce document décrit le modèle partagé entre l'appareil (base locale Dexie) et le serveur (Postgres), tel qu'il découle de l'[ADR 0001](adr/0001-offline-sync.md), puis la façon dont un écran lit et écrit ces données : c'est le **contrat des tickets de fonctionnalités** (voir [Lire et écrire depuis un écran](#lire-et-écrire-depuis-un-écran)). La synchronisation elle-même (#18) et l'authentification (#10) ne sont pas encore écrites.
 
 ## Où se trouve quoi
 
@@ -11,7 +11,12 @@ Ticket #9. Ce document décrit le modèle partagé entre l'appareil (base locale
 | `src/lib/model/ids.ts` | Identifiants aléatoires et identifiants déterministes. |
 | `src/lib/model/shopping-list.ts` | Calcul de la liste de courses à partir des repas. |
 | `src/lib/model/demo-data.ts` | Données de démonstration. |
-| `src/lib/local-db/` | Base locale Dexie, générée à partir du catalogue. |
+| `src/lib/model/positions.ts` | Ordre d'affichage par positions fractionnaires. |
+| `src/lib/local-db/hooks.tsx` | **Seul fichier qu'un écran importe** : lectures réactives et accès aux écritures. |
+| `src/lib/local-db/store.ts` | Écritures : une fonction par geste du foyer. |
+| `src/lib/local-db/queries.ts` | Lectures : fonctions pures sur une photographie de la base, et types des vues. |
+| `src/lib/local-db/write.ts`, `mutations.ts` | Transaction d'écriture et file de mutations. |
+| `src/lib/local-db/db.ts`, `init.ts`, `instance.ts` | Schéma Dexie (généré à partir du catalogue), contenu de départ, instance de l'application. |
 | `src/db/migrations/` | Migrations SQL de Postgres. |
 | `src/db/` | Exécution des migrations, insertion des données de démonstration. |
 
@@ -72,9 +77,107 @@ Magasin d'un article : celui de l'ingrédient par défaut ; un article déplacé
 
 Contrepartie : le calcul se fait à chaque affichage, sur quelques dizaines de lignes, et une liste passée n'est pas conservée telle quelle (elle reste recalculable, puisque repas et états sont conservés).
 
-## Ce que ce ticket ne fait pas
+## Lire et écrire depuis un écran
 
-- **Journal des écritures et file de mutations** (ADR § 6.1) : leur forme dépend du protocole de synchro, ils viendront avec #18.
+Un écran est un composant client qui importe `@/lib/local-db/hooks` et rien d'autre de la base : ni Dexie, ni `src/db/`, ni appel réseau. Il lit avec les hooks, écrit avec le store, et se met à jour tout seul.
+
+```tsx
+"use client";
+
+import { useDishes, useLocalStore } from "@/lib/local-db/hooks";
+
+export function DishesScreen() {
+  const [search, setSearch] = useState("");
+  const list = useDishes({ search });
+  const store = useLocalStore();
+
+  if (list === undefined) return null; // première lecture en cours
+  // list.dishes, list.total ; store.dishes.save({ name, categoryIds, ingredients })
+}
+```
+
+### Lectures
+
+Chaque hook renvoie `undefined` tant que la première lecture n'a pas répondu, puis une valeur qui suit la base : une écriture de cet écran, d'un autre onglet ou, plus tard, de la synchro redessine les composants concernés.
+
+| Hook | Renvoie | Besoin couvert |
+|---|---|---|
+| `useDishes({ search?, categoryId? })` | `{ dishes, total }` : plats triés par nom, chacun avec `categories`, `ingredients` (dans l'ordre, avec `defaultStore`) et `pending` | Liste des plats, choix d'un plat pour un repas. Recherche par nom sans accents ni casse, filtre par catégorie, combinables ; `total` donne « 3 plats sur 15 ». Changer le filtre ne relit pas la base : pas d'état de chargement entre deux frappes. |
+| `useDish(id)` | Le plat, ou `null` s'il n'existe pas ou a été supprimé | Fiche et formulaire d'un plat. |
+| `useCategories()` | Catégories triées par libellé, avec `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). |
+| `useStores()` | Magasins dans l'ordre d'affichage | Choix du magasin d'un ingrédient, gestion des magasins. |
+| `useMeals(from, length = 7)` | Un élément par jour de la fenêtre, avec ou sans repas : `{ date, lunch, dinner }`, chaque créneau étant la liste de ses plats dans l'ordre d'ajout | Vue semaine ; historique avec une fenêtre passée. `countPlannedMeals(days)` donne le nombre de repas prévus. |
+| `useShoppingList(from, length = 7)` | `{ lines, sections, remainingCount }` : les lignes de `buildShoppingList`, les mêmes rangées par magasin (dans l'ordre des magasins, « sans magasin » en dernier), et le nombre de lignes restant à acheter | Liste de courses, pastille de l'onglet Courses. |
+| `usePendingChangeCount()` | Nombre de modifications faites sur cet appareil et pas encore envoyées | Indicateur de synchro (déjà branché dans la coque), bandeaux « Vos 2 modifications… ». |
+
+Règles communes aux lectures :
+
+- **Les lignes supprimées n'apparaissent pas**, ni les enfants d'une ligne supprimée : une catégorie supprimée disparaît des plats, un magasin supprimé vaut « sans magasin » (ingrédients et liste de courses). Seule exception : un repas passé garde un plat supprimé (`entry.dish.deletedAt` est alors renseigné), pour que l'historique reste lisible.
+- **Les copies en conflit apparaissent**, juste après leur original (`conflictOf`, `conflictKind`, `conflictBy`, `conflictAt` sont sur chaque ligne) : l'écran compose la mention, comme le prévoit l'ADR § 6.2.
+- **`pending`** (plats, plats d'un repas) est vrai tant qu'une modification du plat, de ses catégories ou de ses ingrédients attend d'être envoyée : c'est la petite flèche « en attente d'envoi » des maquettes.
+- Les dates sont des dates civiles `"AAAA-MM-JJ"` ; `toCivilDate(new Date())` donne aujourd'hui.
+
+### Écritures
+
+`useLocalStore()` renvoie le store. Chaque fonction est **un geste** : elle valide, écrit toutes les lignes concernées et met leurs mutations en file dans une seule transaction, puis rend la main. Si une valeur est refusée (libellé vide ou de plus de 120 caractères, identifiant inconnu), la fonction rejette (`ZodError`, `RowNotFoundError`) et **rien** n'est écrit : valider le formulaire avant avec les schémas `…FieldsSchema` de `src/lib/model/schema.ts`.
+
+| Fonction | Effet |
+|---|---|
+| `store.dishes.save({ id?, name, categoryIds, ingredients })` | Crée le plat (sans `id`) ou l'enregistre tel que le formulaire le présente : nom, catégories, lignes d'ingrédients `{ id?, label, defaultStoreId }` dans l'ordre voulu. Une ligne absente de la liste est supprimée. Seul ce qui a changé est écrit. Renvoie l'identifiant du plat. |
+| `store.dishes.remove(id, { today? })` | Supprime le plat et le retire des repas à partir d'aujourd'hui ; les repas passés le gardent. |
+| `store.categories.create({ label })`, `.rename(id, label)`, `.remove(id)` | Supprimer une catégorie ne supprime aucun plat. |
+| `store.stores.create({ label })`, `.rename(id, label)`, `.move(id, index)`, `.remove(id)` | Un magasin créé se place en dernier ; `move` le met à l'indice voulu de la liste de `useStores()` en n'écrivant que lui. |
+| `store.meals.addDishes({ date, slot }, dishIds)` | Ajoute des plats à un repas. Un plat déjà présent est ignoré ; un plat retiré auparavant revient (c'est aussi le « Annuler » d'un retrait). |
+| `store.meals.removeDish({ date, slot }, dishId)` | Retire un plat d'un repas. |
+| `store.shopping.addItem({ label, storeId })`, `.updateItem(id, { label?, storeId? })`, `.removeItem(id)` | Articles ajoutés à la main. |
+| `store.shopping.setChecked(line, checked)` | Coche ou décoche une ligne de `useShoppingList()`, c'est-à-dire tous les articles qu'elle regroupe. |
+| `store.shopping.moveToStore(line, storeId)` | Déplace une ligne vers un autre magasin (`null` : sans magasin) pour cette liste, sans toucher au magasin par défaut des ingrédients. |
+
+Règles communes aux écritures :
+
+- **Pas d'écriture sans mutation, pas de mutation sans écriture** : les deux sont dans la même transaction Dexie (`write` dans `src/lib/local-db/write.ts`). C'est le seul chemin d'écriture ; ne pas écrire dans les tables Dexie directement.
+- **Une écriture sans effet n'écrit rien** : renommer avec le même libellé, cocher une ligne déjà cochée, enregistrer un formulaire inchangé ne produisent aucune mutation.
+- **Suppressions logiques, sans cascade** : `deletedAt` est renseigné sur la ligne visée et sur elle seule. Les enfants restent en base et les lectures les écartent, ce qui évite d'envoyer des suppressions en rafale et permet à un élément conservé après un conflit de suppression de revenir entier.
+- **Identifiants** : générés par le store (`newId`), déterministes pour un plat dans un repas, un lien plat–catégorie et l'état d'un ingrédient planifié. Recréer un de ces éléments après l'avoir supprimé le **restaure** au lieu de le dupliquer.
+- **Ordre** (magasins, ingrédients) : positions fractionnaires. Déplacer ou insérer une ligne n'écrit que cette ligne (`assignPositions`).
+- Les libellés sont enregistrés sans espaces en début et en fin. L'unicité (« Cette catégorie existe déjà ») est à vérifier par l'écran avec `normalizeLabel` : le store ne la garantit pas, puisque deux appareils hors ligne peuvent créer le même libellé.
+
+### Contenu de départ
+
+- **Catégories initiales** (Rapide, Normal, Long, Froid) : ajoutées à l'ouverture de la base si l'appareil ne les a jamais eues, avant toute lecture. Elles ne passent pas par la file : le serveur a les mêmes, sous les mêmes identifiants (migration `0002`). Renommées ou supprimées, elles ne reviennent pas.
+- **Données de démonstration** : en développement seulement (`pnpm dev`), une base sans aucun plat reçoit les données de `buildDemoData`, avec des repas à partir du jour même, sans passer par la file. Pour repartir de zéro, effacer la base « courses » dans les outils du navigateur (Application → IndexedDB). Le build de production et les tests n'en chargent pas.
+
+### Dans les tests
+
+`fake-indexeddb` est chargé pour tous les tests unitaires (`src/test/setup.ts`). Pour tester un écran, lui donner une base à lui :
+
+```tsx
+const db = createTestDb(); // src/lib/local-db/testing.ts
+render(<LocalDbProvider db={db}><DishesScreen /></LocalDbProvider>);
+```
+
+## File de mutations
+
+Table locale `mutations` (version 2 du schéma Dexie). Une ligne par ligne écrite :
+
+| Champ | Rôle |
+|---|---|
+| `seq` | Clé auto-incrémentée par IndexedDB : **ordre d'envoi**. |
+| `id` | UUID de la mutation : clé d'idempotence côté serveur, et origine de l'identifiant d'une copie en conflit (`conflictCopyId`). |
+| `batchId` | Le geste d'origine. Enregistrer un plat écrit plusieurs lignes : leurs mutations partagent un `batchId` et comptent pour **une** modification en attente. |
+| `table`, `rowId` | Ligne visée (nom de table du catalogue). |
+| `type` | `create`, `update` ou `delete`. |
+| `fields` | `create` : tous les champs métier. `update` : les **seuls champs modifiés**. `delete` : vide. Restaurer une ligne supprimée est un `update` qui porte `deletedAt: null`. |
+| `baseVersion` | `serverVersion` de la ligne au moment du geste, 0 pour une ligne que le serveur n'a jamais envoyée. Figée dans la mutation. |
+| `actedAt` | Heure du geste sur l'appareil. |
+
+Ce que la file offre à la synchro (#18), dans `src/lib/local-db/mutations.ts` : `listPendingMutations(db, limit?)` (dans l'ordre), `countPendingMutations`, `countPendingChanges` (par geste), `listPendingRowIds`, `acknowledgeMutations(db, ids)`.
+
+Ce qui reste à faire dans #18 : l'appareil et l'auteur (ajoutés à l'envoi), le curseur de lecture, le regroupement des mutations d'une même ligne avant l'envoi, l'application des lignes reçues et le rejeu des mutations en attente par-dessus. `serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro.
+
+## Ce qui n'est pas encore fait
+
+- **Journal des écritures** côté serveur et **protocole de synchro** (ADR § 6.1 et § 6.2) : ticket #18.
 - **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère, la table des comptes venant avec #10.
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.
 
@@ -94,4 +197,4 @@ pnpm test:db
 
 Les trois lisent `DATABASE_URL` (voir le README). `pnpm test:db` travaille dans un schéma temporaire qu'il supprime ensuite : il ne touche pas aux données de développement.
 
-Une migration fusionnée n'est jamais modifiée : on en ajoute une nouvelle. Ajouter une table synchronisée demande trois gestes, vérifiés par les tests : la déclarer dans le catalogue, écrire son schéma de validation, écrire la migration (`select add_sync_columns('…')` ajoute les colonnes de synchro) et, si la base locale change, une nouvelle version Dexie.
+Une migration fusionnée n'est jamais modifiée : on en ajoute une nouvelle. Ajouter une table synchronisée demande trois gestes, vérifiés par les tests : la déclarer dans le catalogue, écrire son schéma de validation, écrire la migration (`select add_sync_columns('…')` ajoute les colonnes de synchro) et, si la base locale change, une nouvelle version Dexie (`db.version(n)` dans `src/lib/local-db/db.ts`, sans modifier les versions déjà publiées).

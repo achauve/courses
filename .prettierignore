@@ -6,6 +6,8 @@ coverage/
 next-env.d.ts
 playwright-report/
 test-results/
+public/sw.js
+public/sw.js.map
 
 # Lockfile
 pnpm-lock.yaml

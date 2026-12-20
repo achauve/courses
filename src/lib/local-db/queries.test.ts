@@ -1,0 +1,383 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { buildDemoData } from "@/lib/model/demo-data";
+import { conflictCopyId, newId } from "@/lib/model/ids";
+import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import type { Dataset, Dish } from "@/lib/model/schema";
+
+import type { LocalDb } from "./db";
+import {
+  countPlannedMeals,
+  filterDishes,
+  readSnapshot,
+  selectCategories,
+  selectDish,
+  selectDishes,
+  selectMeals,
+  selectShoppingList,
+  selectStores,
+} from "./queries";
+import { seedLocalDb } from "./seed";
+import { createLocalStore, type LocalStore } from "./store";
+import { createTestDb } from "./testing";
+
+const START = "2026-12-21";
+let db: LocalDb;
+let store: LocalStore;
+let data: Dataset;
+
+beforeEach(async () => {
+  db = createTestDb();
+  store = createLocalStore(db);
+  data = buildDemoData(START);
+  await seedLocalDb(db, data);
+});
+
+afterEach(async () => {
+  await db.delete();
+});
+
+const dishNamed = (name: string) =>
+  data.dishes.find((dish) => dish.name === name)!;
+const storeNamed = (label: string) =>
+  data.stores.find((row) => row.label === label)!;
+const names = (dishes: { name: string }[]) => dishes.map((dish) => dish.name);
+
+/** A copy set aside by the server after a conflicting rename. */
+function conflictCopyOf(dish: Dish, name: string): Dish {
+  return {
+    ...dish,
+    id: conflictCopyId(newId()),
+    name,
+    conflictOf: dish.id,
+    conflictKind: "edit",
+    conflictBy: newId(),
+    conflictAt: "2026-12-18T18:42:00.000Z",
+  };
+}
+
+describe("dishes", () => {
+  it("lists the dishes by name, with their categories and ingredients", async () => {
+    const dishes = selectDishes(await readSnapshot(db));
+
+    expect(dishes).toHaveLength(10);
+    expect(names(dishes)).toEqual(
+      [...names(dishes)].sort((a, b) => a.localeCompare(b, "fr")),
+    );
+    const salad = dishes.find((dish) => dish.name === "Salade niçoise")!;
+    expect(salad.categories.map((category) => category.label)).toEqual([
+      "Froid",
+      "Rapide",
+    ]);
+    expect(salad.ingredients.map((line) => line.label)).toEqual([
+      "Tomates",
+      "Œufs",
+      "Thon",
+      "Olives noires",
+      "Haricots verts",
+    ]);
+    expect(salad.ingredients[0].defaultStore?.label).toBe("Supermarché");
+    expect(salad.pending).toBe(false);
+  });
+
+  it("searches by name without accents or case, and filters by category", async () => {
+    const dishes = selectDishes(await readSnapshot(db));
+    const quick = INITIAL_CATEGORIES[0].id;
+
+    expect(names(filterDishes(dishes, { search: "  PATES " }))).toEqual([
+      "Pâtes à la carbonara",
+    ]);
+    expect(names(filterDishes(dishes, { search: "nicoise" }))).toEqual([
+      "Salade niçoise",
+    ]);
+    const quickDishes = filterDishes(dishes, { categoryId: quick });
+    expect(quickDishes.length).toBeGreaterThan(1);
+    expect(
+      quickDishes.every((dish) =>
+        dish.categories.some((category) => category.id === quick),
+      ),
+    ).toBe(true);
+    expect(
+      names(filterDishes(dishes, { search: "salade", categoryId: quick })),
+    ).toEqual(["Salade niçoise"]);
+    expect(filterDishes(dishes, { search: "zzz" })).toEqual([]);
+    expect(filterDishes(dishes)).toHaveLength(10);
+  });
+
+  it("leaves out what was deleted: dishes, lines, categories, stores", async () => {
+    const gratin = dishNamed("Gratin dauphinois");
+    const lines = data.dishIngredients.filter(
+      (line) => line.dishId === gratin.id,
+    );
+    await store.dishes.save({
+      id: gratin.id,
+      name: gratin.name,
+      categoryIds: INITIAL_CATEGORIES.map((category) => category.id),
+      ingredients: lines.slice(1),
+    });
+    await store.categories.remove(INITIAL_CATEGORIES[2].id);
+    await store.stores.remove(storeNamed("Supermarché").id);
+    await store.dishes.remove(dishNamed("Salade niçoise").id);
+
+    const snapshot = await readSnapshot(db);
+    const view = selectDish(snapshot, gratin.id)!;
+
+    expect(names(selectDishes(snapshot))).not.toContain("Salade niçoise");
+    expect(selectDish(snapshot, dishNamed("Salade niçoise").id)).toBeNull();
+    expect(selectDish(snapshot, newId())).toBeNull();
+    expect(view.categories.map((category) => category.label)).toEqual([
+      "Froid",
+      "Normal",
+      "Rapide",
+    ]);
+    expect(
+      view.ingredients.map((line) => [line.label, line.defaultStore?.label]),
+    ).toEqual([
+      ["Crème fraîche", undefined],
+      ["Lait", undefined],
+      ["Ail", "Marché"],
+    ]);
+  });
+
+  it("flags a dish while one of its changes waits to be sent", async () => {
+    const gratin = dishNamed("Gratin dauphinois");
+    const lines = data.dishIngredients.filter(
+      (line) => line.dishId === gratin.id,
+    );
+    // Only a line changes: the dish row itself is untouched.
+    await store.dishes.save({
+      id: gratin.id,
+      name: gratin.name,
+      categoryIds: [INITIAL_CATEGORIES[2].id],
+      ingredients: [
+        { ...lines[0], label: "Pommes de terre nouvelles" },
+        ...lines.slice(1),
+      ],
+    });
+
+    const dishes = selectDishes(await readSnapshot(db));
+    expect(names(dishes.filter((dish) => dish.pending))).toEqual([
+      "Gratin dauphinois",
+    ]);
+  });
+
+  it("puts a conflict copy right after its original", async () => {
+    const gratin = dishNamed("Gratin dauphinois");
+    await db.dishes.add(conflictCopyOf(gratin, "Tian de pommes de terre"));
+
+    const dishes = selectDishes(await readSnapshot(db));
+    const index = dishes.findIndex((dish) => dish.id === gratin.id);
+
+    expect(dishes).toHaveLength(11);
+    expect(dishes[index + 1]).toMatchObject({
+      name: "Tian de pommes de terre",
+      conflictOf: gratin.id,
+      ingredients: [],
+    });
+  });
+});
+
+describe("categories and stores", () => {
+  it("counts the dishes of each category", async () => {
+    await store.dishes.remove(dishNamed("Salade niçoise").id);
+    const categories = selectCategories(await readSnapshot(db));
+
+    expect(categories.map((category) => category.label)).toEqual([
+      "Froid",
+      "Long",
+      "Normal",
+      "Rapide",
+    ]);
+    const expected = (key: string) => {
+      const id = INITIAL_CATEGORIES.find((c) => c.key === key)!.id;
+      return data.dishCategories.filter(
+        (link) =>
+          link.categoryId === id &&
+          link.dishId !== dishNamed("Salade niçoise").id,
+      ).length;
+    };
+    expect(categories.map((category) => category.dishCount)).toEqual(
+      ["froid", "long", "normal", "rapide"].map(expected),
+    );
+  });
+
+  it("lists the stores in display order", async () => {
+    await store.stores.move(storeNamed("Boulangerie").id, 0);
+    const added = await store.stores.create({ label: "Épicerie" });
+    await store.stores.remove(storeNamed("Marché").id);
+
+    expect(
+      selectStores(await readSnapshot(db)).map((row) => row.label),
+    ).toEqual(["Boulangerie", "Supermarché", "Épicerie"]);
+    expect(added).toBeDefined();
+  });
+});
+
+describe("meals", () => {
+  it("gives every day of the window, with or without meals", async () => {
+    const days = selectMeals(await readSnapshot(db), START);
+
+    expect(days.map((day) => day.date)).toEqual([
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-24",
+      "2026-12-25",
+      "2026-12-26",
+      "2026-12-27",
+    ]);
+    // The demo week leaves its fifth day empty.
+    expect(days[4]).toEqual({ date: "2026-12-25", lunch: [], dinner: [] });
+    expect(days.flatMap((day) => [...day.lunch, ...day.dinner])).toHaveLength(
+      10,
+    );
+    expect(countPlannedMeals(days)).toBe(
+      new Set(
+        data.mealDishes
+          .filter((row) => row.date >= START)
+          .map((row) => `${row.date} ${row.slot}`),
+      ).size,
+    );
+  });
+
+  it("reads another window for the history", async () => {
+    const days = selectMeals(await readSnapshot(db), "2026-12-14", 7);
+    expect(days.flatMap((day) => [...day.lunch, ...day.dinner])).toHaveLength(
+      data.mealDishes.filter((row) => row.date < START).length,
+    );
+  });
+
+  it("keeps the order in which dishes were added to a meal", async () => {
+    const meal = { date: "2026-12-25", slot: "dinner" } as const;
+    const added = [
+      "Salade niçoise",
+      "Gratin dauphinois",
+      "Pâtes à la carbonara",
+    ];
+    for (const name of added) {
+      await store.meals.addDishes(meal, [dishNamed(name).id]);
+    }
+    await store.meals.removeDish(meal, dishNamed("Gratin dauphinois").id);
+
+    const day = selectMeals(await readSnapshot(db), START)[4];
+
+    expect(day.dinner.map((entry) => entry.dish.name)).toEqual([
+      "Salade niçoise",
+      "Pâtes à la carbonara",
+    ]);
+    expect(day.dinner.every((entry) => entry.pending)).toBe(true);
+    expect(day.lunch).toEqual([]);
+  });
+
+  it("still shows a deleted dish in a past meal", async () => {
+    const past = data.mealDishes.find((row) => row.date < START)!;
+    await store.dishes.remove(past.dishId, { today: START });
+
+    const snapshot = await readSnapshot(db);
+    const history = selectMeals(snapshot, past.date, 1)[0];
+    const week = selectMeals(snapshot, START);
+
+    expect(
+      [...history.lunch, ...history.dinner].map((entry) => [
+        entry.dish.id,
+        entry.dish.deletedAt === null,
+      ]),
+    ).toContainEqual([past.dishId, false]);
+    expect(
+      week
+        .flatMap((day) => [...day.lunch, ...day.dinner])
+        .some((entry) => entry.dish.id === past.dishId),
+    ).toBe(false);
+  });
+});
+
+describe("shopping list", () => {
+  it("groups the lines by store, articles without store last", async () => {
+    const list = selectShoppingList(await readSnapshot(db), START);
+
+    expect(
+      list.sections.map((section) => section.store?.label ?? null),
+    ).toEqual(["Supermarché", "Marché", "Boulangerie", null]);
+    expect(list.sections.flatMap((section) => section.lines)).toHaveLength(
+      list.lines.length,
+    );
+    expect(list.remainingCount).toBe(
+      list.lines.filter((line) => !line.checked).length,
+    );
+    expect(list.remainingCount).toBeLessThan(list.lines.length);
+  });
+
+  it("follows a check made through the store", async () => {
+    const before = selectShoppingList(await readSnapshot(db), START);
+    const line = before.lines.find(
+      (candidate) => !candidate.checked && candidate.sources.length > 1,
+    )!;
+
+    await store.shopping.setChecked(line, true);
+    const after = selectShoppingList(await readSnapshot(db), START);
+
+    expect(after.lines.find((l) => l.key === line.key)?.checked).toBe(true);
+    expect(after.remainingCount).toBe(before.remainingCount - 1);
+
+    await store.shopping.setChecked(line, false);
+    expect(
+      selectShoppingList(await readSnapshot(db), START).remainingCount,
+    ).toBe(before.remainingCount);
+  });
+
+  it("moves a line to another store for this list only", async () => {
+    const bakery = storeNamed("Boulangerie");
+    const before = selectShoppingList(await readSnapshot(db), START);
+    const line = before.lines.find(
+      (candidate) =>
+        candidate.storeId === storeNamed("Marché").id &&
+        candidate.sources.every((source) => source.kind === "planned"),
+    )!;
+
+    await store.shopping.moveToStore(line, bakery.id);
+    const after = selectShoppingList(await readSnapshot(db), START);
+
+    expect(
+      after.lines.find((l) => l.label === line.label && l.storeId === bakery.id)
+        ?.sources,
+    ).toHaveLength(line.sources.length);
+    // The default store of the ingredients has not changed.
+    const byId = (a: { id: string }, b: { id: string }) =>
+      a.id.localeCompare(b.id);
+    expect((await db.dishIngredients.toArray()).sort(byId)).toEqual(
+      [...data.dishIngredients].sort(byId),
+    );
+  });
+
+  it("puts the articles of a deleted store with those without store", async () => {
+    const market = storeNamed("Marché");
+    const before = selectShoppingList(await readSnapshot(db), START);
+    await store.stores.remove(market.id);
+    const after = selectShoppingList(await readSnapshot(db), START);
+
+    expect(
+      after.sections.map((section) => section.store?.label ?? null),
+    ).toEqual(["Supermarché", "Boulangerie", null]);
+    expect(after.lines.some((line) => line.storeId === market.id)).toBe(false);
+    expect(
+      after.lines.reduce((count, line) => count + line.sources.length, 0),
+    ).toBe(
+      before.lines.reduce((count, line) => count + line.sources.length, 0),
+    );
+  });
+
+  it("drops the ingredients of a dish taken out of the week", async () => {
+    const mealDish = data.mealDishes.find((row) => row.date === START)!;
+    const before = selectShoppingList(await readSnapshot(db), START);
+    await store.meals.removeDish(mealDish, mealDish.dishId);
+    const after = selectShoppingList(await readSnapshot(db), START);
+
+    const sources = (list: typeof before) =>
+      list.lines.flatMap((line) => line.sources).length;
+    expect(sources(after)).toBe(
+      sources(before) -
+        data.dishIngredients.filter((line) => line.dishId === mealDish.dishId)
+          .length,
+    );
+  });
+});

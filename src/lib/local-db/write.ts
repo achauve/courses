@@ -1,0 +1,180 @@
+/**
+ * The only way to write a synchronised row on the device.
+ *
+ * `write` opens one transaction over the synchronised tables and the queue:
+ * every row written through its context adds its mutation to the queue in
+ * that same transaction. Either both are stored or neither is, so a local
+ * write never exists without its mutation, nor a mutation without its write.
+ */
+import { newId } from "@/lib/model/ids";
+import {
+  ROW_SCHEMAS,
+  newRowDefaults,
+  type Fields,
+  type Rows,
+} from "@/lib/model/schema";
+import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
+
+import type { LocalDb } from "./db";
+import type { MutationType } from "./mutations";
+
+/** Fields a write may change: the business fields, and the deletion mark. */
+export type Changes<Table extends TableName> = Partial<
+  Fields[Table] & { deletedAt: null }
+>;
+
+export class RowNotFoundError extends Error {
+  constructor(
+    readonly table: TableName,
+    readonly rowId: string,
+  ) {
+    super(`No row ${rowId} in ${table}`);
+    this.name = "RowNotFoundError";
+  }
+}
+
+export interface WriteContext {
+  /** Time of the gesture, on the clock of the device. */
+  readonly now: string;
+  /** Reads a row, deleted or not. */
+  get<Table extends TableName>(
+    table: Table,
+    id: string,
+  ): Promise<Rows[Table] | undefined>;
+  /** Reads rows of a table through one of its indexed columns. */
+  where<Table extends TableName>(
+    table: Table,
+    column: keyof Fields[Table] & string,
+    value: string,
+  ): Promise<Rows[Table][]>;
+  /** Reads every row of a table. */
+  all<Table extends TableName>(table: Table): Promise<Rows[Table][]>;
+  /** Creates a row. Fails if the identifier is already used. */
+  create<Table extends TableName>(
+    table: Table,
+    id: string,
+    fields: Fields[Table],
+  ): Promise<void>;
+  /**
+   * Changes fields of a row. Only the fields whose value really changes are
+   * written and queued; returns false when nothing changes.
+   */
+  update<Table extends TableName>(
+    table: Table,
+    id: string,
+    changes: Changes<Table>,
+  ): Promise<boolean>;
+  /** Logical deletion. Returns false when the row is already deleted. */
+  remove(table: TableName, id: string): Promise<boolean>;
+}
+
+export interface WriteOptions {
+  /** Clock of the device; replaced in tests. */
+  now?: () => Date;
+}
+
+type AnyRow = Rows[TableName] & Record<string, unknown>;
+
+export function write<Result>(
+  db: LocalDb,
+  gesture: (context: WriteContext) => Promise<Result>,
+  options: WriteOptions = {},
+): Promise<Result> {
+  const now = (options.now?.() ?? new Date()).toISOString();
+  // One identifier for everything this gesture writes.
+  const batchId = newId();
+
+  const rows = (table: TableName) => db.table<AnyRow, string>(table);
+
+  const enqueue = (
+    table: TableName,
+    type: MutationType,
+    row: AnyRow,
+    fields: Record<string, unknown>,
+  ) =>
+    db.mutations.add({
+      id: newId(),
+      batchId,
+      table,
+      rowId: row.id,
+      type,
+      fields,
+      baseVersion: row.serverVersion ?? 0,
+      actedAt: now,
+    });
+
+  const existing = async (table: TableName, id: string) => {
+    const row = await rows(table).get(id);
+    if (row === undefined) throw new RowNotFoundError(table, id);
+    return row;
+  };
+
+  const context: WriteContext = {
+    now,
+    get: <Table extends TableName>(table: Table, id: string) =>
+      db.table<Rows[Table], string>(table).get(id),
+    where: <Table extends TableName>(
+      table: Table,
+      column: string,
+      value: string,
+    ) =>
+      db
+        .table<Rows[Table], string>(table)
+        .where(column)
+        .equals(value)
+        .toArray(),
+    all: <Table extends TableName>(table: Table) =>
+      db.table<Rows[Table], string>(table).toArray(),
+
+    async create(table, id, fields) {
+      const row = ROW_SCHEMAS[table].parse({
+        ...newRowDefaults(),
+        ...fields,
+        id,
+      }) as AnyRow;
+      await rows(table).add(row);
+      // The validated values, not the ones received: labels are trimmed.
+      const created = Object.fromEntries(
+        Object.keys(fields).map((name) => [name, row[name]]),
+      );
+      await enqueue(table, "create", row, created);
+    },
+
+    async update(table, id, changes) {
+      const before = await existing(table, id);
+      // Validation also normalises the values (labels are trimmed).
+      const after = ROW_SCHEMAS[table].parse({
+        ...before,
+        ...changes,
+      }) as AnyRow;
+      const changed = Object.keys(changes).filter(
+        (name) => !Object.is(after[name], before[name]),
+      );
+      if (changed.length === 0) return false;
+      await rows(table).put(after);
+      await enqueue(
+        table,
+        "update",
+        before,
+        Object.fromEntries(changed.map((name) => [name, after[name]])),
+      );
+      return true;
+    },
+
+    async remove(table, id) {
+      const before = await existing(table, id);
+      if (before.deletedAt !== null) return false;
+      await rows(table).put({ ...before, deletedAt: now });
+      await enqueue(table, "delete", before, {});
+      return true;
+    },
+  };
+
+  return db.transaction(
+    "rw",
+    [...TABLE_NAMES.map((table) => db.table(table)), db.mutations],
+    // Dexie keeps the transaction alive across `await` only when the scope
+    // itself is an async function: do not replace it with a plain arrow.
+    async () => gesture(context),
+  );
+}
