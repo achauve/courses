@@ -319,6 +319,12 @@ test("a line of the form is moved by dragging its handle", async ({ page }) => {
   await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2 + 4, {
     steps: 12,
   });
+  // Release once the line shows at its new place, as a finger would. dnd-kit
+  // drops on the target of the last rendered move: released before React has
+  // rendered the last moves (a slow run), the line would land one row short.
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Un, position 3 sur 3$/ }),
+  ).toBeAttached();
   await page.mouse.up();
 
   await expect
