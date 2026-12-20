@@ -45,3 +45,21 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  # Postgres image of the CI jobs, pinned by digest in .github/postgres/Dockerfile
+  - package-ecosystem: docker
+    directory: /.github/postgres
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Paris
+    commit-message:
+      prefix: ci
+      include: scope
+    ignore:
+      # A new major version of Postgres is a migration to plan with the choice
+      # of hosting, not a routine update: stay on the current major.
+      - dependency-name: postgres
+        update-types:
+          - version-update:semver-major
