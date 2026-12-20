@@ -1,0 +1,208 @@
+"use client";
+
+import { cn } from "cn";
+import { Plus } from "lucide-react";
+
+import { ICON_BUTTON } from "@/components/ui/styles";
+import { CategoryTag, PendingMark } from "@/features/dishes/dish-badges";
+import type { DayMeals, MealEntry } from "@/lib/local-db/queries";
+import type { MealRef } from "@/lib/local-db/store";
+import type { CivilDate } from "@/lib/model/dates";
+import type { MealSlot } from "@/lib/model/ids";
+
+import {
+  addDishLabel,
+  dayAnchor,
+  dayDate,
+  dayName,
+  relativeDayLabel,
+  SLOT_TITLE,
+  SLOTS,
+} from "./week-text";
+
+type WeekDayProps = {
+  day: DayMeals;
+  today: CivilDate;
+  onOpenDish: (meal: MealRef, entry: MealEntry) => void;
+  /** The « + » of a meal; the choice of dishes comes with #15. */
+  onAddDish?: (meal: MealRef) => void;
+};
+
+/**
+ * A day: a card on mobile, a row of the week table from 1024 px, with its two
+ * meals always in place, planned or not.
+ */
+export function WeekDay({ day, today, onOpenDish, onAddDish }: WeekDayProps) {
+  const isToday = day.date === today;
+  const relative = relativeDayLabel(day.date, today);
+  const titleId = `${dayAnchor(day.date)}-titre`;
+
+  return (
+    <section
+      id={dayAnchor(day.date)}
+      aria-labelledby={titleId}
+      data-today={isToday || undefined}
+      className={cn(
+        "group/day scroll-mt-[calc(5.5rem+env(safe-area-inset-top))] rounded-2xl border border-border bg-card px-4 pt-2 pb-3",
+        "lg:grid lg:grid-cols-[9.5rem_minmax(0,1fr)] lg:rounded-none lg:border-0 lg:border-t lg:bg-transparent lg:p-0",
+        isToday &&
+          "border-today-border bg-today shadow-md lg:bg-today lg:shadow-[inset_4px_0_0_var(--color-primary)]",
+      )}
+    >
+      <header className="flex min-h-11 items-center justify-between gap-2 lg:flex-col lg:items-start lg:justify-start lg:gap-1 lg:py-3 lg:pr-4 lg:pl-5">
+        <h2
+          id={titleId}
+          className={cn(
+            "font-display text-xl/7 font-semibold lg:flex lg:flex-col lg:text-xl/6",
+            isToday && "text-2xl/8",
+          )}
+        >
+          {dayName(day.date)}{" "}
+          <span className="ml-1 font-sans text-sm font-normal whitespace-nowrap text-muted-foreground lg:ml-0 lg:text-sm/5">
+            {dayDate(day.date)}
+          </span>
+        </h2>
+        {relative ? (
+          <span
+            className={cn(
+              "inline-flex h-6 items-center rounded-full text-xs/none font-semibold whitespace-nowrap",
+              isToday
+                ? "bg-primary px-2.5 text-primary-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            {relative}
+          </span>
+        ) : null}
+      </header>
+      <div className="lg:grid lg:grid-cols-2">
+        {SLOTS.map((slot) => (
+          <Meal
+            key={slot}
+            date={day.date}
+            slot={slot}
+            entries={day[slot]}
+            isToday={isToday}
+            onOpenDish={onOpenDish}
+            onAddDish={onAddDish}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type MealProps = {
+  date: CivilDate;
+  slot: MealSlot;
+  entries: MealEntry[];
+  isToday: boolean;
+  onOpenDish: (meal: MealRef, entry: MealEntry) => void;
+  onAddDish?: (meal: MealRef) => void;
+};
+
+function Meal({
+  date,
+  slot,
+  entries,
+  isToday,
+  onOpenDish,
+  onAddDish,
+}: MealProps) {
+  const meal = { date, slot };
+  const empty = entries.length === 0;
+  const headingId = `${dayAnchor(date)}-${slot}`;
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className={cn(
+        "@container border-t border-border",
+        isToday && "border-today-border/55",
+        "lg:grid lg:grid-cols-[minmax(0,30rem)_auto] lg:items-start lg:justify-start lg:border-t-0 lg:border-l lg:py-2 lg:pr-1.5 lg:pl-4",
+      )}
+    >
+      <div className="-mr-1.5 flex min-h-11 items-center justify-between gap-3 lg:contents">
+        <h3
+          id={headingId}
+          className={cn(
+            "text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase lg:sr-only",
+            empty && "flex-[0_0_5.25rem]",
+          )}
+        >
+          {SLOT_TITLE[slot]}
+        </h3>
+        {empty ? (
+          <span className="flex-1 text-sm text-muted-foreground lg:col-start-1 lg:row-start-1 lg:flex lg:min-h-11 lg:items-center">
+            Rien de prévu
+          </span>
+        ) : null}
+        <button
+          type="button"
+          aria-label={addDishLabel(date, slot)}
+          className={cn(
+            ICON_BUTTON,
+            !empty &&
+              "text-primary before:bg-today-border/28 hover:before:bg-today-border/55",
+            "lg:col-start-2 lg:row-start-1",
+          )}
+          onClick={onAddDish ? () => onAddDish(meal) : undefined}
+        >
+          <Plus aria-hidden="true" />
+        </button>
+      </div>
+      {empty ? null : (
+        <ul className="pb-1 lg:col-start-1 lg:row-start-1 lg:pb-0">
+          {entries.map((entry) => (
+            <li key={entry.mealDish.id}>
+              <DishRow
+                entry={entry}
+                isToday={isToday}
+                onOpen={() => onOpenDish(meal, entry)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** A dish of a meal, read like a line of a menu: name ····· categories. */
+function DishRow({
+  entry,
+  isToday,
+  onOpen,
+}: {
+  entry: MealEntry;
+  isToday: boolean;
+  onOpen: () => void;
+}) {
+  const { dish, pending } = entry;
+  return (
+    <button
+      type="button"
+      className={cn(
+        "-mx-2 flex min-h-11 w-[calc(100%+1rem)] flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md px-2 py-2.5 text-left transition-colors duration-150 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+        isToday && "hover:bg-today-border/35",
+      )}
+      onClick={onOpen}
+    >
+      <span className="leading-6 font-medium">
+        {dish.name}
+        {pending ? (
+          <span className="ml-1 inline-flex align-[-0.1875rem]">
+            <PendingMark />
+          </span>
+        ) : null}
+      </span>
+      {dish.categories.length > 0 ? (
+        <span className="flex flex-auto items-baseline justify-end gap-1 before:mr-1 before:min-w-3 before:flex-[1_1_0.75rem] before:border-b-2 before:border-dotted before:border-muted-foreground/40 before:content-[''] @max-[18rem]:flex-wrap @max-[18rem]:justify-start @max-[18rem]:before:hidden">
+          {dish.categories.map((category) => (
+            <CategoryTag key={category.id} category={category} />
+          ))}
+        </span>
+      ) : null}
+    </button>
+  );
+}
