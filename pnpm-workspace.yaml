@@ -1,3 +1,7 @@
-ignoredBuiltDependencies:
-  - sharp
-  - unrs-resolver
+# Install scripts that are deliberately not run.
+# esbuild comes with tsx (database scripts): its binary ships as an optional
+# dependency and the install script only double-checks it.
+allowBuilds:
+  esbuild: false
+  sharp: false
+  unrs-resolver: false

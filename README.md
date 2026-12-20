@@ -4,6 +4,8 @@ Application web pour planifier les menus de la semaine et générer les listes d
 
 Le projet en est à ses fondations : la coque de l'application (navigation, thèmes clair et sombre, tokens du design) et quatre écrans encore vides, Semaine (`/`), Plats (`/plats`), Courses (`/courses`) et Historique (`/historique`). Le nom affiché, « Menus & courses », est provisoire.
 
+Les choix d'architecture (base locale Dexie, synchronisation maison, Postgres) sont décrits dans l'[ADR 0001](docs/adr/0001-offline-sync.md), le modèle de données dans [docs/data-model.md](docs/data-model.md).
+
 ## Pile technique
 
 - [Next.js](https://nextjs.org) 16 (App Router, dossier `src/`) et React 19
@@ -43,6 +45,9 @@ La page d'accueil est alors servie sur <http://localhost:3000>.
 | `pnpm test`         | Lance les tests unitaires (Vitest) une fois.                          |
 | `pnpm test:watch`   | Lance les tests unitaires en mode surveillance.                       |
 | `pnpm test:e2e`     | Construit l'application puis lance les tests de bout en bout.         |
+| `pnpm test:db`      | Lance les tests qui ont besoin de Postgres (voir ci-dessous).         |
+| `pnpm db:migrate`   | Applique les migrations en attente à la base Postgres.                |
+| `pnpm db:seed`      | Insère les données de démonstration dans la base Postgres.            |
 
 ### Tests de bout en bout
 
@@ -56,6 +61,30 @@ Les tests tournent sur Chromium (desktop) et sur WebKit avec le gabarit d'un iPh
 
 `pnpm test:e2e` construit l'application, la sert sur le port 3000 puis lance les tests du dossier `e2e/`. Pour utiliser un autre port : `PORT=3100 pnpm test:e2e`.
 
+### Base de données
+
+`pnpm db:migrate`, `pnpm db:seed` et `pnpm test:db` ont besoin d'un Postgres local (version 14 ou plus) et de la variable `DATABASE_URL`. Rien n'est encore déployé : il n'y a pas de base distante.
+
+```bash
+createdb courses
+```
+
+Indiquer ensuite la base dans un fichier `.env.local` à la racine (non versionné), en adaptant l'utilisateur et le port à l'installation locale :
+
+```text
+DATABASE_URL=postgres://localhost:5432/courses
+```
+
+```bash
+pnpm db:migrate
+```
+
+```bash
+pnpm db:seed
+```
+
+`pnpm test:db` lit `DATABASE_URL` dans l'environnement du terminal et travaille dans un schéma temporaire, supprimé à la fin : il ne modifie pas les données de développement. Les tests unitaires (`pnpm test`) n'ont besoin d'aucune base.
+
 ## Structure
 
 ```text
@@ -66,7 +95,10 @@ src/app/(app)/              Routes de l'application, rendues dans la coque
 src/components/app-shell/   Coque : barre latérale, barre d'onglets, en-tête, état de synchronisation
 src/components/ui/          Composants shadcn/ui
 src/features/               Écrans (composants client), un dossier par domaine
+src/db/                     Postgres : migrations SQL, exécution, données de démonstration
 src/lib/                    Utilitaires partagés
+src/lib/local-db/           Base locale de l'appareil (Dexie)
+src/lib/model/              Modèle de données partagé : catalogue, validation, identifiants
 src/test/                   Configuration des tests unitaires
 ```
 
