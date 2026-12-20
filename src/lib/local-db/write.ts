@@ -16,7 +16,7 @@ import {
 import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
-import { readCursor } from "./meta";
+import { readCursor, refuseIfSignedOut } from "./meta";
 import type { MutationType } from "./mutations";
 
 /** Fields a write may change: the business fields, and the deletion mark. */
@@ -181,6 +181,10 @@ export function write<Result>(
     [...TABLE_NAMES.map((table) => db.table(table)), db.mutations, db.meta],
     // Dexie keeps the transaction alive across `await` only when the scope
     // itself is an async function: do not replace it with a plain arrow.
-    async () => gesture(context),
+    async () => {
+      // A form left open in another tab writes nothing once signed out.
+      await refuseIfSignedOut(db);
+      return gesture(context);
+    },
   );
 }

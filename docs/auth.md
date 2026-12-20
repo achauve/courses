@@ -78,21 +78,33 @@ L'identité `DEV_SESSION` ne subsiste que pour les tests automatisés : elle n'e
 
 ## Sur l'appareil
 
-- La page ne peut pas lire le cookie (`HttpOnly`). Ce qu'elle sait de la connexion est dans la table locale `meta` (`account` : adresse, prénom, connecté ou non), écrite après une vérification réussie. C'est ce que lisent l'avatar, le bandeau et l'écran de connexion, hors ligne compris.
-- Sans session (jamais connecté, session expirée, déconnecté), l'application reste ouverte et modifiable. La synchro passe à l'état « reconnexion requise » et la file est conservée. Un bandeau dit ce qu'il advient des modifications et mène à `/connexion` ; l'indicateur y mène aussi.
+- La page ne peut pas lire le cookie (`HttpOnly`). Ce qu'elle sait de la connexion est dans la table locale `meta` (`account` : adresse, prénom), écrite après une vérification réussie. C'est ce que lisent l'avatar, le bandeau et l'écran de connexion, hors ligne compris.
+- Jamais connecté, ou session expirée ou refusée par le serveur : l'application reste ouverte et modifiable. La synchro passe à l'état « reconnexion requise », **la base locale et la file sont conservées**, pour que rien ne soit perdu après 90 jours sans synchro. Un bandeau dit ce qu'il advient des modifications et mène à `/connexion` ; l'indicateur y mène aussi. Ce n'est pas une déconnexion.
 - Connecté : l'application synchronise aussitôt, ce qui envoie la file en attente.
 - `/connexion` est un document statique, mis en cache par le service worker comme les écrans.
 
-### Après la déconnexion
+### Se déconnecter efface l'appareil
 
-« Se déconnecter » (avatar, puis `/connexion`) révoque la session et **n'efface rien sur l'appareil**. La maquette ne le décrit pas ; voici ce qui est fait, à valider par le foyer :
+Décision du foyer (#63). « Se déconnecter » (avatar, puis `/connexion`) :
 
-- les menus, plats et listes restent lisibles et modifiables sur l'appareil, sans synchro ;
-- le bandeau « Connexion requise » s'affiche sur chaque écran ;
-- les modifications faites ensuite attendent dans la file. Elles partent à la prochaine connexion, **au nom de la personne qui se connecte**, même si c'est l'autre membre du foyer ;
-- l'adresse reste préremplie pour se reconnecter.
+1. **envoie d'abord les modifications en attente**, en attendant la synchro au plus 10 secondes (`SIGN_OUT_SYNC_TIMEOUT`) ;
+2. s'il en reste (hors ligne, serveur injoignable, session déjà expirée), **demande confirmation** en disant combien seront perdues ; « Annuler » ne touche à rien ;
+3. **vide l'appareil** (`purgeDevice`, `src/lib/local-db/purge.ts`), même si le serveur ne répond pas : toutes les tables, la file, le curseur, l'identifiant de l'appareil, les prénoms des membres et le compte, donc l'adresse préremplie. Seules restent les catégories de départ, comme sur un appareil neuf. Les fichiers mis en cache par le service worker restent : ils ne contiennent aucune donnée ;
+4. **révoque la session** sur le serveur, qui efface aussi le cookie. Sans réponse, l'écran de connexion redemande à chaque ouverture et au retour du réseau (`revocationPending`).
 
-Pour effacer les données d'un appareil prêté ou perdu, il faudrait un geste de plus (« Se déconnecter et effacer cet appareil »), qui n'est pas fait.
+Ensuite l'appareil n'affiche que l'écran de connexion : la coque y renvoie tant que l'appareil est déconnecté, dans tous les onglets. À la connexion suivante, quelle que soit la personne, tout revient du serveur, avec un nouvel identifiant d'appareil.
+
+**Courses entre la purge et le reste.** La purge est une seule transaction IndexedDB sur toutes les tables, qui laisse dans `meta` la marque `signedOut`. Toute autre transaction qui écrit commence par `refuseIfSignedOut` sur la même table `meta` : un geste (`write`), la réponse d'un envoi ou d'une lecture (`apply.ts`), la création de l'identifiant de l'appareil. IndexedDB exécute l'une après l'autre les transactions qui touchent les mêmes tables, dans tous les onglets et l'application installée : chacune passe avant la purge, qui l'efface, ou après, et n'écrit rien. Une réponse du serveur arrivée après la purge est donc jetée, et un formulaire resté ouvert dans un autre onglet n'enregistre rien. Le moteur ne contacte plus le serveur tant que la marque est là, même si le cookie ouvre encore la session.
+
+La base est vidée plutôt que supprimée : supprimer attend que les autres onglets ferment leur connexion, et un onglet qui écrit entre-temps la recréerait, sans la marque.
+
+**Limites connues.**
+
+- Si le serveur n'a pas pu révoquer la session, le cookie reste valable sur l'appareil jusqu'à ce qu'il réponde, ou jusqu'à la connexion suivante qui le remplace ; l'application ne s'en sert pas. L'écran de connexion ne redemande pas pendant qu'on se reconnecte : le cookie de la nouvelle session partirait avec la demande.
+- Sur iPhone, Safari et l'application installée ont chacun leur propre stockage : se déconnecter dans l'un n'efface pas l'autre.
+- Un envoi déjà parti quand la purge a lieu arrive au serveur ; seule sa réponse est jetée.
+- Une modification faite dans un autre onglet pendant les quelques secondes de la confirmation est effacée sans être comptée.
+- Le navigateur peut garder l'adresse dans ses suggestions de formulaire : cela ne dépend pas de l'application.
 
 ## En développement et en test
 

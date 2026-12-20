@@ -7,7 +7,11 @@
  * rows are applied again. Nothing here adds a mutation to the queue.
  */
 import type { LocalDb } from "@/lib/local-db/db";
-import { advanceCursor, storeMembers } from "@/lib/local-db/meta";
+import {
+  advanceCursor,
+  refuseIfSignedOut,
+  storeMembers,
+} from "@/lib/local-db/meta";
 import type { Mutation } from "@/lib/local-db/mutations";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
@@ -111,6 +115,8 @@ export function applyPushResponse(
   response: PushResponse,
 ): Promise<number> {
   return db.transaction("rw", syncStores(db), async () => {
+    // Signed out while the request was on its way: the answer is dropped.
+    await refuseIfSignedOut(db);
     const sentById = new Map(sent.map((mutation) => [mutation.id, mutation]));
     const processed = response.results.filter((result) =>
       sentById.has(result.id),
@@ -155,6 +161,7 @@ export function applyPullResponse(
   response: PullResponse,
 ): Promise<void> {
   return db.transaction("rw", syncStores(db), async () => {
+    await refuseIfSignedOut(db);
     const affected = await storeServerRows(db, response.rows);
     await replayPending(db, affected);
     await advanceCursor(db, response.cursor);
