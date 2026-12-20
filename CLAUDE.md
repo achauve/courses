@@ -43,7 +43,8 @@ public/icons/               Icônes de l'application installée, générées par
 scripts/                    Scripts Node : build du service worker, génération des icônes
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
 src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, /courses, /historique
-src/components/app-shell/   Coque : AppShell, Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator
+src/app/api/sync/           Routes de synchronisation `push` et `pull` (POST)
+src/components/app-shell/   Coque : AppShell, Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator, ConflictCounter
 src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
 src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`
 src/features/<domaine>/     Écrans : composants client rendus par les pages de src/app/(app)/
@@ -51,7 +52,9 @@ src/db/                     Postgres, côté serveur uniquement : migrations SQL
 src/lib/                    Utilitaires partagés (`cn` dans utils.ts, nom de l'application, état de synchronisation)
 src/lib/local-db/           Base locale Dexie, côté navigateur uniquement
 src/lib/model/              Modèle de données partagé client/serveur : catalogue des tables, schémas Zod, identifiants, liste de courses
+src/lib/sync/               Synchronisation, côté navigateur : protocole (partagé avec le serveur), moteur, application des réponses
 src/lib/pwa/                Enregistrement et mise à jour du service worker, stockage persistant, détection de l'installation
+src/server/                 Code serveur des routes : garde `requireSession` (`auth/`), push, pull et journal (`sync/`)
 src/service-worker/sw.ts    Source du service worker (Serwist), compilée dans public/sw.js par `pnpm build`
 src/test/                   Initialisation de Vitest (setup.ts) et simulation d'un navigateur pour les tests (browser.ts)
 ```
@@ -86,6 +89,17 @@ Décrit dans `docs/data-model.md`, d'après l'ADR `docs/adr/0001-offline-sync.md
 - Une migration fusionnée n'est jamais modifiée : en ajouter une nouvelle dans `src/db/migrations/`.
 - Les écrans lisent et écrivent dans la base locale, pas dans Postgres ; `src/db/` ne doit pas être importé depuis le code du navigateur.
 
+## Synchronisation
+
+Décrite dans `docs/sync.md`, d'après l'ADR (§ 6.2).
+
+- Toute route qui lit ou écrit des données passe d'abord par `requireSession` (`src/server/auth/session.ts`), avant de lire la requête ou d'ouvrir la base. Tant que #10 n'est pas livré, il refuse tout hors développement et test : ne pas l'assouplir, ne pas le contourner.
+- Rien n'est écrasé ni supprimé par une mutation périmée : la règle de conflit est dans `src/server/sync/push.ts`, et chaque ligne du tableau de cas de l'ADR a son test dans `src/server/sync/conflicts.pgtest.ts`. Toute modification de la règle passe par ces tests.
+- L'état local est l'état du serveur sur lequel les mutations en attente sont rejouées. Ce qui vient du serveur entre par `src/lib/sync/apply.ts`, jamais par `write` : cela ne doit pas créer de mutation.
+- Un échec de synchro ne vide jamais la file de mutations.
+- Changer le protocole de façon incompatible : augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION` (`src/lib/sync/protocol.ts`).
+- En développement, la synchro a besoin de `DATABASE_URL` dans `.env.local`, de `pnpm db:migrate` et de `pnpm db:seed`.
+
 ## Pas encore écrit
 
-La synchronisation (#18) et l'authentification (#10) : ne pas les anticiper dans le code. Le déploiement est remis à plus tard : pas de base distante, Postgres local uniquement.
+L'authentification (#10) : ne pas l'anticiper dans le code. L'écran « Conflits à trier » n'existe pas (les données sont exposées par `useConflicts`). Le déploiement est remis à plus tard : pas de base distante, Postgres local uniquement.

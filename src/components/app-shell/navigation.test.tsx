@@ -2,6 +2,13 @@ import { render, screen, within } from "@testing-library/react";
 import { usePathname } from "next/navigation";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+import { LocalDbProvider } from "@/lib/local-db/hooks";
+import { createTestDb } from "@/lib/local-db/testing";
+import { newId } from "@/lib/model/ids";
+import { newRowDefaults } from "@/lib/model/schema";
+import { SyncEngineProvider } from "@/lib/sync/hooks";
+import { idleSyncEngine } from "@/lib/sync/testing";
+
 import { isActivePath, navigationItems } from "./navigation";
 import { Sidebar } from "./sidebar";
 import { TabBar } from "./tab-bar";
@@ -105,11 +112,68 @@ describe("Sidebar", () => {
     ).toHaveAttribute("href", "/");
   });
 
-  test("shows the sync status at its foot", () => {
-    render(<Sidebar />);
+  test("shows the state of the sync engine at its foot", () => {
+    render(
+      <SyncEngineProvider engine={idleSyncEngine({ status: "synced" })}>
+        <Sidebar />
+      </SyncEngineProvider>,
+    );
 
     expect(screen.getByRole("status")).toHaveTextContent(
       "Synchronisation : à jour",
     );
+  });
+
+  test("does not claim to be up to date before the first sync ends", () => {
+    render(
+      <SyncEngineProvider engine={idleSyncEngine()}>
+        <Sidebar />
+      </SyncEngineProvider>,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Synchronisation en cours",
+    );
+  });
+
+  test("says when signing in again is required", () => {
+    render(
+      <SyncEngineProvider engine={idleSyncEngine({ status: "signedOut" })}>
+        <Sidebar />
+      </SyncEngineProvider>,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Reconnexion requise pour synchroniser",
+    );
+  });
+
+  test("shows the number of conflicts to sort, and nothing without one", async () => {
+    const db = createTestDb();
+    render(
+      <LocalDbProvider db={db}>
+        <SyncEngineProvider engine={idleSyncEngine({ status: "synced" })}>
+          <Sidebar />
+        </SyncEngineProvider>
+      </LocalDbProvider>,
+    );
+    expect(screen.queryByText(/à trier/)).not.toBeInTheDocument();
+
+    const flagged = {
+      ...newRowDefaults(),
+      conflictKind: "delete" as const,
+      conflictBy: newId(),
+      conflictAt: "2026-12-20T10:00:00.000Z",
+    };
+    await db.dishes.add({ ...flagged, id: newId(), name: "Gratin" });
+    expect(await screen.findByText("1 conflit à trier")).toBeInTheDocument();
+
+    await db.stores.add({
+      ...flagged,
+      id: newId(),
+      label: "Marché",
+      position: 1,
+    });
+    expect(await screen.findByText("2 conflits à trier")).toBeInTheDocument();
   });
 });

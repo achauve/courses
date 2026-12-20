@@ -2,12 +2,13 @@ import {
   CloudCheck,
   CloudOff,
   CloudUpload,
+  KeyRound,
   RefreshCw,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
 
-import type { SyncStatus } from "@/lib/sync-status";
+import type { SyncFailure, SyncStatus } from "@/lib/sync-status";
 import { cn } from "@/lib/utils";
 
 type SyncStatusDisplay = {
@@ -44,6 +45,22 @@ const SYNC_STATUS_DISPLAY: Record<SyncStatus, SyncStatusDisplay> = {
     icon: TriangleAlert,
     tone: "error",
   },
+  // Not an error: changes are kept on the device, and signing in can wait.
+  signedOut: {
+    label: "Reconnexion requise",
+    announcement: "Reconnexion requise pour synchroniser",
+    icon: KeyRound,
+    tone: "warning",
+  },
+};
+
+/** The server refuses this version of the application: only an update helps. */
+const OUTDATED_DISPLAY: SyncStatusDisplay = {
+  label: "Mise à jour requise",
+  announcement:
+    "Synchronisation impossible : l'application doit être mise à jour",
+  icon: TriangleAlert,
+  tone: "error",
 };
 
 /**
@@ -63,6 +80,8 @@ function pendingDisplay(count: number): SyncStatusDisplay {
 
 type SyncStatusIndicatorProps = {
   status: SyncStatus;
+  /** Why the server refuses, when the status is "error". */
+  failure?: SyncFailure | null;
   /** Changes made on this device that the server does not have yet. */
   pendingCount?: number;
   /** `compact`: icon only (mobile header). `row`: icon and label (sidebar). */
@@ -75,17 +94,17 @@ type SyncStatusIndicatorProps = {
  */
 export function SyncStatusIndicator({
   status,
+  failure = null,
   pendingCount = 0,
   variant,
 }: SyncStatusIndicatorProps) {
-  const {
-    label,
-    announcement,
-    icon: Icon,
-    tone,
-  } = status === "synced" && pendingCount > 0
-    ? pendingDisplay(pendingCount)
-    : SYNC_STATUS_DISPLAY[status];
+  let display = SYNC_STATUS_DISPLAY[status];
+  if (status === "synced" && pendingCount > 0) {
+    display = pendingDisplay(pendingCount);
+  } else if (status === "error" && failure === "outdated") {
+    display = OUTDATED_DISPLAY;
+  }
+  const { label, announcement, icon: Icon, tone } = display;
 
   const icon = (
     <Icon

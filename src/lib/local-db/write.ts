@@ -16,6 +16,7 @@ import {
 import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
+import { readCursor } from "./meta";
 import type { MutationType } from "./mutations";
 
 /** Fields a write may change: the business fields, and the deletion mark. */
@@ -86,7 +87,11 @@ export function write<Result>(
 
   const rows = (table: TableName) => db.table<AnyRow, string>(table);
 
-  const enqueue = (
+  // Read once per gesture, inside its transaction: a sync that ends while
+  // the gesture is written cannot make it look better informed than it was.
+  let cursor: Promise<number> | undefined;
+
+  const enqueue = async (
     table: TableName,
     type: MutationType,
     row: AnyRow,
@@ -100,6 +105,7 @@ export function write<Result>(
       type,
       fields,
       baseVersion: row.serverVersion ?? 0,
+      knownVersion: await (cursor ??= readCursor(db)),
       actedAt: now,
     });
 
@@ -172,7 +178,7 @@ export function write<Result>(
 
   return db.transaction(
     "rw",
-    [...TABLE_NAMES.map((table) => db.table(table)), db.mutations],
+    [...TABLE_NAMES.map((table) => db.table(table)), db.mutations, db.meta],
     // Dexie keeps the transaction alive across `await` only when the scope
     // itself is an async function: do not replace it with a plain arrow.
     async () => gesture(context),

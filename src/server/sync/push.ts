@@ -570,7 +570,7 @@ function dataErrorReason(error: unknown): string | undefined {
  * Applies one mutation in a savepoint: whatever it wrote is undone if it
  * turns out to be invalid, and the following mutations are not affected.
  */
-async function process(
+async function processMutation(
   context: Context,
   mutation: PushedMutation,
 ): Promise<Outcome> {
@@ -664,7 +664,7 @@ export async function processPush(
         continue;
       }
       const mutation = parsed.data;
-      const outcome = await process(context, mutation);
+      const outcome = await processMutation(context, mutation);
       await record(
         client,
         { userId: context.session.userId, deviceId: context.deviceId },

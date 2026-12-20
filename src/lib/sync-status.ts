@@ -1,30 +1,29 @@
-import { usePendingChangeCount } from "@/lib/local-db/hooks";
+import { useConflictCount, usePendingChangeCount } from "@/lib/local-db/hooks";
+import type { SyncFailure, SyncStatus } from "@/lib/sync/engine";
+import { useSyncEngineState } from "@/lib/sync/hooks";
 
-export const SYNC_STATUSES = ["synced", "syncing", "offline", "error"] as const;
-
-export type SyncStatus = (typeof SYNC_STATUSES)[number];
+export { SYNC_STATUSES } from "@/lib/sync/engine";
+export type { SyncFailure, SyncStatus } from "@/lib/sync/engine";
 
 /** What the shell shows about synchronisation. */
 export interface SyncState {
   status: SyncStatus;
+  /** Why the server refuses, when the status is "error". */
+  failure: SyncFailure | null;
   /** Changes made on this device that the server does not have yet. */
   pendingCount: number;
-}
-
-// Placeholder: there is no sync engine yet, so the app always reports the
-// nominal state. The sync engine (#18) will replace this constant.
-const PLACEHOLDER_SYNC_STATUS: SyncStatus = "synced";
-
-export function useSyncStatus(): SyncStatus {
-  return PLACEHOLDER_SYNC_STATUS;
+  /** Conflicts left to sort by the household, all screens together. */
+  conflictCount: number;
 }
 
 /**
- * Sync status and number of pending changes. The count is real: it is read
- * from the queue of mutations of the local database, and follows it.
+ * The state of the sync engine, with what the local database knows: the
+ * number of pending changes, read from the queue of mutations, and the
+ * number of conflicts to sort. All of it follows the database live.
  */
 export function useSyncState(): SyncState {
-  const status = useSyncStatus();
+  const { status, failure } = useSyncEngineState();
   const pendingCount = usePendingChangeCount() ?? 0;
-  return { status, pendingCount };
+  const conflictCount = useConflictCount() ?? 0;
+  return { status, failure, pendingCount, conflictCount };
 }

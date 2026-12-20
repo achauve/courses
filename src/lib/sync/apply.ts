@@ -1,0 +1,162 @@
+/**
+ * Brings what the server answers into the local database.
+ *
+ * The local state is always "the state of the server, with the pending
+ * mutations replayed on top" (ADR 0001, § 6.2): rows received from the
+ * server replace the local ones, then the mutations still waiting for those
+ * rows are applied again. Nothing here adds a mutation to the queue.
+ */
+import type { LocalDb } from "@/lib/local-db/db";
+import { advanceCursor } from "@/lib/local-db/meta";
+import type { Mutation } from "@/lib/local-db/mutations";
+import { newRowDefaults, type Dataset } from "@/lib/model/schema";
+import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
+
+import type { PullResponse, PushResponse, RowRef } from "./protocol";
+
+type AnyRow = Record<string, unknown> & {
+  id: string;
+  serverVersion: number | null;
+  deletedAt: string | null;
+};
+
+const rowsOf = (db: LocalDb, table: TableName) =>
+  db.table<AnyRow, string>(table);
+
+/** The stores a sync writes: every synchronised table, the queue, the meta. */
+function syncStores(db: LocalDb) {
+  return [
+    ...TABLE_NAMES.map((table) => db.table(table)),
+    db.mutations,
+    db.meta,
+  ];
+}
+
+/**
+ * Replaces local rows with those of the server, and removes those the server
+ * does not have. Returns the identifiers of the rows concerned.
+ */
+async function storeServerRows(
+  db: LocalDb,
+  rows: Partial<Dataset>,
+  missing: RowRef[] = [],
+): Promise<Set<string>> {
+  const affected = new Set<string>();
+  for (const table of TABLE_NAMES) {
+    const received = (rows[table] ?? []) as AnyRow[];
+    if (received.length === 0) continue;
+    const local = await rowsOf(db, table).bulkGet(
+      received.map((row) => row.id),
+    );
+    // Never go back to an older version than the one already received.
+    const newer = received.filter(
+      (row, index) =>
+        (local[index]?.serverVersion ?? 0) <= (row.serverVersion ?? 0),
+    );
+    await rowsOf(db, table).bulkPut(newer);
+    for (const row of received) affected.add(row.id);
+  }
+  for (const { table, id } of missing) {
+    await rowsOf(db, table).delete(id);
+    affected.add(id);
+  }
+  return affected;
+}
+
+/** Applies one pending mutation to the local row it aims at. */
+async function replay(db: LocalDb, mutation: Mutation): Promise<void> {
+  const table = rowsOf(db, mutation.table);
+  const row = await table.get(mutation.rowId);
+  if (mutation.type === "create") {
+    await table.put(
+      row === undefined
+        ? ({
+            ...newRowDefaults(),
+            ...mutation.fields,
+            id: mutation.rowId,
+          } as AnyRow)
+        : // Created on the other side too: wanting it is wanting it alive.
+          { ...row, ...mutation.fields, deletedAt: null },
+    );
+    return;
+  }
+  // The server does not have the row, and neither does the queue: the
+  // mutation will be rejected, there is nothing to show meanwhile.
+  if (row === undefined) return;
+  if (mutation.type === "update") {
+    await table.put({ ...row, ...mutation.fields });
+  } else if (row.deletedAt === null) {
+    await table.put({ ...row, deletedAt: mutation.actedAt });
+  }
+}
+
+/** Replays, in order, the pending mutations of the given rows. */
+async function replayPending(db: LocalDb, rowIds: Set<string>): Promise<void> {
+  if (rowIds.size === 0) return;
+  const pending = await db.mutations
+    .where("rowId")
+    .anyOf([...rowIds])
+    .sortBy("seq");
+  for (const mutation of pending) await replay(db, mutation);
+}
+
+/**
+ * Takes the answer to a push: the mutations the server processed leave the
+ * queue (applied, set aside or rejected alike), and the rows they aimed at
+ * take the state of the server. Returns how many mutations left the queue.
+ */
+export function applyPushResponse(
+  db: LocalDb,
+  sent: Mutation[],
+  response: PushResponse,
+): Promise<number> {
+  return db.transaction("rw", syncStores(db), async () => {
+    const sentById = new Map(sent.map((mutation) => [mutation.id, mutation]));
+    const processed = response.results.filter((result) =>
+      sentById.has(result.id),
+    );
+    await db.mutations
+      .where("id")
+      .anyOf(processed.map((result) => result.id))
+      .delete();
+
+    // A version of this device was set aside in a copy: the modifications
+    // made since, still in the queue, continue that version. One offline
+    // session produces one copy per row.
+    for (const result of processed) {
+      const original = sentById.get(result.id)!;
+      const copyId = result.conflict?.rowId;
+      if (
+        result.conflict?.kind !== "edit" ||
+        copyId === undefined ||
+        copyId === original.rowId
+      ) {
+        continue;
+      }
+      const copy = (
+        response.rows[original.table] as AnyRow[] | undefined
+      )?.find((row) => row.id === copyId);
+      await db.mutations
+        .where("rowId")
+        .equals(original.rowId)
+        .and((mutation) => mutation.type === "update")
+        .modify({ rowId: copyId, baseVersion: copy?.serverVersion ?? 0 });
+    }
+
+    const affected = await storeServerRows(db, response.rows, response.missing);
+    await replayPending(db, affected);
+    return processed.length;
+  });
+}
+
+/** Takes a page of changes, and moves the cursor to its end. */
+export function applyPullResponse(
+  db: LocalDb,
+  response: PullResponse,
+): Promise<void> {
+  return db.transaction("rw", syncStores(db), async () => {
+    const affected = await storeServerRows(db, response.rows);
+    await replayPending(db, affected);
+    await advanceCursor(db, response.cursor);
+  });
+}

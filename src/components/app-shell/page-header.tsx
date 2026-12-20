@@ -3,6 +3,7 @@
 import { PwaNotices } from "@/components/pwa/pwa-notices";
 import { useSyncState } from "@/lib/sync-status";
 
+import { ConflictCounter } from "./conflict-counter";
 import { SyncStatusIndicator } from "./sync-status-indicator";
 
 type PageHeaderProps = {
@@ -11,12 +12,13 @@ type PageHeaderProps = {
 };
 
 /**
- * Header of a screen: its title and, on mobile, the sync status at the top
- * right (on desktop the status sits at the foot of the sidebar). Application
+ * Header of a screen: its title and, on mobile, the conflicts to sort and the
+ * sync status at the top right (on desktop both sit at the foot of the
+ * sidebar). Application
  * notices (new version, installation) come right under it.
  */
 export function PageHeader({ title, description }: PageHeaderProps) {
-  const { status, pendingCount } = useSyncState();
+  const { status, failure, pendingCount, conflictCount } = useSyncState();
 
   return (
     <>
@@ -32,8 +34,10 @@ export function PageHeader({ title, description }: PageHeaderProps) {
           ) : null}
         </div>
         <div className="-mr-1.5 flex flex-none lg:hidden">
+          <ConflictCounter count={conflictCount} variant="compact" />
           <SyncStatusIndicator
             status={status}
+            failure={failure}
             pendingCount={pendingCount}
             variant="compact"
           />

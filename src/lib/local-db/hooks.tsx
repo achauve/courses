@@ -22,6 +22,7 @@ import {
 import { WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
 import type { Store } from "@/lib/model/schema";
 
+import { countConflicts, listConflicts, type Conflict } from "./conflicts";
 import type { LocalDb } from "./db";
 import { getLocalDb } from "./instance";
 import { countPendingChanges } from "./mutations";
@@ -175,5 +176,22 @@ export function useShoppingList(
 export function usePendingChangeCount(): number | undefined {
   const db = useLocalDb();
   const query = useCallback(() => countPendingChanges(db), [db]);
+  return useLiveQuery(query);
+}
+
+/**
+ * Number of conflicts left to sort, all screens together. `undefined` until
+ * the database has answered.
+ */
+export function useConflictCount(): number | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => countConflicts(db), [db]);
+  return useLiveQuery(query);
+}
+
+/** The conflicts left to sort, most recent first (see ./conflicts). */
+export function useConflicts(): Conflict[] | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => listConflicts(db), [db]);
   return useLiveQuery(query);
 }

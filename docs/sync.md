@@ -1,0 +1,166 @@
+# Synchronisation
+
+Ce que fait le code du ticket #18, d'après l'[ADR 0001](adr/0001-offline-sync.md) (§ 6.1 à § 6.3). Le modèle de données et la base locale sont décrits dans [data-model.md](data-model.md).
+
+## Où se trouve quoi
+
+| Chemin | Rôle |
+|---|---|
+| `src/lib/sync/protocol.ts` | Ce que portent `push` et `pull` : schémas Zod, version de schéma, chemins. Partagé client/serveur. |
+| `src/lib/sync/engine.ts` | Moteur de synchro de l'appareil : envoi de la file, lecture des changements, déclencheurs, état. |
+| `src/lib/sync/apply.ts` | Entrée des réponses du serveur dans la base locale, et rejeu des mutations en attente. |
+| `src/lib/sync/hooks.tsx`, `instance.ts` | Moteur de l'application, démarré par la coque (`SyncStarter`). |
+| `src/lib/sync-status.ts` | `useSyncState()` : ce que la coque affiche. |
+| `src/lib/local-db/meta.ts` | Identifiant de l'appareil et curseur de lecture (table locale `meta`). |
+| `src/lib/local-db/conflicts.ts` | Conflits à trier : compteur et liste. |
+| `src/app/api/sync/push`, `pull` | Les deux routes. Elles ne font qu'appeler `src/server/sync/http.ts`. |
+| `src/server/auth/session.ts` | `requireSession` : le garde unique des routes. |
+| `src/server/sync/push.ts` | Application d'un push et **règle de conflit**. |
+| `src/server/sync/journal.ts` | Journal des écritures (`sync_journal`). |
+| `src/server/sync/pull.ts` | Lecture des changements au-dessus d'un curseur. |
+| `src/db/migrations/0003_sync_journal.sql` | Table du journal. |
+
+## Accès : `requireSession`
+
+Toute requête passe par `requireSession(request)` **avant** que le corps soit lu ou qu'une connexion à la base soit ouverte. L'authentification (#10) n'existe pas encore. D'ici là :
+
+- **en production, le garde refuse tout** : les deux routes répondent `401` ;
+- en développement et en test (`NODE_ENV` valant `development` ou `test`), il répond par une identité de développement fixe (`DEV_SESSION`).
+
+C'est une liste d'autorisation : un environnement inconnu ou absent est traité comme la production. Le ticket #10 remplace le corps de `requireSession`, rien d'autre. L'auteur d'une écriture est toujours celui de la session, jamais une valeur envoyée par le client.
+
+Conséquence visible : **sur un build de production, l'indicateur affiche « Reconnexion requise »** tant que #10 n'est pas livré. L'application reste utilisable et les modifications attendent sur l'appareil.
+
+Les routes vérifient aussi l'origine de la requête (`Origin` contre l'hôte), et leurs réponses portent `Cache-Control: no-store`. Le service worker ne les intercepte pas.
+
+## Protocole
+
+Deux routes `POST`, en JSON. Chaque requête porte `schemaVersion` (`SYNC_SCHEMA_VERSION`).
+
+**`POST /api/sync/push`**
+
+```jsonc
+// requête
+{ "schemaVersion": 1, "deviceId": "…", "mutations": [ /* dans l'ordre de la file, 200 au plus */ ] }
+// réponse
+{
+  "results": [{ "id": "…", "status": "applied" | "conflict" | "rejected", "conflict": { "kind": "edit" | "delete", "table": "…", "rowId": "…" }, "reason": "…" }],
+  "rows": { "dishes": [ /* état actuel des lignes visées ou écrites */ ] },
+  "missing": [{ "table": "…", "id": "…" }]
+}
+```
+
+Une mutation envoyée est une entrée de la file sans `seq` ni `batchId` : `id`, `table`, `rowId`, `type`, `fields`, `baseVersion`, `knownVersion`, `actedAt`.
+
+Les trois statuts veulent dire « traitée » : l'appareil retire la mutation de sa file dans tous les cas. `rows` donne l'état du serveur pour les lignes concernées (y compris la copie créée par un conflit), `missing` les lignes visées que le serveur n'a pas (création rejetée) : l'appareil les retire.
+
+**`POST /api/sync/pull`**
+
+```jsonc
+// requête
+{ "schemaVersion": 1, "cursor": 344 }
+// réponse
+{ "rows": { "dishes": [ … ] }, "cursor": 352, "hasMore": false }
+```
+
+Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par pages de 500 dans l'ordre des versions, toutes tables confondues. L'appareil redemande tant que `hasMore` est vrai.
+
+**Réponses d'erreur** (`{ "error": "…" }`) :
+
+| Code HTTP | `error` | Effet sur l'appareil |
+|---|---|---|
+| 401 | `unauthenticated` | État « reconnexion requise ». File conservée. |
+| 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. |
+| 400 | `invalid_request` | État « erreur ». |
+| 403 | `forbidden_origin` | État « erreur ». |
+| 500, 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant. |
+
+La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`.
+
+## Côté serveur
+
+### Un push
+
+Une seule transaction Postgres, sous un verrou consultatif qui sérialise les pushes : les versions sont alors attribuées dans l'ordre de validation, ce qui les rend utilisables comme curseur. Un pull lit les sept tables dans un même instantané.
+
+Pour chaque mutation, dans l'ordre :
+
+1. **Déjà vue ?** Si son identifiant est au journal, rien n'est appliqué et la réponse donnée la première fois est renvoyée.
+2. **Appliquée dans un point de sauvegarde.** Une mutation invalide (champs inconnus, ligne refusée par les schémas Zod de `src/lib/model/schema.ts`, contrainte Postgres, référence vers une ligne inconnue) est annulée seule et répond `rejected` ; les suivantes continuent. Une panne du serveur, elle, fait échouer tout le push : rien n'est écrit, l'appareil renvoie la même file.
+3. **Inscrite au journal**, quel que soit le résultat.
+
+Ce qu'un client peut écrire : les champs métier ; `deletedAt: null` (restaurer) ; les quatre colonnes de mention mises à `null` (retirer une mention). Il ne peut ni poser une mention, ni écrire `createdAt`, `updatedAt`, `serverVersion`.
+
+### Journal (`sync_journal`)
+
+Une ligne par mutation traitée : identifiant de mutation (unique), auteur, appareil, table et ligne visées, parent de la ligne (pour les ingrédients et les liens plat–catégorie), type, **champs touchés**, version de base, version connue, résultat, ligne en conflit, ligne réellement écrite et version qu'elle a reçue, heure de l'action, date de réception.
+
+### Règle de conflit
+
+Une *écriture concurrente* d'une ligne est une entrée du journal qui a écrit cette ligne, avec une version supérieure à la `baseVersion` de la mutation, faite par un **autre appareil**.
+
+| Condition | Détection | Résultat |
+|---|---|---|
+| 1. Modification contre modification | Un champ que la mutation change a reçu une écriture concurrente, et sa valeur sur le serveur diffère de la valeur voulue (textes comparés sans les espaces de début et de fin). | La ligne du serveur n'est pas touchée. La mutation entière va dans une **copie** : identifiant `conflictCopyId(mutation.id)`, `conflictOf` = l'original, `conflictKind = "edit"`, `conflictBy` = l'auteur, `conflictAt` = l'heure de son geste. La copie est la ligne seule, sans ses enfants. |
+| 2. Modification contre suppression | La ligne est supprimée, et la suppression est une écriture concurrente. Vaut aussi pour une écriture dans un **enfant** (ingrédient, lien plat–catégorie) d'un plat supprimé par un autre appareil au-dessus de `knownVersion`. | La ligne redevient vivante, avec la modification, `conflictKind = "delete"`, au nom de **qui a supprimé** et à l'heure de son geste. |
+| 3. Suppression contre modification | La ligne a reçu une écriture concurrente autre qu'une suppression, sur elle-même (au-dessus de `baseVersion`) ou sur un enfant (au-dessus de `knownVersion`). | La ligne reste vivante, `conflictKind = "delete"`, au nom de l'auteur de la suppression. Même résultat que la condition 2, quel que soit l'ordre d'arrivée. |
+
+Pas de conflit : champs différents de la même ligne, même valeur des deux côtés, suppression des deux côtés, écritures du même appareil, modification faite en connaissant la dernière version.
+
+**Créer une ligne qui existe déjà** (identifiant déterministe créé des deux côtés) est traité comme une modification faite sans connaître la ligne : mêmes valeurs, rien ne se passe ; valeurs différentes, condition 1.
+
+**État coché** (`checked`, `checkedAt` des articles) : jamais de conflit ni de copie. Le geste le plus récent d'après `checkedAt` gagne ; une heure dans le futur est ramenée à l'heure du serveur ; à heure égale, le dernier arrivé gagne.
+
+**Une copie par ligne et par session hors ligne.** Quand une mutation part dans une copie, les modifications suivantes de la même ligne la rejoignent : dans le même push, le serveur les y applique ; pour celles encore dans la file, l'appareil les redirige vers la copie en recevant la réponse (`applyPushResponse`). Une suppression, elle, vise toujours l'original.
+
+**Trier un conflit** est une écriture ordinaire : supprimer la ligne, ou retirer sa mention.
+
+`knownVersion` est le curseur de l'appareil au moment du geste, lu dans la transaction de l'écriture. Sans lui, supprimer un plat après avoir reçu les ingrédients ajoutés par l'autre personne passerait pour un conflit.
+
+## Côté appareil
+
+### Un cycle
+
+1. **Push** : la file part par lots de 200, dans l'ordre de `seq`. À chaque réponse, dans une transaction : les mutations traitées quittent la file, les lignes concernées prennent l'état du serveur, puis les mutations encore en attente sur ces lignes sont **rejouées** par-dessus.
+2. **Pull** : page par page depuis le curseur. Les lignes reçues remplacent les lignes locales, les mutations en attente sont rejouées, le curseur avance. Une ligne reçue ne remplace jamais une version plus récente.
+
+L'état local est donc toujours « l'état du serveur, plus les mutations en attente ». Rien de ce que le serveur envoie ne crée de mutation. Les lignes créées par l'appareil sans le serveur (catégories de départ) sont remplacées par celles du serveur au premier pull.
+
+Un cycle à la fois par appareil, tous onglets confondus (Web Locks). Un échec, quel qu'il soit, laisse la file intacte.
+
+### Déclencheurs
+
+Au lancement ; au retour du réseau (`online`) ; au retour au premier plan (`visibilitychange`) ; après chaque écriture (800 ms après la dernière, pour envoyer une rafale en une fois) ; toutes les 30 secondes tant que l'écran est visible. Rien ne tourne en arrière-plan : une application web ne le peut pas sur iPhone. Les vérifications périodiques s'arrêtent quand l'écran n'est pas visible, et en état « reconnexion requise » ou « mise à jour requise ».
+
+### État affiché
+
+`useSyncState()` (`src/lib/sync-status.ts`) donne `{ status, failure, pendingCount, conflictCount }`.
+
+| `status` | Quand | Indicateur |
+|---|---|---|
+| `syncing` | Un cycle est en cours ; c'est aussi l'état avant la fin du premier. | « Synchronisation… » |
+| `synced` | Le dernier cycle a réussi. | « À jour », ou « n modifications en attente » si la file n'est pas vide |
+| `offline` | Pas de réseau, ou serveur injoignable. | « Hors ligne » |
+| `error` | Le serveur a répondu qu'il ne peut pas synchroniser. `failure` vaut `outdated` (application trop ancienne) ou `server`. | « Synchronisation impossible », ou « Mise à jour requise » |
+| `signedOut` | Le serveur a répondu `401`. | « Reconnexion requise » |
+
+Une vérification périodique qui ne trouve rien à envoyer depuis l'état « à jour » ne change pas l'état : l'indicateur ne clignote pas toutes les 30 secondes.
+
+### Conflits à trier
+
+`src/lib/local-db/conflicts.ts` : un conflit à trier est une ligne **vivante** qui porte une mention.
+
+- `useConflictCount()` : le compteur global, affiché par la coque à côté de l'état de synchro (`ConflictCounter`). Il lit un index, pas les tables.
+- `useConflicts()` : la liste, la plus récente d'abord. Chaque entrée donne `table`, `kind` (`edit` ou `delete`), `row` (la ligne qui porte la mention), `original` (pour une copie, la ligne d'origine ; `null` sinon), `by` (compte de l'auteur) et `at` (heure de son geste).
+
+L'écran « Conflits à trier » n'est pas fait : le compteur n'est pas encore un lien. Le prénom à afficher dans la mention viendra des comptes (#10) ; `by` est un identifiant de compte.
+
+## Tests
+
+- `pnpm test:db` (Postgres réel) : `src/server/sync/conflicts.pgtest.ts` couvre chaque ligne du tableau de cas de l'ADR § 6.2 ; `push.pgtest.ts` l'ordre, l'idempotence, les rejets et la transaction unique ; `pull.pgtest.ts` le curseur et la pagination ; `http.pgtest.ts` les routes ; `src/lib/sync/two-devices.pgtest.ts` deux appareils de bout en bout (store local, moteur, routes, Postgres).
+- `pnpm test` : le moteur avec un serveur simulé (`src/lib/sync/engine.test.ts`), le garde (`src/server/auth/session.test.ts`), les conflits à trier, l'indicateur.
+- `pnpm test:e2e` (build de production, sans base) : les routes refusent tout, l'indicateur affiche « Reconnexion requise », le service worker ne met rien de l'API en cache.
+
+## En développement
+
+La synchro a besoin de Postgres : `DATABASE_URL` dans `.env.local`, puis `pnpm db:migrate` et `pnpm db:seed`. Sans base, l'indicateur affiche « Synchronisation impossible » et l'application fonctionne en local. Les données de démonstration chargées dans le navigateur n'existent sur le serveur qu'après `pnpm db:seed` : sans lui, modifier un plat de démonstration est rejeté par le serveur, et le plat disparaît de l'appareil.

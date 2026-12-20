@@ -7,13 +7,14 @@ import { usePathname } from "next/navigation";
 import { APP_NAME } from "@/lib/app";
 import { useSyncState } from "@/lib/sync-status";
 
+import { ConflictCounter } from "./conflict-counter";
 import { isActivePath, NAVIGATION_LABEL, navigationItems } from "./navigation";
 import { SyncStatusIndicator } from "./sync-status-indicator";
 
 /** Main navigation on desktop: brand, four entries, sync status at the foot. */
 export function Sidebar() {
   const pathname = usePathname();
-  const { status, pendingCount } = useSyncState();
+  const { status, failure, pendingCount, conflictCount } = useSyncState();
 
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 flex-none flex-col gap-6 border-r border-border bg-card px-3 pt-5 pb-3 lg:flex">
@@ -47,8 +48,10 @@ export function Sidebar() {
       </nav>
 
       <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
+        <ConflictCounter count={conflictCount} variant="row" />
         <SyncStatusIndicator
           status={status}
+          failure={failure}
           pendingCount={pendingCount}
           variant="row"
         />

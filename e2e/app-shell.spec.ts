@@ -79,7 +79,12 @@ test("shows the tab bar below 1024 px and the sidebar from 1024 px", async ({
 test("shows the sync status", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("status")).toHaveText(/Synchronisation : à jour/);
+  // The real state of the sync engine (see sync.spec.ts for why a production
+  // build asks to sign in again).
+  await expect(page.getByRole("status")).toHaveAttribute(
+    "data-sync-status",
+    "signedOut",
+  );
 });
 
 for (const { colorScheme, background } of [
