@@ -95,7 +95,11 @@ pnpm db:seed
 
 `pnpm dev` lit aussi `DATABASE_URL` dans `.env.local` : c'est ce qui permet à l'application de se synchroniser en développement. Sans base, elle fonctionne en local et l'indicateur affiche « Synchronisation impossible ».
 
-Sur un build de production (`pnpm build && pnpm start`), l'indicateur affiche « Reconnexion requise » : les routes de synchronisation refusent toute requête tant que l'authentification (#10) n'existe pas.
+### Connexion
+
+La synchro demande d'être connecté, en développement aussi. Copier [`.env.example`](.env.example) dans `.env.local` et y déclarer les deux membres (des adresses de test suffisent). En développement, aucun e-mail ne part : chaque e-mail de connexion est écrit dans `.mail-outbox/`, et le code est dans son champ `subject`. Le détail est dans [docs/auth.md](docs/auth.md).
+
+`pnpm test:e2e` a besoin de `DATABASE_URL`, base migrée, pour les tests de connexion. Il fournit lui-même des membres factices.
 
 `pnpm test:db` lit `DATABASE_URL` dans l'environnement du terminal et travaille dans un schéma temporaire, supprimé à la fin : il ne modifie pas les données de développement. Les tests unitaires (`pnpm test`) n'ont besoin d'aucune base.
 

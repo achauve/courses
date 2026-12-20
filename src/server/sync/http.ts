@@ -14,9 +14,11 @@ import {
 } from "@/lib/sync/protocol";
 import {
   UnauthenticatedError,
+  renewedSessionCookie,
   requireSession,
   type Session,
 } from "@/server/auth/session";
+import { answer, isSameOrigin } from "@/server/http";
 
 import { readChanges, recordMember } from "./pull";
 import { processPush } from "./push";
@@ -34,38 +36,16 @@ const connectToPool: Connect = async () => {
   return { client, release: () => client.release() };
 };
 
-function answer(status: number, body: unknown): Response {
-  // Never stored anywhere: the answer depends on who asks and when.
-  return Response.json(body, {
-    status,
-    headers: { "Cache-Control": "no-store" },
-  });
-}
-
-/**
- * A browser states where a request comes from: one made by another site with
- * the cookies of this one is refused.
- */
-function isSameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (origin === null) return true;
-  const host =
-    request.headers.get("x-forwarded-host") ??
-    request.headers.get("host") ??
-    new URL(request.url).host;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
 const versionSchema = z.object({ schemaVersion: z.number().int() });
+
+/** Who makes the request. Replaced in tests. */
+export type Guard = (request: Request) => Promise<Session>;
 
 async function handle<Body>(
   request: Request,
   schema: z.ZodType<Body>,
   connect: Connect,
+  guard: Guard,
   run: (
     connection: Connection,
     session: Session,
@@ -74,12 +54,13 @@ async function handle<Body>(
 ): Promise<Response> {
   let session: Session;
   try {
-    session = await requireSession(request);
+    session = await guard(request);
   } catch (error) {
     if (error instanceof UnauthenticatedError) {
       return answer(401, { error: SYNC_ERRORS.unauthenticated });
     }
-    throw error;
+    console.error("Sync: the session cannot be checked", error);
+    return answer(503, { error: SYNC_ERRORS.unavailable });
   }
   if (!isSameOrigin(request)) {
     return answer(403, { error: SYNC_ERRORS.forbiddenOrigin });
@@ -114,7 +95,10 @@ async function handle<Body>(
     return answer(503, { error: SYNC_ERRORS.unavailable });
   }
   try {
-    return answer(200, await run(connection, session, body.data));
+    const result = await run(connection, session, body.data);
+    // A sync renews the session: 90 days from now, in the browser too.
+    const cookie = renewedSessionCookie(request);
+    return answer(200, result, cookie === null ? {} : { "Set-Cookie": cookie });
   } catch (error) {
     console.error("Sync: the request failed", error);
     return answer(500, { error: SYNC_ERRORS.unavailable });
@@ -128,21 +112,30 @@ export interface SyncRoutes {
   pull: (request: Request) => Promise<Response>;
 }
 
-export function createSyncRoutes(connect: Connect = connectToPool): SyncRoutes {
+export function createSyncRoutes(
+  connect: Connect = connectToPool,
+  guard: Guard = (request) => requireSession(request),
+): SyncRoutes {
   return {
     push: (request) =>
-      handle(request, pushRequestSchema, connect, ({ client }, session, body) =>
-        processPush(client, {
-          session,
-          deviceId: body.deviceId,
-          mutations: body.mutations,
-        }),
+      handle(
+        request,
+        pushRequestSchema,
+        connect,
+        guard,
+        ({ client }, session, body) =>
+          processPush(client, {
+            session,
+            deviceId: body.deviceId,
+            mutations: body.mutations,
+          }),
       ),
     pull: (request) =>
       handle(
         request,
         pullRequestSchema,
         connect,
+        guard,
         async ({ client }, session, body) => {
           await recordMember(client, session);
           return readChanges(client, body.cursor);

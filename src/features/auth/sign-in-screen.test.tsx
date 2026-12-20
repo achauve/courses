@@ -1,0 +1,257 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { LocalDb } from "@/lib/local-db/db";
+import { LocalDbProvider } from "@/lib/local-db/hooks";
+import { readAccount, storeAccount } from "@/lib/local-db/meta";
+import { createTestDb } from "@/lib/local-db/testing";
+import { SyncEngineProvider } from "@/lib/sync/hooks";
+import { idleSyncEngine } from "@/lib/sync/testing";
+
+import { SignInScreen } from "./sign-in-screen";
+
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace }),
+}));
+
+const CHALLENGE = "5f0c7d0e-3c1a-4b8e-9f6d-2a1b3c4d5e6f";
+const CAMILLE = { email: "camille@example.test", displayName: "Camille" };
+
+let db: LocalDb;
+let engine: ReturnType<typeof idleSyncEngine>;
+let answers: Record<string, () => Response>;
+let fetchMock: ReturnType<typeof vi.fn>;
+
+const json = (status: number, body: unknown) => () =>
+  Response.json(body, { status });
+
+beforeEach(() => {
+  db = createTestDb();
+  engine = idleSyncEngine({ status: "signedOut" });
+  engine.sync = vi.fn(() => Promise.resolve());
+  replace.mockReset();
+  answers = {};
+  fetchMock = vi.fn(async (path: string) => {
+    const answer = answers[path];
+    if (answer === undefined) throw new TypeError("Failed to fetch");
+    return answer();
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  window.history.replaceState(null, "", "/connexion");
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await db.delete();
+});
+
+function renderScreen() {
+  const user = userEvent.setup();
+  render(
+    <SyncEngineProvider engine={engine}>
+      <LocalDbProvider db={db}>
+        <SignInScreen />
+      </LocalDbProvider>
+    </SyncEngineProvider>,
+  );
+  return user;
+}
+
+const bodyOf = (path: string) =>
+  JSON.parse(
+    fetchMock.mock.calls.find(([called]) => called === path)![1].body as string,
+  );
+
+async function askForCode(user: ReturnType<typeof userEvent.setup>) {
+  answers["/api/auth/request"] = json(200, {
+    challengeId: CHALLENGE,
+    expiresAt: "2026-12-20T10:10:00.000Z",
+    resendAfter: 60,
+  });
+  await user.type(
+    await screen.findByLabelText("Adresse e-mail"),
+    CAMILLE.email,
+  );
+  await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
+  await screen.findByRole("heading", { name: "Consultez votre messagerie" });
+}
+
+describe("the address", () => {
+  it("is refused plainly when it is not one of the household", async () => {
+    answers["/api/auth/request"] = json(403, { error: "not_allowed" });
+    const user = renderScreen();
+
+    const field = await screen.findByLabelText("Adresse e-mail");
+    await user.type(field, "intrus@example.test");
+    await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer.",
+    );
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    // The field stays filled, to be corrected.
+    expect(field).toHaveValue("intrus@example.test");
+  });
+
+  it("says when to try again, and when the network is missing", async () => {
+    answers["/api/auth/request"] = json(429, {
+      error: "too_many_requests",
+      retryAfter: 125,
+    });
+    const user = renderScreen();
+    await user.type(await screen.findByLabelText("Adresse e-mail"), "a@b.fr");
+    await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Réessayez dans 3 min.",
+    );
+
+    delete answers["/api/auth/request"];
+    await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Envoi impossible pour le moment.",
+    );
+  });
+});
+
+describe("the code", () => {
+  it("is sent as soon as the six digits are there, and signing in syncs and opens the application", async () => {
+    const user = renderScreen();
+    await askForCode(user);
+    expect(screen.getByText(CAMILLE.email)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Renvoyer un code \(\d:\d\d\)/ }),
+    ).toBeDisabled();
+
+    answers["/api/auth/verify"] = json(200, CAMILLE);
+    await user.click(screen.getByLabelText("Chiffre 1 sur 6"));
+    await user.paste("482915");
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    expect(bodyOf("/api/auth/verify")).toEqual({
+      challengeId: CHALLENGE,
+      code: "482915",
+    });
+    expect(await readAccount(db)).toEqual({ ...CAMILLE, signedIn: true });
+    expect(engine.sync).toHaveBeenCalled();
+  });
+
+  it("says how many tries are left, then that the code expired", async () => {
+    const user = renderScreen();
+    await askForCode(user);
+
+    answers["/api/auth/verify"] = json(400, {
+      error: "invalid_code",
+      attemptsLeft: 2,
+    });
+    await user.click(screen.getByLabelText("Chiffre 1 sur 6"));
+    await user.keyboard("482916");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Code incorrect. Vérifiez les six chiffres : il vous reste 2 essais.",
+    );
+
+    answers["/api/auth/verify"] = json(400, {
+      error: "invalid_code",
+      attemptsLeft: 0,
+    });
+    await user.click(screen.getByRole("button", { name: "Se connecter" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ce code a expiré. Demandez-en un nouveau",
+    );
+    expect(screen.getByLabelText("Chiffre 1 sur 6")).toBeDisabled();
+
+    await user.click(
+      screen.getByRole("button", { name: "Recevoir un nouveau code" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Chiffre 1 sur 6")).toBeEnabled(),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("lets the address be changed", async () => {
+    const user = renderScreen();
+    await askForCode(user);
+
+    await user.click(screen.getByRole("button", { name: "Changer d'adresse" }));
+
+    expect(await screen.findByLabelText("Adresse e-mail")).toHaveValue(
+      CAMILLE.email,
+    );
+  });
+});
+
+describe("the link of the email", () => {
+  it("signs in from the fragment of the address, and takes it out", async () => {
+    const token = "t".repeat(43);
+    window.history.replaceState(null, "", `/connexion#jeton=${token}`);
+    answers["/api/auth/verify"] = json(200, CAMILLE);
+    renderScreen();
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    expect(bodyOf("/api/auth/verify")).toEqual({ token });
+    expect(window.location.hash).toBe("");
+  });
+
+  it("asks for a new code when it expired", async () => {
+    window.history.replaceState(null, "", `/connexion#jeton=${"t".repeat(43)}`);
+    answers["/api/auth/verify"] = json(410, { error: "expired" });
+    renderScreen();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ce lien a expiré ou a déjà servi.",
+    );
+    expect(screen.getByLabelText("Adresse e-mail")).toBeInTheDocument();
+  });
+});
+
+describe("signed in", () => {
+  it("shows the account, and signing out keeps everything on the device", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    answers["/api/auth/logout"] = json(200, {});
+    const user = renderScreen();
+
+    expect(
+      await screen.findByRole("heading", { name: "Bonjour Camille" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Vous êtes déconnecté. Les données restent sur cet appareil.",
+    );
+    expect(await readAccount(db)).toEqual({ ...CAMILLE, signedIn: false });
+    expect(screen.getByLabelText("Adresse e-mail")).toHaveValue(CAMILLE.email);
+  });
+
+  it("cannot sign out offline, and says so", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    const user = renderScreen();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Se déconnecter" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Déconnexion impossible sans réseau",
+    );
+    expect(await readAccount(db)).toEqual({ ...CAMILLE, signedIn: true });
+  });
+
+  it("asks to sign in again when the session expired, the address filled in", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    window.history.replaceState(null, "", "/connexion?session=expiree");
+    renderScreen();
+
+    expect(
+      await screen.findByRole("heading", { name: "Reconnectez-vous" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Rien n'est perdu.");
+    expect(screen.getByLabelText("Adresse e-mail")).toHaveValue(CAMILLE.email);
+    expect(
+      screen.getByRole("link", {
+        name: "Plus tard, continuer sans synchroniser",
+      }),
+    ).toHaveAttribute("href", "/");
+  });
+});

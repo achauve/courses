@@ -59,6 +59,20 @@ test.describe("offline", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test("the sign-in page opens without network too", async ({
+    page,
+    context,
+  }) => {
+    await visitAndWaitForServiceWorker(page);
+    await context.setOffline(true);
+
+    await page.goto("/connexion");
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Connexion" }),
+    ).toBeVisible();
+  });
+
   test("navigation between the screens works without network", async ({
     page,
     context,

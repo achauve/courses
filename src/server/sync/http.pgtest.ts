@@ -20,10 +20,11 @@ let device: TestDevice;
 
 beforeAll(async () => {
   database = await openSyncDatabase();
-  routes = createSyncRoutes(async () => ({
-    client: database.client,
-    release: () => {},
-  }));
+  routes = createSyncRoutes(
+    async () => ({ client: database.client, release: () => {} }),
+    // Signing in is tested with the auth routes: here, one known identity.
+    async () => DEV_SESSION,
+  );
   device = new TestDevice(database, DEV_SESSION);
 });
 
@@ -180,7 +181,10 @@ describe("POST /api/sync/push and /api/sync/pull", () => {
   it("answers 503 when the database cannot be reached", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const connect: Connect = () => Promise.reject(new Error("ECONNREFUSED"));
-    const response = await createSyncRoutes(connect).pull(
+    const response = await createSyncRoutes(
+      connect,
+      async () => DEV_SESSION,
+    ).pull(
       post("/api/sync/pull", { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 }),
     );
 
@@ -198,7 +202,10 @@ describe("POST /api/sync/push and /api/sync/pull", () => {
       } as never,
       release,
     });
-    const response = await createSyncRoutes(connect).pull(
+    const response = await createSyncRoutes(
+      connect,
+      async () => DEV_SESSION,
+    ).pull(
       post("/api/sync/pull", { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 }),
     );
 

@@ -44,6 +44,8 @@ scripts/                    Scripts Node : build du service worker, génération
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
 src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, /plats/categories, /courses, /historique
 src/app/api/sync/           Routes de synchronisation `push` et `pull` (POST)
+src/app/api/auth/           Routes de connexion `request`, `verify` et `logout` (POST)
+src/app/connexion/          Page de connexion, hors de la coque
 src/components/app-shell/   Coque : AppShell, Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator, ConflictCounter
 src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
 src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`, et composants du design écrits à la main : Sheet (panneau), ConfirmDialog (confirmation), Chip (pastille à bascule), UndoToast (message temporaire « Annuler ») ; styles.ts : classes des boutons de 44 px et des champs du design
@@ -54,7 +56,8 @@ src/lib/local-db/           Base locale Dexie, côté navigateur uniquement
 src/lib/model/              Modèle de données partagé client/serveur : catalogue des tables, schémas Zod, identifiants, liste de courses
 src/lib/sync/               Synchronisation, côté navigateur : protocole (partagé avec le serveur), moteur, application des réponses
 src/lib/pwa/                Enregistrement et mise à jour du service worker, stockage persistant, détection de l'installation
-src/server/                 Code serveur des routes : garde `requireSession` (`auth/`), push, pull et journal (`sync/`)
+src/lib/auth/               Connexion, côté navigateur : protocole (partagé avec le serveur), appels des routes
+src/server/                 Code serveur des routes : connexion, session et garde `requireSession` (`auth/`), push, pull et journal (`sync/`)
 src/service-worker/sw.ts    Source du service worker (Serwist), compilée dans public/sw.js par `pnpm build`
 src/test/                   Initialisation de Vitest (setup.ts) et simulation d'un navigateur pour les tests (browser.ts)
 ```
@@ -93,13 +96,22 @@ Décrit dans `docs/data-model.md`, d'après l'ADR `docs/adr/0001-offline-sync.md
 
 Décrite dans `docs/sync.md`, d'après l'ADR (§ 6.2).
 
-- Toute route qui lit ou écrit des données passe d'abord par `requireSession` (`src/server/auth/session.ts`), avant de lire la requête ou d'ouvrir la base. Tant que #10 n'est pas livré, il refuse tout hors développement et test : ne pas l'assouplir, ne pas le contourner.
+- Toute route qui lit ou écrit des données passe d'abord par `requireSession` (`src/server/auth/session.ts`), avant de lire la requête ou d'ouvrir la base. Ne pas l'assouplir, ne pas le contourner : l'identité de développement n'existe que pour Vitest.
 - Rien n'est écrasé ni supprimé par une mutation périmée : la règle de conflit est dans `src/server/sync/push.ts`, et chaque ligne du tableau de cas de l'ADR a son test dans `src/server/sync/conflicts.pgtest.ts`. Toute modification de la règle passe par ces tests.
 - L'état local est l'état du serveur sur lequel les mutations en attente sont rejouées. Ce qui vient du serveur entre par `src/lib/sync/apply.ts`, jamais par `write` : cela ne doit pas créer de mutation.
 - Un échec de synchro ne vide jamais la file de mutations.
 - Changer le protocole de façon incompatible : augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION` (`src/lib/sync/protocol.ts`).
-- En développement, la synchro a besoin de `DATABASE_URL` dans `.env.local`, de `pnpm db:migrate` et de `pnpm db:seed`.
+- En développement, la synchro a besoin de `DATABASE_URL` dans `.env.local`, de `pnpm db:migrate` et de `pnpm db:seed`, et d'une connexion (membres dans `.env.local`, d'après `.env.example`).
+
+## Connexion
+
+Décrite dans `docs/auth.md`.
+
+- Aucune adresse réelle, aucune clé, aucun secret dans le dépôt, les tests ou les journaux : tout vient de l'environnement, documenté avec des valeurs factices dans `.env.example`.
+- Aucun e-mail réel en développement ni en test : transport `capture` (dossier `.mail-outbox/`). Aucun test n'appelle l'API de Resend.
+- Les jetons, codes et adresses ne sont stockés que hachés (`src/server/auth/tokens.ts`). Toute modification des règles de la connexion passe par `src/server/auth/routes.pgtest.ts`.
+- `pnpm test:e2e` a besoin de `DATABASE_URL` (base migrée) pour `e2e/auth.spec.ts`.
 
 ## Pas encore écrit
 
-L'authentification (#10) : ne pas l'anticiper dans le code. L'écran « Conflits à trier » n'existe pas (les données sont exposées par `useConflicts`). Le déploiement est remis à plus tard : pas de base distante, Postgres local uniquement.
+L'écran « Conflits à trier » n'existe pas (les données sont exposées par `useConflicts`). Le déploiement est remis à plus tard : pas de base distante, Postgres local uniquement.

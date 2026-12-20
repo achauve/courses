@@ -1,0 +1,75 @@
+/**
+ * What the sign-in routes take and give, shared by the browser and the
+ * server. Sign-in is the only part of the application that needs the
+ * network: the screens read the local database.
+ */
+import { z } from "zod";
+
+export const AUTH_PATHS = {
+  request: "/api/auth/request",
+  verify: "/api/auth/verify",
+  signOut: "/api/auth/logout",
+} as const;
+
+/** The sign-in page, and the same when the session expired. */
+export const SIGN_IN_PAGE = "/connexion";
+export const SESSION_EXPIRED_QUERY = "session=expiree";
+export const SESSION_EXPIRED_PAGE = `${SIGN_IN_PAGE}?${SESSION_EXPIRED_QUERY}`;
+
+/** How long a code and its link hold. */
+export const CODE_VALIDITY_MINUTES = 10;
+/** Tries of a code, the right one included. */
+export const CODE_ATTEMPTS = 3;
+export const CODE_LENGTH = 6;
+/** Wait before another email can be asked for the same address. */
+export const RESEND_DELAY_SECONDS = 60;
+
+export const AUTH_ERRORS = {
+  invalidRequest: "invalid_request",
+  invalidEmail: "invalid_email",
+  notAllowed: "not_allowed",
+  tooManyRequests: "too_many_requests",
+  invalidCode: "invalid_code",
+  expired: "expired",
+  forbiddenOrigin: "forbidden_origin",
+  unavailable: "unavailable",
+} as const;
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+
+export const signInRequestSchema = z.object({ email: z.string() });
+
+/** The email left: the code goes with this challenge. */
+export const signInRequestedSchema = z.object({
+  challengeId: z.uuid(),
+  expiresAt: z.string(),
+  resendAfter: z.number().int().min(0),
+});
+export type SignInRequested = z.infer<typeof signInRequestedSchema>;
+
+export const verifyRequestSchema = z.union([
+  z.object({
+    challengeId: z.uuid(),
+    code: z.string().regex(new RegExp(`^\\d{${CODE_LENGTH}}$`)),
+  }),
+  z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
+]);
+export type VerifyRequest = z.infer<typeof verifyRequestSchema>;
+
+/** Signed in: who, as the application shows it. */
+export const signedInSchema = z.object({
+  email: z.string(),
+  displayName: z.string(),
+});
+export type SignedIn = z.infer<typeof signedInSchema>;
+
+export const authErrorSchema = z.object({
+  error: z.string(),
+  attemptsLeft: z.number().int().min(0).optional(),
+  retryAfter: z.number().int().min(0).optional(),
+});
+export type AuthErrorBody = z.infer<typeof authErrorSchema>;

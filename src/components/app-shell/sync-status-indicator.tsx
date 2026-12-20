@@ -8,6 +8,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import Link from "next/link";
+
+import { SESSION_EXPIRED_PAGE } from "@/lib/auth/protocol";
 import type { SyncFailure, SyncStatus } from "@/lib/sync-status";
 import { cn } from "@/lib/utils";
 
@@ -105,6 +108,15 @@ export function SyncStatusIndicator({
     display = OUTDATED_DISPLAY;
   }
   const { label, announcement, icon: Icon, tone } = display;
+  // Signing in again is what this state asks for: the indicator leads there.
+  const signInLink =
+    status === "signedOut" ? (
+      <Link
+        href={SESSION_EXPIRED_PAGE}
+        aria-label="Se reconnecter"
+        className="absolute inset-0 rounded-full"
+      />
+    ) : null;
 
   const icon = (
     <Icon
@@ -131,6 +143,7 @@ export function SyncStatusIndicator({
       >
         {icon}
         <span className="sr-only">{announcement}</span>
+        {signInLink}
       </div>
     );
   }
@@ -141,7 +154,7 @@ export function SyncStatusIndicator({
       data-sync-status={status}
       data-pending-changes={pendingCount}
       className={cn(
-        "flex min-h-11 items-center gap-3 rounded-lg px-3 py-1 text-[0.8125rem]/4.5 font-semibold text-foreground",
+        "relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-1 text-[0.8125rem]/4.5 font-semibold text-foreground",
         tone === "warning" && "text-warning",
         tone === "error" && "text-destructive",
       )}
@@ -159,6 +172,7 @@ export function SyncStatusIndicator({
           <span className="sr-only">{announcement}</span>
         </>
       )}
+      {signInLink}
     </div>
   );
 }

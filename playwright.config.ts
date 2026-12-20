@@ -1,4 +1,8 @@
+import { randomBytes } from "node:crypto";
+
 import { defineConfig, devices } from "@playwright/test";
+
+import { E2E_ENV } from "./e2e/auth-env";
 
 const port = Number(process.env.PORT ?? 3000);
 const baseURL = `http://localhost:${port}`;
@@ -31,5 +35,15 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: !isCI,
     timeout: 180_000,
+    // Sign-in with fake addresses; its emails stay in a local folder, where
+    // the tests read them. A secret drawn for this run only.
+    env: {
+      ...(Object.fromEntries(
+        Object.entries(process.env).filter(([, value]) => value !== undefined),
+      ) as Record<string, string>),
+      ...E2E_ENV,
+      APP_URL: baseURL,
+      AUTH_SECRET: randomBytes(32).toString("base64url"),
+    },
   },
 });

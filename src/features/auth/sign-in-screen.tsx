@@ -1,0 +1,642 @@
+"use client";
+
+import {
+  CloudUpload,
+  Info,
+  LogOut,
+  Mail,
+  Soup,
+  TriangleAlert,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+
+import { Button } from "@/components/ui/button";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, FIELD } from "@/components/ui/styles";
+import { APP_NAME } from "@/lib/app";
+import {
+  requestSignIn,
+  signOut,
+  verifySignIn,
+  type VerifyResult,
+} from "@/lib/auth/client";
+import {
+  CODE_LENGTH,
+  SESSION_EXPIRED_QUERY,
+  type VerifyRequest,
+} from "@/lib/auth/protocol";
+import {
+  useAccount,
+  useAccountRecorder,
+  usePendingChangeCount,
+} from "@/lib/local-db/hooks";
+import { useSyncNow } from "@/lib/sync/hooks";
+import { cn } from "@/lib/utils";
+
+import { CodeInput } from "./code-input";
+import {
+  CODE_EXPIRED,
+  CODE_SENT_SUFFIX,
+  INVALID_EMAIL,
+  IPHONE_NOTE,
+  LINK_EXPIRED,
+  NOT_ALLOWED,
+  PRIVATE_NOTE,
+  SIGN_OUT_UNAVAILABLE,
+  UNAVAILABLE,
+  VERIFY_UNAVAILABLE,
+  countdown,
+  invalidCodeMessage,
+  pendingChangesSubject,
+  tooManyRequestsMessage,
+} from "./sign-in-text";
+
+type CodeError =
+  | { kind: "invalid"; attemptsLeft: number }
+  | { kind: "expired" }
+  | { kind: "message"; text: string };
+
+type Step =
+  | { kind: "start" }
+  | { kind: "email"; error: string | null }
+  | {
+      kind: "code";
+      email: string;
+      challengeId: string;
+      resendAt: number;
+      error: CodeError | null;
+    }
+  | { kind: "link"; error: string | null }
+  | { kind: "signedOut" };
+
+const LINK_TOKEN = /(?:^#|&)jeton=([\w-]{43})(?:&|$)/;
+
+/** Seconds left before `time`, every second; 0 once it is past. */
+function useSecondsUntil(time: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (time === null) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [time]);
+  return time === null ? 0 : Math.max(0, (time - now) / 1000);
+}
+
+/** A link opened in a tab already on this page changes the fragment only. */
+const subscribeToHash = (onChange: () => void) => {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+};
+const subscribeNever = () => () => {};
+
+/** What the address of the page says, read once it is in a browser. */
+function useLocation(): { hash: string; search: string } | null {
+  const hash = useSyncExternalStore(
+    subscribeToHash,
+    () => window.location.hash,
+    () => null,
+  );
+  const search = useSyncExternalStore(
+    subscribeNever,
+    () => window.location.search,
+    () => null,
+  );
+  return hash === null || search === null ? null : { hash, search };
+}
+
+/**
+ * Sign-in, outside the navigation of the application (design/mockups/
+ * connexion.html): the address, then the six-digit code of the email. The
+ * link of the email lands here too. Signed in, the same page shows the
+ * account and how to sign out.
+ */
+export function SignInScreen() {
+  const router = useRouter();
+  const account = useAccount();
+  const recorder = useAccountRecorder();
+  const syncNow = useSyncNow();
+  const pendingCount = usePendingChangeCount() ?? 0;
+  const location = useLocation();
+  const hashToken = location ? LINK_TOKEN.exec(location.hash)?.[1] : undefined;
+  const sessionExpired =
+    location?.search.includes(SESSION_EXPIRED_QUERY) ?? false;
+
+  const [step, setStep] = useState<Step>({ kind: "start" });
+  const [email, setEmail] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  // The link being checked: the address no longer holds it by then.
+  const [checkingLink, setCheckingLink] = useState(false);
+  const checkedTokens = useRef(new Set<string>());
+
+  const address = email ?? account?.email ?? "";
+
+  async function signedIn(result: Extract<VerifyResult, { ok: true }>) {
+    await recorder.signedIn({
+      email: result.email,
+      displayName: result.displayName,
+    });
+    // What waited on the device leaves now.
+    syncNow();
+    // Next.js keeps the state of a page left: coming back shows the account.
+    setStep({ kind: "start" });
+    setEmail(null);
+    setCode("");
+    router.replace("/");
+  }
+
+  // The link of the email: its token is in the fragment, which no server
+  // ever receives. It is taken out of the address at once, and checked once.
+  useEffect(() => {
+    if (hashToken === undefined || checkedTokens.current.has(hashToken)) return;
+    checkedTokens.current.add(hashToken);
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search,
+    );
+    void (async () => {
+      setCheckingLink(true);
+      const result = await verifySignIn({ token: hashToken });
+      setCheckingLink(false);
+      if (result.ok) {
+        await signedIn(result);
+      } else {
+        setStep({
+          kind: "link",
+          error:
+            result.reason === "unavailable" ? VERIFY_UNAVAILABLE : LINK_EXPIRED,
+        });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per link
+  }, [hashToken]);
+
+  async function askForCode(target: string) {
+    setBusy(true);
+    const result = await requestSignIn(target);
+    setBusy(false);
+    if (result.ok) {
+      setCode("");
+      setStep({
+        kind: "code",
+        email: target.trim(),
+        challengeId: result.challengeId,
+        resendAt: Date.now() + result.resendAfter * 1000,
+        error: null,
+      });
+      return;
+    }
+    const error =
+      result.reason === "notAllowed"
+        ? NOT_ALLOWED
+        : result.reason === "invalidEmail"
+          ? INVALID_EMAIL
+          : result.reason === "tooManyRequests"
+            ? tooManyRequestsMessage(result.retryAfter)
+            : UNAVAILABLE;
+    if (step.kind === "code") {
+      setStep({ ...step, error: { kind: "message", text: error } });
+    } else {
+      setStep({ kind: "email", error });
+    }
+  }
+
+  async function submitCode(digits: string) {
+    if (step.kind !== "code" || busy) return;
+    setBusy(true);
+    const request: VerifyRequest = {
+      challengeId: step.challengeId,
+      code: digits,
+    };
+    const result = await verifySignIn(request);
+    setBusy(false);
+    if (result.ok) {
+      await signedIn(result);
+      return;
+    }
+    let error: CodeError;
+    if (result.reason === "invalidCode" && result.attemptsLeft > 0) {
+      error = { kind: "invalid", attemptsLeft: result.attemptsLeft };
+    } else if (result.reason === "unavailable") {
+      error = { kind: "message", text: VERIFY_UNAVAILABLE };
+    } else {
+      error = { kind: "expired" };
+    }
+    setStep({ ...step, error });
+  }
+
+  async function leave() {
+    setBusy(true);
+    const done = await signOut();
+    setBusy(false);
+    if (!done) {
+      setSignOutError(SIGN_OUT_UNAVAILABLE);
+      return;
+    }
+    setSignOutError(null);
+    await recorder.signedOut();
+    syncNow();
+    setStep({ kind: "signedOut" });
+  }
+
+  const waitingForLink =
+    checkingLink || (hashToken !== undefined && step.kind === "start");
+  if (location === null || account === undefined || waitingForLink) {
+    return (
+      <Shell>
+        <Heading title="Connexion" text="Connexion en cours…" />
+      </Shell>
+    );
+  }
+
+  if (step.kind === "code") {
+    return (
+      <CodeStep
+        step={step}
+        code={code}
+        busy={busy}
+        onCode={(next) => {
+          setCode(next);
+          if (
+            step.error?.kind === "invalid" ||
+            step.error?.kind === "message"
+          ) {
+            setStep({ ...step, error: null });
+          }
+        }}
+        onSubmit={submitCode}
+        onResend={() => askForCode(step.email)}
+        onChangeAddress={() => setStep({ kind: "email", error: null })}
+      />
+    );
+  }
+
+  const showAccount =
+    account?.signedIn === true && !sessionExpired && step.kind === "start";
+  if (showAccount) {
+    return (
+      <Shell>
+        <Heading
+          title={`Bonjour ${account.displayName}`}
+          text={
+            <>
+              Vous êtes connecté avec <strong>{account.email}</strong>.
+            </>
+          }
+        />
+        {signOutError ? <FieldError>{signOutError}</FieldError> : null}
+        <div className="flex flex-col gap-2">
+          <Link
+            href="/"
+            className={cn(
+              BUTTON_PRIMARY,
+              buttonLayout,
+              "bg-primary text-primary-foreground",
+            )}
+          >
+            Retour à l&apos;application
+          </Link>
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(BUTTON_OUTLINE, "w-full")}
+            disabled={busy}
+            onClick={leave}
+          >
+            <LogOut aria-hidden="true" />
+            Se déconnecter
+          </Button>
+        </div>
+        <p className="border-t border-border pt-4 text-sm text-muted-foreground">
+          Une fois déconnecté, les menus, plats et listes restent sur cet
+          appareil et vos modifications en attente sont gardées : elles
+          partiront à la prochaine connexion.
+        </p>
+      </Shell>
+    );
+  }
+
+  const reconnecting =
+    step.kind !== "signedOut" &&
+    account !== null &&
+    (sessionExpired || account.signedIn);
+  const error =
+    step.kind === "email" || step.kind === "link" ? step.error : null;
+
+  return (
+    <Shell>
+      <Heading
+        title={reconnecting ? "Reconnectez-vous" : "Connexion"}
+        text={
+          reconnecting
+            ? "Votre session a expiré. Recevez un nouveau code pour reprendre la synchronisation."
+            : "Saisissez votre adresse e-mail : vous recevrez un lien et un code de connexion."
+        }
+      />
+      {step.kind === "signedOut" ? (
+        <Banner title="Vous êtes déconnecté.">
+          Les données restent sur cet appareil.{" "}
+          {pendingChangesSubject(pendingCount)}{" "}
+          {pendingCount > 1 ? "partiront" : "partira"} à la prochaine connexion.
+        </Banner>
+      ) : reconnecting ? (
+        <Banner title="Rien n'est perdu.">
+          {pendingChangesSubject(pendingCount)}{" "}
+          {pendingCount > 1 ? "restent enregistrées" : "reste enregistrée"} sur
+          cet appareil et {pendingCount > 1 ? "partiront" : "partira"} dès votre
+          reconnexion.
+        </Banner>
+      ) : null}
+      <EmailForm
+        value={address}
+        error={error}
+        busy={busy}
+        onChange={(next) => {
+          setEmail(next);
+          if (error !== null) setStep({ kind: "email", error: null });
+        }}
+        onSubmit={() => askForCode(address)}
+      >
+        {reconnecting ? (
+          <Link
+            href="/"
+            className={cn(
+              BUTTON_OUTLINE,
+              buttonLayout,
+              "border-transparent bg-transparent text-primary hover:bg-accent",
+            )}
+          >
+            Plus tard, continuer sans synchroniser
+          </Link>
+        ) : null}
+      </EmailForm>
+      {step.kind === "signedOut" ? (
+        <Link href="/" className={linkClass}>
+          Retour à l&apos;application
+        </Link>
+      ) : null}
+      <p className="border-t border-border pt-4 text-sm text-muted-foreground">
+        {PRIVATE_NOTE}
+      </p>
+    </Shell>
+  );
+}
+
+const buttonLayout = "inline-flex w-full items-center justify-center border";
+
+const linkClass =
+  "inline-flex min-h-11 items-center px-1 text-sm font-semibold text-primary underline underline-offset-3";
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <main className="flex min-h-dvh flex-col items-center px-4 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:justify-center">
+      <section className="flex w-full max-w-100 flex-col gap-6 lg:max-w-112 lg:rounded-[calc(var(--radius)+4px)] lg:border lg:border-border lg:bg-card lg:p-10 lg:shadow-sm">
+        <div className="mb-4 flex min-h-11 items-center gap-2.5">
+          <span className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
+            <Soup aria-hidden="true" className="size-5" />
+          </span>
+          <span className="font-display text-lg/5 font-semibold tracking-[-0.01em]">
+            {APP_NAME}
+          </span>
+        </div>
+        {children}
+      </section>
+    </main>
+  );
+}
+
+function Heading({ title, text }: { title: string; text: ReactNode }) {
+  return (
+    <div>
+      <h1 className="font-display text-[1.75rem]/[2.125rem] font-semibold tracking-tight">
+        {title}
+      </h1>
+      <p className="mt-2 text-muted-foreground [&_strong]:font-semibold [&_strong]:[overflow-wrap:anywhere] [&_strong]:text-foreground">
+        {text}
+      </p>
+    </div>
+  );
+}
+
+function Banner({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-2.5 rounded-lg border border-warning/30 bg-warning-soft p-3 text-sm"
+    >
+      <CloudUpload
+        aria-hidden="true"
+        className="mt-px size-5 flex-none text-warning"
+      />
+      <p>
+        <span className="font-semibold text-warning">{title}</span> {children}
+      </p>
+    </div>
+  );
+}
+
+function FieldError({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p
+      id={id}
+      role="alert"
+      className="flex items-start gap-1.5 text-sm text-destructive"
+    >
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 flex-none" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+function EmailForm({
+  value,
+  error,
+  busy,
+  onChange,
+  onSubmit,
+  children,
+}: {
+  value: string;
+  error: string | null;
+  busy: boolean;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  children?: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-4"
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-email`} className="text-sm font-semibold">
+          Adresse e-mail
+        </label>
+        <input
+          id={`${id}-email`}
+          type="email"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="prenom@exemple.fr"
+          autoComplete="email"
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={error !== null || undefined}
+          aria-describedby={error !== null ? `${id}-error` : undefined}
+          className={cn(
+            FIELD,
+            "w-full border outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+            error !== null && "border-destructive ring-1 ring-destructive",
+          )}
+        />
+        {error !== null ? (
+          <FieldError id={`${id}-error`}>{error}</FieldError>
+        ) : null}
+      </div>
+      <Button
+        type="submit"
+        className={cn(BUTTON_PRIMARY, "w-full")}
+        disabled={busy}
+      >
+        <Mail aria-hidden="true" />
+        Recevoir mon code
+      </Button>
+      {children}
+    </form>
+  );
+}
+
+function CodeStep({
+  step,
+  code,
+  busy,
+  onCode,
+  onSubmit,
+  onResend,
+  onChangeAddress,
+}: {
+  step: Extract<Step, { kind: "code" }>;
+  code: string;
+  busy: boolean;
+  onCode: (code: string) => void;
+  onSubmit: (code: string) => void;
+  onResend: () => void;
+  onChangeAddress: () => void;
+}) {
+  const id = useId();
+  const wait = useSecondsUntil(step.resendAt);
+  const expired = step.error?.kind === "expired";
+  const message =
+    step.error === null
+      ? null
+      : step.error.kind === "invalid"
+        ? invalidCodeMessage(step.error.attemptsLeft)
+        : step.error.kind === "expired"
+          ? CODE_EXPIRED
+          : step.error.text;
+
+  return (
+    <Shell>
+      <Heading
+        title="Consultez votre messagerie"
+        text={
+          <>
+            Nous avons envoyé un code à 6&nbsp;chiffres à{" "}
+            <strong>{step.email}</strong>. {CODE_SENT_SUFFIX}
+          </>
+        }
+      />
+      <form
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (expired) onResend();
+          else if (code.length === CODE_LENGTH) onSubmit(code);
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <span id={`${id}-label`} className="text-sm font-semibold">
+            Code de connexion
+          </span>
+          <CodeInput
+            value={expired ? "" : code}
+            onChange={onCode}
+            onComplete={onSubmit}
+            state={
+              expired
+                ? "off"
+                : step.error?.kind === "invalid"
+                  ? "error"
+                  : "default"
+            }
+            labelledBy={`${id}-label`}
+            describedBy={message !== null ? `${id}-error` : undefined}
+          />
+          {message !== null ? (
+            <FieldError id={`${id}-error`}>{message}</FieldError>
+          ) : null}
+        </div>
+        {expired ? (
+          <Button
+            type="submit"
+            className={cn(BUTTON_PRIMARY, "w-full")}
+            disabled={busy}
+          >
+            <Mail aria-hidden="true" />
+            Recevoir un nouveau code
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            className={cn(BUTTON_PRIMARY, "w-full")}
+            disabled={busy || code.length !== CODE_LENGTH}
+          >
+            Se connecter
+          </Button>
+        )}
+      </form>
+      <div className="flex items-start gap-2.5 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+        <Info aria-hidden="true" className="mt-px size-5 flex-none" />
+        <p>{IPHONE_NOTE}</p>
+      </div>
+      <div className="flex flex-wrap justify-between gap-x-4">
+        {expired ? null : (
+          <button
+            type="button"
+            className={cn(
+              linkClass,
+              "disabled:text-muted-foreground disabled:no-underline",
+            )}
+            disabled={wait > 0 || busy}
+            onClick={onResend}
+          >
+            {wait > 0
+              ? `Renvoyer un code (${countdown(wait)})`
+              : "Renvoyer un code"}
+          </button>
+        )}
+        <button type="button" className={linkClass} onClick={onChangeAddress}>
+          Changer d&apos;adresse
+        </button>
+      </div>
+    </Shell>
+  );
+}
