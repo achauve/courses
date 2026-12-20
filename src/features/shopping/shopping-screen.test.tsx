@@ -21,7 +21,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 19, 10));
   db = createTestDb();
-  localStorage.clear();
 });
 
 afterEach(async () => {
@@ -138,10 +137,13 @@ describe("ShoppingScreen", () => {
       name: "Masquer les articles pris",
     });
     await user.click(hide);
-    expect(hide).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(hide).toHaveAttribute("aria-pressed", "true"));
     expect(taken("Marché")).not.toBeInTheDocument();
-    // A setting of this device.
-    expect(localStorage.getItem("courses:shopping.hide-taken")).toBe("1");
+    // A setting of this device, in its local database.
+    expect(await db.meta.get("setting:shopping.hide-taken")).toEqual({
+      key: "setting:shopping.hide-taken",
+      value: "1",
+    });
   });
 
   it("adds articles by hand one after the other, in the last store used", async () => {

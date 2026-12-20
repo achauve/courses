@@ -24,13 +24,13 @@ import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
 import { useToday } from "@/features/week/use-today";
 import { periodLabel } from "@/features/week/week-text";
 import {
+  type ShoppingLineView,
+  useDeviceSetting,
   useLocalStore,
   useShoppingList,
   useStores,
-  type ShoppingLineView,
 } from "@/lib/local-db/hooks";
 import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
-import { useDeviceSetting } from "@/lib/use-device-setting";
 
 import { AddItem } from "./add-item";
 import { ItemSheet } from "./item-sheet";
@@ -169,7 +169,12 @@ function ShoppingList({ today }: { today: CivilDate }) {
     </p>
   ) : null;
 
-  const showList = list !== undefined && total > 0 && (!allTaken || reviewing);
+  // Waits for « Masquer les articles pris », so taken articles do not flash.
+  const showList =
+    list !== undefined &&
+    hideSetting !== undefined &&
+    total > 0 &&
+    (!allTaken || reviewing);
 
   return (
     <>
@@ -198,7 +203,11 @@ function ShoppingList({ today }: { today: CivilDate }) {
             <div className="flex items-center justify-between gap-2 lg:mt-2">
               <Chip
                 pressed={hideSetting === "1"}
-                onClick={() => setHideSetting(hideSetting === "1" ? null : "1")}
+                onClick={() => {
+                  setHideSetting(hideSetting === "1" ? null : "1").catch(() =>
+                    notify("Le réglage n’a pas pu être enregistré. Réessayez."),
+                  );
+                }}
               >
                 {hideSetting === "1" ? <Check aria-hidden="true" /> : null}
                 Masquer les articles pris

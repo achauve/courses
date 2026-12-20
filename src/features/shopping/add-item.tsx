@@ -7,9 +7,12 @@ import { useRef, useState, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { FIELD, ICON_BUTTON } from "@/components/ui/styles";
 import { StoreButton, StorePicker } from "@/features/dishes/store-picker";
-import { useLocalStore, type Store } from "@/lib/local-db/hooks";
+import {
+  type Store,
+  useDeviceSetting,
+  useLocalStore,
+} from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
-import { useDeviceSetting } from "@/lib/use-device-setting";
 
 const ADD_FAILED = "L’article n’a pas pu être ajouté. Réessayez.";
 
@@ -111,7 +114,8 @@ export function AddItem({ stores }: { stores: Store[] }) {
           value={store?.id ?? null}
           stores={stores}
           onSelect={(storeId) => {
-            setLastStore(storeId);
+            // Should it not be kept, the button still shows the store before.
+            setLastStore(storeId).catch(() => undefined);
             setPicking(null);
             input.current?.focus();
           }}

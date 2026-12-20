@@ -28,8 +28,10 @@ import { getLocalDb } from "./instance";
 import {
   markSignedOut,
   readAccount,
+  readDeviceSetting,
   readMemberNames,
   storeAccount,
+  storeDeviceSetting,
   type Account,
 } from "./meta";
 import { countPendingChanges } from "./mutations";
@@ -264,6 +266,23 @@ export function useAccount(): Account | null | undefined {
   const db = useLocalDb();
   const query = useCallback(() => readAccount(db), [db]);
   return useLiveQuery(query);
+}
+
+/**
+ * A setting of this device only, never synced: `null` until set, `undefined`
+ * until the database has answered. See `readDeviceSetting`.
+ */
+export function useDeviceSetting(
+  key: string,
+): [string | null | undefined, (value: string | null) => Promise<void>] {
+  const db = useLocalDb();
+  const query = useCallback(() => readDeviceSetting(db, key), [db, key]);
+  const value = useLiveQuery(query);
+  const setValue = useCallback(
+    (next: string | null) => storeDeviceSetting(db, key, next),
+    [db, key],
+  );
+  return [value, setValue];
 }
 
 /** What the sign-in screen records on this device. */

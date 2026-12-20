@@ -128,3 +128,28 @@ export async function markSignedOut(db: LocalDb): Promise<void> {
     }
   });
 }
+
+const SETTING = "setting:";
+
+/**
+ * A setting of this device, never synced (« Masquer les articles pris », the
+ * last store used for an article…): `null` until set. It lives in the local
+ * database, so it goes with everything else when the device is wiped.
+ */
+export async function readDeviceSetting(
+  db: LocalDb,
+  key: string,
+): Promise<string | null> {
+  const entry = await db.meta.get(SETTING + key);
+  return typeof entry?.value === "string" ? entry.value : null;
+}
+
+/** Sets a setting of this device; `null` forgets it. */
+export async function storeDeviceSetting(
+  db: LocalDb,
+  key: string,
+  value: string | null,
+): Promise<void> {
+  if (value === null) await db.meta.delete(SETTING + key);
+  else await db.meta.put({ key: SETTING + key, value });
+}
