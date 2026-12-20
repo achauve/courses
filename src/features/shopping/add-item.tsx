@@ -31,29 +31,32 @@ export function AddItem({ stores }: { stores: Store[] }) {
   const [picking, setPicking] = useState<HTMLElement | null>(null);
   const [failed, setFailed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const adding = useRef(false);
 
+  // The store picked here counts at once, before the setting is written.
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const storeId = picked === undefined ? lastStore : picked;
   // A store deleted since is no longer offered.
-  const store = stores.find((item) => item.id === lastStore) ?? null;
+  const store = stores.find((item) => item.id === storeId) ?? null;
   const text = label.trim();
 
   async function add(event: FormEvent) {
     event.preventDefault();
     input.current?.focus();
-    if (text === "" || adding.current) return;
-    adding.current = true;
+    if (text === "") return;
+    // Emptied at once, before the write: Enter pressed again right away finds
+    // nothing to add, and the next article can be typed meanwhile.
+    setLabel("");
+    setFailed(false);
     try {
       await localStore.shopping.addItem({
         label: text,
         storeId: store?.id ?? null,
       });
-      setLabel("");
-      setFailed(false);
     } catch (error) {
       console.error(error);
+      // The text comes back, unless another one is being typed.
+      setLabel((current) => (current === "" ? text : current));
       setFailed(true);
-    } finally {
-      adding.current = false;
     }
   }
 
@@ -113,9 +116,10 @@ export function AddItem({ stores }: { stores: Store[] }) {
           newItem="article"
           value={store?.id ?? null}
           stores={stores}
-          onSelect={(storeId) => {
-            // Should it not be kept, the button still shows the store before.
-            setLastStore(storeId).catch(() => undefined);
+          onSelect={(id) => {
+            // Should the setting not be written, the store still counts here.
+            setPicked(id);
+            setLastStore(id).catch(() => undefined);
             setPicking(null);
             input.current?.focus();
           }}

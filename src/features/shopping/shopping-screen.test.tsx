@@ -150,7 +150,8 @@ describe("ShoppingScreen", () => {
     const user = await renderScreen();
     const field = screen.getByRole("textbox", { name: "Nouvel article" });
 
-    await user.type(field, "Piles AAA{Enter}");
+    // Emptied as soon as it is sent: Enter again adds nothing more.
+    await user.type(field, "Piles AAA{Enter}{Enter}");
     expect(field).toHaveValue("");
     expect(field).toHaveFocus();
     expect(
@@ -158,6 +159,10 @@ describe("ShoppingScreen", () => {
         name: /^Piles AAA/,
       }),
     ).toHaveTextContent("Ajouté à la main");
+    const { shoppingItems } = await readDataset(db);
+    expect(
+      shoppingItems.filter((item) => item.label === "Piles AAA"),
+    ).toHaveLength(1);
 
     await user.click(
       screen.getByRole("button", {
