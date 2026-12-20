@@ -9,8 +9,9 @@
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 
 import type { Rows } from "@/lib/model/schema";
-import { dexieStores, type TableName } from "@/lib/model/tables";
+import { TABLE_NAMES, dexieStores, type TableName } from "@/lib/model/tables";
 
+import type { MetaEntry } from "./meta";
 import type { Mutation } from "./mutations";
 
 export const LOCAL_DB_NAME = "courses";
@@ -18,10 +19,14 @@ export const LOCAL_DB_NAME = "courses";
 /** Store of the queue of pending mutations. */
 export const MUTATIONS_STORE = "mutations";
 
+/** Store of what the device remembers about synchronisation. */
+export const META_STORE = "meta";
+
 export type LocalDb = Dexie & {
   [Table in TableName]: EntityTable<Rows[Table], "id">;
 } & {
   mutations: EntityTable<Mutation, "seq">;
+  meta: EntityTable<MetaEntry, "key">;
 };
 
 export function createLocalDb(
@@ -36,5 +41,27 @@ export function createLocalDb(
   db.version(2).stores({
     [MUTATIONS_STORE]: "++seq, &id, rowId, batchId",
   });
+  // Version 3, for the sync engine: what the device remembers between two
+  // syncs (its identifier, its cursor), and an index on the conflict mention.
+  // Rows without a mention have no entry in that index: counting the
+  // conflicts to sort does not read the tables.
+  const stores = dexieStores();
+  db.version(3)
+    .stores({
+      ...Object.fromEntries(
+        TABLE_NAMES.map((table) => [table, `${stores[table]}, conflictKind`]),
+      ),
+      [META_STORE]: "key",
+    })
+    .upgrade((transaction) =>
+      // Mutations queued before the engine existed: the device had received
+      // nothing else than the rows themselves.
+      transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          mutation.knownVersion ??= mutation.baseVersion;
+        }),
+    );
   return db;
 }

@@ -77,6 +77,8 @@ async function openEditForm(page: Page, name: string) {
  * The life of a dish, from an empty notebook: create it with ingredients and
  * stores, find it by search and by filter, change it, delete it.
  */
+// Until accounts exist (#10), the server refuses every sync on a production
+// build: changes stay on the device, and the list marks them as waiting.
 async function dishJourney(page: Page) {
   const pageErrors: Error[] = [];
   page.on("pageerror", (error) => pageErrors.push(error));
@@ -110,7 +112,7 @@ async function dishJourney(page: Page) {
   await saveForm(page, form);
 
   await expect(dishRows(page)).toHaveText([
-    /^Gratin dauphinoisLong4 ingrédients$/,
+    /^Gratin dauphinois(?:Modification en attente d’envoi)?Long4 ingrédients$/,
   ]);
 
   // A second dish, with a store chosen among the existing ones.
@@ -198,7 +200,7 @@ async function dishJourney(page: Page) {
   await saveForm(page, form);
 
   await expect(dishRows(page)).toHaveText([
-    /^Gratin de mamieLong3 ingrédients$/,
+    /^Gratin de mamie(?:Modification en attente d’envoi)?Long3 ingrédients$/,
     /^Salade verte/,
   ]);
   await dishRow(page, "Gratin de mamie").click();

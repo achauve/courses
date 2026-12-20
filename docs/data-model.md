@@ -158,7 +158,7 @@ render(<LocalDbProvider db={db}><DishesScreen /></LocalDbProvider>);
 
 ## File de mutations
 
-Table locale `mutations` (version 2 du schéma Dexie). Une ligne par ligne écrite :
+Table locale `mutations` (version 2 du schéma Dexie ; `knownVersion` depuis la version 3). Une ligne par ligne écrite :
 
 | Champ | Rôle |
 |---|---|
@@ -169,15 +169,18 @@ Table locale `mutations` (version 2 du schéma Dexie). Une ligne par ligne écri
 | `type` | `create`, `update` ou `delete`. |
 | `fields` | `create` : tous les champs métier. `update` : les **seuls champs modifiés**. `delete` : vide. Restaurer une ligne supprimée est un `update` qui porte `deletedAt: null`. |
 | `baseVersion` | `serverVersion` de la ligne au moment du geste, 0 pour une ligne que le serveur n'a jamais envoyée. Figée dans la mutation. |
+| `knownVersion` | Curseur de l'appareil au moment du geste : la plus haute `serverVersion` reçue, toutes lignes confondues. Dit au serveur ce que l'appareil pouvait savoir des **autres** lignes (les ingrédients d'un plat qu'il supprime). |
 | `actedAt` | Heure du geste sur l'appareil. |
 
 Ce que la file offre à la synchro (#18), dans `src/lib/local-db/mutations.ts` : `listPendingMutations(db, limit?)` (dans l'ordre), `countPendingMutations`, `countPendingChanges` (par geste), `listPendingRowIds`, `acknowledgeMutations(db, ids)`.
 
-Ce qui reste à faire dans #18 : l'appareil et l'auteur (ajoutés à l'envoi), le curseur de lecture, le regroupement des mutations d'une même ligne avant l'envoi, l'application des lignes reçues et le rejeu des mutations en attente par-dessus. `serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro.
+`serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro. La version 3 du schéma Dexie ajoute la table `meta` (identifiant de l'appareil, curseur de lecture) et un index sur `conflictKind`.
+
+L'envoi de la file, l'application des lignes reçues et le rejeu des mutations en attente sont décrits dans [sync.md](sync.md).
 
 ## Ce qui n'est pas encore fait
 
-- **Journal des écritures** côté serveur et **protocole de synchro** (ADR § 6.1 et § 6.2) : ticket #18.
+- **Écran « Conflits à trier »** : les données sont prêtes (`useConflicts`, voir [sync.md](sync.md)), l'écran reste à faire.
 - **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère, la table des comptes venant avec #10.
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.
 

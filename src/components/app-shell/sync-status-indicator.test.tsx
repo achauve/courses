@@ -10,6 +10,7 @@ const ANNOUNCEMENTS: Record<SyncStatus, string> = {
   syncing: "Synchronisation en cours",
   offline: "Hors ligne",
   error: "Synchronisation impossible",
+  signedOut: "Reconnexion requise pour synchroniser",
 };
 
 const LABELS: Record<SyncStatus, string> = {
@@ -17,6 +18,7 @@ const LABELS: Record<SyncStatus, string> = {
   syncing: "Synchronisation…",
   offline: "Hors ligne",
   error: "Synchronisation impossible",
+  signedOut: "Reconnexion requise",
 };
 
 describe.each(["compact", "row"] as const)("%s variant", (variant) => {
@@ -81,7 +83,7 @@ describe("with changes waiting to be sent", () => {
     );
   });
 
-  test.each(["syncing", "offline", "error"] as const)(
+  test.each(["syncing", "offline", "error", "signedOut"] as const)(
     "keeps the %s display, which has priority",
     (status) => {
       render(
@@ -93,4 +95,27 @@ describe("with changes waiting to be sent", () => {
       );
     },
   );
+});
+
+describe("when the server refuses this version of the application", () => {
+  test("asks for an update instead of a vague error", () => {
+    render(
+      <SyncStatusIndicator status="error" failure="outdated" variant="row" />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Synchronisation impossible : l'application doit être mise à jour",
+    );
+    expect(
+      screen.getByText("Mise à jour requise", { ignore: ".sr-only" }),
+    ).toBeInTheDocument();
+  });
+
+  test("keeps the plain error display for any other failure", () => {
+    render(
+      <SyncStatusIndicator status="error" failure="server" variant="row" />,
+    );
+
+    expect(screen.getByText("Synchronisation impossible")).toBeInTheDocument();
+  });
 });

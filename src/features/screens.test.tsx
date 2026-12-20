@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 
+import { SyncEngineProvider } from "@/lib/sync/hooks";
+import { idleSyncEngine } from "@/lib/sync/testing";
+
 import { DishesScreen } from "./dishes/dishes-screen";
 import { HistoryScreen } from "./history/history-screen";
 import { ShoppingScreen } from "./shopping/shopping-screen";
@@ -12,7 +15,11 @@ test.each([
   { title: "Liste de courses", Screen: ShoppingScreen },
   { title: "Historique", Screen: HistoryScreen },
 ])("$title screen shows its title and the sync status", ({ title, Screen }) => {
-  render(<Screen />);
+  render(
+    <SyncEngineProvider engine={idleSyncEngine({ status: "synced" })}>
+      <Screen />
+    </SyncEngineProvider>,
+  );
 
   expect(
     screen.getByRole("heading", { level: 1, name: title }),

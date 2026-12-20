@@ -41,6 +41,13 @@ export interface Mutation {
    * waits.
    */
   baseVersion: number;
+  /**
+   * Highest `serverVersion` the device had received, all rows together, when
+   * the gesture was made (its cursor). It tells the server what the device
+   * could know of the other rows: a dish is not deleted "knowingly" if an
+   * ingredient was added to it after this version.
+   */
+  knownVersion: number;
   /** When the gesture was made, on the clock of the device. */
   actedAt: string;
 }

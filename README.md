@@ -4,7 +4,7 @@ Application web pour planifier les menus de la semaine et générer les listes d
 
 Le projet en est à ses fondations : la coque de l'application (navigation, thèmes clair et sombre, tokens du design) et quatre écrans encore vides, Semaine (`/`), Plats (`/plats`), Courses (`/courses`) et Historique (`/historique`). Le nom affiché, « Menus & courses », est provisoire.
 
-Les choix d'architecture (base locale Dexie, synchronisation maison, Postgres) sont décrits dans l'[ADR 0001](docs/adr/0001-offline-sync.md), le modèle de données dans [docs/data-model.md](docs/data-model.md).
+Les choix d'architecture (base locale Dexie, synchronisation maison, Postgres) sont décrits dans l'[ADR 0001](docs/adr/0001-offline-sync.md), le modèle de données dans [docs/data-model.md](docs/data-model.md), la synchronisation dans [docs/sync.md](docs/sync.md).
 
 ## Pile technique
 
@@ -93,6 +93,10 @@ pnpm db:migrate
 pnpm db:seed
 ```
 
+`pnpm dev` lit aussi `DATABASE_URL` dans `.env.local` : c'est ce qui permet à l'application de se synchroniser en développement. Sans base, elle fonctionne en local et l'indicateur affiche « Synchronisation impossible ».
+
+Sur un build de production (`pnpm build && pnpm start`), l'indicateur affiche « Reconnexion requise » : les routes de synchronisation refusent toute requête tant que l'authentification (#10) n'existe pas.
+
 `pnpm test:db` lit `DATABASE_URL` dans l'environnement du terminal et travaille dans un schéma temporaire, supprimé à la fin : il ne modifie pas les données de développement. Les tests unitaires (`pnpm test`) n'ont besoin d'aucune base.
 
 ## Structure
@@ -104,6 +108,7 @@ public/icons/               Icônes de l'application installée
 scripts/                    Scripts de build : service worker, icônes
 src/app/                    Layout racine, styles globaux et tokens du design, manifeste web
 src/app/(app)/              Routes de l'application, rendues dans la coque
+src/app/api/sync/           Routes de synchronisation (push, pull)
 src/components/app-shell/   Coque : barre latérale, barre d'onglets, en-tête, état de synchronisation
 src/components/pwa/         Installation et mise à jour : fournisseur, encarts
 src/components/ui/          Composants shadcn/ui
@@ -113,6 +118,8 @@ src/lib/                    Utilitaires partagés
 src/lib/local-db/           Base locale de l'appareil (Dexie)
 src/lib/model/              Modèle de données partagé : catalogue, validation, identifiants
 src/lib/pwa/                Enregistrement du service worker, stockage persistant, détection de l'installation
+src/lib/sync/               Synchronisation côté navigateur : protocole, moteur, application des réponses
+src/server/                 Code serveur des routes : garde d'accès, push, pull, journal des écritures
 src/service-worker/         Source du service worker
 src/test/                   Configuration des tests unitaires
 ```

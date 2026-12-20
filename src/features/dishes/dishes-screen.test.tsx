@@ -10,6 +10,8 @@ import { toCivilDate } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
 import { newId } from "@/lib/model/ids";
 import type { Dataset } from "@/lib/model/schema";
+import { SyncEngineProvider } from "@/lib/sync/hooks";
+import { idleSyncEngine } from "@/lib/sync/testing";
 
 import { formatConflictDate } from "./dish-text";
 import { DishesScreen } from "./dishes-screen";
@@ -32,10 +34,14 @@ afterEach(async () => {
 async function renderScreen(data?: Dataset) {
   if (data) await seedLocalDb(db, data);
   const user = userEvent.setup();
+  // Synchronised, as nominally: a change waiting for the server is marked
+  // only while the sync is not up to date.
   render(
-    <LocalDbProvider db={db}>
-      <DishesScreen />
-    </LocalDbProvider>,
+    <SyncEngineProvider engine={idleSyncEngine({ status: "synced" })}>
+      <LocalDbProvider db={db}>
+        <DishesScreen />
+      </LocalDbProvider>
+    </SyncEngineProvider>,
   );
   return user;
 }

@@ -80,10 +80,12 @@ describe("migrations", () => {
 });
 
 describe("Postgres schema and catalogue", () => {
-  it("has exactly the catalogue tables", async () => {
+  it("has exactly the catalogue tables, besides the server-only ones", async () => {
+    // `schema_migrations` and the journal of writes are never synchronised.
     const { rows } = await query(
       `select table_name from information_schema.tables
-       where table_schema = current_schema() and table_name <> 'schema_migrations'`,
+       where table_schema = current_schema()
+         and table_name not in ('schema_migrations', 'sync_journal')`,
     );
     expect(rows.map((row) => row.table_name).sort()).toEqual(
       TABLE_NAMES.map((table) => TABLES[table].sqlName).sort(),

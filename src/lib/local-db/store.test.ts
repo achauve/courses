@@ -13,6 +13,7 @@ import type { ShoppingLineSource } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
+import { advanceCursor } from "./meta";
 import {
   acknowledgeMutations,
   countPendingChanges,
@@ -66,9 +67,23 @@ describe("atomicity of a write and its mutation", () => {
         type: "create",
         fields: { label: "Végétarien" },
         baseVersion: 0,
+        knownVersion: 0,
         actedAt: NOW,
       },
     ]);
+  });
+
+  it("records what the device had received from the server at that moment", async () => {
+    await store.categories.create({ label: "Avant" });
+    await advanceCursor(db, 42);
+    await store.categories.create({ label: "Après" });
+    // The cursor never goes back.
+    await advanceCursor(db, 7);
+    await store.categories.create({ label: "Encore après" });
+
+    expect(
+      (await mutations()).map((mutation) => mutation.knownVersion),
+    ).toEqual([0, 42, 42]);
   });
 
   it("stores nothing at all when a gesture fails halfway", async () => {

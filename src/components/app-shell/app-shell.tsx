@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { PwaProvider } from "@/components/pwa/pwa-provider";
+import { SyncStarter } from "@/lib/sync/hooks";
 
 import { Sidebar } from "./sidebar";
 import { TabBar } from "./tab-bar";
@@ -11,11 +12,13 @@ import { TabBar } from "./tab-bar";
  *
  * It also starts what makes the app installable and usable offline: the
  * service worker (production builds only, so that development never runs on
- * cached files) and the persistent storage request.
+ * cached files) and the persistent storage request. And it starts the sync
+ * engine, which runs for as long as the application is open.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <PwaProvider serviceWorker={process.env.NODE_ENV === "production"}>
+      <SyncStarter />
       <div className="flex min-h-dvh flex-col lg:flex-row lg:items-start">
         <Sidebar />
         <main className="mx-auto w-full max-w-160 min-w-0 flex-1 pt-[calc(1rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(6rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:max-w-6xl lg:px-8 lg:pt-7 lg:pb-12">
