@@ -1,3 +1,7 @@
-ignoredBuiltDependencies:
-  - sharp
-  - unrs-resolver
+# Install scripts that are deliberately not run: each of these packages ships
+# its binary as an optional dependency and the script only double-checks it.
+# esbuild bundles the service worker (scripts/build-service-worker.mjs).
+allowBuilds:
+  esbuild: false
+  sharp: false
+  unrs-resolver: false
