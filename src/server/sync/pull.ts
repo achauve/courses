@@ -6,7 +6,12 @@ import type { ClientBase } from "pg";
 
 import type { Dataset } from "@/lib/model/schema";
 import { TABLES, TABLE_NAMES, type TableName } from "@/lib/model/tables";
-import { PULL_PAGE_SIZE, type PullResponse } from "@/lib/sync/protocol";
+import {
+  PULL_PAGE_SIZE,
+  type Member,
+  type PullResponse,
+} from "@/lib/sync/protocol";
+import type { Session } from "@/server/auth/session";
 
 import { selectList, type ServerRow } from "./rows";
 
@@ -30,6 +35,9 @@ export async function readChanges(
       );
       for (const row of rows) changed.push({ table, row });
     }
+    const { rows: members } = await client.query<Member>(
+      `select id, display_name as "displayName" from members order by id`,
+    );
     await client.query("commit");
 
     changed.sort((a, b) => a.row.serverVersion - b.row.serverVersion);
@@ -40,9 +48,28 @@ export async function readChanges(
       rows: rows as Partial<Dataset>,
       cursor: page.at(-1)?.row.serverVersion ?? cursor,
       hasMore: changed.length > pageSize,
+      members,
     };
   } catch (error) {
     await client.query("rollback");
     throw error;
   }
+}
+
+/**
+ * Remembers the name the session gives to the person who syncs, so that the
+ * devices can name them in a conflict mention. Until the accounts of #10,
+ * this is the only place a name comes from.
+ */
+export async function recordMember(
+  client: Pick<ClientBase, "query">,
+  session: Session,
+): Promise<void> {
+  await client.query(
+    `insert into members (id, display_name) values ($1, $2)
+     on conflict (id) do update
+       set display_name = excluded.display_name, updated_at = now()
+       where members.display_name <> excluded.display_name`,
+    [session.userId, session.displayName],
+  );
 }

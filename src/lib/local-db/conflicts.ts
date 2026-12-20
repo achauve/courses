@@ -18,6 +18,7 @@ import {
 import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
+import { readMemberNames } from "./meta";
 
 export type Conflict = {
   [Table in TableName]: {
@@ -32,6 +33,8 @@ export type Conflict = {
     original: Rows[Table] | null;
     /** Account of who wrote the version set aside, or wanted to delete. */
     by: string;
+    /** Their name, once a pull has told it; null before. */
+    byName: string | null;
     /** When they did, on their device. */
     at: string;
   };
@@ -59,6 +62,7 @@ export async function countConflicts(db: LocalDb): Promise<number> {
 /** The conflicts left to sort, most recent first. */
 export function listConflicts(db: LocalDb): Promise<Conflict[]> {
   return db.transaction("r", db.tables, async () => {
+    const names = await readMemberNames(db);
     const conflicts: Conflict[] = [];
     for (const table of TABLE_NAMES) {
       for (const row of await flaggedRows(db, table).toArray()) {
@@ -74,6 +78,8 @@ export function listConflicts(db: LocalDb): Promise<Conflict[]> {
           row,
           original,
           by: row.conflictBy ?? "",
+          byName:
+            row.conflictBy === null ? null : (names[row.conflictBy] ?? null),
           at: row.conflictAt ?? "",
         } as Conflict);
       }

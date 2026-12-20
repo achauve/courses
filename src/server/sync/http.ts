@@ -18,7 +18,7 @@ import {
   type Session,
 } from "@/server/auth/session";
 
-import { readChanges } from "./pull";
+import { readChanges, recordMember } from "./pull";
 import { processPush } from "./push";
 
 export interface Connection {
@@ -143,7 +143,10 @@ export function createSyncRoutes(connect: Connect = connectToPool): SyncRoutes {
         request,
         pullRequestSchema,
         connect,
-        ({ client }, _session, body) => readChanges(client, body.cursor),
+        async ({ client }, session, body) => {
+          await recordMember(client, session);
+          return readChanges(client, body.cursor);
+        },
       ),
   };
 }

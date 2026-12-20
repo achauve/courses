@@ -7,7 +7,7 @@
  * rows are applied again. Nothing here adds a mutation to the queue.
  */
 import type { LocalDb } from "@/lib/local-db/db";
-import { advanceCursor } from "@/lib/local-db/meta";
+import { advanceCursor, storeMembers } from "@/lib/local-db/meta";
 import type { Mutation } from "@/lib/local-db/mutations";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
@@ -158,5 +158,6 @@ export function applyPullResponse(
     const affected = await storeServerRows(db, response.rows);
     await replayPending(db, affected);
     await advanceCursor(db, response.cursor);
+    await storeMembers(db, response.members ?? []);
   });
 }

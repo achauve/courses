@@ -2,6 +2,7 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
+import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { ROW_SCHEMAS } from "@/lib/model/schema";
 import { buildShoppingList } from "@/lib/model/shopping-list";
 import {
@@ -99,6 +100,79 @@ describe("local database schema", () => {
       { fields: { name: "Renommé" }, baseVersion: 12, knownVersion: 12 },
     ]);
     expect(await db.meta.count()).toBe(0);
+  });
+});
+
+describe("hue and pictogram of the categories (version 4)", () => {
+  it("gives them to the categories and to the creations still queued", async () => {
+    const name = db.name;
+    const v3 = new Dexie(name);
+    const stores = dexieStores();
+    v3.version(1).stores(stores);
+    v3.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v3.version(3).stores({
+      ...Object.fromEntries(
+        TABLE_NAMES.map((table) => [table, `${stores[table]}, conflictKind`]),
+      ),
+      [META_STORE]: "key",
+    });
+    const unstyled = (id: string, label: string, deletedAt: string | null) => ({
+      id,
+      label,
+      createdAt: null,
+      updatedAt: null,
+      serverVersion: null,
+      deletedAt,
+      conflictOf: null,
+      conflictKind: null,
+      conflictBy: null,
+      conflictAt: null,
+    });
+    const veggie = "00000000-0000-4000-8000-0000000000a1";
+    const gone = "00000000-0000-4000-8000-0000000000a2";
+    await v3
+      .table("categories")
+      .bulkAdd([
+        unstyled(gone, "Ancienne", "2026-12-01T08:00:00.000Z"),
+        unstyled(veggie, "Végé", null),
+        ...INITIAL_CATEGORIES.map(({ id, label }) => unstyled(id, label, null)),
+      ]);
+    await v3.table(MUTATIONS_STORE).add({
+      id: "00000000-0000-4000-8000-000000000001",
+      batchId: "00000000-0000-4000-8000-000000000002",
+      table: "categories",
+      rowId: veggie,
+      type: "create",
+      fields: { label: "Végé" },
+      baseVersion: 0,
+      knownVersion: 0,
+      actedAt: "2026-12-19T18:42:00.000Z",
+    });
+    v3.close();
+
+    // The initial ones get the hue and pictogram of the mockups; the
+    // household's own get a hue left free, without pictogram.
+    const styles = Object.fromEntries(
+      (await db.categories.toArray()).map((row) => [
+        row.label,
+        [row.color, row.icon],
+      ]),
+    );
+    expect(styles).toEqual({
+      Rapide: ["honey", "zap"],
+      Normal: ["sand", "clock"],
+      Long: ["clay", "hourglass"],
+      Froid: ["sky", "snowflake"],
+      Végé: ["sage", null],
+      Ancienne: ["plum", null],
+    });
+    for (const row of await db.categories.toArray()) {
+      expect(ROW_SCHEMAS.categories.safeParse(row).success).toBe(true);
+    }
+    // The server would refuse the creation without its hue.
+    expect(await db.mutations.toArray()).toMatchObject([
+      { fields: { label: "Végé", color: "sage", icon: null } },
+    ]);
   });
 });
 

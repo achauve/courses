@@ -25,6 +25,7 @@ import type { Store } from "@/lib/model/schema";
 import { countConflicts, listConflicts, type Conflict } from "./conflicts";
 import type { LocalDb } from "./db";
 import { getLocalDb } from "./instance";
+import { readMemberNames } from "./meta";
 import { countPendingChanges } from "./mutations";
 import {
   filterDishes,
@@ -35,6 +36,7 @@ import {
   selectMeals,
   selectShoppingList,
   selectStores,
+  selectUpcomingMeals,
   type CategoryView,
   type DayMeals,
   type DishFilter,
@@ -42,6 +44,7 @@ import {
   type DishView,
   type ShoppingListView,
   type Snapshot,
+  type UpcomingMeal,
 } from "./queries";
 import { createLocalStore, type LocalStore } from "./store";
 
@@ -157,6 +160,21 @@ export function useMeals(
   return useSnapshotQuery(select);
 }
 
+/**
+ * The meals from `today` on where a dish is planned, in time order: exactly
+ * the ones `dishes.remove` takes it out of.
+ */
+export function useUpcomingMeals(
+  dishId: string,
+  today: CivilDate,
+): UpcomingMeal[] | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectUpcomingMeals(snapshot, dishId, today),
+    [dishId, today],
+  );
+  return useSnapshotQuery(select);
+}
+
 /** The shopping list of the `length` days starting at `from`, by store. */
 export function useShoppingList(
   from: CivilDate,
@@ -189,9 +207,55 @@ export function useConflictCount(): number | undefined {
   return useLiveQuery(query);
 }
 
+/**
+ * Names of the people who sync, by account (`conflictBy` of a row): "Conflit
+ * · Camille". Empty until the first pull; `undefined` until the database has
+ * answered.
+ */
+export function useMemberNames(): Record<string, string> | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => readMemberNames(db), [db]);
+  return useLiveQuery(query);
+}
+
 /** The conflicts left to sort, most recent first (see ./conflicts). */
 export function useConflicts(): Conflict[] | undefined {
   const db = useLocalDb();
   const query = useCallback(() => listConflicts(db), [db]);
   return useLiveQuery(query);
 }
+
+// What the screens need besides the hooks: they import nothing else from the
+// local database.
+export { countPlannedMeals } from "./queries";
+export type {
+  CategoryView,
+  DayMeals,
+  DishFilter,
+  DishList,
+  DishView,
+  IngredientView,
+  MealEntry,
+  ShoppingListView,
+  ShoppingSection,
+  UpcomingMeal,
+} from "./queries";
+export type {
+  CategoryChanges,
+  CategoryInput,
+  DishIngredientInput,
+  DishInput,
+  LocalStore,
+  MealRef,
+  ShoppingLineRef,
+} from "./store";
+export type { Conflict } from "./conflicts";
+export type { ShoppingLine } from "@/lib/model/shopping-list";
+export type {
+  Category,
+  CategoryColor,
+  CategoryIcon,
+  ConflictKind,
+  Store,
+} from "@/lib/model/schema";
+export { CATEGORY_COLORS, CATEGORY_ICONS } from "@/lib/model/schema";

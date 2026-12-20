@@ -8,7 +8,9 @@
  */
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 
-import type { Rows } from "@/lib/model/schema";
+import { pickCategoryColor } from "@/lib/model/categories";
+import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import type { Category, CategoryColor, Rows } from "@/lib/model/schema";
 import { TABLE_NAMES, dexieStores, type TableName } from "@/lib/model/tables";
 
 import type { MetaEntry } from "./meta";
@@ -63,5 +65,49 @@ export function createLocalDb(
           mutation.knownVersion ??= mutation.baseVersion;
         }),
     );
+  // Version 4: the hue and pictogram of a category (no index). The rows of
+  // the previous schema get them here, and so do the creations still queued:
+  // the server refuses a category without a hue.
+  db.version(4)
+    .stores({})
+    .upgrade(async (transaction) => {
+      const initial = new Map(
+        INITIAL_CATEGORIES.map((category) => [category.id, category]),
+      );
+      const categories = transaction.table<Category>("categories");
+      const styled = new Map<string, Pick<Category, "color" | "icon">>();
+      const used: CategoryColor[] = [];
+      // Initial categories first, so that the others take the hues left free.
+      const rows = (await categories.toArray()).sort(
+        (a, b) => Number(initial.has(b.id)) - Number(initial.has(a.id)),
+      );
+      for (const row of rows) {
+        const style =
+          row.color !== undefined
+            ? { color: row.color, icon: row.icon ?? null }
+            : {
+                color: initial.get(row.id)?.color ?? pickCategoryColor(used),
+                icon: initial.get(row.id)?.icon ?? null,
+              };
+        styled.set(row.id, style);
+        if (row.deletedAt === null) used.push(style.color);
+      }
+      await categories.toCollection().modify((row) => {
+        Object.assign(row, styled.get(row.id));
+      });
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .where("rowId")
+        .anyOf([...styled.keys()])
+        .modify((mutation) => {
+          if (mutation.table !== "categories" || mutation.type !== "create") {
+            return;
+          }
+          mutation.fields = {
+            ...styled.get(mutation.rowId),
+            ...mutation.fields,
+          };
+        });
+    });
   return db;
 }

@@ -16,6 +16,7 @@ import {
   selectMeals,
   selectShoppingList,
   selectStores,
+  selectUpcomingMeals,
 } from "./queries";
 import { seedLocalDb } from "./seed";
 import { createLocalStore, type LocalStore } from "./store";
@@ -288,6 +289,48 @@ describe("meals", () => {
         .flatMap((day) => [...day.lunch, ...day.dinner])
         .some((entry) => entry.dish.id === past.dishId),
     ).toBe(false);
+  });
+});
+
+describe("upcoming meals of a dish", () => {
+  it("gives every meal from today on, however far, once and in time order", async () => {
+    const dish = dishNamed("Gratin dauphinois").id;
+    await store.meals.addDishes({ date: "2027-12-24", slot: "dinner" }, [dish]);
+    await store.meals.addDishes({ date: "2026-12-21", slot: "lunch" }, [dish]);
+    // Past, then taken out: not to come.
+    await store.meals.addDishes({ date: "2026-12-20", slot: "lunch" }, [dish]);
+    await store.meals.addDishes({ date: "2026-12-30", slot: "lunch" }, [dish]);
+    await store.meals.removeDish({ date: "2026-12-30", slot: "lunch" }, dish);
+
+    const planned = data.mealDishes
+      .filter((row) => row.dishId === dish && row.date >= START)
+      .map(({ date, slot }) => ({ date, slot }));
+    expect(selectUpcomingMeals(await readSnapshot(db), dish, START)).toEqual(
+      [
+        { date: "2026-12-21", slot: "lunch" },
+        ...planned,
+        { date: "2027-12-24", slot: "dinner" },
+      ].sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          Number(a.slot === "dinner") - Number(b.slot === "dinner"),
+      ),
+    );
+  });
+
+  it("are exactly the meals deleting the dish takes it out of", async () => {
+    const dish = dishNamed("Gratin dauphinois").id;
+    await store.meals.addDishes({ date: "2027-06-01", slot: "lunch" }, [dish]);
+    const upcoming = selectUpcomingMeals(await readSnapshot(db), dish, START);
+    expect(upcoming.length).toBeGreaterThan(1);
+
+    await store.dishes.remove(dish, { today: START });
+
+    const removed = (await db.mealDishes.where("dishId").equals(dish).toArray())
+      .filter((row) => row.deletedAt !== null)
+      .map(({ date, slot }) => ({ date, slot }));
+    expect(removed).toEqual(expect.arrayContaining(upcoming));
+    expect(removed).toHaveLength(upcoming.length);
   });
 });
 

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TestDatabase } from "@/db/testing";
 import { newId } from "@/lib/model/ids";
 import {
+  MIN_CLIENT_SCHEMA_VERSION,
   SYNC_SCHEMA_VERSION,
   pullResponseSchema,
   pushResponseSchema,
@@ -93,6 +94,11 @@ describe("POST /api/sync/push and /api/sync/pull", () => {
       dishes: [expect.objectContaining({ id: dishId, name: "Welsh" })],
     });
     expect(changes.cursor).toBeGreaterThan(cursor);
+    // The name of whoever pulls, for the conflict mentions of the others.
+    expect(changes.members).toContainEqual({
+      id: DEV_SESSION.userId,
+      displayName: DEV_SESSION.displayName,
+    });
   });
 
   it("refuses a client that is too old, and applies nothing", async () => {
@@ -109,7 +115,7 @@ describe("POST /api/sync/push and /api/sync/pull", () => {
       expect(response.status).toBe(426);
       expect(await response.json()).toEqual({
         error: "client_too_old",
-        minSchemaVersion: 1,
+        minSchemaVersion: MIN_CLIENT_SCHEMA_VERSION,
       });
     }
     expect(await readRow(database, "dishes", creation.rowId)).toBeUndefined();
