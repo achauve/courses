@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|renommer:Renommer|reordonner:Glisser|deplacer:Menu déplacer|suppression:Supprimer|vide:Aucun magasin">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Magasins — maquette</title>
+    <!--
+      Gestion des magasins du foyer : liste dans l'ordre de la tournée (c'est l'ordre
+      des sections de la liste de courses), création, renommage, réordonnancement,
+      suppression avec confirmation chiffrée. Aucun magasin prérempli.
+
+        ?vue=liste|renommer|reordonner|deplacer|suppression|vide
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="deplacer"]):not([data-vue="suppression"]) [data-vue-only="liste renommer deplacer suppression"],
+      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="suppression"]) [data-vue-only="liste renommer suppression"],
+      html:not([data-vue="deplacer"]) [data-vue-only="deplacer"],
+      html:not([data-vue="liste"]):not([data-vue="deplacer"]):not([data-vue="suppression"]) [data-vue-only="liste deplacer suppression"],
+      html:not([data-vue="renommer"]) [data-vue-only="renommer"],
+      html:not([data-vue="reordonner"]) [data-vue-only="reordonner"],
+      html:not([data-vue="vide"]) [data-vue-only="vide"],
+      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="deplacer"]):not([data-vue="suppression"]):not([data-vue="reordonner"]) [data-vue-only="liste renommer deplacer suppression reordonner"],
+      html:not([data-vue="suppression"]) [data-vue-only="suppression"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="courses.html" aria-current="page"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="historique.html"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <a class="backlink" href="courses.html"><span class="icon icon-arrow-left" aria-hidden="true"></span>Liste de courses</a>
+            <h1 class="page-title">Magasins</h1>
+            <p class="page-sub">
+              <span>La liste de courses suit cet ordre&nbsp;: rangez vos magasins dans celui de votre tournée.</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : aucune action d'en-tête -->
+          <div class="topbar__actions">
+
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content narrow">
+          <ul class="catlist catlist--sortable" aria-label="Magasins, dans l'ordre de la liste de courses" data-vue-only="liste renommer deplacer suppression">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Marché"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Marché</span><span class="catrow__count">20 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Marché"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Marché"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Supermarché"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Supermarché</span><span class="catrow__count">30 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Supermarché"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Supermarché"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li data-vue-only="liste renommer suppression">
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Boucherie"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Boucherie</span><span class="catrow__count">3 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Boucherie"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Boucherie"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li data-vue-only="deplacer">
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Boucherie" aria-haspopup="menu" aria-expanded="true"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Boucherie</span><span class="catrow__count">3 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Boucherie"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Boucherie"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+                <div class="menu" role="menu" aria-label="Déplacer Boucherie">
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-up" aria-hidden="true"></span>Monter</button>
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-down" aria-hidden="true"></span>Descendre</button>
+                </div>
+              </div>
+            </li>
+            <li data-vue-only="liste deplacer suppression">
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Magasin bio"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Magasin bio</span><span class="catrow__count">6 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Magasin bio"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Magasin bio"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li data-vue-only="renommer">
+              <form class="cateditor" aria-label="Renommer le magasin Magasin bio">
+                <div class="field">
+                  <label class="label" for="magasin-nom">Nom</label>
+                  <input class="input" id="magasin-nom" type="text" value="Magasin bio" autocomplete="off" enterkeyhint="done">
+                </div>
+                <div class="cateditor__foot">
+                  <span class="cateditor__actions">
+                    <button class="btn btn--outline" type="button">Annuler</button>
+                    <button class="btn btn--primary" type="submit">Enregistrer</button>
+                  </span>
+                </div>
+              </form>
+            </li>
+            <li>
+              <div class="catrow catrow--fixed">
+                <span class="catrow__name"><span class="catrow__label">Sans magasin</span><span class="catrow__count">4 ingrédients</span></span>
+                <span class="catrow__fixed">Toujours en dernier</span>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Glissement en cours : la boucherie a quitté la troisième place -->
+          <ul class="catlist catlist--sortable" aria-label="Magasins, dans l'ordre de la liste de courses" data-vue-only="reordonner">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Marché"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Marché</span><span class="catrow__count">20 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Marché"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Marché"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable catrow--dragging">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Boucherie"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Boucherie</span><span class="catrow__count">3 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Boucherie"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Boucherie"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Supermarché"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Supermarché</span><span class="catrow__count">30 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Supermarché"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Supermarché"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Magasin bio"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Magasin bio</span><span class="catrow__count">6 ingrédients</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer Magasin bio"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Magasin bio"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--fixed">
+                <span class="catrow__name"><span class="catrow__label">Sans magasin</span><span class="catrow__count">4 ingrédients</span></span>
+                <span class="catrow__fixed">Toujours en dernier</span>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Aucun magasin : rien n'est prérempli -->
+          <div class="empty" data-vue-only="vide">
+            <span class="empty__mark"><span class="icon icon-store" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Pas encore de magasin</h2>
+            <p class="empty__text">Créez les magasins où vous faites vos courses&nbsp;: la liste sera rangée par magasin. Sans magasin, tous les articles restent dans une seule liste.</p>
+          </div>
+
+          <form class="catadd">
+            <div class="field">
+              <label class="label" for="magasin-nouveau">Nouveau magasin</label>
+              <input class="input" id="magasin-nouveau" type="text" placeholder="Ex. Fromager" autocomplete="off" enterkeyhint="done">
+            </div>
+            <button class="btn btn--primary" type="submit"><span class="icon icon-plus" aria-hidden="true"></span>Ajouter</button>
+          </form>
+          <p class="hint catadd__hint" data-vue-only="liste renommer deplacer suppression reordonner">Il s'ajoute en fin de liste, avant «&nbsp;Sans magasin&nbsp;». Glissez la poignée pour le déplacer, ou touchez-la pour «&nbsp;Monter / Descendre&nbsp;».</p>
+        </main>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="courses.html" aria-current="page"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="historique.html"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="scrim scrim--top" data-vue-only="suppression"></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="suppression-titre" aria-describedby="suppression-texte" data-vue-only="suppression">
+      <h2 class="dialog__title" id="suppression-titre">Supprimer le magasin «&nbsp;Magasin bio&nbsp;»&nbsp;?</h2>
+      <p class="dialog__text" id="suppression-texte">Ses 6 ingrédients passeront «&nbsp;Sans magasin&nbsp;», dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n'est supprimé.</p>
+      <div class="dialog__actions">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--destructive" type="button">Supprimer</button>
+      </div>
+    </div>
+  </body>
+</html>

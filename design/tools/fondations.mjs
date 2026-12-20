@@ -79,6 +79,13 @@ ${groups.map(([t, list]) => `        <h4>${t}</h4>
           <span class="flag">${icon('copy')}Conflit · Alex, 18/12 à 19:42</span>
         </div>
 
+        <h4>Article de la liste de courses</h4>
+        <ul class="shoplist" style="max-width: 24rem">
+          <li class="shoprow"><button class="shopcheck" type="button" role="checkbox" aria-checked="false"><span class="pickrow__box">${icon('check')}</span><span class="shopcheck__main"><span class="shopcheck__label">Pâtes</span><span class="shopcheck__meta">Pâtes au pesto</span></span></button></li>
+          <li class="shoprow"><button class="shopcheck" type="button" role="checkbox" aria-checked="mixed"><span class="pickrow__box">${icon('minus')}</span><span class="shopcheck__main"><span class="shopcheck__label">Œufs</span><span class="shopcheck__meta">Reste pour Omelette aux champignons · déjà pris pour Quiche lorraine</span></span></button></li>
+          <li class="shoprow shoprow--done"><button class="shopcheck" type="button" role="checkbox" aria-checked="true"><span class="pickrow__box">${icon('check')}</span><span class="shopcheck__main"><span class="shopcheck__label">Lait</span><span class="shopcheck__meta">3 plats · Croque-monsieur, Gratin dauphinois, Quiche lorraine</span></span></button></li>
+        </ul>
+
         <h4>Synchronisation</h4>
         <div class="line">
           <span class="state"><span class="iconbtn">${icon('cloud-check')}</span>À jour</span>
