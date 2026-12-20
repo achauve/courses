@@ -60,6 +60,22 @@ const STORES = {
   bio: "Magasin bio",
 };
 
+// Magasin habituel de chaque ingrédient d'exemple ; un libellé absent est « sans magasin ».
+const STORE_LABELS = {
+  marche: ["Carottes", "Oignons", "Champignons de Paris", "Bouquet garni", "Échalotes", "Thym", "Pommes de terre", "Ail", "Huîtres", "Citron", "Persil", "Salade", "Potimarron"],
+  supermarche: ["Lardons", "Vin rouge", "Farine", "Beurre", "Marrons", "Bouillon de volaille", "Pain de mie", "Jambon blanc", "Emmental râpé", "Lait", "Crème fraîche", "Beurre demi-sel", "Pâtes", "Pesto", "Parmesan", "Pâte brisée", "Moutarde", "Vinaigre de vin", "Vinaigrette"],
+  boucherie: ["Bœuf à braiser", "Chapon", "Poulet fermier"],
+  bio: ["Œufs", "Pignons", "Lentilles vertes", "Bouillon de légumes"],
+};
+const STORE_OF = Object.fromEntries(Object.entries(STORE_LABELS).flatMap(([store, labels]) => labels.map((label) => [label, store])));
+// Magasin de chaque ingrédient d'un plat, dans l'ordre des ingrédients (null : sans magasin).
+const storesOf = (dish) => dish.stores ?? dish.ingredients.map((label) => dish.storeOverrides?.[label] ?? STORE_OF[label] ?? null);
+
+// Nombre d'articles restant à acheter (pastille de l'onglet Courses) et de conflits à trier.
+// Le premier est vérifié contre la liste de courses calculée plus bas.
+const SHOP_LEFT = 23;
+const CONFLICT_COUNT = 3;
+
 // Mention de conflit, au format proposé par l'ADR 0001 (§ 6.2).
 const CONFLICT = "Alex, 18/12 à 19:42";
 
@@ -73,12 +89,13 @@ const DISHES = [
   { name: "Gratin dauphinois", cats: ["long", "vege"], ingredients: ["Pommes de terre", "Crème fraîche", "Lait", "Ail", "Noix de muscade", "Beurre"], stores: ["marche", "supermarche", "supermarche", "marche", null, "supermarche"] },
   // Doublon né d'un conflit : le nom choisi par l'autre personne, fiche seule (ADR 0001, § 6.2).
   { name: "Gratin dauphinois de mamie", cats: [], ingredients: [], conflict: CONFLICT },
-  { name: "Huîtres", cats: ["froid"], ingredients: ["Huîtres", "Citrons", "Pain de seigle", "Beurre demi-sel"] },
+  { name: "Huîtres", cats: ["froid"], ingredients: ["Huîtres", "Citron", "Pain de seigle", "Beurre demi-sel"] },
   { name: "Omelette aux champignons", cats: ["rapide"], ingredients: ["Œufs", "Champignons de Paris", "Beurre", "Persil"] },
   { name: "Pâtes au pesto", cats: ["rapide", "vege"], ingredients: ["Pâtes", "Pesto", "Parmesan", "Pignons"] },
   { name: "Poulet rôti", cats: ["normal"], ingredients: ["Poulet fermier", "Citron", "Thym", "Ail", "Beurre"] },
   { name: "Quiche lorraine", cats: ["normal"], ingredients: ["Pâte brisée", "Lardons", "Œufs", "Crème fraîche", "Lait", "Noix de muscade"] },
-  { name: "Salade de lentilles", cats: ["froid", "vege"], ingredients: ["Lentilles vertes", "Échalotes", "Carottes", "Moutarde", "Vinaigre de vin", "Persil"] },
+  // Mêmes carottes que le bœuf bourguignon, mais prises au magasin bio : deux lignes dans la liste de courses.
+  { name: "Salade de lentilles", cats: ["froid", "vege"], ingredients: ["Lentilles vertes", "Échalotes", "Carottes", "Moutarde", "Vinaigre de vin", "Persil"], storeOverrides: { Carottes: "bio" } },
   { name: "Salade verte", cats: ["froid"], ingredients: ["Salade", "Vinaigrette"] },
   { name: "Soupe de potimarron", cats: ["normal", "vege"], ingredients: ["Potimarron", "Oignons", "Crème fraîche", "Bouillon de légumes"] },
   { name: "Tarte aux pommes", cats: ["normal"], ingredients: [], pending: true },
@@ -133,22 +150,27 @@ const conflictFlag = (mention) => `<span class="flag">${icon("copy")}Conflit · 
 const NAV = [
   ["semaine", "Semaine", "calendar-days", "semaine.html"],
   ["plats", "Plats", "cooking-pot", "plats.html"],
-  ["courses", "Courses", "shopping-basket", "#"],
-  ["historique", "Historique", "history", "#"],
+  ["courses", "Courses", "shopping-basket", "courses.html"],
+  ["historique", "Historique", "history", "historique.html"],
 ];
 const current = (key, page) => (key === page ? ' aria-current="page"' : "");
+// counts : [écrans, nombre] — la pastille peut changer d'un écran à l'autre d'une même maquette.
+const DEFAULT_COUNTS = [[null, SHOP_LEFT]];
+const countBadge = (counts) => counts.map(([vues, n]) => `<span class="count" aria-label="${n} articles à acheter"${only(vues)}>${n}</span>`).join("");
+const conflictLabel = (n) => `${plural(n, "conflit", "conflits")} à trier`;
 
-const sidebar = (page, conflictVues) => `      <!-- Navigation principale — desktop -->
+// conflicts : [écrans, nombre] — le compteur « conflits à trier » mène à conflits.html.
+const sidebar = (page, conflicts, counts) => `      <!-- Navigation principale — desktop -->
       <aside class="sidebar">
         <a class="brand" href="semaine.html">
           <span class="brand__mark">${icon("soup")}</span>
           <span class="brand__name">Menus &amp; courses</span>
         </a>
         <nav class="sidenav" aria-label="Navigation principale">
-${NAV.map(([key, label, i, href]) => `          <a class="sidenav__item" href="${href}"${current(key, page)}>${icon(i)}${label}${key === "courses" ? '<span class="count" aria-label="23 articles à acheter">23</span>' : ""}</a>`).join("\n")}
+${NAV.map(([key, label, i, href]) => `          <a class="sidenav__item" href="${href}"${current(key, page)}>${icon(i)}${label}${key === "courses" ? countBadge(counts) : ""}</a>`).join("\n")}
         </nav>
-        <div class="sidebar__foot">${conflictVues ? `
-          <a class="syncrow syncrow--warning" href="plat.html?vue=conflit"${only(conflictVues)}>${icon("copy")}<span><strong>1 conflit à trier</strong>Gratin dauphinois</span></a>` : ""}
+        <div class="sidebar__foot">${conflicts.map(([vues, n]) => `
+          <a class="syncrow syncrow--warning" href="conflits.html"${current("conflits", page)}${only(vues)}>${icon("copy")}<span><strong>${conflictLabel(n)}</strong>Rien n'a été écrasé</span></a>`).join("")}
           <button class="syncrow" type="button" data-show="a-jour">${icon("cloud-check")}<span><strong>À jour</strong>Synchronisé à 12:04</span></button>
           <button class="syncrow" type="button" data-show="synchro">${icon("refresh-cw", " spin")}<span><strong>Synchronisation…</strong>2 modifications</span></button>
           <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne">${icon("cloud-off")}<span><strong>Hors ligne</strong>2 modifications en attente</span></button>
@@ -158,7 +180,7 @@ ${NAV.map(([key, label, i, href]) => `          <a class="sidenav__item" href="$
         </div>
       </aside>`;
 
-const topbar = ({ title, sub, back = "", actions = "", actionsComment, conflictVues }) => `        <header class="topbar">
+const topbar = ({ title, sub, back = "", actions = "", actionsComment, conflicts = [] }) => `        <header class="topbar">
           <div>${back}
             <h1 class="page-title">${title}</h1>
             <p class="page-sub">
@@ -166,8 +188,8 @@ ${sub.map((s) => `              ${s}`).join("\n")}
             </p>
           </div>
           <!-- Mobile : état de synchronisation + compte -->
-          <div class="topbar__tools">${conflictVues ? `
-            <a class="iconbtn iconbtn--warning iconbtn--count" href="plat.html?vue=conflit" aria-label="1 conflit à trier"${only(conflictVues)}>${icon("copy")}<span class="count" aria-hidden="true">1</span></a>` : ""}
+          <div class="topbar__tools">${conflicts.map(([vues, n]) => `
+            <a class="iconbtn iconbtn--warning iconbtn--count" href="conflits.html" aria-label="${conflictLabel(n)}"${only(vues)}>${icon("copy")}<span class="count" aria-hidden="true">${n}</span></a>`).join("")}
             <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour">${icon("cloud-check")}</button>
             <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours">${icon("refresh-cw", " spin")}</button>
             <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente">${icon("cloud-off")}</button>
@@ -203,21 +225,21 @@ ${actions}
           </div>
         </div>`;
 
-const tabbar = (page) => `      <!-- Navigation principale — mobile -->
+const tabbar = (page, counts) => `      <!-- Navigation principale — mobile -->
       <nav class="tabbar" aria-label="Navigation principale">
-${NAV.map(([key, label, i, href]) => `        <a class="tab" href="${href}"${current(key, page)}><span class="tab__icon">${icon(i)}${key === "courses" ? '<span class="count" aria-label="23 articles à acheter">23</span>' : ""}</span>${label}</a>`).join("\n")}
+${NAV.map(([key, label, i, href]) => `        <a class="tab" href="${href}"${current(key, page)}><span class="tab__icon">${icon(i)}${key === "courses" ? countBadge(counts) : ""}</span>${label}</a>`).join("\n")}
       </nav>`;
 
 // behind : la page sert de fond à un panneau ou à une boîte de dialogue (true : toujours ;
 // liste de vues : seulement dans ces vues, maquette.js pose alors inert et aria-hidden).
-const shell = ({ page, behind = false, fab = false, conflictVues, main }) => `    <div class="app"${behind === true ? ' aria-hidden="true" inert' : ""}${typeof behind === "string" ? ` data-inert-vues="${behind}"` : ""}>
-${sidebar(page, conflictVues)}
+const shell = ({ page, behind = false, fab = false, conflicts = [], counts = DEFAULT_COUNTS, main }) => `    <div class="app"${behind === true ? ' aria-hidden="true" inert' : ""}${typeof behind === "string" ? ` data-inert-vues="${behind}"` : ""}>
+${sidebar(page, conflicts, counts)}
 
       <div class="main${fab ? " main--fab" : ""}">
 ${main}
       </div>
 
-${tabbar(page)}
+${tabbar(page, counts)}
     </div>`;
 
 const htmlPage = ({ title, comment, etat = true, vues, body }) => {
@@ -317,7 +339,7 @@ const weekMain = (removed) => `${topbar({
   title: "Cette semaine",
   sub: ["<span>Du sam. 19 au ven. 25 décembre</span>", `<span>${plannedTotal} repas prévus</span>`],
   actionsComment: "raccourci vers la liste de courses",
-  actions: `            <a class="btn btn--outline" href="#">${icon("shopping-basket")}Liste de courses<span class="count" aria-label="23 articles">23</span></a>`,
+  actions: `            <a class="btn btn--outline" href="courses.html">${icon("shopping-basket")}Liste de courses<span class="count" aria-label="${SHOP_LEFT} articles">${SHOP_LEFT}</span></a>`,
 })}
 
         <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
@@ -529,7 +551,7 @@ const platsMain = () => `${topbar({
   actionsComment: "catégories et création",
   actions: `            <a class="btn btn--outline" href="categories.html">${icon("tags")}Catégories</a>
             <a class="btn btn--primary" href="plat.html?vue=nouveau">${icon("plus")}Nouveau plat</a>`,
-  conflictVues: "liste filtre aucun conflit",
+  conflicts: [["liste filtre aucun conflit", CONFLICT_COUNT]],
 })}
 
         <main class="content">
@@ -580,7 +602,7 @@ et doublon né d'un conflit de synchronisation.
       ["vide", "Vide"],
       ["conflit", "Conflit signalé"],
     ],
-    body: `${shell({ page: "plats", fab: true, conflictVues: "liste filtre aucun conflit", main: platsMain() })}
+    body: `${shell({ page: "plats", fab: true, conflicts: [["liste filtre aucun conflit", CONFLICT_COUNT]], main: platsMain() })}
 
 ${toast({ vues: "conflit", text: "Votre modification de «&nbsp;Gratin dauphinois&nbsp;» a été conservée à part.", action: "Voir" })}`,
   });
@@ -741,20 +763,62 @@ Long, Froid ; « Végé » est un exemple de catégorie créée par le foyer.
 ${confirmDialog({ vues: "suppression", id: "suppression", title: "Supprimer la catégorie «&nbsp;Végé&nbsp;»&nbsp;?", text: `Elle sera retirée des ${catCount("vege")} plats qui la portent. Les plats eux-mêmes ne sont pas supprimés.`, confirm: "Supprimer" })}`,
   });
 
+/* ------------------------------------------------------- Repas déjà passés */
+
+const MONTH_SHORT = { novembre: "nov.", décembre: "déc." };
+const H = (dow, num, month, meals) => ({ dow, num, month, meals });
+// Les repas déjà passés, de la semaine la plus récente à la plus ancienne.
+// « Tajine d'agneau » a été supprimé depuis : l'historique garde son nom.
+const HISTORY = [
+  { title: "Du 14 au 18 décembre", note: "Semaine en cours, jusqu'à hier", days: [
+    H("lun.", 14, "décembre", { diner: ["Soupe de potimarron"] }),
+    H("mar.", 15, "décembre", { dejeuner: ["Salade de lentilles"], diner: ["Pâtes au pesto", "Salade verte"] }),
+    H("mer.", 16, "décembre", { diner: ["Omelette aux champignons"] }),
+    H("jeu.", 17, "décembre", { dejeuner: ["Croque-monsieur"], diner: ["Poulet rôti", "Gratin dauphinois"] }),
+    H("ven.", 18, "décembre", { diner: ["Quiche lorraine", "Salade verte"] }),
+  ] },
+  { title: "Du 7 au 13 décembre", days: [
+    H("lun.", 7, "décembre", { diner: ["Pâtes au pesto"] }),
+    H("mar.", 8, "décembre", { diner: ["Tajine d'agneau"] }),
+    H("mer.", 9, "décembre", { dejeuner: ["Salade verte"], diner: ["Soupe de potimarron"] }),
+    H("ven.", 11, "décembre", { diner: ["Croque-monsieur"] }),
+    H("sam.", 12, "décembre", { dejeuner: ["Omelette aux champignons"], diner: ["Bœuf bourguignon"] }),
+    H("dim.", 13, "décembre", { dejeuner: ["Poulet rôti", "Gratin dauphinois"] }),
+  ] },
+  { title: "Du 30 novembre au 6 décembre", days: [
+    H("lun.", 30, "novembre", { diner: ["Quiche lorraine"] }),
+    H("mer.", 2, "décembre", { diner: ["Salade de lentilles"] }),
+    H("ven.", 4, "décembre", { diner: ["Pâtes au pesto", "Salade verte"] }),
+    H("sam.", 5, "décembre", { diner: ["Tajine d'agneau"] }),
+    H("dim.", 6, "décembre", { dejeuner: ["Poulet rôti"] }),
+  ] },
+];
+const mealsIn = (week) => week.days.reduce((n, d) => n + Object.keys(d.meals).length, 0);
+// Dernière fois qu'un plat a été préparé : « jeu. 17 déc. ».
+const LAST_COOKED = {};
+for (const week of HISTORY) {
+  for (const day of [...week.days].reverse()) {
+    for (const names of Object.values(day.meals)) {
+      for (const name of names) LAST_COOKED[name] ??= `${day.dow} ${day.num} ${MONTH_SHORT[day.month]}`;
+    }
+  }
+}
 /* ------------------------------------------------ Ajout d'un plat à un repas */
 
-const pickRow = (d, checked) => `          <li>
+// last : montre quand le plat a été préparé pour la dernière fois (proposition, écran « derniere »).
+const pickRow = (d, checked, last) => `          <li>
             <button class="pickrow" type="button" role="checkbox" aria-checked="${checked}">
               <span class="pickrow__box">${icon("check")}</span>
               <span class="pickrow__main">
                 <span class="pickrow__name">${d.name}</span>${d.conflict ? `
                 ${conflictFlag(d.conflict)}` : ""}
-                <span class="pickrow__tags">${d.cats.map(tag).join("")}</span>
+                <span class="pickrow__tags">${d.cats.map(tag).join("")}</span>${last && LAST_COOKED[d.name] ? `
+                <span class="pickrow__last">Dernière fois&nbsp;: ${LAST_COOKED[d.name]}</span>` : ""}
               </span>
             </button>
           </li>`;
 
-const picker = ({ vues, id, value, pressed, dishes, checked, count, create, empty }) => `    <div class="scrim"${only(vues)}></div>
+const picker = ({ vues, id, value, pressed, dishes, checked, count, create, empty, last = false }) => `    <div class="scrim"${only(vues)}></div>
     <section class="sheet sheet--tall" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
       <span class="sheet__grabber" aria-hidden="true"></span>
       <header class="sheet__head">
@@ -772,7 +836,7 @@ const picker = ({ vues, id, value, pressed, dishes, checked, count, create, empt
       </div>
       <div class="sheet__body">${dishes.length ? `
         <ul class="pick" aria-label="Plats">
-${dishes.map((d) => pickRow(d, checked.includes(d.name))).join("\n")}
+${dishes.map((d) => pickRow(d, checked.includes(d.name), last)).join("\n")}
         </ul>` : ""}${create ? `
         <button class="pickrow pickrow--create" type="button">${icon("plus")}Créer «&nbsp;${create}&nbsp;»</button>` : ""}${empty ? `
         <div class="empty empty--plain">
@@ -810,7 +874,7 @@ const dishDetail = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
       </footer>
     </section>`;
 
-const PICK_VUES = "choix recherche aucun creation detail";
+const PICK_VUES = "choix recherche aucun creation detail derniere";
 
 const ajoutPlat = () =>
   htmlPage({
@@ -820,7 +884,7 @@ Depuis la vue semaine : « + » sur un repas ouvre le choix des plats (panneau
 qui monte du bas sur mobile, boîte de dialogue sur desktop) ; toucher un plat
 d'un repas ouvre sa fiche, d'où on le retire du repas.
 
-  ?vue=choix|recherche|aucun|creation|detail|retire
+  ?vue=choix|recherche|aucun|creation|detail|retire|derniere
   ?theme=light|dark`,
     vues: [
       ["choix", "Choisir"],
@@ -829,6 +893,7 @@ d'un repas ouvre sa fiche, d'où on le retire du repas.
       ["creation", "Créer"],
       ["detail", "Fiche"],
       ["retire", "Retiré"],
+      ["derniere", "Dernière fois"],
     ],
     body: `    <!-- La semaine, en fond. Dans l'écran « retire », le gratin a quitté le déjeuner de dimanche. -->
 ${shell({ page: "semaine", behind: PICK_VUES, main: weekMain({ day: "dim-20", name: GRATIN.name, vues: PICK_VUES }) })}
@@ -842,6 +907,8 @@ ${picker({ vues: "aucun", id: "aucun", value: "tajine de poulet", pressed: "tous
 ${dishForm({ vues: "creation", id: "creation", title: "Nouveau plat", sub: "Il sera ajouté au dîner de lundi 21 décembre.", name: "Tajine de poulet", primary: "Créer et ajouter" })}
 
 ${dishDetail({ vues: "detail" })}
+
+${picker({ vues: "derniere", id: "derniere", value: "", pressed: "tous", dishes: DISHES, checked: [], count: 0, last: true })}
 
 ${toast({ vues: "retire", text: "Gratin dauphinois retiré du déjeuner de dimanche.", action: "Annuler" })}`,
   });
@@ -942,6 +1009,594 @@ ${codeStep({ vues: "expire", id: "expire", digits: "", state: "off", error: "Ce 
 
 ${emailStep({ vues: "session", id: "session", title: "Reconnectez-vous", text: "Votre session a expiré. Recevez un nouveau code pour reprendre la synchronisation.", value: EMAIL, notice: sessionNotice, later: true })}
     </main>`,
+  });
+
+/* ------------------------------------------------------------ Liste de courses */
+
+// La liste n'est pas stockée : elle se calcule à partir des repas des sept jours
+// (docs/data-model.md). Un article est coché pour un plat d'un repas précis : une
+// ligne qui regroupe plusieurs plats peut donc n'être cochée qu'en partie.
+const SHOP_TAKEN = {
+  marche: true,
+  supermarche: ["Beurre", "Lait", "Crème fraîche", "Farine", "Pain de mie", "Jambon blanc", "Emmental râpé", "Lardons"],
+  boucherie: ["Bœuf à braiser"],
+};
+// Œufs : cochés pour la quiche, avant que l'omelette ne soit ajoutée au menu.
+const SHOP_PARTIAL = { Œufs: ["Quiche lorraine"] };
+const SHOP_MANUAL = [
+  { label: "Sacs poubelle", store: "supermarche" },
+  { label: "Papier cadeau", store: null },
+];
+// Gestes faits hors ligne, pas encore envoyés.
+const SHOP_PENDING = ["Lardons", "Sacs poubelle"];
+const SHOP_MOVED = { label: "Œufs", from: "bio", to: "marche" };
+const SHOP_CONFLICT = { label: "Papier cadeau doré", store: null, conflict: CONFLICT };
+const SECTION_KEYS = [...Object.keys(STORES), null];
+const storeName = (key) => (key ? STORES[key] : "Sans magasin");
+
+const buildShop = ({ moved, extra = [], takeAll = false } = {}) => {
+  const lines = new Map();
+  const add = (store, label, patch, source) => {
+    const key = `${store}|${label.toLowerCase()}`;
+    const line = lines.get(key) ?? { label, store, sources: [], ...patch };
+    line.sources.push(source);
+    lines.set(key, line);
+  };
+  for (const day of DAYS) {
+    for (const slot of SLOTS) {
+      for (const meal of day.meals[slot[0]] ?? []) {
+        const dish = dishNamed(meal.name);
+        storesOf(dish).forEach((home, i) => {
+          const label = dish.ingredients[i];
+          const taken = takeAll || SHOP_TAKEN[home] === true || (SHOP_TAKEN[home] ?? []).includes(label) || (SHOP_PARTIAL[label] ?? []).includes(dish.name);
+          const isMoved = Boolean(moved) && moved.label === label && moved.from === home;
+          add(isMoved ? moved.to : home, label, isMoved ? { movedFrom: home } : {}, { dish: dish.name, day, slot, taken });
+        });
+      }
+    }
+  }
+  for (const item of [...SHOP_MANUAL, ...extra]) {
+    add(item.store, item.label, { manual: true, conflict: item.conflict }, { taken: takeAll });
+  }
+  const all = [...lines.values()].sort((a, b) => a.label.localeCompare(b.label, "fr"));
+  const sections = SECTION_KEYS.map((key) => {
+    const mine = all.filter((line) => line.store === key);
+    return { key, todo: mine.filter((line) => lineState(line) !== "true"), done: mine.filter((line) => lineState(line) === "true") };
+  }).filter((section) => section.todo.length + section.done.length);
+  return {
+    sections,
+    left: sections.reduce((n, s) => n + s.todo.length, 0),
+    taken: sections.reduce((n, s) => n + s.done.length, 0),
+  };
+};
+
+const lineState = (line) => {
+  const taken = line.sources.filter((s) => s.taken).length;
+  if (taken === line.sources.length) return "true";
+  return taken ? "mixed" : "false";
+};
+
+const uniqueDishes = (sources) => [...new Set(sources.map((s) => s.dish))];
+const shopMeta = (line) => {
+  if (line.manual) return "Ajouté à la main";
+  const names = uniqueDishes(line.sources);
+  const left = uniqueDishes(line.sources.filter((s) => !s.taken));
+  const had = uniqueDishes(line.sources.filter((s) => s.taken));
+  if (left.length && had.length) return `Reste pour ${left.join(", ")} · déjà pris pour ${had.join(", ")}`;
+  if (names.length === 1) return line.sources.length > 1 ? `${names[0]} · ${line.sources.length} repas` : names[0];
+  return `${names.length} plats · ${names.join(", ")}`;
+};
+
+const shopRow = (line) => {
+  const state = lineState(line);
+  return `              <li class="shoprow${state === "true" ? " shoprow--done" : ""}">
+                <button class="shopcheck" type="button" role="checkbox" aria-checked="${state}">
+                  <span class="pickrow__box">${icon(state === "mixed" ? "minus" : "check")}</span>
+                  <span class="shopcheck__main">
+                    <span class="shopcheck__label">${line.label}${SHOP_PENDING.includes(line.label) ? pendingMark : ""}${line.conflict ? conflictFlag(line.conflict) : ""}</span>
+                    <span class="shopcheck__meta">${shopMeta(line)}</span>${line.movedFrom ? `
+                    <span class="shopcheck__meta">Déplacé depuis ${STORES[line.movedFrom]}</span>` : ""}
+                  </span>
+                </button>
+                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour ${line.label}">${icon("ellipsis")}</button>
+              </li>`;
+};
+
+// takenVues : les écrans où les articles pris restent affichés (tous sauf « masque »).
+const shopSection = ({ key, todo, done }, id, takenVues) => {
+  const name = storeName(key);
+  if (!todo.length) {
+    return `          <section class="shopsection shopsection--done">
+            <h2 class="shopsection__title">
+              <button class="shopsection__toggle" type="button" aria-expanded="false">
+                <span class="shopsection__name">${icon("check")}${name}</span>
+                <span class="shopsection__count">Tout est pris · ${done.length}</span>
+                ${icon("chevron-down")}
+              </button>
+            </h2>
+          </section>`;
+  }
+  return `          <section class="shopsection" aria-labelledby="${id}">
+            <h2 class="shopsection__title" id="${id}">
+              <span class="shopsection__name">${icon(key ? "store" : "ban")}${name}</span>
+              <span class="shopsection__count">${todo.length} à acheter</span>
+            </h2>
+            <ul class="shoplist">
+${todo.map(shopRow).join("\n")}
+            </ul>${done.length ? `
+            <div class="shoptaken"${only(takenVues)}>
+              <h3 class="sectionlabel">Pris · ${done.length}</h3>
+              <ul class="shoplist">
+${done.map(shopRow).join("\n")}
+              </ul>
+            </div>` : ""}
+          </section>`;
+};
+
+const SHOP_LIST_VUES = "liste masque article ajout";
+const SHOP_TAKEN_VUES = "liste article ajout deplace conflit";
+const SHOP_FULL_VUES = `${SHOP_LIST_VUES} deplace conflit`;
+
+const shopGrid = (shop, vues, prefix) => `          <div class="shopgrid"${only(vues)}>
+${shop.sections.map((section) => shopSection(section, `${prefix}-${section.key ?? "sans"}`, SHOP_TAKEN_VUES)).join("\n")}
+          </div>`;
+
+const shopAdd = ({ vues, value = "", store = null }) => `          <form class="shopadd${value ? " shopadd--filled" : ""}" aria-label="Ajouter un article"${only(vues)}>
+            <div class="ingredient ingredient--new">
+              ${icon("plus")}
+              <input class="input" type="text" value="${value}" placeholder="Ajouter un article" aria-label="Nouvel article" autocomplete="off" enterkeyhint="done">
+              ${storeButton("Magasin du nouvel article", store)}${value ? `
+              <button class="iconbtn iconbtn--add" type="submit" aria-label="Ajouter ${value}">${icon("check")}</button>` : ""}
+            </div>
+          </form>`;
+
+const SHOP = buildShop();
+const SHOP_AFTER_MOVE = buildShop({ moved: SHOP_MOVED });
+const SHOP_WITH_CONFLICT = buildShop({ extra: [SHOP_CONFLICT] });
+const SHOP_ALL_TAKEN = buildShop({ takeAll: true });
+// La pastille « articles à acheter » de toutes les pages vient de ce calcul.
+if (SHOP.left !== SHOP_LEFT) throw new Error(`La liste d'exemple compte ${SHOP.left} articles à acheter, la pastille en annonce ${SHOP_LEFT}.`);
+
+const EGGS = SHOP.sections.flatMap((s) => [...s.todo, ...s.done]).find((line) => line.label === SHOP_MOVED.label);
+
+// Fiche d'un article : pour quels plats, et dans quel magasin cette fois-ci.
+const articleSheet = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="article-titre"${only(vues)}>
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="article-titre">${EGGS.label}</h2>
+          <p class="sheet__sub">${storeName(EGGS.store)} · ${plural(uniqueDishes(EGGS.sources).length, "plat", "plats")}</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer">${icon("x")}</button>
+      </header>
+      <div class="sheet__body">
+        <h3 class="sectionlabel">Pour</h3>
+        <ul class="plainlist">
+          ${EGGS.sources.map((s) => `<li><span>${s.dish}<small class="plainlist__sub">${s.slot[1]} ${s.day.de} ${s.day.num}</small></span><span class="plainlist__meta">${s.taken ? "Déjà pris" : "À acheter"}</span></li>`).join("\n          ")}
+        </ul>
+        <h3 class="sectionlabel" id="article-magasin">Magasin, pour cette fois</h3>
+        <div class="optionlist" role="radiogroup" aria-labelledby="article-magasin">
+          ${Object.entries(STORES).map(([key, label]) => `<button class="menu__item" type="button" role="radio" aria-checked="${key === EGGS.store}">${icon("store")}${label}${key === EGGS.store ? `<span class="menu__note">habituel</span>${icon("check", " menu__check")}` : ""}</button>`).join("\n          ")}
+          <button class="menu__item" type="button" role="radio" aria-checked="false">${icon("ban")}Sans magasin</button>
+        </div>
+        <p class="hint">Le déplacement vaut pour cette liste seulement. Pour changer le magasin habituel, modifiez l'ingrédient dans le plat.</p>
+      </div>
+    </section>`;
+
+const shopCounts = [
+  [`${SHOP_LIST_VUES} deplace`, SHOP.left],
+  ["conflit", SHOP_WITH_CONFLICT.left],
+];
+
+const coursesMain = () => `${topbar({
+  title: "Liste de courses",
+  sub: [
+    "<span>Du sam. 19 au ven. 25 décembre</span>",
+    `<span${only(`${SHOP_LIST_VUES} deplace`)}>${SHOP.left} à acheter · ${SHOP.taken} pris</span>`,
+    `<span${only("conflit")}>${SHOP_WITH_CONFLICT.left} à acheter · ${SHOP_WITH_CONFLICT.taken} pris</span>`,
+    `<span${only("vide")}>Rien à acheter</span>`,
+    `<span${only("termine")}>${SHOP_ALL_TAKEN.taken} articles, tous pris</span>`,
+  ],
+  actionsComment: "gestion des magasins",
+  actions: `            <a class="btn btn--outline" href="magasins.html">${icon("store")}Magasins</a>`,
+  conflicts: [["conflit", CONFLICT_COUNT]],
+})}
+
+        <main class="content">
+          <!-- Ajout à la main : un libellé, un magasin facultatif (même geste que pour un ingrédient) -->
+${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine` })}
+${shopAdd({ vues: "ajout", value: "Piles AAA", store: "supermarche" })}
+
+          <div class="shoptools"${only(SHOP_FULL_VUES)}>
+            <button class="chip" type="button" aria-pressed="false"${only(SHOP_TAKEN_VUES)}>Masquer les articles pris</button>
+            <button class="chip" type="button" aria-pressed="true"${only("masque")}>${icon("check")}Masquer les articles pris</button>
+            <a class="iconbtn toolbar__manage" href="magasins.html" aria-label="Gérer les magasins">${icon("store")}</a>
+          </div>
+
+          <!-- Une section par magasin, dans l'ordre choisi par le foyer ; « Sans magasin » en dernier.
+               Une section où tout est pris se replie d'elle-même. -->
+${shopGrid(SHOP, SHOP_LIST_VUES, "liste")}
+
+          <!-- Œufs déplacés vers le marché, pour cette fois : la section Marché se rouvre -->
+${shopGrid(SHOP_AFTER_MOVE, "deplace", "deplace")}
+
+          <!-- Un article ajouté à la main, modifié des deux côtés : le doublon porte la mention de conflit -->
+${shopGrid(SHOP_WITH_CONFLICT, "conflit", "conflit")}
+
+          <!-- Aucun repas prévu, aucun article ajouté -->
+          <div class="empty"${only("vide")}>
+            <span class="empty__mark">${icon("shopping-basket")}</span>
+            <h2 class="empty__title">Rien à acheter pour l'instant</h2>
+            <p class="empty__text">La liste se remplit toute seule avec les ingrédients des repas des sept prochains jours. Vous pouvez aussi y ajouter un article à la main.</p>
+            <a class="btn btn--primary" href="semaine.html">${icon("calendar-days")}Prévoir un repas</a>
+          </div>
+
+          <!-- Tout est coché -->
+          <div class="empty"${only("termine")}>
+            <span class="empty__mark">${icon("check")}</span>
+            <h2 class="empty__title">Tout est pris</h2>
+            <p class="empty__text">Les ${SHOP_ALL_TAKEN.taken} articles de la semaine sont cochés. La liste se complétera si le menu change.</p>
+            <button class="btn btn--outline" type="button">Revoir les articles pris</button>
+          </div>
+        </main>`;
+
+const courses = () =>
+  htmlPage({
+    title: "Liste de courses",
+    comment: `
+Liste de courses des sept jours affichés, calculée à partir des repas. Une
+section par magasin, dans l'ordre choisi par le foyer ; « Sans magasin » à la
+fin. Une ligne par libellé et par magasin, avec les plats concernés. Articles
+à cocher, ajout à la main, déplacement vers un autre magasin pour cette fois.
+
+  ?vue=liste|masque|article|deplace|ajout|conflit|vide|termine
+  ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
+    vues: [
+      ["liste", "Liste"],
+      ["masque", "Pris masqués"],
+      ["article", "Article"],
+      ["deplace", "Déplacé"],
+      ["ajout", "Ajout"],
+      ["conflit", "Conflit"],
+      ["vide", "Vide"],
+      ["termine", "Tout est pris"],
+    ],
+    body: `${shell({ page: "courses", behind: "article", counts: shopCounts, conflicts: [["conflit", CONFLICT_COUNT]], main: coursesMain() })}
+
+${articleSheet({ vues: "article" })}
+
+${toast({ vues: "deplace", text: "Œufs déplacés vers Marché, pour cette fois.", action: "Annuler" })}`,
+  });
+
+/* -------------------------------------------------------------------- Magasins */
+
+const storeCount = (key) => DISHES.reduce((n, d) => n + storesOf(d).filter((s) => s === key).length, 0);
+const ingredientsIn = (key) => plural(storeCount(key), "ingrédient", "ingrédients", "Aucun ingrédient");
+
+// state : "dragging" (ligne soulevée), "menu" (Monter / Descendre).
+const storeRow = (key, { vues, state } = {}) => {
+  const name = STORES[key];
+  return `            <li${only(vues)}>
+              <div class="catrow catrow--sortable${state === "dragging" ? " catrow--dragging" : ""}">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer ${name}"${state === "menu" ? ' aria-haspopup="menu" aria-expanded="true"' : ""}>${icon("grip-vertical")}</button>
+                <span class="catrow__name"><span class="catrow__label">${name}</span><span class="catrow__count">${ingredientsIn(key)}</span></span>
+                <button class="iconbtn" type="button" aria-label="Renommer ${name}">${icon("pencil")}</button>
+                <button class="iconbtn" type="button" aria-label="Supprimer ${name}">${icon("trash-2")}</button>${state === "menu" ? `
+                <div class="menu" role="menu" aria-label="Déplacer ${name}">
+                  <button class="menu__item" type="button" role="menuitem">${icon("arrow-up")}Monter</button>
+                  <button class="menu__item" type="button" role="menuitem">${icon("arrow-down")}Descendre</button>
+                </div>` : ""}
+              </div>
+            </li>`;
+};
+
+const storeEditor = (key, vues) => `            <li${only(vues)}>
+              <form class="cateditor" aria-label="Renommer le magasin ${STORES[key]}">
+                <div class="field">
+                  <label class="label" for="magasin-nom">Nom</label>
+                  <input class="input" id="magasin-nom" type="text" value="${STORES[key]}" autocomplete="off" enterkeyhint="done">
+                </div>
+                <div class="cateditor__foot">
+                  <span class="cateditor__actions">
+                    <button class="btn btn--outline" type="button">Annuler</button>
+                    <button class="btn btn--primary" type="submit">Enregistrer</button>
+                  </span>
+                </div>
+              </form>
+            </li>`;
+
+// Toujours en fin de liste, ni déplaçable ni supprimable.
+const noStoreRow = `            <li>
+              <div class="catrow catrow--fixed">
+                <span class="catrow__name"><span class="catrow__label">Sans magasin</span><span class="catrow__count">${ingredientsIn(null)}</span></span>
+                <span class="catrow__fixed">Toujours en dernier</span>
+              </div>
+            </li>`;
+
+const STORE_LIST_VUES = "liste renommer deplacer suppression";
+
+const magasinsMain = () => {
+  const keys = Object.keys(STORES);
+  // Écran « reordonner » : la boucherie remonte avant le supermarché.
+  const dragged = ["marche", "boucherie", "supermarche", "bio"];
+  return `${topbar({
+    title: "Magasins",
+    back: `
+            <a class="backlink" href="courses.html">${icon("arrow-left")}Liste de courses</a>`,
+    sub: ["<span>La liste de courses suit cet ordre&nbsp;: rangez vos magasins dans celui de votre tournée.</span>"],
+    actionsComment: "aucune action d'en-tête",
+    actions: "",
+  })}
+
+        <main class="content narrow">
+          <ul class="catlist catlist--sortable" aria-label="Magasins, dans l'ordre de la liste de courses"${only(STORE_LIST_VUES)}>
+${keys
+  .map((key) => {
+    if (key === "bio") return `${storeRow(key, { vues: "liste deplacer suppression" })}\n${storeEditor(key, "renommer")}`;
+    if (key === "boucherie") return `${storeRow(key, { vues: "liste renommer suppression" })}\n${storeRow(key, { vues: "deplacer", state: "menu" })}`;
+    return storeRow(key);
+  })
+  .join("\n")}
+${noStoreRow}
+          </ul>
+
+          <!-- Glissement en cours : la boucherie a quitté la troisième place -->
+          <ul class="catlist catlist--sortable" aria-label="Magasins, dans l'ordre de la liste de courses"${only("reordonner")}>
+${dragged.map((key) => storeRow(key, { state: key === "boucherie" ? "dragging" : "" })).join("\n")}
+${noStoreRow}
+          </ul>
+
+          <!-- Aucun magasin : rien n'est prérempli -->
+          <div class="empty"${only("vide")}>
+            <span class="empty__mark">${icon("store")}</span>
+            <h2 class="empty__title">Pas encore de magasin</h2>
+            <p class="empty__text">Créez les magasins où vous faites vos courses&nbsp;: la liste sera rangée par magasin. Sans magasin, tous les articles restent dans une seule liste.</p>
+          </div>
+
+          <form class="catadd">
+            <div class="field">
+              <label class="label" for="magasin-nouveau">Nouveau magasin</label>
+              <input class="input" id="magasin-nouveau" type="text" placeholder="Ex. Fromager" autocomplete="off" enterkeyhint="done">
+            </div>
+            <button class="btn btn--primary" type="submit">${icon("plus")}Ajouter</button>
+          </form>
+          <p class="hint catadd__hint"${only(`${STORE_LIST_VUES} reordonner`)}>Il s'ajoute en fin de liste, avant «&nbsp;Sans magasin&nbsp;». Glissez la poignée pour le déplacer, ou touchez-la pour «&nbsp;Monter / Descendre&nbsp;».</p>
+        </main>`;
+};
+
+const magasins = () =>
+  htmlPage({
+    title: "Magasins",
+    comment: `
+Gestion des magasins du foyer : liste dans l'ordre de la tournée (c'est l'ordre
+des sections de la liste de courses), création, renommage, réordonnancement,
+suppression avec confirmation chiffrée. Aucun magasin prérempli.
+
+  ?vue=liste|renommer|reordonner|deplacer|suppression|vide
+  ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
+    vues: [
+      ["liste", "Liste"],
+      ["renommer", "Renommer"],
+      ["reordonner", "Glisser"],
+      ["deplacer", "Menu déplacer"],
+      ["suppression", "Supprimer"],
+      ["vide", "Aucun magasin"],
+    ],
+    body: `${shell({ page: "courses", main: magasinsMain() })}
+
+${confirmDialog({ vues: "suppression", id: "suppression", title: "Supprimer le magasin «&nbsp;Magasin bio&nbsp;»&nbsp;?", text: `Ses ${ingredientsIn("bio")} passeront «&nbsp;Sans magasin&nbsp;», dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n'est supprimé.`, confirm: "Supprimer" })}`,
+  });
+
+/* ------------------------------------------------------------------ Historique */
+
+const pastDish = (name) => (dishNamed(name) ? name : `${name} <span class="hmeal__gone">(plat supprimé)</span>`);
+
+const pastMeal = (day, [slot, label]) => {
+  const names = day.meals[slot];
+  if (!names) return `                  <span class="hmeal hmeal--none" aria-hidden="true"></span>`;
+  return `                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">${label}</span>
+                    <span class="hmeal__dishes">${names.map(pastDish).join(", ")}</span>
+                  </button>`;
+};
+
+const pastWeek = (week, index) => `          <section class="hweek" aria-labelledby="semaine-${index}">
+            <header class="hweek__head">
+              <h2 class="hweek__title" id="semaine-${index}">${week.title}</h2>
+              <p class="hweek__sub">${week.note ? `${week.note} · ` : ""}${plural(mealsIn(week), "repas", "repas")}</p>
+            </header>
+            <ul class="hdays">
+${week.days.map((day) => `              <li class="hday">
+                <span class="hday__date">${day.dow} ${day.num}<span class="sr-only"> ${day.month}</span></span>
+                <div class="hday__meals">
+${SLOTS.map((slot) => pastMeal(day, slot)).join("\n")}
+                </div>
+              </li>`).join("\n")}
+            </ul>
+          </section>`;
+
+// Proposition : reprendre un repas passé dans un créneau des sept jours affichés.
+const REPRISE = { title: "Dîner de mardi 15 décembre", dishes: ["Pâtes au pesto", "Salade verte"], day: "lun-21", slot: "diner" };
+const dayLabel = (d) => (d.today ? "Aujourd'hui" : d.tomorrow ? "Demain" : `${d.name} ${d.num}`);
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const repriseSheet = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="reprise-titre"${only(vues)}>
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="reprise-titre">${REPRISE.title}</h2>
+          <p class="sheet__sub">${REPRISE.dishes.join(", ")}</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer">${icon("x")}</button>
+      </header>
+      <div class="sheet__body">
+        <h3 class="sectionlabel" id="reprise-ou">Reprendre ce repas</h3>
+        <ul class="slotpick" aria-labelledby="reprise-ou">
+${DAYS.map((d) => `          <li>
+            <span class="slotpick__day">${dayLabel(d)}<small>${sentence(pillText(d))}</small></span>
+            <span class="chips">
+              ${SLOTS.map(([slot, label, au]) => {
+                const chosen = d.id === REPRISE.day && slot === REPRISE.slot;
+                return `<button class="chip" type="button" aria-pressed="${chosen}" aria-label="Reprendre ${au} ${d.de} ${d.num}">${chosen ? icon("check") : ""}${label === "Déjeuner" ? "Déj." : label}</button>`;
+              }).join("\n              ")}
+            </span>
+          </li>`).join("\n")}
+        </ul>
+        <p class="hint">Les plats s'ajoutent à ceux déjà prévus&nbsp;; un plat déjà présent n'est pas ajouté deux fois.</p>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--primary btn--wide" type="button">Ajouter au dîner de lundi 21</button>
+      </footer>
+    </section>`;
+
+const historiqueMain = () => `${topbar({
+  title: "Historique",
+  sub: [`<span${only("liste reprise repris")}>Les repas déjà passés, du plus récent au plus ancien</span>`, `<span${only("vide")}>Aucun repas passé pour l'instant</span>`],
+  actionsComment: "aucune action d'en-tête",
+  actions: "",
+})}
+
+        <main class="content">
+          <div class="hweeks"${only("liste reprise repris")}>
+${HISTORY.map(pastWeek).join("\n")}
+            <p class="hmore"><button class="btn btn--outline" type="button">Afficher les semaines précédentes</button></p>
+          </div>
+
+          <!-- Premiers jours d'utilisation -->
+          <div class="empty"${only("vide")}>
+            <span class="empty__mark">${icon("history")}</span>
+            <h2 class="empty__title">L'historique se remplira tout seul</h2>
+            <p class="empty__text">Chaque repas prévu y passe une fois sa journée terminée. Vous y retrouverez ce que vous avez cuisiné, semaine après semaine.</p>
+            <a class="btn btn--outline" href="semaine.html">${icon("calendar-days")}Voir la semaine</a>
+          </div>
+        </main>`;
+
+const historique = () =>
+  htmlPage({
+    title: "Historique",
+    comment: `
+Historique en lecture : les repas passés, regroupés par semaine du lundi au
+dimanche, de la plus récente à la plus ancienne. Un plat supprimé depuis garde
+son nom. Proposition à valider : toucher un repas permet de le reprendre dans
+un créneau des sept jours affichés (écrans « reprise » et « repris »).
+
+  ?vue=liste|reprise|repris|vide
+  ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
+    vues: [
+      ["liste", "Liste"],
+      ["reprise", "Reprendre"],
+      ["repris", "Repris"],
+      ["vide", "Vide"],
+    ],
+    body: `${shell({ page: "historique", behind: "reprise", main: historiqueMain() })}
+
+${repriseSheet({ vues: "reprise" })}
+
+${toast({ vues: "repris", text: "2 plats ajoutés au dîner de lundi 21.", action: "Voir" })}`,
+  });
+
+/* ------------------------------------------------------------ Conflits à trier */
+
+// Trois cas : deux modifications du même élément, une suppression pendant une
+// modification, un article de la liste de courses (ADR 0001, § 6.2).
+const version = ({ label, value, meta, keep }) => `                <div class="version">
+                  <span class="version__label">${label}</span>
+                  <span class="version__value">${value}</span>
+                  <span class="version__meta">${meta}</span>
+                  <button class="btn btn--outline" type="button">${keep}</button>
+                </div>`;
+
+const conflictCard = ({ vues, id, kind, title, text, versions, foot }) => `            <li class="conflict"${only(vues)} aria-labelledby="${id}">
+              <div class="conflict__head">
+                <span class="conflict__kind">${kind}</span>
+                ${conflictFlag(CONFLICT)}
+              </div>
+              <h2 class="conflict__title" id="${id}">${title}</h2>
+              <p class="conflict__text">${text}</p>
+              <div class="versions">
+${versions.map(version).join("\n")}
+              </div>${foot ? `
+              <div class="conflict__foot">
+                ${foot}
+              </div>` : ""}
+            </li>`;
+
+const conflitsMain = () => `${topbar({
+  title: "Conflits à trier",
+  sub: [
+    `<span${only("liste resolu")}>Deux modifications faites en même temps&nbsp;: rien n'a été écrasé. Choisissez ce que vous gardez, quand vous voulez.</span>`,
+    `<span${only("vide")}>Rien à trier</span>`,
+  ],
+  actionsComment: "aucune action d'en-tête",
+  actions: "",
+  conflicts: [["liste", CONFLICT_COUNT], ["resolu", CONFLICT_COUNT - 1]],
+})}
+
+        <main class="content narrow">
+          <ul class="conflicts"${only("liste resolu")}>
+${conflictCard({
+  vues: "liste",
+  id: "conflit-plat",
+  kind: "Plat",
+  title: "Gratin dauphinois",
+  text: "Alex et vous avez renommé ce plat en même temps.",
+  versions: [
+    { label: "Version en place", value: "Gratin dauphinois", meta: "6 ingrédients · prévu au déjeuner de dimanche", keep: "Garder cette version" },
+    { label: "Version d'Alex, mise de côté", value: "Gratin dauphinois de mamie", meta: "Le nom seul : ingrédients et repas restent sur l'autre version", keep: "Garder ce nom" },
+  ],
+  foot: `<button class="btn btn--link" type="button">Garder les deux plats</button>
+                <a class="btn btn--link" href="plat.html?vue=conflit">Ouvrir la fiche</a>`,
+})}
+${conflictCard({
+  id: "conflit-suppression",
+  kind: "Plat",
+  title: "Salade de lentilles",
+  text: "Alex a supprimé ce plat pendant que vous y ajoutiez un ingrédient. Il a été conservé.",
+  versions: [
+    { label: "Votre version, conservée", value: "Salade de lentilles", meta: "7 ingrédients · prévu au déjeuner de lundi", keep: "Garder le plat" },
+    { label: "Choix d'Alex", value: "Supprimer le plat", meta: "Il sera retiré du déjeuner de lundi", keep: "Supprimer le plat" },
+  ],
+})}
+${conflictCard({
+  id: "conflit-article",
+  kind: "Liste de courses",
+  title: "Papier cadeau",
+  text: "Alex et vous avez modifié cet article en même temps.",
+  versions: [
+    { label: "Version en place", value: "Papier cadeau", meta: "Sans magasin · à acheter", keep: "Garder cette version" },
+    { label: "Version d'Alex, mise de côté", value: "Papier cadeau doré", meta: "Sans magasin · à acheter", keep: "Garder cette version" },
+  ],
+  foot: `<button class="btn btn--link" type="button">Garder les deux articles</button>`,
+})}
+          </ul>
+
+          <div class="empty"${only("vide")}>
+            <span class="empty__mark">${icon("check")}</span>
+            <h2 class="empty__title">Aucun conflit à trier</h2>
+            <p class="empty__text">Quand deux modifications se croisent, aucune n'est perdue&nbsp;: les deux versions apparaissent ici, et vous choisissez.</p>
+          </div>
+        </main>`;
+
+const conflits = () =>
+  htmlPage({
+    title: "Conflits à trier",
+    comment: `
+Proposition pour l'écran vers lequel mène le compteur « conflits à trier » :
+tous les conflits de synchronisation au même endroit, chacun avec ses deux
+versions et les choix possibles. Rien n'est écrasé ni supprimé sans ce choix.
+
+  ?vue=liste|resolu|vide
+  ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
+    vues: [
+      ["liste", "Liste"],
+      ["resolu", "Un conflit réglé"],
+      ["vide", "Aucun conflit"],
+    ],
+    body: `${shell({ page: "conflits", conflicts: [["liste", CONFLICT_COUNT], ["resolu", CONFLICT_COUNT - 1]], main: conflitsMain() })}
+
+${toast({ vues: "resolu", text: "«&nbsp;Gratin dauphinois&nbsp;» gardé, le doublon est supprimé.", action: "Annuler" })}`,
   });
 
 /* ------------------------------------------------------------------- Planche */
@@ -1095,6 +1750,81 @@ const BOARD = [
     ],
   },
   {
+    id: "courses",
+    title: "Liste de courses",
+    text: "Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie. Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.",
+    rows: [
+      [
+        phone("En magasin", "courses.html?theme=light", "Liste de courses, mobile, thème clair"),
+        phone("En magasin (sombre)", "courses.html?theme=dark", "Liste de courses, mobile, thème sombre"),
+        phone("Articles pris masqués", "courses.html?theme=light&vue=masque", "Liste de courses, articles pris masqués"),
+        phone("Hors ligne", "courses.html?theme=light&etat=hors-ligne", "Liste de courses, hors ligne"),
+      ],
+      [
+        phone("Fiche d'un article", "courses.html?theme=light&vue=article", "Liste de courses, fiche d'un article"),
+        phone("Article déplacé", "courses.html?theme=light&vue=deplace", "Liste de courses, article déplacé vers un autre magasin"),
+        phone("Ajout à la main", "courses.html?theme=light&vue=ajout", "Liste de courses, ajout d'un article à la main"),
+        phone("Doublon né d'un conflit", "courses.html?theme=light&vue=conflit", "Liste de courses, article en conflit"),
+      ],
+      [
+        phone("Liste vide", "courses.html?theme=light&vue=vide", "Liste de courses vide"),
+        phone("Tout est pris (sombre)", "courses.html?theme=dark&vue=termine", "Liste de courses, tout est pris, thème sombre"),
+      ],
+      [desktop("Liste — desktop", "courses.html?theme=light", "Liste de courses, desktop, thème clair")],
+      [desktop("Fiche d'un article — desktop, sombre", "courses.html?theme=dark&vue=article", "Liste de courses, fiche d'un article, desktop, thème sombre")],
+    ],
+  },
+  {
+    id: "magasins",
+    title: "Magasins",
+    text: "Depuis la liste de courses. Le foyer crée ses magasins : rien n'est prérempli. L'ordre de la liste est celui des sections de la liste de courses ; il se change en glissant la poignée, ou par «&nbsp;Monter / Descendre&nbsp;». Supprimer un magasin dit combien d'ingrédients passent «&nbsp;Sans magasin&nbsp;».",
+    rows: [
+      [
+        phone("Liste", "magasins.html?theme=light", "Magasins, liste, thème clair"),
+        phone("Renommer", "magasins.html?theme=light&vue=renommer", "Magasins, renommage"),
+        phone("Glissement", "magasins.html?theme=light&vue=reordonner", "Magasins, ligne en cours de glissement"),
+        phone("Monter / Descendre (sombre)", "magasins.html?theme=dark&vue=deplacer", "Magasins, menu déplacer, thème sombre"),
+      ],
+      [
+        phone("Suppression", "magasins.html?theme=light&vue=suppression", "Magasins, confirmation de suppression"),
+        phone("Aucun magasin", "magasins.html?theme=light&vue=vide", "Magasins, aucun magasin"),
+      ],
+      [desktop("Suppression — desktop, sombre", "magasins.html?theme=dark&vue=suppression", "Magasins, suppression, desktop, thème sombre")],
+    ],
+  },
+  {
+    id: "historique",
+    title: "Historique",
+    text: "Les repas déjà passés, en lecture, regroupés par semaine du lundi au dimanche, de la plus récente à la plus ancienne. Un plat supprimé depuis garde son nom. <strong>Propositions à valider</strong> : toucher un repas permet de le reprendre dans un créneau des sept jours affichés ; le choix d'un plat pour un repas indique quand il a été préparé pour la dernière fois.",
+    rows: [
+      [
+        phone("Historique", "historique.html?theme=light", "Historique, mobile, thème clair"),
+        phone("Historique (sombre)", "historique.html?theme=dark", "Historique, mobile, thème sombre"),
+        phone("Proposition : reprendre un repas", "historique.html?theme=light&vue=reprise", "Historique, reprendre un repas"),
+        phone("Historique vide", "historique.html?theme=light&vue=vide", "Historique vide"),
+      ],
+      [
+        phone("Proposition : « Dernière fois »", "ajout-plat.html?theme=light&vue=derniere", "Ajout d'un plat, date de dernière préparation"),
+      ],
+      [desktop("Historique — desktop", "historique.html?theme=light", "Historique, desktop, thème clair")],
+      [desktop("Reprendre un repas — desktop, sombre", "historique.html?theme=dark&vue=reprise", "Historique, reprendre un repas, desktop, thème sombre")],
+    ],
+  },
+  {
+    id: "conflits",
+    title: "Conflits à trier",
+    text: "<strong>Proposition</strong> pour l'écran vers lequel mène le compteur «&nbsp;conflits à trier&nbsp;». Chaque conflit montre ses deux versions côte à côte et les choix possibles : garder l'une, garder l'autre, ou les deux. Rien n'est écrasé ni supprimé sans ce choix, et rien ne presse.",
+    rows: [
+      [
+        phone("Conflits à trier", "conflits.html?theme=light", "Conflits à trier, mobile, thème clair"),
+        phone("Conflits à trier (sombre)", "conflits.html?theme=dark", "Conflits à trier, mobile, thème sombre"),
+        phone("Un conflit réglé", "conflits.html?theme=light&vue=resolu", "Conflits à trier, un conflit réglé"),
+        phone("Aucun conflit", "conflits.html?theme=light&vue=vide", "Conflits à trier, aucun conflit"),
+      ],
+      [desktop("Conflits à trier — desktop", "conflits.html?theme=light", "Conflits à trier, desktop, thème clair")],
+    ],
+  },
+  {
     id: "connexion",
     title: "Connexion",
     text: "Pas de mot de passe ni d'inscription : une adresse e-mail, puis le code à six chiffres reçu par e-mail. Le code est indispensable sur iPhone, où le lien s'ouvre dans Safari et non dans l'application installée. Les erreurs disent quoi faire. Quand la session a expiré, l'application ne se verrouille pas : on se reconnecte quand on peut, sans rien perdre.",
@@ -1162,7 +1892,7 @@ const board = () => `<!doctype html>
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3 et #13. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13 et #27. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -1173,6 +1903,10 @@ const board = () => `<!doctype html>
       <a href="#conflit">Conflit</a>
       <a href="#categories">Catégories</a>
       <a href="#ajout">Ajout à un repas</a>
+      <a href="#courses">Liste de courses</a>
+      <a href="#magasins">Magasins</a>
+      <a href="#historique">Historique</a>
+      <a href="#conflits">Conflits à trier</a>
       <a href="#connexion">Connexion</a>
       <a href="fondations.html">Fondations : couleurs, typographie, composants</a>
     </div>
@@ -1194,4 +1928,8 @@ write("plat.html", plat());
 write("categories.html", categories());
 write("ajout-plat.html", ajoutPlat());
 write("connexion.html", connexion());
+write("courses.html", courses());
+write("magasins.html", magasins());
+write("historique.html", historique());
+write("conflits.html", conflits());
 write("index.html", board());

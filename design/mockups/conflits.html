@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|resolu:Un conflit réglé|vide:Aucun conflit">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Conflits à trier — maquette</title>
+    <!--
+      Proposition pour l'écran vers lequel mène le compteur « conflits à trier » :
+      tous les conflits de synchronisation au même endroit, chacun avec ses deux
+      versions et les choix possibles. Rien n'est écrasé ni supprimé sans ce choix.
+
+        ?vue=liste|resolu|vide
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="liste"]) [data-vue-only="liste"],
+      html:not([data-vue="resolu"]) [data-vue-only="resolu"],
+      html:not([data-vue="liste"]):not([data-vue="resolu"]) [data-vue-only="liste resolu"],
+      html:not([data-vue="vide"]) [data-vue-only="vide"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="courses.html"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="historique.html"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <a class="syncrow syncrow--warning" href="conflits.html" aria-current="page" data-vue-only="liste"><span class="icon icon-copy" aria-hidden="true"></span><span><strong>3 conflits à trier</strong>Rien n'a été écrasé</span></a>
+          <a class="syncrow syncrow--warning" href="conflits.html" aria-current="page" data-vue-only="resolu"><span class="icon icon-copy" aria-hidden="true"></span><span><strong>2 conflits à trier</strong>Rien n'a été écrasé</span></a>
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <h1 class="page-title">Conflits à trier</h1>
+            <p class="page-sub">
+              <span data-vue-only="liste resolu">Deux modifications faites en même temps&nbsp;: rien n'a été écrasé. Choisissez ce que vous gardez, quand vous voulez.</span>
+              <span data-vue-only="vide">Rien à trier</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <a class="iconbtn iconbtn--warning iconbtn--count" href="conflits.html" aria-label="3 conflits à trier" data-vue-only="liste"><span class="icon icon-copy" aria-hidden="true"></span><span class="count" aria-hidden="true">3</span></a>
+            <a class="iconbtn iconbtn--warning iconbtn--count" href="conflits.html" aria-label="2 conflits à trier" data-vue-only="resolu"><span class="icon icon-copy" aria-hidden="true"></span><span class="count" aria-hidden="true">2</span></a>
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : aucune action d'en-tête -->
+          <div class="topbar__actions">
+
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content narrow">
+          <ul class="conflicts" data-vue-only="liste resolu">
+            <li class="conflict" data-vue-only="liste" aria-labelledby="conflit-plat">
+              <div class="conflict__head">
+                <span class="conflict__kind">Plat</span>
+                <span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span>
+              </div>
+              <h2 class="conflict__title" id="conflit-plat">Gratin dauphinois</h2>
+              <p class="conflict__text">Alex et vous avez renommé ce plat en même temps.</p>
+              <div class="versions">
+                <div class="version">
+                  <span class="version__label">Version en place</span>
+                  <span class="version__value">Gratin dauphinois</span>
+                  <span class="version__meta">6 ingrédients · prévu au déjeuner de dimanche</span>
+                  <button class="btn btn--outline" type="button">Garder cette version</button>
+                </div>
+                <div class="version">
+                  <span class="version__label">Version d'Alex, mise de côté</span>
+                  <span class="version__value">Gratin dauphinois de mamie</span>
+                  <span class="version__meta">Le nom seul : ingrédients et repas restent sur l'autre version</span>
+                  <button class="btn btn--outline" type="button">Garder ce nom</button>
+                </div>
+              </div>
+              <div class="conflict__foot">
+                <button class="btn btn--link" type="button">Garder les deux plats</button>
+                <a class="btn btn--link" href="plat.html?vue=conflit">Ouvrir la fiche</a>
+              </div>
+            </li>
+            <li class="conflict" aria-labelledby="conflit-suppression">
+              <div class="conflict__head">
+                <span class="conflict__kind">Plat</span>
+                <span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span>
+              </div>
+              <h2 class="conflict__title" id="conflit-suppression">Salade de lentilles</h2>
+              <p class="conflict__text">Alex a supprimé ce plat pendant que vous y ajoutiez un ingrédient. Il a été conservé.</p>
+              <div class="versions">
+                <div class="version">
+                  <span class="version__label">Votre version, conservée</span>
+                  <span class="version__value">Salade de lentilles</span>
+                  <span class="version__meta">7 ingrédients · prévu au déjeuner de lundi</span>
+                  <button class="btn btn--outline" type="button">Garder le plat</button>
+                </div>
+                <div class="version">
+                  <span class="version__label">Choix d'Alex</span>
+                  <span class="version__value">Supprimer le plat</span>
+                  <span class="version__meta">Il sera retiré du déjeuner de lundi</span>
+                  <button class="btn btn--outline" type="button">Supprimer le plat</button>
+                </div>
+              </div>
+            </li>
+            <li class="conflict" aria-labelledby="conflit-article">
+              <div class="conflict__head">
+                <span class="conflict__kind">Liste de courses</span>
+                <span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span>
+              </div>
+              <h2 class="conflict__title" id="conflit-article">Papier cadeau</h2>
+              <p class="conflict__text">Alex et vous avez modifié cet article en même temps.</p>
+              <div class="versions">
+                <div class="version">
+                  <span class="version__label">Version en place</span>
+                  <span class="version__value">Papier cadeau</span>
+                  <span class="version__meta">Sans magasin · à acheter</span>
+                  <button class="btn btn--outline" type="button">Garder cette version</button>
+                </div>
+                <div class="version">
+                  <span class="version__label">Version d'Alex, mise de côté</span>
+                  <span class="version__value">Papier cadeau doré</span>
+                  <span class="version__meta">Sans magasin · à acheter</span>
+                  <button class="btn btn--outline" type="button">Garder cette version</button>
+                </div>
+              </div>
+              <div class="conflict__foot">
+                <button class="btn btn--link" type="button">Garder les deux articles</button>
+              </div>
+            </li>
+          </ul>
+
+          <div class="empty" data-vue-only="vide">
+            <span class="empty__mark"><span class="icon icon-check" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Aucun conflit à trier</h2>
+            <p class="empty__text">Quand deux modifications se croisent, aucune n'est perdue&nbsp;: les deux versions apparaissent ici, et vous choisissez.</p>
+          </div>
+        </main>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="courses.html"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="historique.html"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="toast" role="status" data-vue-only="resolu">
+      <span class="toast__text">«&nbsp;Gratin dauphinois&nbsp;» gardé, le doublon est supprimé.</span>
+      <button class="toast__action" type="button">Annuler</button>
+    </div>
+  </body>
+</html>

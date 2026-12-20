@@ -17,67 +17,79 @@ concurrency:
 
 # Job names are used as required status checks for the protection of main:
 # renaming a job means updating the branch protection rules.
+#
+# Both jobs always run and always report, so that a pull request never waits
+# for a check that will not come. What they do depends on the changed files
+# (.github/scripts/detect-changes.sh):
+#   - app      the application may be affected: every step runs;
+#   - scripts  only scripts under docs/ or design/ changed: lint and typecheck;
+#   - neither  only other files under docs/ or design/ changed: nothing to run.
+# Pushes to main always run every step.
 jobs:
   quality:
     name: Quality checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Throwaway Postgres for the database tests: nothing is deployed yet, the
-    # migrations only ever run against a local database.
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: courses_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/courses_test
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The pull request merge commit and its parents, to list changed files.
+          fetch-depth: 2
+
+      - name: Detect what changed
+        id: changes
+        run: .github/scripts/detect-changes.sh
 
       # The pnpm version comes from the "packageManager" field of package.json.
       - name: Install pnpm
+        if: steps.changes.outputs.scripts == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
+        if: steps.changes.outputs.scripts == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies
+        if: steps.changes.outputs.scripts == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Lint
+        if: steps.changes.outputs.scripts == 'true'
         run: pnpm lint
 
       - name: Typecheck
+        if: steps.changes.outputs.scripts == 'true'
         run: pnpm typecheck
 
       - name: Check formatting
+        if: steps.changes.outputs.app == 'true'
         run: pnpm format:check
 
       - name: Unit tests
+        if: steps.changes.outputs.app == 'true'
         run: pnpm test
 
-      # Runs in a temporary schema, so the database is still empty afterwards.
+      # Started only now: the steps above must pass without any database.
+      - name: Start Postgres
+        id: postgres
+        if: steps.changes.outputs.app == 'true'
+        run: .github/scripts/start-postgres.sh
+
+      # Each test file works in a temporary schema of that database.
       - name: Database tests
+        if: steps.changes.outputs.app == 'true'
         run: pnpm test:db
+        env:
+          DATABASE_URL: ${{ steps.postgres.outputs.url }}
 
-      - name: Apply migrations and demo data
-        run: pnpm db:migrate && pnpm db:seed
-
+      # No DATABASE_URL here: the build must not need a database.
       - name: Build
+        if: steps.changes.outputs.app == 'true'
         run: pnpm build
 
   e2e:
@@ -89,25 +101,52 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The pull request merge commit and its parents, to list changed files.
+          fetch-depth: 2
+
+      - name: Detect what changed
+        id: changes
+        run: .github/scripts/detect-changes.sh
 
       # The pnpm version comes from the "packageManager" field of package.json.
       - name: Install pnpm
+        if: steps.changes.outputs.app == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
+        if: steps.changes.outputs.app == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies
+        if: steps.changes.outputs.app == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Install Playwright browsers
+        if: steps.changes.outputs.app == 'true'
         run: pnpm exec playwright install --with-deps
 
+      - name: Start Postgres
+        id: postgres
+        if: steps.changes.outputs.app == 'true'
+        run: .github/scripts/start-postgres.sh
+
+      # The same commands a developer runs locally: the tests below get a
+      # migrated database holding the demo data.
+      - name: Apply migrations and demo data
+        if: steps.changes.outputs.app == 'true'
+        run: pnpm db:migrate && pnpm db:seed
+        env:
+          DATABASE_URL: ${{ steps.postgres.outputs.url }}
+
+      # Playwright builds and starts the application, which reads DATABASE_URL.
       - name: E2E tests
+        if: steps.changes.outputs.app == 'true'
         run: pnpm test:e2e
+        env:
+          DATABASE_URL: ${{ steps.postgres.outputs.url }}
 
       - name: Upload Playwright report
         if: ${{ failure() }}
