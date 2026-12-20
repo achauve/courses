@@ -4,9 +4,10 @@ import { cn } from "cn";
 import { Plus } from "lucide-react";
 
 import { ICON_BUTTON } from "@/components/ui/styles";
-import { CategoryTag, PendingMark } from "@/features/dishes/dish-badges";
-import type { DayMeals, MealEntry } from "@/lib/local-db/queries";
-import type { MealRef } from "@/lib/local-db/store";
+import { CategoryTags } from "@/features/categories/category-tag";
+import { PendingMark } from "@/features/dishes/dish-badges";
+import type { DayMeals, MealEntry } from "@/lib/local-db/hooks";
+import type { MealRef } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 
@@ -198,9 +199,7 @@ function DishRow({
       </span>
       {dish.categories.length > 0 ? (
         <span className="flex flex-auto items-baseline justify-end gap-1 before:mr-1 before:min-w-3 before:flex-[1_1_0.75rem] before:border-b-2 before:border-dotted before:border-muted-foreground/40 before:content-[''] @max-[18rem]:flex-wrap @max-[18rem]:justify-start @max-[18rem]:before:hidden">
-          {dish.categories.map((category) => (
-            <CategoryTag key={category.id} category={category} />
-          ))}
+          <CategoryTags categories={dish.categories} />
         </span>
       ) : null}
     </button>

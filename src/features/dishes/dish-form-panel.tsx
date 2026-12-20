@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useDish } from "@/lib/local-db/hooks";
-import type { DishView } from "@/lib/local-db/queries";
+import type { DishView } from "@/lib/local-db/hooks";
 
 import { DishForm } from "./dish-form";
 

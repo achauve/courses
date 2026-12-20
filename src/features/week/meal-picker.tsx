@@ -15,7 +15,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { BUTTON_PRIMARY } from "@/components/ui/styles";
-import { CategoryTag, ConflictFlag } from "@/features/dishes/dish-badges";
+import { CategoryTags } from "@/features/categories/category-tag";
+import { ConflictFlag } from "@/features/dishes/dish-badges";
 import {
   CategoryFilter,
   DishSearchField,
@@ -28,8 +29,8 @@ import {
   useLocalStore,
   useMeals,
 } from "@/lib/local-db/hooks";
-import type { DishView } from "@/lib/local-db/queries";
-import type { MealRef } from "@/lib/local-db/store";
+import type { DishView } from "@/lib/local-db/hooks";
+import type { MealRef } from "@/lib/local-db/hooks";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 
 import {
@@ -263,12 +264,10 @@ function PickRow({ dish, inMeal, checked, note, onToggle }: PickRowProps) {
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium">{dish.name}</span>
-        <ConflictFlag dish={dish} />
+        <ConflictFlag row={dish} />
         {dish.categories.length > 0 ? (
           <span className="flex flex-wrap gap-1">
-            {dish.categories.map((category) => (
-              <CategoryTag key={category.id} category={category} />
-            ))}
+            <CategoryTags categories={dish.categories} />
           </span>
         ) : null}
         {note ? (

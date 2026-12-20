@@ -16,7 +16,9 @@ import {
 import { BUTTON_OUTLINE } from "@/components/ui/styles";
 import { useDish } from "@/lib/local-db/hooks";
 
-import { CategoryTags, ConflictFlag, ConflictNote } from "./dish-badges";
+import { CategoryTags } from "@/features/categories/category-tag";
+
+import { ConflictFlag, ConflictNote } from "./dish-badges";
 
 type DishDetailProps = {
   dishId: string;
@@ -56,7 +58,7 @@ export function DishDetail({
           {subtitle ? <SheetDescription>{subtitle}</SheetDescription> : null}
           {dish?.conflictKind ? (
             <SheetDescription className="mt-1">
-              <ConflictFlag dish={dish} />
+              <ConflictFlag row={dish} />
             </SheetDescription>
           ) : null}
         </SheetHeader>

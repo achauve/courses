@@ -1,0 +1,105 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { toCivilDate } from "../src/lib/model/dates";
+import { buildDemoData } from "../src/lib/model/demo-data";
+
+import { fillLocalDb } from "./local-db";
+import { visitAndWaitForServiceWorker } from "./service-worker";
+
+const data = buildDemoData(toCivilDate(new Date()));
+const categoryId = (label: string) =>
+  data.categories.find((category) => category.label === label)!.id;
+/** Names of the demo dishes that carry the category. */
+const carriers = (label: string) =>
+  data.dishCategories
+    .filter((link) => link.categoryId === categoryId(label))
+    .map((link) => data.dishes.find((dish) => dish.id === link.dishId)!.name);
+
+const categoryRows = (page: Page) =>
+  page.getByRole("list", { name: "Catégories du foyer" }).getByRole("listitem");
+
+test("categories are created, renamed and deleted from the dishes, without network", async ({
+  page,
+  context,
+}) => {
+  const normal = carriers("Normal");
+  const rapide = carriers("Rapide");
+  expect(normal.length).toBeGreaterThan(0);
+  expect(rapide.length).toBeGreaterThan(1);
+
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, data);
+  await context.setOffline(true);
+  await page.goto("/plats");
+
+  // The header button on desktop, the tags icon by the search on mobile.
+  await page
+    .getByRole("link", { name: /^(Catégories|Gérer les catégories)$/ })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Catégories" }),
+  ).toBeVisible();
+  await expect(categoryRows(page)).toHaveText([
+    /^Rapide/,
+    /^Normal/,
+    /^Long/,
+    /^Froid/,
+  ]);
+
+  // Create.
+  const field = page.getByRole("textbox", { name: "Nouvelle catégorie" });
+  await field.fill("Végé");
+  await field.press("Enter");
+  await expect(categoryRows(page)).toHaveCount(5);
+  await expect(categoryRows(page).nth(4)).toHaveText("VégéAucun plat");
+
+  // Rename, with another hue and pictogram.
+  await page.getByRole("button", { name: "Modifier Normal" }).click();
+  const editor = page.getByRole("form", {
+    name: "Modifier la catégorie Normal",
+  });
+  await editor.getByRole("textbox", { name: "Nom" }).fill("Mijoté");
+  await editor.getByRole("radio", { name: "Prune" }).click();
+  await editor.getByRole("radio", { name: "Flamme" }).click();
+  await editor.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(editor).toBeHidden();
+  await expect(categoryRows(page).nth(1)).toHaveText(
+    `Mijoté${normal.length === 1 ? "1 plat" : `${normal.length} plats`}`,
+  );
+
+  // Delete, after a confirmation that counts the dishes.
+  await page.getByRole("button", { name: "Supprimer Rapide" }).click();
+  const dialog = page.getByRole("alertdialog", {
+    name: "Supprimer la catégorie « Rapide » ?",
+  });
+  await expect(dialog).toContainText(
+    `Elle sera retirée des ${rapide.length} plats qui la portent.`,
+  );
+  await dialog.getByRole("button", { name: "Supprimer" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(categoryRows(page)).toHaveText([
+    /^Mijoté/,
+    /^Long/,
+    /^Froid/,
+    /^Végé/,
+  ]);
+
+  // Back to the dishes: renamed everywhere, the deleted one gone, no dish lost.
+  await page.getByRole("link", { name: "Plats", exact: true }).first().click();
+  const dishes = page.getByRole("list", { name: "Plats" }).getByRole("button");
+  await expect(dishes).toHaveCount(data.dishes.length);
+  await expect(
+    dishes.filter({ hasText: normal[0] }).getByText("Mijoté"),
+  ).toBeVisible();
+  await expect(page.getByRole("main").getByText("Rapide")).toHaveCount(0);
+
+  // Still so after a full reload, offline.
+  await page.reload();
+  await expect(dishes).toHaveCount(data.dishes.length);
+  await expect(
+    page
+      .getByRole("group", { name: "Filtrer par catégorie" })
+      .getByRole("button"),
+  ).toHaveText(["Tous", "Mijoté", "Long", "Froid", "Végé"]);
+});

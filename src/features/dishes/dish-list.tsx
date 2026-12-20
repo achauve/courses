@@ -1,9 +1,11 @@
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 
-import type { DishView } from "@/lib/local-db/queries";
+import type { DishView } from "@/lib/local-db/hooks";
 
-import { CategoryTags, ConflictFlag, PendingMark } from "./dish-badges";
+import { CategoryTags } from "@/features/categories/category-tag";
+
+import { ConflictFlag, PendingMark } from "./dish-badges";
 import { ingredientCountLabel } from "./dish-text";
 
 const COLUMNS =
@@ -58,7 +60,7 @@ export function DishList({ dishes, showPending, onOpen }: DishListProps) {
               <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 font-medium">
                 {dish.name}
                 {showPending && dish.pending ? <PendingMark /> : null}
-                <ConflictFlag dish={dish} />
+                <ConflictFlag row={dish} />
               </span>
               <span className="flex flex-wrap gap-1 empty:hidden lg:empty:flex">
                 <CategoryTags categories={dish.categories} />

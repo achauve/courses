@@ -2,8 +2,8 @@
  * State of the dish form, as pure functions: nothing is written to the local
  * database until the form is saved.
  */
-import type { DishView } from "@/lib/local-db/queries";
-import type { DishInput } from "@/lib/local-db/store";
+import type { DishView } from "@/lib/local-db/hooks";
+import type { DishInput } from "@/lib/local-db/hooks";
 import { dishFieldsSchema, LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 export interface IngredientLine {

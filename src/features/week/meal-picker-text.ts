@@ -2,7 +2,7 @@
  * Words of the panel that adds dishes to a meal, and the date each dish was
  * last planned. Pure functions.
  */
-import type { DayMeals } from "@/lib/local-db/queries";
+import type { DayMeals } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 

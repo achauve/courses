@@ -1,11 +1,17 @@
 "use client";
 
-import { CookingPot, Plus, Search } from "lucide-react";
+import { cn } from "cn";
+import { CookingPot, Plus, Search, Tags } from "lucide-react";
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
-import { Button } from "@/components/ui/button";
-import { BUTTON_OUTLINE, BUTTON_PRIMARY } from "@/components/ui/styles";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  ICON_BUTTON,
+} from "@/components/ui/styles";
 import { useCategories, useDishes } from "@/lib/local-db/hooks";
 import { useSyncStatus } from "@/lib/sync-status";
 
@@ -19,6 +25,8 @@ import {
   dishCountLabel,
   resultCountLabel,
 } from "./dish-text";
+
+const CATEGORIES_PATH = "/plats/categories";
 
 /** The panel opened over the list. */
 type Panel =
@@ -75,21 +83,43 @@ export function DishesScreen() {
         title="Plats"
         description={description}
         actions={
-          <Button className={BUTTON_PRIMARY} onClick={() => newDish()}>
-            <Plus aria-hidden="true" />
-            Nouveau plat
-          </Button>
+          <>
+            <Link
+              href={CATEGORIES_PATH}
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                BUTTON_OUTLINE,
+              )}
+            >
+              <Tags aria-hidden="true" />
+              Catégories
+            </Link>
+            <Button className={BUTTON_PRIMARY} onClick={() => newDish()}>
+              <Plus aria-hidden="true" />
+              Nouveau plat
+            </Button>
+          </>
         }
       />
 
       {loaded && !isEmpty ? (
         <>
           <div className="mt-3 flex flex-col gap-1 lg:mt-5 lg:flex-row lg:items-start lg:gap-4">
-            <DishSearchField
-              value={search}
-              onChange={setSearch}
-              className="lg:flex-[0_0_20rem]"
-            />
+            <div className="flex items-center gap-1 lg:flex-[0_0_20rem]">
+              <DishSearchField
+                value={search}
+                onChange={setSearch}
+                className="flex-1"
+              />
+              {/* Mobile: by the search; on desktop, the header has the button. */}
+              <Link
+                href={CATEGORIES_PATH}
+                aria-label="Gérer les catégories"
+                className={cn(ICON_BUTTON, "-mr-1.5 lg:hidden")}
+              >
+                <Tags aria-hidden="true" />
+              </Link>
+            </div>
             <CategoryFilter
               categories={categories}
               value={category?.id ?? null}
