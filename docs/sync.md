@@ -87,13 +87,13 @@ Pour chaque mutation, dans l'ordre :
 
 1. **Déjà vue ?** Si son identifiant est au journal, rien n'est appliqué et la réponse donnée la première fois est renvoyée.
 2. **Appliquée dans un point de sauvegarde.** Une mutation invalide (champs inconnus, ligne refusée par les schémas Zod de `src/lib/model/schema.ts`, contrainte Postgres, référence vers une ligne inconnue) est annulée seule et répond `rejected` ; les suivantes continuent. Une panne du serveur, elle, fait échouer tout le push : rien n'est écrit, l'appareil renvoie la même file.
-3. **Inscrite au journal**, quel que soit le résultat.
+3. **Inscrite au journal**, quel que soit le résultat, dans le même point de sauvegarde. Une mutation que le journal ne peut pas contenir (caractère que Postgres refuse) est annulée et répond `rejected` elle aussi, sans trace : elle ne doit pas faire échouer le push à chaque nouvel envoi de la file.
 
 Ce qu'un client peut écrire : les champs métier ; `deletedAt: null` (restaurer) ; les quatre colonnes de mention mises à `null` (retirer une mention). Il ne peut ni poser une mention, ni écrire `createdAt`, `updatedAt`, `serverVersion`.
 
 ### Journal (`sync_journal`)
 
-Une ligne par mutation traitée : identifiant de mutation (unique), auteur, appareil, table et ligne visées, parent de la ligne (pour les ingrédients et les liens plat–catégorie), type, **champs touchés**, version de base, version connue, résultat, ligne en conflit, ligne réellement écrite et version qu'elle a reçue, heure de l'action, date de réception.
+Une ligne par mutation traitée : identifiant de mutation (unique), auteur, appareil, table et ligne visées, parent de la ligne (pour les ingrédients et les liens plat–catégorie), type, **champs réellement écrits** (un champ envoyé avec la valeur que le serveur a déjà n'est pas une écriture), version de base, version connue, résultat, ligne en conflit, ligne réellement écrite et version qu'elle a reçue, heure de l'action, date de réception.
 
 ### Règle de conflit
 

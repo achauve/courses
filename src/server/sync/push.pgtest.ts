@@ -134,6 +134,32 @@ describe("applying mutations", () => {
   });
 });
 
+describe("what the journal keeps of a modification", () => {
+  it("only the fields really written, not the ones sent with the value the server has", async () => {
+    const dishId = newId();
+    const ingredientId = newId();
+    await a.apply(
+      a.create("dishes", dishId, fields.dish("Blanquette")),
+      a.create(
+        "dishIngredients",
+        ingredientId,
+        fields.ingredient(dishId, "Veau"),
+      ),
+    );
+    await a.sync();
+
+    const change = a.update("dishIngredients", ingredientId, {
+      label: "Veau",
+      position: 3,
+    });
+    await a.apply(change);
+
+    const [entry] = await journalOf(change.id);
+    expect(entry.outcome).toBe("applied");
+    expect(entry.fields).toEqual({ position: 3 });
+  });
+});
+
 describe("idempotence", () => {
   it("ignores a mutation it has already processed", async () => {
     const dishId = newId();
@@ -203,6 +229,35 @@ describe("rejected mutations", () => {
       { outcome: "rejected", written_row_id: null, server_version: null },
     ]);
   });
+
+  it.each([
+    ["half of an emoji", "Soupe \ud83c"],
+    ["a null character", "Soupe\u0000"],
+  ])(
+    "rejects alone a mutation the journal cannot hold (%s), every time it comes back",
+    async (_case, name) => {
+      const dishId = newId();
+      const unrecordable = a.create("dishes", newId(), fields.dish(name));
+      const valid = a.create("dishes", dishId, fields.dish("Garbure"));
+
+      // Not a failure of the push: the device would send the same queue
+      // again, for ever.
+      const first = await a.push([unrecordable, valid]);
+      const again = await a.push([unrecordable, valid]);
+
+      expect(statuses(first)).toEqual(["rejected", "applied"]);
+      expect(again.results).toEqual(first.results);
+      expect(first.missing).toEqual([
+        { table: "dishes", id: unrecordable.rowId },
+      ]);
+      expect(
+        await readRow(database, "dishes", unrecordable.rowId),
+      ).toBeUndefined();
+      expect(await readRow(database, "dishes", dishId)).toMatchObject({
+        name: "Garbure",
+      });
+    },
+  );
 
   it("answers a rejected mutation the same way when it comes back", async () => {
     const invalid = a.create("dishes", newId(), fields.dish(""));

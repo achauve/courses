@@ -365,6 +365,7 @@ async function applyChange(
       writtenRowId: current.id,
       serverVersion,
       parentId,
+      fields: changes,
     };
   }
 
@@ -422,6 +423,7 @@ async function applyChange(
     writtenRowId: current.id,
     serverVersion,
     parentId,
+    fields: changes,
   };
 }
 
@@ -463,6 +465,7 @@ async function applyToCopy(
     writtenRowId: copy.id,
     serverVersion,
     parentId,
+    fields: changes,
   };
 }
 
@@ -567,20 +570,30 @@ function dataErrorReason(error: unknown): string | undefined {
 }
 
 /**
- * Applies one mutation in a savepoint: whatever it wrote is undone if it
- * turns out to be invalid, and the following mutations are not affected.
+ * Applies one mutation and records it, in a savepoint: whatever it wrote is
+ * undone if it turns out to be invalid, and the following mutations are not
+ * affected.
  */
 async function processMutation(
   context: Context,
   mutation: PushedMutation,
 ): Promise<Outcome> {
   const { db } = context;
+  const author = {
+    userId: context.session.userId,
+    deviceId: context.deviceId,
+  };
+  let rejected: Outcome;
   await db.query("savepoint mutation");
   try {
     const outcome = await apply(context, mutation);
     // Foreign keys are deferred: check them now, while the mutation that
     // breaks one can still be undone alone.
     await db.query("set constraints all immediate");
+    // Recorded with what it wrote: a mutation the journal cannot hold (a
+    // character jsonb refuses) is undone like any other invalid one, instead
+    // of failing the push every time the device sends its queue again.
+    await record(db, author, mutation, outcome);
     await db.query("release savepoint mutation");
     return outcome;
   } catch (error) {
@@ -588,7 +601,7 @@ async function processMutation(
     const reason =
       error instanceof Rejection ? error.reason : dataErrorReason(error);
     if (reason === undefined) throw error;
-    return {
+    rejected = {
       status: "rejected",
       reason,
       ...NOTHING_WRITTEN,
@@ -597,6 +610,18 @@ async function processMutation(
   } finally {
     await db.query("set constraints all deferred");
   }
+
+  await db.query("savepoint mutation");
+  try {
+    await record(db, author, mutation, rejected);
+    await db.query("release savepoint mutation");
+  } catch (error) {
+    await db.query("rollback to savepoint mutation");
+    // Not recordable either: it leaves no trace, and will be refused the
+    // same way if it comes back.
+    if (dataErrorReason(error) === undefined) throw error;
+  }
+  return rejected;
 }
 
 function toResult(id: string, outcome: Outcome): MutationResult {
@@ -665,12 +690,6 @@ export async function processPush(
       }
       const mutation = parsed.data;
       const outcome = await processMutation(context, mutation);
-      await record(
-        client,
-        { userId: context.session.userId, deviceId: context.deviceId },
-        mutation,
-        outcome,
-      );
       results.push(toResult(mutation.id, outcome));
       aimed.push({ table: mutation.table, id: mutation.rowId });
       touch(context, mutation.table, mutation.rowId);

@@ -729,6 +729,46 @@ describe("what is not a conflict", () => {
     });
   });
 
+  it("a field the other device sent without changing its value", async () => {
+    const dishId = newId();
+    const ingredientId = newId();
+    await a.apply(
+      a.create("dishes", dishId, fields.dish("Pot-au-feu")),
+      a.create(
+        "dishIngredients",
+        ingredientId,
+        fields.ingredient(dishId, "Poireaux"),
+      ),
+    );
+    await bothSync();
+
+    // A sends the label with the value it already has: only the position
+    // is written, so B did not miss anything about the label.
+    await a.apply(
+      a.update("dishIngredients", ingredientId, {
+        label: "Poireaux",
+        position: 4,
+      }),
+    );
+    const response = await b.push([
+      b.update("dishIngredients", ingredientId, {
+        label: "Blancs de poireaux",
+      }),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    expect(
+      await readRow(database, "dishIngredients", ingredientId),
+    ).toMatchObject({
+      label: "Blancs de poireaux",
+      position: 4,
+      ...NO_MENTION,
+    });
+    expect(
+      await rowsWhere(database, "dishIngredients", "dishId", dishId),
+    ).toHaveLength(1);
+  });
+
   it("a field changed then put back to its value by the other device still counts as written", async () => {
     const dishId = newId();
     await a.apply(a.create("dishes", dishId, fields.dish("Chili")));

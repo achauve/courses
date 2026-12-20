@@ -18,6 +18,12 @@ export interface Outcome {
   serverVersion: number | null;
   /** Parent of the written row, for the tables owned by another one. */
   parentId: string | null;
+  /**
+   * What was really written in an existing row, when it is less than what
+   * was sent: a field sent with the value the server already has is not a
+   * write, and must not pass for one in front of a later mutation.
+   */
+  fields?: Record<string, unknown>;
   reason?: string;
 }
 
@@ -118,7 +124,7 @@ export async function record(
       mutation.rowId,
       outcome.parentId,
       mutation.type,
-      JSON.stringify(mutation.fields),
+      JSON.stringify(outcome.fields ?? mutation.fields),
       mutation.baseVersion,
       mutation.knownVersion,
       outcome.status,
