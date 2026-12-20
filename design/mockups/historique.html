@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|reprise:Reprendre|repris:Repris|vide:Vide">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Historique — maquette</title>
+    <!--
+      Historique en lecture : les repas passés, regroupés par semaine du lundi au
+      dimanche, de la plus récente à la plus ancienne. Un plat supprimé depuis garde
+      son nom. Proposition à valider : toucher un repas permet de le reprendre dans
+      un créneau des sept jours affichés (écrans « reprise » et « repris »).
+
+        ?vue=liste|reprise|repris|vide
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="liste"]):not([data-vue="reprise"]):not([data-vue="repris"]) [data-vue-only="liste reprise repris"],
+      html:not([data-vue="vide"]) [data-vue-only="vide"],
+      html:not([data-vue="reprise"]) [data-vue-only="reprise"],
+      html:not([data-vue="repris"]) [data-vue-only="repris"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app" data-inert-vues="reprise">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="courses.html"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="historique.html" aria-current="page"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <h1 class="page-title">Historique</h1>
+            <p class="page-sub">
+              <span data-vue-only="liste reprise repris">Les repas déjà passés, du plus récent au plus ancien</span>
+              <span data-vue-only="vide">Aucun repas passé pour l'instant</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : aucune action d'en-tête -->
+          <div class="topbar__actions">
+
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content">
+          <div class="hweeks" data-vue-only="liste reprise repris">
+          <section class="hweek" aria-labelledby="semaine-0">
+            <header class="hweek__head">
+              <h2 class="hweek__title" id="semaine-0">Du 14 au 18 décembre</h2>
+              <p class="hweek__sub">Semaine en cours, jusqu'à hier · 7 repas</p>
+            </header>
+            <ul class="hdays">
+              <li class="hday">
+                <span class="hday__date">lun. 14<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Soupe de potimarron</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">mar. 15<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Déjeuner</span>
+                    <span class="hmeal__dishes">Salade de lentilles</span>
+                  </button>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Pâtes au pesto, Salade verte</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">mer. 16<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Omelette aux champignons</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">jeu. 17<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Déjeuner</span>
+                    <span class="hmeal__dishes">Croque-monsieur</span>
+                  </button>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Poulet rôti, Gratin dauphinois</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">ven. 18<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Quiche lorraine, Salade verte</span>
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </section>
+          <section class="hweek" aria-labelledby="semaine-1">
+            <header class="hweek__head">
+              <h2 class="hweek__title" id="semaine-1">Du 7 au 13 décembre</h2>
+              <p class="hweek__sub">8 repas</p>
+            </header>
+            <ul class="hdays">
+              <li class="hday">
+                <span class="hday__date">lun. 7<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Pâtes au pesto</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">mar. 8<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Tajine d'agneau <span class="hmeal__gone">(plat supprimé)</span></span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">mer. 9<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Déjeuner</span>
+                    <span class="hmeal__dishes">Salade verte</span>
+                  </button>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Soupe de potimarron</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">ven. 11<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Croque-monsieur</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">sam. 12<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Déjeuner</span>
+                    <span class="hmeal__dishes">Omelette aux champignons</span>
+                  </button>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Bœuf bourguignon</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">dim. 13<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Déjeuner</span>
+                    <span class="hmeal__dishes">Poulet rôti, Gratin dauphinois</span>
+                  </button>
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                </div>
+              </li>
+            </ul>
+          </section>
+          <section class="hweek" aria-labelledby="semaine-2">
+            <header class="hweek__head">
+              <h2 class="hweek__title" id="semaine-2">Du 30 novembre au 6 décembre</h2>
+              <p class="hweek__sub">5 repas</p>
+            </header>
+            <ul class="hdays">
+              <li class="hday">
+                <span class="hday__date">lun. 30<span class="sr-only"> novembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Quiche lorraine</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">mer. 2<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Salade de lentilles</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">ven. 4<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Pâtes au pesto, Salade verte</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">sam. 5<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes">Tajine d'agneau <span class="hmeal__gone">(plat supprimé)</span></span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">dim. 6<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Déjeuner</span>
+                    <span class="hmeal__dishes">Poulet rôti</span>
+                  </button>
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                </div>
+              </li>
+            </ul>
+          </section>
+            <p class="hmore"><button class="btn btn--outline" type="button">Afficher les semaines précédentes</button></p>
+          </div>
+
+          <!-- Premiers jours d'utilisation -->
+          <div class="empty" data-vue-only="vide">
+            <span class="empty__mark"><span class="icon icon-history" aria-hidden="true"></span></span>
+            <h2 class="empty__title">L'historique se remplira tout seul</h2>
+            <p class="empty__text">Chaque repas prévu y passe une fois sa journée terminée. Vous y retrouverez ce que vous avez cuisiné, semaine après semaine.</p>
+            <a class="btn btn--outline" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Voir la semaine</a>
+          </div>
+        </main>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="courses.html"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="historique.html" aria-current="page"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="scrim" data-vue-only="reprise"></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="reprise-titre" data-vue-only="reprise">
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="reprise-titre">Dîner de mardi 15 décembre</h2>
+          <p class="sheet__sub">Pâtes au pesto, Salade verte</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <h3 class="sectionlabel" id="reprise-ou">Reprendre ce repas</h3>
+        <ul class="slotpick" aria-labelledby="reprise-ou">
+          <li>
+            <span class="slotpick__day">Aujourd'hui<small>Déjeuner et dîner prévus</small></span>
+            <span class="chips">
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au déjeuner de samedi 19">Déj.</button>
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au dîner de samedi 19">Dîner</button>
+            </span>
+          </li>
+          <li>
+            <span class="slotpick__day">Demain<small>Déjeuner et dîner prévus</small></span>
+            <span class="chips">
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au déjeuner de dimanche 20">Déj.</button>
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au dîner de dimanche 20">Dîner</button>
+            </span>
+          </li>
+          <li>
+            <span class="slotpick__day">Lundi 21<small>Déjeuner prévu</small></span>
+            <span class="chips">
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au déjeuner de lundi 21">Déj.</button>
+              <button class="chip" type="button" aria-pressed="true" aria-label="Reprendre au dîner de lundi 21"><span class="icon icon-check" aria-hidden="true"></span>Dîner</button>
+            </span>
+          </li>
+          <li>
+            <span class="slotpick__day">Mardi 22<small>Dîner prévu</small></span>
+            <span class="chips">
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au déjeuner de mardi 22">Déj.</button>
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au dîner de mardi 22">Dîner</button>
+            </span>
+          </li>
+          <li>
+            <span class="slotpick__day">Mercredi 23<small>Déjeuner et dîner prévus</small></span>
+            <span class="chips">
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au déjeuner de mercredi 23">Déj.</button>
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au dîner de mercredi 23">Dîner</button>
+            </span>
+          </li>
+          <li>
+            <span class="slotpick__day">Jeudi 24<small>Dîner prévu</small></span>
+            <span class="chips">
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au déjeuner de jeudi 24">Déj.</button>
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au dîner de jeudi 24">Dîner</button>
+            </span>
+          </li>
+          <li>
+            <span class="slotpick__day">Vendredi 25<small>Aucun repas prévu</small></span>
+            <span class="chips">
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au déjeuner de vendredi 25">Déj.</button>
+              <button class="chip" type="button" aria-pressed="false" aria-label="Reprendre au dîner de vendredi 25">Dîner</button>
+            </span>
+          </li>
+        </ul>
+        <p class="hint">Les plats s'ajoutent à ceux déjà prévus&nbsp;; un plat déjà présent n'est pas ajouté deux fois.</p>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--primary btn--wide" type="button">Ajouter au dîner de lundi 21</button>
+      </footer>
+    </section>
+
+    <div class="toast" role="status" data-vue-only="repris">
+      <span class="toast__text">2 plats ajoutés au dîner de lundi 21.</span>
+      <button class="toast__action" type="button">Voir</button>
+    </div>
+  </body>
+</html>

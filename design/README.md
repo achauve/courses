@@ -1,6 +1,6 @@
 # Design — menus de la semaine et liste de courses
 
-Fondations du design system et maquettes de l'application : vue semaine (ticket #3), puis plats, catégories, ajout d'un plat à un repas et connexion (ticket #13).
+Fondations du design system et maquettes de l'application : vue semaine (ticket #3) ; plats, catégories, ajout d'un plat à un repas et connexion (ticket #13) ; liste de courses, magasins, historique et conflits à trier (ticket #27).
 Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance réseau pour les ouvrir.
 
 ## Ouvrir les maquettes
@@ -14,6 +14,10 @@ Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance
 | [`mockups/categories.html`](mockups/categories.html) | La gestion des catégories. |
 | [`mockups/ajout-plat.html`](mockups/ajout-plat.html) | L'ajout d'un plat à un repas depuis la vue semaine, et le retrait. |
 | [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique. |
+| [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article. |
+| [`mockups/magasins.html`](mockups/magasins.html) | La gestion des magasins et de leur ordre. |
+| [`mockups/historique.html`](mockups/historique.html) | L'historique des repas passés, en lecture. |
+| [`mockups/conflits.html`](mockups/conflits.html) | Proposition : la liste des conflits de synchronisation à trier. |
 | [`mockups/fondations.html`](mockups/fondations.html) | Couleurs des deux thèmes, typographie, espacements, rayons, composants et états. |
 | [`mockups/tokens.css`](mockups/tokens.css) | **Source de vérité des tokens**, aux noms shadcn/ui. |
 | `mockups/mockup.css`, `mockups/icons.css` | Styles des composants et icônes des maquettes. |
@@ -38,8 +42,12 @@ semaine.html?etat=hors-ligne
 | `plats.html` | `liste`, `filtre`, `aucun`, `vide`, `conflit` |
 | `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `magasin`, `suppression`, `conflit` |
 | `categories.html` | `liste`, `edition`, `suppression` |
-| `ajout-plat.html` | `choix`, `recherche`, `aucun`, `creation`, `detail`, `retire` |
+| `ajout-plat.html` | `choix`, `recherche`, `aucun`, `creation`, `detail`, `retire`, `derniere` |
 | `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
+| `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` |
+| `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `vide` |
+| `historique.html` | `liste`, `reprise`, `repris`, `vide` |
+| `conflits.html` | `liste`, `resolu`, `vide` |
 
 - `outils=0` masque le bouton « Maquette »
 
@@ -60,7 +68,11 @@ node design/tools/build.mjs
 - **Créneaux : déjeuner et/ou dîner.** Deux créneaux fixes par jour, chacun facultatif : un jour peut avoir un déjeuner seul, un dîner seul, les deux, ou aucun repas. Pas de petit-déjeuner, pas de créneaux configurables.
 - **Un créneau non planifié est un état normal**, pas un manque à combler.
 - **Ingrédients en texte libre**, sans quantité ni unité : une ligne par ingrédient.
-- **Chaque ingrédient porte un magasin par défaut**, facultatif, choisi parmi les magasins du foyer ou créé à la volée. La liste de courses sera découpée par magasin (ticket #27, comme la gestion des magasins).
+- **Chaque ingrédient porte un magasin par défaut**, facultatif, choisi parmi les magasins du foyer ou créé à la volée.
+- **La liste de courses couvre la même période que les menus** : sept jours glissants à partir d'aujourd'hui. Elle est **calculée à partir des repas** ; un article coché l'est pour un plat d'un repas précis (`docs/data-model.md`).
+- **Une ligne par libellé et par magasin** : deux plats avec le même ingrédient et le même magasin donnent une seule ligne ; avec des magasins différents, deux lignes. Les ingrédients sans magasin vont dans une section « Sans magasin », en fin de liste.
+- **Aucun magasin prérempli.** Supprimer un magasin fait passer ses ingrédients « Sans magasin », après une confirmation qui dit combien.
+- **Case cochée de la liste de courses** : exception à la règle des conflits, le dernier geste gagne, sans doublon.
 - **Catégories modifiables par le foyer**, plusieurs par plat. Jeu initial : Rapide, Normal, Long, Froid.
 - **Connexion par lien magique et code à usage unique**, deux adresses autorisées, pas d'inscription, pas de mot de passe.
 - **Le foyer utilise des iPhone**, avec l'application installée sur l'écran d'accueil : zones sûres respectées, champs à 16 px (pas de zoom à la saisie), code de connexion saisissable dans l'application.
@@ -230,6 +242,7 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Catégories, modifier, supprimer | `Tags`, `Pencil`, `Trash2` |
 | Poignée d'ingrédient, monter, descendre | `GripVertical`, `ArrowUp`, `ArrowDown` |
 | Magasin d'un ingrédient, ouvrir le choix | `Store`, `ChevronDown` |
+| Options d'un article, ligne cochée en partie | `Ellipsis`, `Minus` |
 | Conflit (doublon) | `Copy` |
 | Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
 | Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
@@ -308,7 +321,7 @@ Chaque ligne d'ingrédient porte un magasin par défaut, facultatif ([`plat.html
 - **En lecture** (fiche d'un plat depuis la semaine), le magasin est écrit à droite de chaque ingrédient.
 - **Déplacer une ligne** emporte son magasin.
 
-Renommer, supprimer et ordonner les magasins se fera dans l'écran de gestion des magasins (ticket #27). Les magasins des maquettes (Marché, Supermarché, Boucherie, Magasin bio) sont des exemples.
+Renommer, supprimer et ordonner les magasins se fait dans l'écran [Magasins](#magasins). Les magasins des maquettes (Marché, Supermarché, Boucherie, Magasin bio) sont des exemples.
 
 ## Catégories
 
@@ -334,6 +347,52 @@ Depuis la vue semaine ([`ajout-plat.html`](mockups/ajout-plat.html)). Le « + »
 - **Fiche d'un plat du repas** : toucher un plat dans la semaine ouvre sa fiche (catégories, ingrédients en lecture avec leur magasin), avec « Modifier le plat » et « Retirer du déjeuner ».
 - **Retirer** est immédiat, sans confirmation : un message temporaire l'annonce et propose « Annuler » pendant quelques secondes. Le plat reste dans le carnet.
 
+## Liste de courses
+
+[`courses.html`](mockups/courses.html). La liste n'est jamais « générée » par un bouton : elle se calcule à partir des repas des sept jours affichés, et suit le menu quand il change. Elle est faite pour être cochée d'une main, téléphone dans l'autre main ou sur le chariot.
+
+- **Une section par magasin**, dans l'ordre choisi par le foyer (écran Magasins) ; « Sans magasin » à la fin. Sur mobile, le nom du magasin reste collé en haut de l'écran pendant qu'on parcourt ses articles, avec ce qu'il reste à y acheter. Sur desktop, les magasins sont des cartes sur deux colonnes.
+- **Une ligne par article et par magasin**, par ordre alphabétique. Sous le libellé, les plats concernés : le nom du plat s'il n'y en a qu'un, « 3 plats · Gratin dauphinois, Soupe… » s'il y en a plusieurs (coupé en fin de ligne si besoin), « Salade verte · 2 repas » quand le même plat revient.
+- **Cocher** : toute la ligne est la cible (56 px de haut, toute la largeur moins le bouton « … »). Cocher une ligne coche tous les plats qu'elle regroupe ; la toucher à nouveau la décoche.
+- **Articles pris** : ils descendent en bas de leur section, sous « Pris · 8 », barrés et grisés. « Masquer les articles pris » les retire de l'écran (réglage de l'appareil, non synchronisé). Une section où tout est pris se replie d'elle-même en une ligne (« Marché · Tout est pris · 13 ») ; un appui la rouvre.
+- **Ligne cochée en partie** : conséquence du modèle de données, où un article est coché pour un plat d'un repas précis. Des œufs cochés pour la quiche restent cochés ; quand une omelette s'ajoute au menu, la ligne « Œufs » redevient à acheter. Elle porte alors un tiret à la place de la coche et dit « Reste pour Omelette aux champignons · déjà pris pour Quiche lorraine ». Elle compte comme un article à acheter ; la toucher coche ce qui reste.
+- **Pastille** : le nombre de lignes restant à acheter, sur l'onglet Courses, dans la barre latérale et sur le raccourci de la vue semaine. Elle disparaît à zéro.
+- **Fiche d'un article** (bouton « … ») : pour quels plats et quels repas, avec l'état de chacun ; et le magasin, pour cette fois.
+- **Déplacer vers un autre magasin, pour cette fois-ci** : dans la fiche, on choisit un autre magasin (ou « Sans magasin ») ; le magasin habituel est signalé. Le déplacement vaut pour tous les plats de la ligne, dans cette liste seulement : l'ingrédient garde son magasin dans le plat. La ligne déplacée le dit (« Déplacé depuis Magasin bio »), un message temporaire propose « Annuler », et la section d'arrivée se rouvre si elle était repliée. Si le même article existe déjà dans le magasin d'arrivée, les deux lignes se regroupent.
+- **Ajouter un article à la main** : un champ en haut de la liste, avec son magasin dessous (à côté sur desktop), exactement comme une ligne d'ingrédient. Entrée ajoute et garde le curseur dans le champ, pour enchaîner ; le magasin proposé est le dernier utilisé. L'article porte la mention « Ajouté à la main ». Sa fiche permet aussi de le renommer et de le supprimer (non maquetté).
+- **Liste vide** (aucun repas prévu, aucun article ajouté) : on explique d'où vient la liste et on propose de prévoir un repas ; le champ d'ajout reste disponible. **Tout est pris** : un message sobre, et l'accès aux articles pris.
+- **Hors ligne** : tout fonctionne. Le bandeau habituel le dit, et les lignes modifiées depuis portent la petite flèche « en attente d'envoi ».
+- **Conflits** : pour la case cochée, le dernier geste gagne, sans doublon ni mention. Un article ajouté à la main et modifié des deux côtés suit la règle générale : le doublon reste sur sa propre ligne, avec la pastille « Conflit · prénom, date ».
+
+Propositions par défaut, à valider (voir Questions) : un article ajouté à la main reste dans « Pris » jusqu'à la fin de la journée où il a été coché, puis quitte la liste ; un article venu d'un repas la quitte quand ce repas sort des sept jours. Le passage d'un article dans « Pris » se fait après une demi-seconde, avec une transition, pour que la liste ne saute pas sous le pouce.
+
+## Magasins
+
+[`magasins.html`](mockups/magasins.html), depuis la liste de courses (icône magasin sur mobile, bouton « Magasins » sur desktop).
+
+- **Le foyer crée ses magasins** : rien n'est prérempli. Sans magasin, la liste de courses est une seule liste.
+- **L'ordre de la liste est celui des sections de la liste de courses** : on range les magasins dans l'ordre de sa tournée. On glisse une ligne par sa poignée, ou on touche la poignée pour « Monter / Descendre » ; au clavier, Espace puis les flèches. Chaque déplacement est enregistré aussitôt.
+- **« Sans magasin »** figure en dernière ligne, fixe : ni déplaçable, ni supprimable, avec le nombre d'ingrédients concernés.
+- **Créer** : le champ sous la liste ; le magasin s'ajoute en fin de liste. On peut aussi en créer un depuis une ligne d'ingrédient (formulaire de plat).
+- **Renommer** : le crayon ouvre le champ sur place.
+- **Supprimer** : une confirmation dit combien d'ingrédients passent « Sans magasin », dans les plats comme dans la liste de courses. Aucun plat ni ingrédient n'est supprimé.
+- Chaque magasin indique combien d'ingrédients le portent.
+
+## Historique
+
+[`historique.html`](mockups/historique.html). Les repas déjà passés, en lecture.
+
+- **Regroupés par semaine**, du lundi au dimanche, de la plus récente à la plus ancienne ; à l'intérieur d'une semaine, les jours dans l'ordre. La semaine en cours s'arrête à hier (« Semaine en cours, jusqu'à hier »). Les semaines plus anciennes se chargent à la demande.
+- **Un jour par ligne**, avec son déjeuner et son dîner : l'un sous l'autre sur mobile, en deux colonnes sur desktop. Un jour sans repas n'apparaît pas.
+- **Un plat supprimé depuis garde son nom**, suivi de « (plat supprimé) ».
+- Pas d'étiquettes de catégorie ni de « + » : l'écran se lit, il ne se modifie pas.
+- **Historique vide** : on explique qu'il se remplit tout seul.
+
+Propositions, à valider (voir Questions) :
+
+- **Reprendre un repas** : toucher un repas passé ouvre un panneau qui rappelle ses plats et propose de le reprendre dans un créneau des sept jours affichés (un jour par ligne, « Déj. » ou « Dîner »). Les plats s'ajoutent à ceux déjà prévus, sans doublon. On reprend un repas, pas une semaine entière. Si la proposition n'est pas retenue, les repas de l'historique ne sont pas cliquables.
+- **« Dernière fois »** : dans le choix d'un plat pour un repas ([`ajout-plat.html?vue=derniere`](mockups/ajout-plat.html?vue=derniere)), chaque plat indique quand il a été préparé pour la dernière fois (« Dernière fois : jeu. 17 déc. »). La liste reste alphabétique.
+
 ## Connexion
 
 Écran hors de la navigation ([`connexion.html`](mockups/connexion.html)) : une colonne sur mobile, une carte centrée sur desktop.
@@ -357,13 +416,24 @@ Depuis la vue semaine ([`ajout-plat.html`](mockups/ajout-plat.html)). Le « + »
 Règle du client (ADR 0001, § 6.2) : rien n'est écrasé ni supprimé ; la version arrivée en second est conservée dans un doublon marqué « conflit », et le foyer trie à la main.
 
 - **Sur l'élément** : le doublon suit immédiatement l'original dans la liste. Il porte une pastille ambre « Conflit · Alex, 18/12 à 19:42 » (auteur et date de la version mise de côté) et un filet ambre à gauche. L'ADR recommande de stocker un marqueur structuré plutôt que du texte ajouté au nom : la pastille est composée à l'affichage. Là où seul du texte est possible, on écrit « Gratin dauphinois de mamie — conflit (Alex, 18/12 à 19:42) ».
-- **Compteur global** : « 1 conflit à trier », à côté de l'état de synchronisation (icône avec compteur sur mobile, ligne en pied de barre latérale sur desktop). Il mène au doublon.
+- **Compteur global** : « 3 conflits à trier », à côté de l'état de synchronisation (icône avec compteur sur mobile, ligne en pied de barre latérale sur desktop). Il mène à l'écran « Conflits à trier ».
 - **Message à l'auteur** : quand sa modification est mise de côté, un message temporaire le lui dit (« Votre modification de « Gratin dauphinois » a été conservée à part »).
 - **Fiche du doublon** : un bandeau explique ce qui s'est passé et ce que contient l'autre version, avec un lien vers elle. Le tri se fait avec les gestes habituels : reporter la valeur, puis supprimer le doublon.
 - Un conflit de suppression (l'un supprime, l'autre modifie) ne crée pas de doublon : l'élément conservé porte la pastille « Conflit · suppression par Alex, 18/12 à 19:42 ».
 - Le même traitement vaut pour une ligne d'ingrédient, une catégorie ou un plat dans un repas : pastille à côté du libellé, élément placé juste après l'original.
 
-Le compteur de conflits est global : il est maquetté sur l'écran Plats seulement, pour ne pas surcharger la vue semaine déjà validée. La liste de tous les conflits à trier n'est pas maquettée (voir Questions ouvertes).
+Le compteur de conflits est global : il est maquetté sur les écrans Plats, Liste de courses et Conflits à trier, pour ne pas surcharger la vue semaine déjà validée.
+
+### Conflits à trier (proposition)
+
+[`conflits.html`](mockups/conflits.html) : l'écran vers lequel mène le compteur. Il réunit tous les conflits, quel que soit l'écran où ils sont nés.
+
+- **Une carte par conflit** : le type d'élément (plat, liste de courses…), la pastille « Conflit · prénom, date », une phrase qui dit ce qui s'est passé, puis les deux versions côte à côte (l'une sous l'autre sur mobile).
+- **Trois choix, jamais de choix par défaut** : garder la version en place (le doublon est supprimé), garder la version mise de côté (sa valeur est reportée sur l'élément en place, qui garde ses ingrédients et ses repas), ou garder les deux (le doublon devient un élément comme les autres).
+- **Suppression contre modification** : les deux versions sont « garder l'élément » et « le supprimer », avec ce que la suppression entraîne.
+- **Chaque choix se rattrape** : un message temporaire propose « Annuler ». Le compteur baisse d'un ; à zéro, il disparaît.
+- **Rien ne presse** : tant qu'un conflit n'est pas trié, les deux versions restent utilisables, chacune à sa place dans son écran.
+- On peut toujours trier à la main depuis la fiche (« Ouvrir la fiche »), comme avant.
 
 ## Correspondance avec shadcn/ui
 
@@ -390,6 +460,10 @@ Le compteur de conflits est global : il est maquetté sur l'écran Plats seuleme
 | `.otp` | `InputOTP` |
 | `.empty` | `Empty` |
 | `.storebtn`, `.storepick` | Bouton `ghost` (mobile) ou `outline` (desktop) ouvrant un `Drawer` sur mobile et un `Popover` sur desktop, avec un `RadioGroup` et un `Input` de création. Un `Select` natif ne convient pas : il ne permet pas de créer un magasin |
+| `.shopcheck` | `Checkbox` dont le libellé occupe toute la ligne, avec l'état `indeterminate` pour une ligne cochée en partie |
+| `.shopsection` | Titre collant propre à l'application ; section repliable : `Collapsible` |
+| `.hmeal`, `.slotpick` | Lignes propres à l'application ; créneaux en `ToggleGroup` à choix unique |
+| `.conflict`, `.version` | `Card` |
 | `.ingredient` | Ligne propre à l'application ; glissement avec `dnd-kit` (tri vertical, capteurs pointeur et clavier) |
 | `.tabbar`, `.sidebar`, `.fab` | Composants propres à l'application |
 
@@ -422,6 +496,12 @@ Autres états des nouveaux écrans :
 | Puce | Inactive, active (pleine et cochée), création (pointillés) |
 | Bouton | Normal, désactivé (`aria-disabled`, fond neutre) |
 | Ligne d'ingrédient | Normale, en cours de glissement, menu de déplacement ouvert, ligne d'ajout |
+| Article de la liste de courses | À acheter, pris (barré, grisé), coché en partie (tiret), déplacé, ajouté à la main, en attente d'envoi, doublon de conflit |
+| Section de la liste de courses | Ouverte, repliée (tout est pris) |
+| Liste de courses | En cours, articles pris masqués, vide, tout est pris, hors ligne |
+| Magasins | Liste, renommage, glissement, menu de déplacement, suppression, aucun magasin |
+| Historique | Rempli (avec un plat supprimé), vide |
+| Conflits à trier | Plusieurs conflits, un conflit réglé, aucun |
 | Code de connexion | En cours de saisie (case active), incorrect, expiré (cases désactivées) |
 
 ## Accessibilité
@@ -436,6 +516,7 @@ Autres états des nouveaux écrans :
 - **Champs** : un libellé visible relié à chaque champ ; l'aide et l'erreur reliées par `aria-describedby` ; l'erreur en `role="alert"`, avec une icône et un texte, jamais la couleur seule.
 - **Puces et cases** : `aria-pressed` pour les puces, `role="checkbox"` pour les lignes à cocher, `role="radio"` pour les teintes et pictogrammes, avec un nom accessible pour chaque teinte (« Sauge », « Miel »…).
 - **Magasin d'un ingrédient** : le bouton nomme sa ligne et sa valeur (« Magasin de Crème fraîche : Supermarché »), les choix sont des `role="radio"` ; le magasin est écrit en toutes lettres, jamais porté par une couleur.
+- **Liste de courses** : chaque ligne est une case à cocher (`role="checkbox"`, `aria-checked` à `true`, `false` ou `mixed`) dont le nom contient le libellé et les plats concernés ; un article pris se reconnaît à la coche et au texte barré, pas seulement au gris. Le bouton « … » nomme son article (« Options pour Œufs »). Une section repliée est un bouton avec `aria-expanded`. Annoncer dans une région `aria-live` ce qu'il reste (« Supermarché : 11 articles à acheter »).
 - **Glissement** : toujours doublé d'un menu « Monter / Descendre » et d'une commande au clavier ; annoncer le déplacement dans une région `aria-live` (« Ail, position 3 sur 6 »).
 - **Messages temporaires** : `role="status"`, affichés assez longtemps pour être lus et actionnés (au moins 6 secondes), et l'action « Annuler » reste accessible au clavier.
 - **iPhone** : zones sûres respectées en haut et en bas (`env(safe-area-inset-*)`), y compris dans les panneaux ; champs à 16 px ; types de clavier adaptés (`inputmode="email"`, `numeric`, touche Entrée « suivant » ou « rechercher »).
@@ -537,7 +618,7 @@ Notes pour l'intégration :
 
 Présentés avec le ticket #3, sans objection : catégories en étiquettes colorées avec icône ; hors-ligne en ambre, sans rien bloquer ; raccourci « Liste de courses » et compteur d'articles ; mention « Demain ».
 
-### À valider (ticket #13)
+### Validés par le client (ticket #13)
 
 1. **Le plat s'édite dans un panneau**, par-dessus l'écran d'où l'on vient (plein écran sur mobile, boîte de dialogue sur desktop), avec un bouton **Enregistrer** explicite plutôt qu'un enregistrement automatique : une seule écriture par modification, donc moins de conflits de synchronisation, et un « Annuler » qui annule vraiment.
 2. **Ingrédients : une ligne = un champ**, modifiable sur place. On ajoute par la dernière ligne, Entrée enchaîne. L'ordre se change en glissant la poignée, ou par « Monter / Descendre ».
@@ -553,26 +634,35 @@ Présentés avec le ticket #3, sans objection : catégories en étiquettes color
 12. **Bouton flottant « Nouveau plat »** sur mobile, seul bouton flottant de l'application.
 13. **Magasin d'un ingrédient : sous le libellé sur mobile, à côté sur desktop**, et **chaque nouvelle ligne reprend le magasin de la précédente**. Le choix se fait dans un panneau du bas (mobile) ou un menu (desktop), où l'on peut aussi créer un magasin. Un ingrédient peut rester sans magasin.
 
-## Questions ouvertes
+### À valider (ticket #27)
 
-Tranchées depuis le ticket #3 : les **catégories** (libres, plusieurs par plat) et les **conflits de synchronisation** (duplication avec mention). Les autres restent ouvertes ; chacune a une proposition par défaut, celle que suivent les maquettes.
+1. **Liste de courses par magasin, au nom collant** sur mobile ; cartes sur deux colonnes sur desktop. Articles par ordre alphabétique dans chaque magasin.
+2. **Toute la ligne coche l'article** ; le reste (pour quels plats, autre magasin) passe par le bouton « … ».
+3. **Les articles pris descendent en bas de leur section**, barrés ; ils se masquent d'un geste ; une section où tout est pris se replie seule.
+4. **Ligne cochée en partie** : un tiret et « Reste pour… · déjà pris pour… » ; elle compte comme un article à acheter.
+5. **Ajout à la main en haut de la liste**, avec le même geste que pour un ingrédient (libellé, magasin dessous, Entrée pour enchaîner).
+6. **Déplacement « pour cette fois »** depuis la fiche de l'article, pour tous les plats de la ligne, annulable.
+7. **Magasins gérés depuis la liste de courses** ; leur ordre est celui de la tournée ; « Sans magasin » toujours en dernier.
+8. **Historique par semaine**, du lundi au dimanche, la plus récente d'abord ; un plat supprimé garde son nom.
+9. **Proposition : reprendre un repas passé** dans un créneau des sept jours affichés.
+10. **Proposition : « Dernière fois »** dans le choix d'un plat pour un repas.
+11. **Proposition : écran « Conflits à trier »**, deux versions côte à côte et trois choix. Le compteur y mène toujours ; l'exemple compte trois conflits (le compteur de l'écran Plats passe donc de 1 à 3).
 
-### Posées au ticket #3
+## Questions
 
-| # | Question | Proposition par défaut |
+### Tranchées par le client
+
+Les vingt-trois questions posées aux tickets #3 et #13 sont tranchées : la proposition par défaut a été retenue pour chacune. Elles restent ici pour mémoire.
+
+| # | Question | Décision |
 | --- | --- | --- |
 | 1 | **Au-delà de sept jours** : peut-on préparer la semaine suivante, et revoir hier sans passer par l'Historique ? | Sept jours glissants à partir d'aujourd'hui. Hier se consulte dans l'Historique. Une navigation « semaine suivante » s'ajoutera si le besoin se confirme. |
 | 2 | **Convives et portions** : le nombre de personnes influe-t-il sur la liste de courses ? | Non. Les ingrédients n'ont pas de quantité (décision du client) : il n'y a rien à multiplier. |
-| 3 | **Liste de courses** : quels jours couvre-t-elle, que compte la pastille ? | Hors périmètre (ticket #27). Par défaut : les repas d'aujourd'hui à la fin de la période affichée ; la pastille compte les articles restant à acheter. |
+| 3 | **Liste de courses** : quels jours couvre-t-elle, que compte la pastille ? | Les repas des sept jours affichés ; la pastille compte les articles restant à acheter. |
 | 4 | **Nom de l'application.** | « Menus & courses », validé comme provisoire : on le garde tant qu'aucun autre n'est proposé. |
 | 5 | **Compte et réglages** sur mobile ; faut-il montrer qui a modifié un repas ? | Derrière l'avatar, en haut à droite. L'auteur d'une modification n'est montré que dans la mention de conflit. |
 | 6 | **Ordre des plats** dans un repas. | Ordre d'ajout, non modifiable pour l'instant. |
 | 7 | **Thème** : système ou réglage manuel ? | Il suit le système, sans réglage. |
-
-### Soulevées par le ticket #13
-
-| # | Question | Proposition par défaut |
-| --- | --- | --- |
 | 8 | **Enregistrement d'un plat** : explicite ou automatique à chaque modification ? | Explicite (bouton Enregistrer). |
 | 9 | **Supprimer un plat prévu dans des repas à venir** : que deviennent ces repas ? Et l'historique ? | Le plat est retiré des repas à venir, après une confirmation qui les cite. Les repas passés gardent son nom dans l'historique (suppression logique, ADR 0001). |
 | 10 | **Catégories de départ** : peut-on les supprimer ? Faut-il pouvoir les rétablir ? | Oui, comme les autres. Pas de bouton de rétablissement : on les recrée à la main. |
@@ -582,18 +672,37 @@ Tranchées depuis le ticket #3 : les **catégories** (libres, plusieurs par plat
 | 14 | **Fiche d'un plat depuis la semaine** : lecture d'abord, ou formulaire directement ? | Lecture d'abord : en cuisine ou en magasin, on consulte plus souvent qu'on ne modifie. |
 | 15 | **Code de connexion** : durée de validité et nombre d'essais. | 10 minutes, 3 essais, nouvel envoi possible après une minute. À fixer avec le ticket d'authentification. |
 | 16 | **Adresse non autorisée** : message explicite (demandé par le ticket) ou message neutre « si cette adresse est autorisée, un code vient de partir » ? | Explicite. |
-| 17 | **Liste des conflits à trier** : où mène le compteur quand il y a plusieurs conflits, dans des écrans différents ? | Un écran « Conflits à trier » qui les liste tous, à maquetter avec le ticket de synchronisation. En attendant, le compteur mène au premier doublon. |
+| 17 | **Liste des conflits à trier** : où mène le compteur quand il y a plusieurs conflits, dans des écrans différents ? | Un écran « Conflits à trier » qui les liste tous : proposé avec le ticket #27 (question 28). |
 | 18 | **Quitter le formulaire avec des modifications non enregistrées.** | Une confirmation « Quitter sans enregistrer ? ». |
 | 19 | **Magasin proposé pour une nouvelle ligne** : celui de la ligne précédente, ou celui déjà donné au même ingrédient dans un autre plat (« Lait » → Supermarché) ? | Celui de la ligne précédente : prévisible, et visible avant la saisie. La mémoire par ingrédient pourra s'ajouter si la saisie reste trop lente. |
-| 20 | **Même ingrédient, deux plats, deux magasins différents** : une ligne ou deux dans la liste de courses ? | Deux lignes, une par magasin : on ne regroupe qu'à magasin égal. À confirmer avec le ticket #27. |
-| 21 | **Ingrédient sans magasin** : où apparaît-il dans la liste de courses ? | Dans une section « Sans magasin », en fin de liste. À confirmer avec le ticket #27. |
+| 20 | **Même ingrédient, deux plats, deux magasins différents** : une ligne ou deux dans la liste de courses ? | Deux lignes, une par magasin : on ne regroupe qu'à magasin égal. |
+| 21 | **Ingrédient sans magasin** : où apparaît-il dans la liste de courses ? | Dans une section « Sans magasin », en fin de liste. |
 | 22 | **Magasins de départ** : le foyer part-il d'une liste préremplie ? | Non : il crée les siens à la première saisie. Les noms des maquettes sont des exemples. |
-| 23 | **Supprimer un magasin** utilisé par des ingrédients : que deviennent-ils ? | Ils passent « Sans magasin », après une confirmation qui dit combien sont concernés. À maquetter avec le ticket #27. |
+| 23 | **Supprimer un magasin** utilisé par des ingrédients : que deviennent-ils ? | Ils passent « Sans magasin », après une confirmation qui dit combien sont concernés. |
+
+### Ouvertes (ticket #27)
+
+Chacune a une proposition par défaut, celle que suivent les maquettes.
+
+| # | Question | Proposition par défaut |
+| --- | --- | --- |
+| 24 | **Articles cochés** : que deviennent-ils ? | Ils descendent en bas de leur section, barrés, et se masquent d'un geste (« Masquer les articles pris », réglage de l'appareil). Une section où tout est pris se replie. |
+| 25 | **Articles ajoutés à la main, une fois achetés** : combien de temps restent-ils ? | Jusqu'à la fin de la journée où ils ont été cochés, puis ils quittent la liste. Un article venu d'un repas la quitte quand ce repas sort des sept jours. |
+| 26 | **Historique** : peut-on recopier un ancien menu ou un repas vers la semaine en cours ? | Oui pour un repas, vers un créneau des sept jours affichés (écran `historique.html?vue=reprise`). Non pour une semaine entière : la période affichée glisse chaque jour et ne se superpose pas à une semaine passée. |
+| 27 | **« Dernière fois préparé le… »** dans la recherche de plat ? | Oui, dans le choix d'un plat pour un repas (écran `ajout-plat.html?vue=derniere`). Pas dans l'écran Plats, qui sert à tenir le carnet. |
+| 28 | **Compteur « conflits à trier »** : où mène-t-il ? | À un écran qui les liste tous, avec trois choix par conflit : garder une version, garder l'autre, garder les deux (`conflits.html`). |
+| 29 | **Ligne cochée en partie** (un plat ajouté après coup) : comment la montrer ? | Une seule ligne, à acheter, avec un tiret et le détail. Variante : deux lignes, l'une prise, l'autre à acheter. |
+| 30 | **Ordre des articles dans un magasin** : alphabétique, ou dans l'ordre des rayons ? | Alphabétique. L'ordre des rayons demanderait de le saisir, magasin par magasin. |
+| 31 | **Déplacer une ligne qui regroupe plusieurs plats** : tous les plats, ou un seul ? | Tous : la ligne se déplace entière. |
+| 32 | **Semaines de l'historique** : du lundi au dimanche, ou par tranches de sept jours comme le menu ? | Du lundi au dimanche : c'est un repère stable, alors que la période du menu glisse chaque jour. |
+| 33 | **Profondeur de l'historique** et recherche. | Tout est conservé ; les semaines se chargent à la demande. Pas de recherche pour l'instant. |
+| 34 | **Ordre des magasins modifié sur deux appareils en même temps** : la règle générale créerait des magasins en double. | Le dernier geste gagne, comme pour la case cochée. À trancher avec la synchronisation (ticket #18). |
+| 35 | **Renommer ou supprimer un article ajouté à la main.** | Depuis sa fiche (bouton « … »). Non maquetté. |
 
 ## Ce qui a été vérifié
 
 - Rendu dans Chromium à 375 px et 1280 px, thèmes clair et sombre, de chaque écran de chaque maquette (`vue`) et des cinq états de synchronisation.
-- Mesure par script sur 80 combinaisons page × écran × état × thème, aux deux largeurs : aucune cible interactive sous 44 × 44 px, aucun débordement horizontal.
+- Mesure par script sur 182 combinaisons page × écran × état × thème, aux deux largeurs : aucune cible interactive sous 44 × 44 px, aucun débordement horizontal, aucun identifiant en double.
 - Contrastes calculés sur les valeurs des tokens, pour tous les couples texte / fond et contour / fond utilisés par les nouveaux écrans, dans les deux thèmes.
 - Ouverture directe en `file://` dans Chrome, sans serveur : styles, variantes par URL et planche fonctionnent. Aucune requête réseau.
 - Bloc `@theme` compilé avec Tailwind 4.3 (ticket #3).
