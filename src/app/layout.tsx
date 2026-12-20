@@ -1,7 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces } from "next/font/google";
 
-import { APP_NAME } from "@/lib/app";
+import {
+  APP_DESCRIPTION,
+  APP_NAME,
+  APP_SHORT_NAME,
+  THEME_COLORS,
+} from "@/lib/app";
 
 import "./globals.css";
 
@@ -16,18 +21,23 @@ export const metadata: Metadata = {
     default: APP_NAME,
     template: `%s · ${APP_NAME}`,
   },
-  description:
-    "Menus de la semaine et listes de courses pour un foyer de deux personnes.",
+  description: APP_DESCRIPTION,
+  applicationName: APP_NAME,
+  // iOS: open from the home screen without the Safari interface.
+  appleWebApp: {
+    capable: true,
+    title: APP_SHORT_NAME,
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport: Viewport = {
   // Lets the layout extend under the iPhone notch and home indicator; the
   // shell pads itself with env(safe-area-inset-*).
   viewportFit: "cover",
-  // --background of each theme (src/app/globals.css).
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8f3ea" },
-    { media: "(prefers-color-scheme: dark)", color: "#1a1612" },
+    { media: "(prefers-color-scheme: light)", color: THEME_COLORS.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLORS.dark },
   ],
 };
 

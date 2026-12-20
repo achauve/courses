@@ -11,6 +11,7 @@ Les choix d'architecture (base locale Dexie, synchronisation maison, Postgres) s
 - [Next.js](https://nextjs.org) 16 (App Router, dossier `src/`) et React 19
 - TypeScript en mode `strict`
 - Tailwind CSS 4 et [shadcn/ui](https://ui.shadcn.com) (style `base-nova`, primitives Base UI)
+- Application web installable (PWA) : manifeste, service worker écrit avec [Serwist](https://serwist.pages.dev), écrans disponibles hors ligne
 - ESLint et Prettier
 - Vitest et Testing Library pour les tests unitaires, Playwright pour les tests de bout en bout
 
@@ -36,7 +37,7 @@ La page d'accueil est alors servie sur <http://localhost:3000>.
 | Commande            | Rôle                                                                  |
 | ------------------- | --------------------------------------------------------------------- |
 | `pnpm dev`          | Lance le serveur de développement.                                    |
-| `pnpm build`        | Construit l'application pour la production.                           |
+| `pnpm build`        | Construit l'application pour la production, puis son service worker.  |
 | `pnpm start`        | Sert l'application construite.                                        |
 | `pnpm lint`         | Analyse le code avec ESLint.                                          |
 | `pnpm typecheck`    | Génère les types de routes Next.js puis vérifie les types TypeScript. |
@@ -60,6 +61,15 @@ pnpm exec playwright install chromium webkit
 Les tests tournent sur Chromium (desktop) et sur WebKit avec le gabarit d'un iPhone.
 
 `pnpm test:e2e` construit l'application, la sert sur le port 3000 puis lance les tests du dossier `e2e/`. Pour utiliser un autre port : `PORT=3100 pnpm test:e2e`.
+
+### Installation sur l'appareil et mode hors ligne
+
+L'application s'installe sur l'écran d'accueil (sur iPhone : Partager, puis « Sur l'écran d'accueil ») ; un encart l'explique tant qu'elle n'est pas installée. Après une première visite, ses quatre écrans s'ouvrent sans réseau.
+
+- `pnpm build` génère le service worker `public/sw.js` (non versionné) à partir de `src/service-worker/sw.ts` : il met en cache, à l'installation, les documents des quatre écrans, le JavaScript, les styles, les polices et les icônes.
+- Le service worker n'est enregistré qu'en production. Pour essayer le mode hors ligne : `pnpm build && pnpm start`, pas `pnpm dev`.
+- Une nouvelle version déployée est détectée au chargement, au retour au premier plan et toutes les heures. Elle attend que la personne touche « Mettre à jour » (ou que l'application soit complètement fermée), puis la page se recharge.
+- Les icônes viennent de `node scripts/generate-icons.mjs`, à relancer si le logo change.
 
 ### Base de données
 
@@ -90,15 +100,20 @@ pnpm db:seed
 ```text
 design/                     Design system et maquettes (référence visuelle)
 e2e/                        Tests de bout en bout (Playwright)
-src/app/                    Layout racine, styles globaux et tokens du design
+public/icons/               Icônes de l'application installée
+scripts/                    Scripts de build : service worker, icônes
+src/app/                    Layout racine, styles globaux et tokens du design, manifeste web
 src/app/(app)/              Routes de l'application, rendues dans la coque
 src/components/app-shell/   Coque : barre latérale, barre d'onglets, en-tête, état de synchronisation
+src/components/pwa/         Installation et mise à jour : fournisseur, encarts
 src/components/ui/          Composants shadcn/ui
 src/features/               Écrans (composants client), un dossier par domaine
 src/db/                     Postgres : migrations SQL, exécution, données de démonstration
 src/lib/                    Utilitaires partagés
 src/lib/local-db/           Base locale de l'appareil (Dexie)
 src/lib/model/              Modèle de données partagé : catalogue, validation, identifiants
+src/lib/pwa/                Enregistrement du service worker, stockage persistant, détection de l'installation
+src/service-worker/         Source du service worker
 src/test/                   Configuration des tests unitaires
 ```
 
