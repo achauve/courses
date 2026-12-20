@@ -1,0 +1,319 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  dishCategoryId,
+  mealDishId,
+  newId,
+  plannedShoppingItemId,
+} from "./ids";
+import {
+  categorySchema,
+  dishCategorySchema,
+  dishIngredientSchema,
+  mealDishSchema,
+  newRowDefaults,
+  shoppingItemSchema,
+  storeSchema,
+  syncedMetaSchema,
+  type ShoppingItem,
+} from "./schema";
+
+const NOW = "2026-12-19T18:42:00.000Z";
+
+function issuePaths(result: {
+  success: boolean;
+  error?: { issues: { path: PropertyKey[] }[] };
+}) {
+  return result.success
+    ? []
+    : result.error!.issues.map((issue) => issue.path.join("."));
+}
+
+describe("labels", () => {
+  it("trims labels and rejects empty or oversized ones", () => {
+    const row = { ...newRowDefaults(), id: newId(), label: "  Rapide  " };
+    expect(categorySchema.parse(row).label).toBe("Rapide");
+    expect(categorySchema.safeParse({ ...row, label: "   " }).success).toBe(
+      false,
+    );
+    expect(
+      categorySchema.safeParse({ ...row, label: "x".repeat(121) }).success,
+    ).toBe(false);
+  });
+
+  it("rejects identifiers that are not UUIDs", () => {
+    const row = { ...newRowDefaults(), id: "42", label: "Rapide" };
+    expect(issuePaths(categorySchema.safeParse(row))).toEqual(["id"]);
+  });
+});
+
+describe("sync columns", () => {
+  it("accepts a row that has never been synchronised", () => {
+    const row = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "Marché",
+      position: 1.5,
+    };
+    expect(storeSchema.safeParse(row).success).toBe(true);
+    expect(syncedMetaSchema.safeParse(row).success).toBe(false);
+  });
+
+  it("accepts a synchronised row", () => {
+    const row = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "Marché",
+      position: 2,
+      createdAt: NOW,
+      updatedAt: NOW,
+      serverVersion: 12,
+    };
+    expect(storeSchema.safeParse(row).success).toBe(true);
+    expect(syncedMetaSchema.safeParse(row).success).toBe(true);
+  });
+
+  it("rejects timestamps without an offset", () => {
+    const row = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "Marché",
+      position: 1,
+    };
+    const result = storeSchema.safeParse({
+      ...row,
+      deletedAt: "2026-12-19 18:42",
+    });
+    expect(issuePaths(result)).toEqual(["deletedAt"]);
+  });
+});
+
+describe("conflict marker", () => {
+  const base = { ...newRowDefaults(), id: newId(), label: "Express" };
+  const author = newId();
+
+  it("accepts a conflict copy pointing to its original", () => {
+    const copy = {
+      ...base,
+      conflictOf: newId(),
+      conflictKind: "edit",
+      conflictBy: author,
+      conflictAt: NOW,
+    };
+    expect(categorySchema.safeParse(copy).success).toBe(true);
+  });
+
+  it("accepts a row kept despite a concurrent deletion", () => {
+    const kept = {
+      ...base,
+      conflictKind: "delete",
+      conflictBy: author,
+      conflictAt: NOW,
+    };
+    expect(categorySchema.safeParse(kept).success).toBe(true);
+  });
+
+  it("rejects incomplete or contradictory markers", () => {
+    expect(
+      issuePaths(categorySchema.safeParse({ ...base, conflictBy: author })),
+    ).toEqual(["conflictBy"]);
+    expect(
+      issuePaths(
+        categorySchema.safeParse({
+          ...base,
+          conflictKind: "edit",
+          conflictBy: author,
+        }),
+      ),
+    ).toEqual(["conflictAt", "conflictOf"]);
+    expect(
+      issuePaths(
+        categorySchema.safeParse({
+          ...base,
+          conflictOf: newId(),
+          conflictKind: "delete",
+          conflictBy: author,
+          conflictAt: NOW,
+        }),
+      ),
+    ).toEqual(["conflictOf"]);
+  });
+});
+
+describe("dish ingredient", () => {
+  it("has an optional default store", () => {
+    const row = {
+      ...newRowDefaults(),
+      id: newId(),
+      dishId: newId(),
+      label: "Tomates",
+      position: 1,
+      defaultStoreId: null,
+    };
+    expect(dishIngredientSchema.safeParse(row).success).toBe(true);
+    expect(
+      dishIngredientSchema.safeParse({ ...row, defaultStoreId: newId() })
+        .success,
+    ).toBe(true);
+    expect(
+      issuePaths(
+        dishIngredientSchema.safeParse({ ...row, position: Infinity }),
+      ),
+    ).toEqual(["position"]);
+  });
+});
+
+describe("meal dish", () => {
+  const dishId = newId();
+  const row = {
+    ...newRowDefaults(),
+    id: mealDishId("2026-12-21", "dinner", dishId),
+    date: "2026-12-21",
+    slot: "dinner",
+    dishId,
+  };
+
+  it("accepts lunch and dinner on a real date", () => {
+    expect(mealDishSchema.safeParse(row).success).toBe(true);
+    const lunch = {
+      ...row,
+      slot: "lunch",
+      id: mealDishId("2026-12-21", "lunch", dishId),
+    };
+    expect(mealDishSchema.safeParse(lunch).success).toBe(true);
+  });
+
+  it("rejects other slots and impossible dates", () => {
+    expect(
+      issuePaths(mealDishSchema.safeParse({ ...row, slot: "breakfast" })),
+    ).toEqual(["slot"]);
+    // The identifier check also fails: it is derived from the date.
+    expect(
+      issuePaths(mealDishSchema.safeParse({ ...row, date: "2026-02-30" })),
+    ).toContain("date");
+    expect(
+      issuePaths(mealDishSchema.safeParse({ ...row, date: "21/12/2026" })),
+    ).toContain("date");
+  });
+
+  it("requires the identifier derived from date, slot and dish", () => {
+    expect(
+      issuePaths(mealDishSchema.safeParse({ ...row, id: newId() })),
+    ).toEqual(["id"]);
+  });
+
+  it("lets a conflict copy carry its own identifier", () => {
+    const copy = {
+      ...row,
+      id: newId(),
+      conflictOf: row.id,
+      conflictKind: "edit",
+      conflictBy: newId(),
+      conflictAt: NOW,
+    };
+    expect(mealDishSchema.safeParse(copy).success).toBe(true);
+  });
+});
+
+describe("dish category link", () => {
+  it("requires the identifier derived from the pair", () => {
+    const dishId = newId();
+    const categoryId = newId();
+    const row = {
+      ...newRowDefaults(),
+      id: dishCategoryId(dishId, categoryId),
+      dishId,
+      categoryId,
+    };
+    expect(dishCategorySchema.safeParse(row).success).toBe(true);
+    expect(
+      issuePaths(dishCategorySchema.safeParse({ ...row, id: newId() })),
+    ).toEqual(["id"]);
+  });
+});
+
+describe("shopping item", () => {
+  const manual: ShoppingItem = {
+    ...newRowDefaults(),
+    id: newId(),
+    kind: "manual",
+    label: "Papier toilette",
+    mealDishId: null,
+    dishIngredientId: null,
+    storeId: null,
+    storeOverridden: false,
+    checked: false,
+    checkedAt: null,
+  };
+  const mealDish = newId();
+  const ingredient = newId();
+  const planned: ShoppingItem = {
+    ...manual,
+    id: plannedShoppingItemId(mealDish, ingredient),
+    kind: "planned",
+    label: null,
+    mealDishId: mealDish,
+    dishIngredientId: ingredient,
+  };
+
+  it("accepts a manual item with or without a store", () => {
+    expect(shoppingItemSchema.safeParse(manual).success).toBe(true);
+    expect(
+      shoppingItemSchema.safeParse({ ...manual, storeId: newId() }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a manual item without label or tied to a meal", () => {
+    expect(
+      issuePaths(shoppingItemSchema.safeParse({ ...manual, label: null })),
+    ).toEqual(["label"]);
+    expect(
+      issuePaths(
+        shoppingItemSchema.safeParse({ ...manual, mealDishId: mealDish }),
+      ),
+    ).toEqual(["mealDishId"]);
+    expect(
+      issuePaths(
+        shoppingItemSchema.safeParse({ ...manual, storeOverridden: true }),
+      ),
+    ).toEqual(["storeOverridden"]);
+  });
+
+  it("accepts the state of a planned ingredient", () => {
+    expect(shoppingItemSchema.safeParse(planned).success).toBe(true);
+    expect(
+      shoppingItemSchema.safeParse({
+        ...planned,
+        checked: true,
+        checkedAt: NOW,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts a planned item moved to another store, or to no store", () => {
+    const moved = { ...planned, storeOverridden: true, storeId: newId() };
+    expect(shoppingItemSchema.safeParse(moved).success).toBe(true);
+    expect(
+      shoppingItemSchema.safeParse({ ...moved, storeId: null }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a planned item with a label, a stray store or a random identifier", () => {
+    expect(
+      issuePaths(shoppingItemSchema.safeParse({ ...planned, label: "Œufs" })),
+    ).toEqual(["label"]);
+    expect(
+      issuePaths(
+        shoppingItemSchema.safeParse({ ...planned, storeId: newId() }),
+      ),
+    ).toEqual(["storeId"]);
+    expect(
+      issuePaths(shoppingItemSchema.safeParse({ ...planned, id: newId() })),
+    ).toEqual(["id"]);
+    expect(
+      issuePaths(
+        shoppingItemSchema.safeParse({ ...planned, dishIngredientId: null }),
+      ),
+    ).toEqual(["dishIngredientId"]);
+  });
+});

@@ -1,6 +1,6 @@
 # ADR 0001 — Synchronisation hors ligne et stockage des données
 
-- **Statut** : accepté le 2026-12-19 par Adrien (décisions au § 8) ; six points de détail restent à confirmer (§ 9)
+- **Statut** : accepté le 2026-12-19 par Adrien (décisions au § 8, points de détail tranchés au § 9)
 - **Date** : 2026-12-19
 - **Ticket** : #4
 - **Décisions déjà prises dont dépend cet ADR** : hébergement sur Vercel + Postgres managé (#5), connexion par lien magique envoyé par email via Resend, liste blanche de deux adresses (#6)
@@ -15,10 +15,10 @@ Les versions, licences et tarifs cités ont été relevés le 2026-12-19 sur les
 - Elle tient **entièrement dans Vercel + un Postgres managé**, sans troisième service à héberger ou à payer. Tous les moteurs de synchro Postgres demandent au contraire un processus long (réplication logique, connexions persistantes) que les fonctions Vercel ne peuvent pas porter.
 - Coût attendu : **0 €/mois** (Vercel Hobby + Neon Free). L'alternative « produit » la plus crédible, PowerSync Cloud, revient à 49 $/mois dès qu'on veut éviter la désactivation de l'offre gratuite, plus un Postgres payant.
 - Le volume (quelques milliers de lignes, deux personnes) rend la synchro maison simple : journal de mutations idempotentes à l'envoi, lecture incrémentale par numéro de version au retour, détection des conflits par version et par champ.
-- **Règle de conflit décidée par Adrien : rien n'est écrasé ni supprimé.** Quand deux personnes modifient le même champ du même élément sans avoir vu la modification de l'autre, la version arrivée en second est conservée dans un doublon marqué « conflit », et le foyer fait le tri à la main (§ 6.2).
+- **Règle de conflit décidée par Adrien : rien n'est écrasé ni supprimé.** Quand deux personnes modifient le même champ du même élément sans avoir vu la modification de l'autre, la version arrivée en second est conservée dans un doublon marqué « conflit », et le foyer fait le tri à la main (§ 6.2). Seule exception : l'état coché d'un article de liste de courses, où le dernier geste gagne.
 - Contrepartie : on écrit et on teste nous-mêmes le code de synchro et de détection des conflits (ordre de grandeur : 6 à 9 jours avec les tests, estimation), plus l'interface de tri des doublons.
 
-Les décisions prises par Adrien sont au § 8, les points qui restent à confirmer au § 9.
+Les décisions prises par Adrien sont au § 8, les points de détail tranchés ensuite au § 9.
 
 ## 2. Contexte et contraintes
 
@@ -193,7 +193,7 @@ Le choix de #6 fixe le point de départ : **l'application possède l'authentific
 | Sujet | Règle |
 |---|---|
 | Identifiants | Chaque table synchronisée a une clé primaire `id` de type UUID, **générée sur l'appareil** avec `crypto.randomUUID()` (disponible dans tous les navigateurs actuels en contexte sécurisé [16]). Jamais d'auto-incrément : un appareil hors ligne doit pouvoir créer une ligne sans le serveur. |
-| Unicité naturelle | Ce qui est unique par nature (un repas = une date + un créneau) ou créé automatiquement (une liste de courses générée pour une période) doit avoir un **identifiant déterministe**, calculé à partir de sa clé naturelle. Sinon deux appareils hors ligne créent deux fois le même repas. Pas d'autre contrainte d'unicité côté serveur qu'un client hors ligne pourrait violer ; les copies en conflit sont exclues de toute contrainte d'unicité. Garder ces lignes sans autre champ que leur clé (le lien repas–plat a pour identifiant le couple repas + plat). |
+| Unicité naturelle | Ce qui est unique par nature doit avoir un **identifiant déterministe**, calculé à partir de sa clé naturelle : sinon deux appareils hors ligne créent deux fois la même chose. Un repas (une date + un créneau) n'a pas de ligne propre : chaque plat d'un repas est une ligne dont l'identifiant dérive de la date, du créneau et du plat ; il en va de même du lien plat–catégorie et de l'état d'un ingrédient planifié dans la liste de courses (#9). Pas d'autre contrainte d'unicité côté serveur qu'un client hors ligne pourrait violer ; les copies en conflit sont exclues de toute contrainte d'unicité. |
 | Granularité | **Une ligne par élément modifiable indépendamment** : un article de liste de courses, un plat dans un repas, un ingrédient d'un plat sont des lignes, pas des tableaux JSON dans leur parent. C'est ce qui évite la plupart des conflits. |
 | Horodatage | `created_at` et `updated_at` sont posés **par le serveur**. L'horloge des téléphones n'est jamais utilisée pour ordonner. Le client peut envoyer l'heure réelle de l'action à titre d'information (« coché à 10 h 42 »). |
 | Version | Chaque ligne porte un numéro de version `server_version` (entier 64 bits), tiré d'un compteur global incrémenté dans la transaction d'écriture. Il sert de curseur de lecture incrémentale. Les écritures de synchro sont sérialisées par un verrou, de sorte que l'ordre des versions est l'ordre de validation. |
@@ -253,6 +253,8 @@ Ne sont **pas** des conflits, et sont fusionnés sans mention :
 
 Cette définition confirme l'interprétation du chef de projet, avec deux précisions. La « version différente » se juge **champ par champ**, à l'aide du journal, et non sur la seule version de la ligne : sinon deux modifications de champs différents passeraient pour un conflit, et un champ modifié puis remis à sa valeur d'origine passerait inaperçu. Les écritures du **même appareil** ne sont jamais concurrentes entre elles.
 
+**Exception : l'état coché d'un article de liste de courses (décision d'Adrien, § 9).** Pour ce seul champ, il n'y a jamais de conflit ni de doublon : **le dernier geste gagne**. Le dernier geste est le plus récent d'après l'heure de l'action sur l'appareil, enregistrée avec l'état coché ; une heure située dans le futur est ramenée à l'heure du serveur, et à heure égale la mutation arrivée en dernier l'emporte. C'est le seul endroit où l'horloge d'un appareil départage deux écritures.
+
 **Résolution.**
 
 - **Condition 1 : duplication.** La ligne du serveur n'est pas touchée. La mutation entière est appliquée à une **copie** : la ligne du serveur telle qu'elle est, avec tous les champs de la mutation, marquée « conflit » au nom de l'auteur de la mutation. La copie porte la ligne seule, pas ses enfants. La version arrivée la première reste l'original.
@@ -279,12 +281,12 @@ Cette définition confirme l'interprétation du chef de projet, avec deux préci
 | Plat retiré d'un repas par A pendant que B modifie la fiche du plat | Non : deux lignes différentes | Le plat est retiré du repas ; sa fiche porte la modification de B. |
 | Même créneau de repas rempli hors ligne des deux côtés | Non : ce sont des créations | Le créneau contient les plats de A et ceux de B. Un plat choisi des deux côtés n'apparaît qu'une fois. Aucune mention. |
 | Article coché par l'un et par l'autre | Non : même valeur | Article coché. |
-| Article coché par A hors ligne, pendant que B l'a coché puis décoché | Oui, condition 1 | Deux articles : l'original, décoché, et « article — conflit (A, date) », coché. Ici c'est la mutation de A, arrivée en second, qui est mise de côté. |
+| Article coché par A hors ligne, pendant que B l'a coché puis décoché plus tard | Non : exception de l'état coché | Un seul article, dans l'état du geste le plus récent : décoché, puisque B a décoché après que A a coché. Aucun doublon. |
 | Élément supprimé d'un côté et modifié de l'autre | Oui, conditions 2 et 3 | L'élément est conservé avec la modification, marqué « conflit (suppression par A, date) ». Pas de doublon. |
 | Plat supprimé par A pendant que B lui ajoute un ingrédient | Oui, conditions 2 et 3 | Le plat est conservé avec le nouvel ingrédient, marqué « conflit (suppression par A, date) ». |
 | Élément sans libellé (lien repas–plat) | Selon les lignes ci-dessus | La mention s'affiche à côté du nom du plat, dans le repas. Sans champ modifiable, un lien ne peut connaître qu'un conflit de suppression. |
 
-Deux personnes qui partent du même état d'une case ne peuvent faire que le même geste ; un conflit sur une case cochée suppose donc qu'elle ait changé deux fois d'un côté, comme dans la ligne ci-dessus.
+Deux personnes qui partent du même état d'une case ne peuvent faire que le même geste ; des gestes contraires supposent donc que la case ait changé deux fois d'un côté, comme dans la ligne ci-dessus.
 
 **Conséquences pour l'interface (DESIGNER, #3 et #13).**
 
@@ -362,16 +364,18 @@ Deux personnes qui partent du même état d'une case ne peuvent faire que le mê
 | 6 | Session et données locales | Session de **90 jours glissants** ; données locales non chiffrées, protégées par le verrouillage de l'appareil. |
 | 7 | Vercel | Offre **Hobby** (usage personnel non commercial). |
 
-## 9. Points à confirmer par Adrien
+## 9. Points de détail tranchés par Adrien (2026-12-19)
 
-La règle du § 6.2 est appliquée telle quelle dans tous les cas ci-dessous. Chacun mérite un oui ou un non, car le résultat peut surprendre ou parce qu'il a fallu interpréter la consigne.
+Ces six points étaient restés ouverts à l'acceptation de l'ADR. Ils sont maintenant décidés ; le modèle de données du ticket #9 (`docs/data-model.md`) les applique.
 
-1. **Case cochée d'un côté, décochée de l'autre.** Par défaut, l'article de liste de courses est dupliqué : un article décoché et un article « conflit », coché. Le cas est rare (il faut que l'un ait coché puis décoché pendant que l'autre cochait hors ligne), mais un doublon pour une simple case peut sembler excessif. Alternative : pour l'état coché seulement, le dernier geste l'emporte, sans doublon.
-2. **Copie d'un plat, d'une catégorie ou d'une liste.** Par défaut, la copie porte la fiche seule : un plat renommé des deux côtés donne un doublon sans ingrédients, présenté comme « l'autre version du nom ». Alternative : dupliquer aussi les ingrédients, pour un doublon complet mais plus lourd à trier.
-3. **Même créneau de repas rempli des deux côtés.** Par défaut, ce n'est pas un conflit : le créneau réunit les plats des deux personnes, sans mention. Alternative : garder le repas du premier et présenter celui du second comme un repas « conflit ».
-4. **Suppression contre modification.** Par défaut, l'élément est conservé avec la modification et signalé « conflit (suppression par …) », sans doublon, puisqu'une seule version existe. À confirmer que ce signalement sans duplication convient.
-5. **Listes de courses générées.** Par défaut, une ligne d'ingrédient en conflit n'est pas reprise dans les listes de courses tant qu'elle n'est pas triée, pour éviter d'acheter en double. Alternative : la reprendre, avec sa mention.
-6. **Date de la mention.** Par défaut, c'est l'heure de l'action sur l'appareil de son auteur, plus parlante que l'heure de synchronisation mais dépendante de l'horloge du téléphone.
+| # | Sujet | Décision |
+|---|---|---|
+| 1 | Case cochée d'un côté, décochée de l'autre | **Le dernier geste gagne, sans doublon.** C'est la seule exception à la règle de duplication : elle ne vaut que pour l'état coché d'un article de liste de courses (§ 6.2). |
+| 2 | Copie d'un plat, d'une catégorie ou d'un magasin | La copie porte la **fiche seule**, sans ses ingrédients : un plat renommé des deux côtés donne un doublon présenté comme « l'autre version du nom ». |
+| 3 | Même créneau de repas rempli des deux côtés | **Pas un conflit** : le créneau réunit les plats des deux personnes, sans mention. |
+| 4 | Suppression contre modification | L'élément est **conservé avec la modification et signalé** « conflit (suppression par …) », sans doublon. |
+| 5 | Liste de courses | Une ligne d'ingrédient en conflit **n'est pas reprise** dans la liste de courses tant qu'elle n'est pas triée. |
+| 6 | Date de la mention | **L'heure de l'action** sur l'appareil de son auteur. |
 
 ## 10. Limites de cette étude
 

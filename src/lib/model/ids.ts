@@ -1,0 +1,64 @@
+import { v5 as uuidv5 } from "uuid";
+
+import type { CivilDate } from "./dates";
+
+/**
+ * Namespace of every deterministic identifier (UUID v5) of the application.
+ * Changing it would change every derived identifier: never do it.
+ */
+export const ID_NAMESPACE = "6f1d2c1e-5b7a-4c3e-9a41-2d8f0b6e7c53";
+
+export type MealSlot = "lunch" | "dinner";
+
+/**
+ * Identifier of a row created on this device. Rows are created offline, so
+ * identifiers never come from the server (ADR 0001, § 6.1).
+ */
+export function newId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * Identifier derived from a natural key. Two devices that create the same
+ * thing offline get the same identifier, so the two creations merge instead
+ * of producing a duplicate.
+ */
+export function deterministicId(kind: string, ...parts: string[]): string {
+  return uuidv5([kind, ...parts].join(":"), ID_NAMESPACE);
+}
+
+/** A dish in a meal. The meal itself is the (date, slot) pair. */
+export function mealDishId(
+  date: CivilDate,
+  slot: MealSlot,
+  dishId: string,
+): string {
+  return deterministicId("meal-dish", date, slot, dishId);
+}
+
+/** The link between a dish and one of its categories. */
+export function dishCategoryId(dishId: string, categoryId: string): string {
+  return deterministicId("dish-category", dishId, categoryId);
+}
+
+/** The shopping state of one ingredient of one planned dish. */
+export function plannedShoppingItemId(
+  mealDishId: string,
+  dishIngredientId: string,
+): string {
+  return deterministicId("shopping-item", mealDishId, dishIngredientId);
+}
+
+/** A category of the initial set, created identically everywhere. */
+export function initialCategoryId(key: string): string {
+  return deterministicId("initial-category", key);
+}
+
+/**
+ * The copy that keeps the set-aside version of a conflicting mutation.
+ * Derived from the mutation so that a replayed mutation never creates two
+ * copies (ADR 0001, § 6.1).
+ */
+export function conflictCopyId(mutationId: string): string {
+  return deterministicId("conflict-copy", mutationId);
+}

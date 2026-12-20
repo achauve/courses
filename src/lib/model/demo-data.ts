@@ -1,0 +1,288 @@
+/**
+ * Demonstration data: three stores, ten dishes with their categories and
+ * ingredients, one week of meals and a few shopping list states. The same
+ * dataset seeds the local database (Dexie) and Postgres.
+ *
+ * Identifiers are deterministic: seeding twice writes the same rows.
+ */
+import { addDays, type CivilDate } from "./dates";
+import {
+  deterministicId,
+  dishCategoryId,
+  mealDishId,
+  plannedShoppingItemId,
+  type MealSlot,
+} from "./ids";
+import { INITIAL_CATEGORIES } from "./initial-data";
+import { newRowDefaults, type Dataset } from "./schema";
+
+type StoreKey = "supermarche" | "marche" | "boulangerie";
+type CategoryKey = "rapide" | "normal" | "long" | "froid";
+
+const STORES: { key: StoreKey; label: string }[] = [
+  { key: "supermarche", label: "Supermarché" },
+  { key: "marche", label: "Marché" },
+  { key: "boulangerie", label: "Boulangerie" },
+];
+
+interface DemoDish {
+  key: string;
+  name: string;
+  categories: CategoryKey[];
+  /** Ingredient label and default store, if any. */
+  ingredients: [label: string, store: StoreKey | null][];
+}
+
+const DISHES: DemoDish[] = [
+  {
+    key: "gratin-dauphinois",
+    name: "Gratin dauphinois",
+    categories: ["long"],
+    ingredients: [
+      ["Pommes de terre", "marche"],
+      ["Crème fraîche", "supermarche"],
+      ["Lait", "supermarche"],
+      ["Ail", "marche"],
+    ],
+  },
+  {
+    key: "salade-nicoise",
+    name: "Salade niçoise",
+    categories: ["froid", "rapide"],
+    ingredients: [
+      ["Tomates", "supermarche"],
+      ["Œufs", "supermarche"],
+      ["Thon", "supermarche"],
+      ["Olives noires", "marche"],
+      ["Haricots verts", "marche"],
+    ],
+  },
+  {
+    key: "pates-carbonara",
+    name: "Pâtes à la carbonara",
+    categories: ["rapide"],
+    ingredients: [
+      ["Spaghetti", "supermarche"],
+      ["Lardons", "supermarche"],
+      ["Œufs", "supermarche"],
+      ["Parmesan", "supermarche"],
+    ],
+  },
+  {
+    key: "poulet-roti",
+    name: "Poulet rôti et légumes",
+    categories: ["long"],
+    ingredients: [
+      ["Poulet fermier", "marche"],
+      ["Carottes", "marche"],
+      ["Pommes de terre", "marche"],
+      ["Thym", null],
+    ],
+  },
+  {
+    key: "soupe-potiron",
+    name: "Soupe de potiron",
+    categories: ["normal"],
+    ingredients: [
+      ["Potiron", "marche"],
+      ["Oignons", "marche"],
+      ["Crème fraîche", "supermarche"],
+    ],
+  },
+  {
+    key: "quiche-lorraine",
+    name: "Quiche lorraine",
+    categories: ["normal"],
+    ingredients: [
+      ["Pâte brisée", "supermarche"],
+      ["Lardons", "supermarche"],
+      ["Œufs", "supermarche"],
+      ["Crème fraîche", "supermarche"],
+    ],
+  },
+  {
+    key: "ratatouille",
+    name: "Ratatouille",
+    categories: ["long"],
+    ingredients: [
+      ["Aubergines", "marche"],
+      ["Courgettes", "marche"],
+      ["Poivrons", "marche"],
+      ["Tomates", "marche"],
+      ["Oignons", "marche"],
+    ],
+  },
+  {
+    key: "omelette-champignons",
+    name: "Omelette aux champignons",
+    categories: ["rapide"],
+    ingredients: [
+      ["Œufs", "supermarche"],
+      ["Champignons de Paris", "marche"],
+      ["Pain de campagne", "boulangerie"],
+    ],
+  },
+  {
+    key: "taboule",
+    name: "Taboulé",
+    categories: ["froid"],
+    ingredients: [
+      ["Semoule", "supermarche"],
+      ["Tomates", "supermarche"],
+      ["Concombre", "marche"],
+      ["Menthe", "marche"],
+      ["Citron", "marche"],
+    ],
+  },
+  {
+    key: "curry-lentilles",
+    name: "Curry de lentilles",
+    categories: ["normal"],
+    ingredients: [
+      ["Lentilles corail", "supermarche"],
+      ["Lait de coco", "supermarche"],
+      ["Oignons", "marche"],
+      ["Curry", null],
+    ],
+  },
+];
+
+/** Day offset from the start date, slot and dishes. Day 4 has no meal. */
+const MEALS: [offset: number, slot: MealSlot, dishes: string[]][] = [
+  // History: two meals before the start date.
+  [-3, "dinner", ["quiche-lorraine"]],
+  [-1, "lunch", ["omelette-champignons"]],
+  // The week.
+  [0, "lunch", ["salade-nicoise"]],
+  [0, "dinner", ["gratin-dauphinois"]],
+  [1, "dinner", ["pates-carbonara"]],
+  [2, "lunch", ["taboule"]],
+  [2, "dinner", ["soupe-potiron", "quiche-lorraine"]],
+  [3, "dinner", ["poulet-roti"]],
+  [5, "lunch", ["omelette-champignons"]],
+  [5, "dinner", ["ratatouille"]],
+  [6, "dinner", ["curry-lentilles"]],
+];
+
+const demoId = (kind: string, key: string) =>
+  deterministicId("demo", kind, key);
+const storeId = (key: StoreKey) => demoId("store", key);
+const dishId = (key: string) => demoId("dish", key);
+const ingredientId = (dishKey: string, index: number) =>
+  demoId("dish-ingredient", `${dishKey}/${index}`);
+const categoryId = (key: CategoryKey) =>
+  INITIAL_CATEGORIES.find((category) => category.key === key)!.id;
+
+/** Builds the demo dataset for the week that starts at `startDate`. */
+export function buildDemoData(startDate: CivilDate): Dataset {
+  const defaults = newRowDefaults();
+  const mealDish = (offset: number, slot: MealSlot, dishKey: string) =>
+    mealDishId(addDays(startDate, offset), slot, dishId(dishKey));
+
+  const carbonara = mealDish(1, "dinner", "pates-carbonara");
+  const nicoise = mealDish(0, "lunch", "salade-nicoise");
+  // Ingredient indexes in DISHES: "Œufs" is the third one of the carbonara,
+  // "Tomates" the first one of the salade niçoise.
+  const carbonaraEggs = ingredientId("pates-carbonara", 2);
+  const nicoiseTomatoes = ingredientId("salade-nicoise", 0);
+
+  return {
+    categories: INITIAL_CATEGORIES.map(({ id, label }) => ({
+      ...defaults,
+      id,
+      label,
+    })),
+    dishes: DISHES.map((dish) => ({
+      ...defaults,
+      id: dishId(dish.key),
+      name: dish.name,
+    })),
+    stores: STORES.map((store, index) => ({
+      ...defaults,
+      id: storeId(store.key),
+      label: store.label,
+      position: index + 1,
+    })),
+    dishCategories: DISHES.flatMap((dish) =>
+      dish.categories.map((category) => ({
+        ...defaults,
+        id: dishCategoryId(dishId(dish.key), categoryId(category)),
+        dishId: dishId(dish.key),
+        categoryId: categoryId(category),
+      })),
+    ),
+    dishIngredients: DISHES.flatMap((dish) =>
+      dish.ingredients.map(([label, store], index) => ({
+        ...defaults,
+        id: ingredientId(dish.key, index),
+        dishId: dishId(dish.key),
+        label,
+        position: index + 1,
+        defaultStoreId: store === null ? null : storeId(store),
+      })),
+    ),
+    mealDishes: MEALS.flatMap(([offset, slot, dishes]) =>
+      dishes.map((dishKey) => ({
+        ...defaults,
+        id: mealDish(offset, slot, dishKey),
+        date: addDays(startDate, offset),
+        slot,
+        dishId: dishId(dishKey),
+      })),
+    ),
+    shoppingItems: [
+      // Two articles typed by hand, one of them already bought.
+      {
+        ...defaults,
+        id: demoId("shopping-item", "papier-toilette"),
+        kind: "manual",
+        label: "Papier toilette",
+        mealDishId: null,
+        dishIngredientId: null,
+        storeId: storeId("supermarche"),
+        storeOverridden: false,
+        checked: false,
+        checkedAt: null,
+      },
+      {
+        ...defaults,
+        id: demoId("shopping-item", "baguette"),
+        kind: "manual",
+        label: "Baguette",
+        mealDishId: null,
+        dishIngredientId: null,
+        storeId: storeId("boulangerie"),
+        storeOverridden: false,
+        checked: true,
+        checkedAt: `${startDate}T08:30:00.000Z`,
+      },
+      // The eggs of the carbonara are already bought.
+      {
+        ...defaults,
+        id: plannedShoppingItemId(carbonara, carbonaraEggs),
+        kind: "planned",
+        label: null,
+        mealDishId: carbonara,
+        dishIngredientId: carbonaraEggs,
+        storeId: null,
+        storeOverridden: false,
+        checked: true,
+        checkedAt: `${startDate}T08:35:00.000Z`,
+      },
+      // This week the tomatoes of the salade niçoise come from the market,
+      // without changing the default store of the ingredient.
+      {
+        ...defaults,
+        id: plannedShoppingItemId(nicoise, nicoiseTomatoes),
+        kind: "planned",
+        label: null,
+        mealDishId: nicoise,
+        dishIngredientId: nicoiseTomatoes,
+        storeId: storeId("marche"),
+        storeOverridden: true,
+        checked: false,
+        checkedAt: null,
+      },
+    ],
+  };
+}
