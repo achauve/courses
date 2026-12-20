@@ -20,7 +20,6 @@ import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 import { ConflictFlag } from "@/features/dishes/dish-badges";
 
 import { CategoryEditor } from "./category-editor";
-import { orderCategories } from "./category-order";
 import { CategoryTag } from "./category-tag";
 import {
   carriedByLabel,
@@ -40,7 +39,7 @@ const DELETE_FAILED =
  * the others.
  */
 export function CategoriesScreen() {
-  const loaded = useCategories();
+  const categories = useCategories();
   const localStore = useLocalStore();
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CategoryView | null>(null);
@@ -54,8 +53,6 @@ export function CategoriesScreen() {
     if (refocus === null) return;
     editButtons.current.get(refocus)?.focus();
   }, [refocus]);
-
-  const categories = loaded ? orderCategories(loaded) : undefined;
 
   async function remove(category: CategoryView) {
     if (removing.current) return;

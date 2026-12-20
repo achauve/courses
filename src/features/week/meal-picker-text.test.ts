@@ -1,48 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import type { DayMeals, MealEntry } from "@/lib/local-db/hooks";
+import type { NoteUse } from "@/lib/local-db/hooks";
 
 import {
   addButtonLabel,
   creationSubtitle,
-  lastMealDates,
   lastTimeLabel,
+  matchingNotes,
+  noteUseLabel,
   pickerSubtitle,
   pickerTitle,
 } from "./meal-picker-text";
-
-const entry = (dishId: string) => ({ dish: { id: dishId } }) as MealEntry;
-const day = (
-  date: string,
-  lunch: string[],
-  dinner: string[] = [],
-): DayMeals => ({
-  date,
-  lunch: lunch.map(entry),
-  dinner: dinner.map(entry),
-  items: { lunch: [], dinner: [] },
-});
-
-describe("lastMealDates", () => {
-  it("keeps the last past meal of each dish", () => {
-    const last = lastMealDates(
-      [
-        day("2026-12-10", ["gratin"], ["soupe"]),
-        day("2026-12-17", [], ["gratin"]),
-        day("2026-12-18", ["omelette"]),
-        // Today and later are not « last time ».
-        day("2026-12-19", ["soupe"]),
-        day("2026-12-20", ["omelette"]),
-      ],
-      "2026-12-19",
-    );
-    expect(Object.fromEntries(last)).toEqual({
-      gratin: "2026-12-17",
-      soupe: "2026-12-10",
-      omelette: "2026-12-18",
-    });
-  });
-});
 
 describe("words of the panel", () => {
   it("dates the last time", () => {
@@ -57,9 +25,40 @@ describe("words of the panel", () => {
     );
   });
 
-  it("counts the dishes to add", () => {
+  it("counts the dishes and free texts to add", () => {
     expect(addButtonLabel(0)).toBe("Choisissez un plat");
     expect(addButtonLabel(1)).toBe("Ajouter 1 plat");
     expect(addButtonLabel(2)).toBe("Ajouter 2 plats");
+    expect(addButtonLabel(0, 1)).toBe("Ajouter 1 texte libre");
+    expect(addButtonLabel(1, 1)).toBe("Ajouter 1 plat et 1 texte libre");
+    expect(addButtonLabel(2, 2)).toBe("Ajouter 2 plats et 2 textes libres");
+  });
+});
+
+describe("free texts already written", () => {
+  const uses: NoteUse[] = [
+    { label: "Restaurant", lastDate: "2026-12-16", nextDate: null },
+    { label: "Restes", lastDate: "2026-12-12", nextDate: null },
+    { label: "Chez les parents", lastDate: null, nextDate: "2026-12-26" },
+  ];
+
+  it("come back only when they contain what was typed", () => {
+    const labels = (query: string) =>
+      matchingNotes(uses, query).map((use) => use.label);
+
+    expect(labels("restau")).toEqual(["Restaurant"]);
+    expect(labels("RES")).toEqual(["Restaurant", "Restes"]);
+    expect(labels(" parents ")).toEqual(["Chez les parents"]);
+    expect(labels("")).toEqual([]);
+    expect(labels("tajine")).toEqual([]);
+  });
+
+  it("say when they were last written", () => {
+    expect(noteUseLabel(uses[0])).toBe(
+      "Déjà noté, sans plat · dernière fois mer. 16 déc.",
+    );
+    expect(noteUseLabel(uses[2])).toBe(
+      "Déjà noté, sans plat · prévu sam. 26 déc.",
+    );
   });
 });

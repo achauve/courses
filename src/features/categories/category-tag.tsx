@@ -2,7 +2,6 @@ import { cn } from "cn";
 
 import type { Category } from "@/lib/local-db/hooks";
 
-import { orderCategories } from "./category-order";
 import {
   CATEGORY_ICON_COMPONENTS,
   HUE_TEXT,
@@ -32,9 +31,9 @@ export function CategoryTag({ category }: { category: CategoryLook }) {
   );
 }
 
-/** The categories of a dish, in display order. */
+/** The categories of a dish, in the display order of the local database. */
 export function CategoryTags({ categories }: { categories: Category[] }) {
-  return orderCategories(categories).map((category) => (
+  return categories.map((category) => (
     <CategoryTag key={category.id} category={category} />
   ));
 }

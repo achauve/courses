@@ -27,7 +27,6 @@ import type { DishView } from "@/lib/local-db/hooks";
 import { toCivilDate } from "@/lib/model/dates";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
-import { orderCategories } from "@/features/categories/category-order";
 import { CategoryMark } from "@/features/categories/category-tag";
 
 import { ConflictFlag, ConflictNote } from "./dish-badges";
@@ -288,7 +287,7 @@ export function DishForm({
                   : "Aucune catégorie pour l’instant."}
               </span>
               <div className="flex flex-wrap gap-x-2">
-                {orderCategories(categories).map((category) => {
+                {categories.map((category) => {
                   const pressed = values.categoryIds.includes(category.id);
                   return (
                     <Chip

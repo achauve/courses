@@ -115,9 +115,11 @@ Chaque hook renvoie `undefined` tant que la première lecture n'a pas répondu, 
 |---|---|---|
 | `useDishes({ search?, categoryId? })` | `{ dishes, total }` : plats triés par nom, chacun avec `categories`, `ingredients` (dans l'ordre, avec `defaultStore`) et `pending` | Liste des plats, choix d'un plat pour un repas. Recherche par nom sans accents ni casse, filtre par catégorie, combinables ; `total` donne « 3 plats sur 15 ». Changer le filtre ne relit pas la base : pas d'état de chargement entre deux frappes. |
 | `useDish(id)` | Le plat, ou `null` s'il n'existe pas ou a été supprimé | Fiche et formulaire d'un plat. |
-| `useCategories()` | Catégories triées par libellé, avec `color`, `icon` et `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). Les catégories d'un plat (`useDishes`, `useDish`) portent aussi `color` et `icon`. |
+| `useCategories()` | Catégories dans l'ordre d'affichage des maquettes : les quatre du jeu initial dans leur ordre (Rapide, Normal, Long, Froid), même renommées, puis les autres par libellé ; avec `color`, `icon` et `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). Les catégories d'un plat (`useDishes`, `useDish`) portent aussi `color` et `icon`, dans le même ordre. |
 | `useStores()` | Magasins dans l'ordre d'affichage | Choix du magasin d'un ingrédient, gestion des magasins. |
 | `useMeals(from, length = 7)` | Un élément par jour de la fenêtre, avec ou sans repas : `{ date, lunch, dinner, items }`. `lunch` et `dinner` sont les plats de chaque créneau dans l'ordre d'ajout. `items.lunch` et `items.dinner` sont tout le repas, plats et entrées libres mêlés, dans l'ordre d'ajout : `{ kind: "dish", dish, mealDish, pending }` ou `{ kind: "note", note, pending }`. | Vue semaine ; historique avec une fenêtre passée. `countPlannedMeals(days)` donne le nombre de repas prévus ; un repas qui n'a qu'une entrée libre compte. |
+| `useLastMealDates(today)` | Par plat, le dernier jour avant aujourd'hui où il était dans un repas, quel que soit son éloignement ; un plat jamais mangé est absent | « Dernière fois » dans le choix des plats d'un repas. |
+| `useNoteUses(today)` | Les textes libres déjà écrits dans un repas, un par texte (casse et espaces mis à part), le plus récent d'abord : `{ label, lastDate, nextDate }`, avec le dernier jour passé et le prochain jour prévu (`null` sinon). Un texte qui n'est plus dans aucun repas n'est pas donné. | « Déjà noté » dans le choix d'un repas. |
 | `useUpcomingMeals(dishId, today)` | Les repas `{ date, slot }` où le plat est prévu à partir d'aujourd'hui inclus, dans l'ordre, quel que soit leur éloignement | Confirmation de suppression d'un plat : ce sont exactement les repas dont `store.dishes.remove(id, { today })` le retire (même règle, `isUpcoming`). |
 | `useShoppingList(from, length = 7)` | `{ lines, sections, remainingCount }` : les lignes de `buildShoppingList`, les mêmes rangées par magasin (dans l'ordre des magasins, « sans magasin » en dernier), et le nombre de lignes restant à acheter | Liste de courses, pastille de l'onglet Courses. |
 | `useMemberNames()` | Prénoms des personnes qui synchronisent, par compte : `{ [conflictBy]: "Camille" }`. Vide avant la première synchro | Mention d'un conflit, « Conflit · Camille, 18/12 à 19:42 ». |
@@ -195,7 +197,7 @@ L'envoi de la file, l'application des lignes reçues et le rejeu des mutations e
 ## Ce qui n'est pas encore fait
 
 - **Écran « Conflits à trier »** : les données sont prêtes (`useConflicts`, voir [sync.md](sync.md)), l'écran reste à faire.
-- **Entrées libres à l'écran** (#54) : la vue semaine et l'historique lisent encore `lunch` et `dinner`, les plats seuls ; ils passeront à `items`.
+- **Entrées libres dans l'historique** (#16) : la vue semaine lit `items` depuis #54 ; l'historique, pas encore écrit, devra faire de même.
 - **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère. Les comptes sont les deux membres déclarés dans l'environnement (voir [auth.md](auth.md)), sans table à eux.
 - **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)).
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.

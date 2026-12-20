@@ -14,8 +14,9 @@ import {
   countPlannedMeals,
   type DayMeals,
   type MealEntry,
+  type MealNote,
+  type MealRef,
 } from "@/lib/local-db/hooks";
-import type { MealRef } from "@/lib/local-db/hooks";
 import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
 
 import { MealPicker } from "./meal-picker";
@@ -24,6 +25,7 @@ import { WeekDay } from "./week-day";
 import { WeekStrip } from "./week-strip";
 import {
   mealTitle,
+  noteRemovedMessage,
   periodLabel,
   plannedMealsLabel,
   removedMessage,
@@ -79,6 +81,26 @@ function Week({ today }: { today: CivilDate }) {
     });
   };
 
+  const removeNote = async (meal: MealRef, note: MealNote) => {
+    try {
+      await store.meals.removeNote(note.id);
+    } catch {
+      notify("Le texte libre n’a pas pu être retiré du repas. Réessayez.");
+      return;
+    }
+    notify(noteRemovedMessage(note.label, meal.date, meal.slot), () => {
+      store.meals.restoreNote(note.id).catch(() => {
+        notify("Le texte libre n’a pas pu être remis dans le repas.");
+      });
+    });
+  };
+
+  const renameNote = (note: MealNote, label: string) => {
+    store.meals.renameNote(note.id, label).catch(() => {
+      notify("Le texte n’a pas pu être modifié. Réessayez.");
+    });
+  };
+
   const description = days ? (
     <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
       <span>{periodLabel(today, addDays(today, WEEK_LENGTH - 1))}</span>
@@ -117,6 +139,8 @@ function Week({ today }: { today: CivilDate }) {
                   setPanel({ kind: "detail", dishId: entry.dish.id, meal })
                 }
                 onAddDish={setPicker}
+                onRenameNote={renameNote}
+                onRemoveNote={removeNote}
               />
             ))}
           </div>

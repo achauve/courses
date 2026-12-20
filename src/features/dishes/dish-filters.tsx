@@ -10,7 +10,6 @@ import type { CategoryView } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import { CategoryMark } from "@/features/categories/category-tag";
-import { orderCategories } from "@/features/categories/category-order";
 
 /** Search of a dish by name, with its clear button. */
 export function DishSearchField({
@@ -79,7 +78,7 @@ export function CategoryFilter({
       <Chip pressed={value === null} onClick={() => onChange(null)}>
         Tous
       </Chip>
-      {orderCategories(categories).map((item) => (
+      {categories.map((item) => (
         <Chip
           key={item.id}
           pressed={item.id === value}

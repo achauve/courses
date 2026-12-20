@@ -9,7 +9,8 @@
  */
 import { WEEK_LENGTH, windowDates, type CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
-import { searchKey } from "@/lib/model/labels";
+import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import { normalizeLabel, searchKey } from "@/lib/model/labels";
 import type {
   Category,
   Dataset,
@@ -127,6 +128,20 @@ const collator = new Intl.Collator("fr", {
 });
 const byLabel = (a: { label: string }, b: { label: string }) =>
   collator.compare(a.label, b.label);
+const INITIAL_RANK = new Map(
+  INITIAL_CATEGORIES.map((category, index) => [category.id, index]),
+);
+/**
+ * Display order of categories, as in the mockups: the ones the household
+ * started with in their own order (Rapide, Normal, Long, Froid), even once
+ * renamed, then the others by label.
+ */
+const byCategoryOrder = (
+  a: { id: string; label: string },
+  b: { id: string; label: string },
+) =>
+  (INITIAL_RANK.get(a.id) ?? INITIAL_RANK.size) -
+    (INITIAL_RANK.get(b.id) ?? INITIAL_RANK.size) || byLabel(a, b);
 const byName = (a: { name: string }, b: { name: string }) =>
   collator.compare(a.name, b.name);
 const byPosition = (a: { position: number }, b: { position: number }) =>
@@ -219,7 +234,10 @@ function dishViews(snapshot: Snapshot): Map<string, DishView> {
     });
   }
   for (const view of views.values()) {
-    view.categories.sort(byLabel);
+    view.categories = withCopiesAfterOriginals(
+      view.categories,
+      byCategoryOrder,
+    );
     view.ingredients = withCopiesAfterOriginals(view.ingredients, byPosition);
   }
   return views;
@@ -271,8 +289,77 @@ export function selectCategories(snapshot: Snapshot): CategoryView[] {
     snapshot.categories
       .filter(isLive)
       .map((row) => ({ ...row, dishCount: dishCounts.get(row.id) ?? 0 })),
-    byLabel,
+    byCategoryOrder,
   );
+}
+
+/**
+ * The last day before `today` each dish was in a meal, however long ago:
+ * « Dernière fois » in the choice of a dish. Dishes never eaten are absent.
+ */
+export function selectLastMealDates(
+  snapshot: Snapshot,
+  today: CivilDate,
+): Map<string, CivilDate> {
+  const last = new Map<string, CivilDate>();
+  for (const row of snapshot.mealDishes) {
+    if (!isLive(row) || row.date >= today) continue;
+    const known = last.get(row.dishId);
+    if (known === undefined || row.date > known) last.set(row.dishId, row.date);
+  }
+  return last;
+}
+
+/** A free text already written in a meal, past or to come. */
+export interface NoteUse {
+  /** As written the last time. */
+  label: string;
+  /** The last day before `today` it was in a meal; null if never. */
+  lastDate: CivilDate | null;
+  /** The first day from `today` on it is planned; null if not planned. */
+  nextDate: CivilDate | null;
+}
+
+/**
+ * The free texts of the meals, one per text (case and spaces aside), the
+ * most recently used first: « Déjà noté » in the choice of a dish. A text in
+ * no live meal any more is not given.
+ */
+export function selectNoteUses(
+  snapshot: Snapshot,
+  today: CivilDate,
+): NoteUse[] {
+  const uses = new Map<string, NoteUse & { latest: CivilDate }>();
+  for (const note of snapshot.mealNotes) {
+    if (!isLive(note)) continue;
+    const key = normalizeLabel(note.label);
+    const use = uses.get(key) ?? {
+      label: note.label,
+      lastDate: null,
+      nextDate: null,
+      latest: note.date,
+    };
+    if (note.date >= use.latest) {
+      use.latest = note.date;
+      use.label = note.label;
+    }
+    if (note.date < today) {
+      if (use.lastDate === null || note.date > use.lastDate) {
+        use.lastDate = note.date;
+      }
+    } else if (use.nextDate === null || note.date < use.nextDate) {
+      use.nextDate = note.date;
+    }
+    uses.set(key, use);
+  }
+  return [...uses.values()]
+    .sort(
+      (a, b) =>
+        (b.lastDate ?? "").localeCompare(a.lastDate ?? "") ||
+        (a.nextDate ?? "").localeCompare(b.nextDate ?? "") ||
+        collator.compare(a.label, b.label),
+    )
+    .map(({ label, lastDate, nextDate }) => ({ label, lastDate, nextDate }));
 }
 
 /** The stores of the household, in display order. */

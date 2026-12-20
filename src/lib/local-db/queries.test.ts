@@ -13,7 +13,9 @@ import {
   selectCategories,
   selectDish,
   selectDishes,
+  selectLastMealDates,
   selectMeals,
+  selectNoteUses,
   selectShoppingList,
   selectStores,
   selectUpcomingMeals,
@@ -68,8 +70,8 @@ describe("dishes", () => {
     );
     const salad = dishes.find((dish) => dish.name === "Salade niçoise")!;
     expect(salad.categories.map((category) => category.label)).toEqual([
-      "Froid",
       "Rapide",
+      "Froid",
     ]);
     expect(salad.ingredients.map((line) => line.label)).toEqual([
       "Tomates",
@@ -128,9 +130,9 @@ describe("dishes", () => {
     expect(selectDish(snapshot, dishNamed("Salade niçoise").id)).toBeNull();
     expect(selectDish(snapshot, newId())).toBeNull();
     expect(view.categories.map((category) => category.label)).toEqual([
-      "Froid",
-      "Normal",
       "Rapide",
+      "Normal",
+      "Froid",
     ]);
     expect(
       view.ingredients.map((line) => [line.label, line.defaultStore?.label]),
@@ -185,10 +187,10 @@ describe("categories and stores", () => {
     const categories = selectCategories(await readSnapshot(db));
 
     expect(categories.map((category) => category.label)).toEqual([
-      "Froid",
-      "Long",
-      "Normal",
       "Rapide",
+      "Normal",
+      "Long",
+      "Froid",
     ]);
     const expected = (key: string) => {
       const id = INITIAL_CATEGORIES.find((c) => c.key === key)!.id;
@@ -199,8 +201,43 @@ describe("categories and stores", () => {
       ).length;
     };
     expect(categories.map((category) => category.dishCount)).toEqual(
-      ["froid", "long", "normal", "rapide"].map(expected),
+      ["rapide", "normal", "long", "froid"].map(expected),
     );
+  });
+
+  it("orders the categories as the mockups: the initial four, then by label", async () => {
+    const rapide = INITIAL_CATEGORIES.find((c) => c.key === "rapide")!.id;
+    await store.categories.create({ label: "Végé" });
+    await store.categories.create({ label: "apéro" });
+    await store.categories.rename(rapide, "Vite fait");
+    const snapshot = await readSnapshot(db);
+    snapshot.categories.push({
+      ...snapshot.categories.find((c) => c.id === rapide)!,
+      id: conflictCopyId(newId()),
+      label: "Express",
+      conflictOf: rapide,
+      conflictKind: "edit",
+      conflictBy: newId(),
+      conflictAt: "2026-12-18T18:42:00.000Z",
+    });
+
+    expect(selectCategories(snapshot).map((c) => c.label)).toEqual([
+      "Vite fait",
+      "Express",
+      "Normal",
+      "Long",
+      "Froid",
+      "apéro",
+      "Végé",
+    ]);
+    // A dish carries its categories in the same order.
+    const salad = selectDishes(snapshot).find(
+      (dish) => dish.name === "Salade niçoise",
+    )!;
+    expect(salad.categories.map((c) => c.label)).toEqual([
+      "Vite fait",
+      "Froid",
+    ]);
   });
 
   it("lists the stores in display order", async () => {
@@ -346,6 +383,66 @@ describe("free text entries of the meals", () => {
     expect(lines(history[0].items.lunch)).toEqual(["« Restaurant »"]);
     expect(lines(history[2].items.dinner)).toEqual(["« Restes »"]);
     expect(history[0].lunch).toEqual([]);
+  });
+});
+
+describe("last meal of each dish", () => {
+  it("gives the last day before today, however long ago", async () => {
+    const quiche = dishNamed("Quiche lorraine").id;
+    const omelette = dishNamed("Omelette aux champignons").id;
+    await store.meals.addDishes({ date: "2024-03-02", slot: "dinner" }, [
+      dishNamed("Taboulé").id,
+    ]);
+    const last = selectLastMealDates(await readSnapshot(db), START);
+
+    expect(last.get(quiche)).toBe("2026-12-18");
+    expect(last.get(omelette)).toBe("2026-12-20");
+    // Two years ago, and not today's lunch.
+    expect(last.get(dishNamed("Taboulé").id)).toBe("2024-03-02");
+    expect(last.has(dishNamed("Salade niçoise").id)).toBe(false);
+  });
+
+  it("forgets a meal the dish was taken out of", async () => {
+    const quiche = dishNamed("Quiche lorraine").id;
+    await store.meals.removeDish(
+      { date: "2026-12-18", slot: "dinner" },
+      quiche,
+    );
+
+    expect(selectLastMealDates(await readSnapshot(db), START).has(quiche)).toBe(
+      false,
+    );
+  });
+});
+
+describe("free texts already written", () => {
+  it("gives each text once, the most recently used first, with its days", async () => {
+    await store.meals.addNote(
+      { date: "2026-12-23", slot: "lunch" },
+      "restaurant ",
+    );
+    await store.meals.addNote({ date: "2026-12-10", slot: "dinner" }, "Restes");
+    await store.meals.addNote(
+      { date: "2026-12-26", slot: "lunch" },
+      "Chez les parents",
+    );
+
+    expect(selectNoteUses(await readSnapshot(db), START)).toEqual([
+      { label: "Restes", lastDate: "2026-12-20", nextDate: null },
+      // Written last as "restaurant", in a meal to come.
+      { label: "restaurant", lastDate: "2026-12-18", nextDate: "2026-12-23" },
+      { label: "Chez les parents", lastDate: null, nextDate: "2026-12-26" },
+    ]);
+  });
+
+  it("forgets a text that is in no meal any more", async () => {
+    const snapshot = await readSnapshot(db);
+    const restes = snapshot.mealNotes.find((note) => note.label === "Restes")!;
+    await store.meals.removeNote(restes.id);
+
+    expect(
+      selectNoteUses(await readSnapshot(db), START).map((use) => use.label),
+    ).toEqual(["Restaurant"]);
   });
 });
 
