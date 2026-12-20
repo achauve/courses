@@ -25,7 +25,13 @@ import type { Store } from "@/lib/model/schema";
 import { countConflicts, listConflicts, type Conflict } from "./conflicts";
 import type { LocalDb } from "./db";
 import { getLocalDb } from "./instance";
-import { readMemberNames } from "./meta";
+import {
+  markSignedOut,
+  readAccount,
+  readMemberNames,
+  storeAccount,
+  type Account,
+} from "./meta";
 import { countPendingChanges } from "./mutations";
 import {
   filterDishes,
@@ -218,6 +224,31 @@ export function useMemberNames(): Record<string, string> | undefined {
   return useLiveQuery(query);
 }
 
+/**
+ * Who signed in on this device: `null` before the first sign-in, `undefined`
+ * until the database has answered. See `Account`.
+ */
+export function useAccount(): Account | null | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => readAccount(db), [db]);
+  return useLiveQuery(query);
+}
+
+/** What the sign-in screen records on this device. */
+export function useAccountRecorder(): {
+  signedIn: (account: Omit<Account, "signedIn">) => Promise<void>;
+  signedOut: () => Promise<void>;
+} {
+  const db = useLocalDb();
+  return useMemo(
+    () => ({
+      signedIn: (account) => storeAccount(db, { ...account, signedIn: true }),
+      signedOut: () => markSignedOut(db),
+    }),
+    [db],
+  );
+}
+
 /** The conflicts left to sort, most recent first (see ./conflicts). */
 export function useConflicts(): Conflict[] | undefined {
   const db = useLocalDb();
@@ -249,6 +280,7 @@ export type {
   MealRef,
   ShoppingLineRef,
 } from "./store";
+export type { Account } from "./meta";
 export type { Conflict } from "./conflicts";
 export type { ShoppingLine } from "@/lib/model/shopping-list";
 export type {

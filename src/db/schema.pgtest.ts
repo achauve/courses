@@ -91,7 +91,10 @@ describe("Postgres schema and catalogue", () => {
     const { rows } = await query(
       `select table_name from information_schema.tables
        where table_schema = current_schema()
-         and table_name not in ('schema_migrations', 'sync_journal', 'members')`,
+         and table_name not in (
+           'schema_migrations', 'sync_journal', 'members',
+           'auth_challenges', 'auth_sessions', 'auth_requests'
+         )`,
     );
     expect(rows.map((row) => row.table_name).sort()).toEqual(
       TABLE_NAMES.map((table) => TABLES[table].sqlName).sort(),

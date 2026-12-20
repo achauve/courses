@@ -1,0 +1,42 @@
+/** What every route of the server answers with, and from where it accepts. */
+
+/** A JSON answer that is never stored anywhere: it depends on who asks. */
+export function answer(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Response {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store", ...headers },
+  });
+}
+
+/**
+ * A browser states where a request comes from: one made by another site with
+ * the cookies of this one is refused.
+ */
+export function isSameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  const host =
+    request.headers.get("x-forwarded-host") ??
+    request.headers.get("host") ??
+    new URL(request.url).host;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Network address the request comes from, as the hosting platform gives it
+ * (Vercel sets `x-real-ip`, whatever the client sent). Without it, every
+ * request counts as one origin. `x-forwarded-for` is not read: its first
+ * entry is the client's to choose. Only used to limit the pace of requests,
+ * never stored in clear.
+ */
+export function clientAddress(request: Request): string {
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}

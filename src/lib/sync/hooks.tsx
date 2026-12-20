@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useSyncExternalStore,
@@ -54,4 +55,12 @@ export function SyncStarter() {
   const engine = useSyncEngine();
   useEffect(() => engine.start(), [engine]);
   return null;
+}
+
+/** Asks for a sync now, without waiting for it (after signing in, say). */
+export function useSyncNow(): () => void {
+  const engine = useSyncEngine();
+  return useCallback(() => {
+    void engine.sync();
+  }, [engine]);
 }

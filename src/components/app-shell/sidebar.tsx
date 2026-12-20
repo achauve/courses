@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { APP_NAME } from "@/lib/app";
 import { useSyncState } from "@/lib/sync-status";
 
+import { AccountLink } from "./account-link";
 import { ConflictCounter } from "./conflict-counter";
 import { isActivePath, NAVIGATION_LABEL, navigationItems } from "./navigation";
 import { SyncStatusIndicator } from "./sync-status-indicator";
@@ -55,6 +56,7 @@ export function Sidebar() {
           pendingCount={pendingCount}
           variant="row"
         />
+        <AccountLink variant="row" />
       </div>
     </aside>
   );

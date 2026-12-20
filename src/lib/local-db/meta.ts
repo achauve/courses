@@ -78,3 +78,53 @@ export async function storeMembers(
   }
   if (changed) await db.meta.put({ key: MEMBERS, value: names });
 }
+
+const ACCOUNT = "account";
+
+/**
+ * Who signed in on this device, as the server named them. The session itself
+ * is an HttpOnly cookie that the page cannot read: this is what the screens
+ * know of it, offline too. Kept after signing out, to fill in the address.
+ */
+export interface Account {
+  email: string;
+  displayName: string;
+  /** False once signed out on this device. */
+  signedIn: boolean;
+}
+
+function isAccount(value: unknown): value is Account {
+  if (value === null || typeof value !== "object") return false;
+  const { email, displayName, signedIn } = value as Record<string, unknown>;
+  return (
+    typeof email === "string" &&
+    typeof displayName === "string" &&
+    typeof signedIn === "boolean"
+  );
+}
+
+/** The account of this device, or null before the first sign-in. */
+export async function readAccount(db: LocalDb): Promise<Account | null> {
+  const entry = await db.meta.get(ACCOUNT);
+  return isAccount(entry?.value) ? entry.value : null;
+}
+
+export async function storeAccount(
+  db: LocalDb,
+  account: Account,
+): Promise<void> {
+  await db.meta.put({ key: ACCOUNT, value: account });
+}
+
+/** Signed out: the address and the name stay, to sign in again. */
+export async function markSignedOut(db: LocalDb): Promise<void> {
+  await db.transaction("rw", db.meta, async () => {
+    const account = await readAccount(db);
+    if (account !== null) {
+      await db.meta.put({
+        key: ACCOUNT,
+        value: { ...account, signedIn: false },
+      });
+    }
+  });
+}

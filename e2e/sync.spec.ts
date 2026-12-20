@@ -1,21 +1,21 @@
 import { expect, test } from "@playwright/test";
 
 /**
- * These tests run on the production build. Authentication does not exist
- * yet (#10): until it does, the guard of the sync routes refuses everything
- * in production. This is a security requirement, checked here on the real
- * server.
+ * These tests run on the production build: without a session, the guard of
+ * the sync routes refuses everything, whatever the request claims. This is a
+ * security requirement, checked here on the real server. Signing in is in
+ * auth.spec.ts.
  */
 
 const requests = [
   {
     path: "/api/sync/pull",
-    body: { schemaVersion: 1, cursor: 0 },
+    body: { schemaVersion: 3, cursor: 0 },
   },
   {
     path: "/api/sync/push",
     body: {
-      schemaVersion: 1,
+      schemaVersion: 3,
       deviceId: "7b0a5a5e-6f3c-4a43-9a53-0e0d5b0c3a11",
       mutations: [
         {
@@ -99,7 +99,7 @@ test("the service worker never answers for the sync routes", async ({
     const answer = await fetch("/api/sync/pull", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ schemaVersion: 1, cursor: 0 }),
+      body: JSON.stringify({ schemaVersion: 3, cursor: 0 }),
     });
     return answer.status;
   });

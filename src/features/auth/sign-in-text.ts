@@ -1,0 +1,50 @@
+/** Texts of the sign-in screen (design/README.md, « Connexion »). */
+import { CODE_VALIDITY_MINUTES } from "@/lib/auth/protocol";
+
+export const NOT_ALLOWED =
+  "Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer.";
+export const INVALID_EMAIL =
+  "Saisissez une adresse e-mail complète, par exemple prenom@exemple.fr.";
+export const UNAVAILABLE =
+  "Envoi impossible pour le moment. Vérifiez votre connexion, puis réessayez.";
+export const CODE_EXPIRED =
+  "Ce code a expiré. Demandez-en un nouveau : il arrive en quelques secondes.";
+export const LINK_EXPIRED =
+  "Ce lien a expiré ou a déjà servi. Demandez un nouveau code.";
+export const VERIFY_UNAVAILABLE =
+  "Vérification impossible pour le moment. Vérifiez votre connexion, puis réessayez.";
+export const SIGN_OUT_UNAVAILABLE =
+  "Déconnexion impossible sans réseau : réessayez une fois connecté à Internet.";
+export const IPHONE_NOTE =
+  "Sur iPhone, le lien reçu par e-mail s'ouvre dans Safari, pas dans l'application installée. Pour vous connecter ici, saisissez le code.";
+export const PRIVATE_NOTE =
+  "Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.";
+
+/** « Code incorrect. Vérifiez les six chiffres : il vous reste 2 essais. » */
+export function invalidCodeMessage(attemptsLeft: number): string {
+  const left = attemptsLeft === 1 ? "1 essai" : `${attemptsLeft} essais`;
+  return `Code incorrect. Vérifiez les six chiffres : il vous reste ${left}.`;
+}
+
+/** « 0:42 » */
+export function countdown(seconds: number): string {
+  const whole = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** « Trop de demandes. Réessayez dans 3 min. » */
+export function tooManyRequestsMessage(retryAfter: number): string {
+  const wait =
+    retryAfter < 60
+      ? `${Math.max(1, Math.ceil(retryAfter))} s`
+      : `${Math.ceil(retryAfter / 60)} min`;
+  return `Trop de demandes pour le moment. Réessayez dans ${wait}.`;
+}
+
+export const CODE_SENT_SUFFIX = `Il est valable ${CODE_VALIDITY_MINUTES}\u00a0minutes.`;
+
+/** « Vos 2 modifications », « Votre modification », « Vos modifications ». */
+export function pendingChangesSubject(count: number): string {
+  if (count === 0) return "Vos modifications";
+  return count === 1 ? "Votre modification" : `Vos ${count} modifications`;
+}

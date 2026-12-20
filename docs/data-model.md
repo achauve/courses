@@ -1,6 +1,6 @@
 # Modèle de données
 
-Tickets #9 et #37. Ce document décrit le modèle partagé entre l'appareil (base locale Dexie) et le serveur (Postgres), tel qu'il découle de l'[ADR 0001](adr/0001-offline-sync.md), puis la façon dont un écran lit et écrit ces données : c'est le **contrat des tickets de fonctionnalités** (voir [Lire et écrire depuis un écran](#lire-et-écrire-depuis-un-écran)). La synchronisation est décrite dans [sync.md](sync.md) ; l'authentification (#10) n'est pas encore écrite.
+Tickets #9 et #37. Ce document décrit le modèle partagé entre l'appareil (base locale Dexie) et le serveur (Postgres), tel qu'il découle de l'[ADR 0001](adr/0001-offline-sync.md), puis la façon dont un écran lit et écrit ces données : c'est le **contrat des tickets de fonctionnalités** (voir [Lire et écrire depuis un écran](#lire-et-écrire-depuis-un-écran)). La synchronisation est décrite dans [sync.md](sync.md), la connexion dans [auth.md](auth.md).
 
 ## Où se trouve quoi
 
@@ -196,8 +196,8 @@ L'envoi de la file, l'application des lignes reçues et le rejeu des mutations e
 
 - **Écran « Conflits à trier »** : les données sont prêtes (`useConflicts`, voir [sync.md](sync.md)), l'écran reste à faire.
 - **Entrées libres à l'écran** (#54) : la vue semaine et l'historique lisent encore `lunch` et `dinner`, les plats seuls ; ils passeront à `items`.
-- **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère, la table des comptes venant avec #10.
-- **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)) ; #10 en fera la table des comptes.
+- **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère. Les comptes sont les deux membres déclarés dans l'environnement (voir [auth.md](auth.md)), sans table à eux.
+- **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)).
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.
 
 ## Commandes

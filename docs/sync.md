@@ -14,7 +14,7 @@ Ce que fait le code du ticket #18, d'après l'[ADR 0001](adr/0001-offline-sync.m
 | `src/lib/local-db/meta.ts` | Identifiant de l'appareil et curseur de lecture (table locale `meta`). |
 | `src/lib/local-db/conflicts.ts` | Conflits à trier : compteur et liste. |
 | `src/app/api/sync/push`, `pull` | Les deux routes. Elles ne font qu'appeler `src/server/sync/http.ts`. |
-| `src/server/auth/session.ts` | `requireSession` : le garde unique des routes. |
+| `src/server/auth/session.ts` | `requireSession` : le garde unique des routes (voir [auth.md](auth.md)). |
 | `src/server/sync/push.ts` | Application d'un push et **règle de conflit**. |
 | `src/server/sync/journal.ts` | Journal des écritures (`sync_journal`). |
 | `src/server/sync/pull.ts` | Lecture des changements au-dessus d'un curseur. |
@@ -22,14 +22,11 @@ Ce que fait le code du ticket #18, d'après l'[ADR 0001](adr/0001-offline-sync.m
 
 ## Accès : `requireSession`
 
-Toute requête passe par `requireSession(request)` **avant** que le corps soit lu ou qu'une connexion à la base soit ouverte. L'authentification (#10) n'existe pas encore. D'ici là :
+Toute requête passe par `requireSession(request)` **avant** que le corps soit lu ou qu'une connexion à la base soit ouverte. Le garde demande une session ouverte par la connexion (#10, décrite dans [auth.md](auth.md)) : sans elle, les deux routes répondent `401`, en développement comme en production. L'identité de développement `DEV_SESSION` n'est plus acceptée que par les tests automatisés qui la demandent.
 
-- **en production, le garde refuse tout** : les deux routes répondent `401` ;
-- en développement et en test (`NODE_ENV` valant `development` ou `test`), il répond par une identité de développement fixe (`DEV_SESSION`).
+L'auteur d'une écriture est toujours celui de la session, jamais une valeur envoyée par le client. Chaque synchro réussie renouvelle la session pour 90 jours (en-tête `Set-Cookie` de la réponse).
 
-C'est une liste d'autorisation : un environnement inconnu ou absent est traité comme la production. Le ticket #10 remplace le corps de `requireSession`, rien d'autre. L'auteur d'une écriture est toujours celui de la session, jamais une valeur envoyée par le client.
-
-Conséquence visible : **sur un build de production, l'indicateur affiche « Reconnexion requise »** tant que #10 n'est pas livré. L'application reste utilisable et les modifications attendent sur l'appareil.
+Sans session, l'indicateur affiche « Reconnexion requise » et mène à la page de connexion. L'application reste utilisable et les modifications attendent sur l'appareil.
 
 Les routes vérifient aussi l'origine de la requête (`Origin` contre l'hôte), et leurs réponses portent `Cache-Control: no-store`. Le service worker ne les intercepte pas.
 
@@ -160,13 +157,13 @@ Une vérification périodique qui ne trouve rien à envoyer depuis l'état « à
 - `useConflictCount()` : le compteur global, affiché par la coque à côté de l'état de synchro (`ConflictCounter`). Il lit un index, pas les tables.
 - `useConflicts()` : la liste, la plus récente d'abord. Chaque entrée donne `table`, `kind` (`edit` ou `delete`), `row` (la ligne qui porte la mention), `original` (pour une copie, la ligne d'origine ; `null` sinon), `by` (compte de l'auteur), `byName` (son prénom, `null` tant qu'aucun pull ne l'a donné) et `at` (heure de son geste).
 
-L'écran « Conflits à trier » n'est pas fait : le compteur n'est pas encore un lien. Le prénom à afficher dans la mention vient de la session qui synchronise (`displayName`, voir `members` plus haut) : `useMemberNames()` le donne pour n'importe quelle ligne (`conflictBy`), `useConflicts()` le joint à chaque conflit. Tant que #10 n'existe pas, le serveur ne connaît que l'identité de développement (« Développement ») ; #10 remplacera `members` par la table des comptes, sans changer ce que reçoit l'appareil.
+L'écran « Conflits à trier » n'est pas fait : le compteur n'est pas encore un lien. Le prénom à afficher dans la mention vient de la session qui synchronise (`displayName`, voir `members` plus haut) : `useMemberNames()` le donne pour n'importe quelle ligne (`conflictBy`), `useConflicts()` le joint à chaque conflit. Les comptes sont les deux membres déclarés dans l'environnement (`AUTH_MEMBER_1_NAME`, etc., voir [auth.md](auth.md)) : il n'y a pas de table des comptes, et `members` garde le prénom de chacun, écrit à chaque connexion et à chaque pull.
 
 ## Tests
 
 - `pnpm test:db` (Postgres réel) : `src/server/sync/conflicts.pgtest.ts` couvre chaque ligne du tableau de cas de l'ADR § 6.2 ; `push.pgtest.ts` l'ordre, l'idempotence, les rejets et la transaction unique ; `pull.pgtest.ts` le curseur et la pagination ; `http.pgtest.ts` les routes ; `src/lib/sync/two-devices.pgtest.ts` deux appareils de bout en bout (store local, moteur, routes, Postgres).
 - `pnpm test` : le moteur avec un serveur simulé (`src/lib/sync/engine.test.ts`), le garde (`src/server/auth/session.test.ts`), les conflits à trier, l'indicateur.
-- `pnpm test:e2e` (build de production, sans base) : les routes refusent tout, l'indicateur affiche « Reconnexion requise », le service worker ne met rien de l'API en cache.
+- `pnpm test:e2e` (build de production) : sans session, les routes refusent tout et l'indicateur affiche « Reconnexion requise » ; le service worker ne met rien de l'API en cache. La connexion et la synchro qui la suit (`e2e/auth.spec.ts`) ont besoin de `DATABASE_URL`.
 
 ## En développement
 

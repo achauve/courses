@@ -24,6 +24,7 @@ const SCREENS = [
   { url: "/plats/categories", prerendered: "plats/categories.html" },
   { url: "/courses", prerendered: "courses.html" },
   { url: "/historique", prerendered: "historique.html" },
+  { url: "/connexion", prerendered: "connexion.html" },
 ];
 
 const OUTPUT_FILES = ["public/sw.js", "public/sw.js.map"];

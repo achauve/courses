@@ -5,7 +5,9 @@ import type { ReactNode } from "react";
 import { PwaNotices } from "@/components/pwa/pwa-notices";
 import { useSyncState } from "@/lib/sync-status";
 
+import { AccountLink } from "./account-link";
 import { ConflictCounter } from "./conflict-counter";
+import { SignInBanner } from "./sign-in-banner";
 import { SyncStatusIndicator } from "./sync-status-indicator";
 
 type PageHeaderProps = {
@@ -48,8 +50,10 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
             pendingCount={pendingCount}
             variant="compact"
           />
+          <AccountLink variant="compact" />
         </div>
       </header>
+      <SignInBanner />
       <PwaNotices />
     </>
   );

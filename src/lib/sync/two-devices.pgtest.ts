@@ -5,7 +5,7 @@
  */
 import "fake-indexeddb/auto";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { migrate } from "@/db/migrate";
 import { openTestDatabase, type TestDatabase } from "@/db/testing";
@@ -25,13 +25,8 @@ import { createSyncRoutes } from "@/server/sync/http";
 import { createSyncEngine, type SyncEngine } from "./engine";
 import { SYNC_PATHS } from "./protocol";
 
-// Authentication does not exist yet (#10): the guard knows one identity.
-// The two members of the household are told apart here by replacing it.
-const guard = vi.hoisted(() => ({ session: null as Session | null }));
-vi.mock("@/server/auth/session", async (original) => ({
-  ...(await original<typeof import("@/server/auth/session")>()),
-  requireSession: () => Promise.resolve(guard.session),
-}));
+// Signing in is tested with the auth routes: here each device is given the
+// session of its member directly.
 
 const ALICE: Session = {
   userId: "a11ce000-0000-4000-8000-000000000001",
@@ -60,14 +55,13 @@ class Device {
   readonly engine: SyncEngine;
 
   constructor(readonly session: Session) {
-    const routes = createSyncRoutes(async () => ({
-      client: database.client,
-      release: () => {},
-    }));
+    const routes = createSyncRoutes(
+      async () => ({ client: database.client, release: () => {} }),
+      async () => session,
+    );
     this.engine = createSyncEngine({
       db: this.db,
       fetch: (input, init) => {
-        guard.session = session;
         const path = String(input);
         return routes[path === SYNC_PATHS.push ? "push" : "pull"](
           new Request(`http://localhost:3000${path}`, init),
