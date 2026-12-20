@@ -1,0 +1,703 @@
+/**
+ * Applies the mutations a device sends, in order, in one transaction, and
+ * decides what a conflict becomes (ADR 0001, § 6.2). Nothing a member of the
+ * household wrote is ever overwritten or deleted by a stale mutation:
+ *
+ *   1. edit against edit: the incoming version goes to a copy flagged
+ *      "edit", the row of the server is left alone;
+ *   2. edit against delete and
+ *   3. delete against edit: the row stays alive with the modification, and
+ *      is flagged "delete" in the name of whoever wanted to delete it.
+ *
+ * The only exception is the checked state of a shopping item, where the most
+ * recent gesture wins.
+ */
+import type { ClientBase } from "pg";
+
+import { conflictCopyId } from "@/lib/model/ids";
+import {
+  ROW_SCHEMAS,
+  newRowDefaults,
+  type ConflictKind,
+  type Dataset,
+} from "@/lib/model/schema";
+import {
+  TABLES,
+  TABLE_NAMES,
+  allColumns,
+  conflictPolicy,
+  type ColumnDef,
+  type TableDef,
+  type TableName,
+} from "@/lib/model/tables";
+import {
+  pushedMutationSchema,
+  type MutationResult,
+  type PushResponse,
+  type PushedMutation,
+  type RowRef,
+} from "@/lib/sync/protocol";
+import type { Session } from "@/server/auth/session";
+
+import {
+  concurrentWrites,
+  findProcessed,
+  hasConcurrentChildWrite,
+  record,
+  type JournalEntry,
+  type Outcome,
+} from "./journal";
+import {
+  insertRow,
+  lockRow,
+  readRows,
+  updateRow,
+  type Db,
+  type ServerRow,
+} from "./rows";
+
+/**
+ * Advisory lock that serialises the pushes: versions are then handed out in
+ * commit order, which is what makes them usable as a read cursor.
+ */
+export const SYNC_LOCK = 4_930_918;
+
+const MARKER_COLUMNS = [
+  "conflictOf",
+  "conflictKind",
+  "conflictBy",
+  "conflictAt",
+];
+
+/**
+ * Column that holds the time of the last gesture, for the tables that have
+ * "last-gesture-wins" columns.
+ */
+const GESTURE_TIME_COLUMN: Partial<Record<TableName, string>> = {
+  shoppingItems: "checkedAt",
+};
+
+export interface PushInput {
+  session: Session;
+  deviceId: string;
+  /** Mutations as received: each one is validated on its own. */
+  mutations: { id: string }[];
+  /** Clock of the server; replaced in tests. */
+  now?: Date;
+}
+
+/** A mutation the server refuses for good. */
+class Rejection extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = "Rejection";
+  }
+}
+
+interface Context {
+  db: Db;
+  session: Session;
+  deviceId: string;
+  now: Date;
+  /** Rows whose incoming version was set aside in a copy, in this request. */
+  copies: Map<string, string>;
+  /** Rows whose current state goes back to the device. */
+  touched: Map<TableName, Set<string>>;
+}
+
+type Fields = Record<string, unknown>;
+
+function businessColumns(table: TableName): Record<string, ColumnDef> {
+  return TABLES[table].columns;
+}
+
+function owner(table: TableName): TableDef["ownedBy"] {
+  return (TABLES[table] as TableDef).ownedBy;
+}
+
+function touch(context: Context, table: TableName, id: string): void {
+  let ids = context.touched.get(table);
+  if (ids === undefined) context.touched.set(table, (ids = new Set()));
+  ids.add(id);
+}
+
+/** A time given by a device, never later than the clock of the server. */
+function clamp(context: Context, time: string): string {
+  return Date.parse(time) > context.now.getTime()
+    ? context.now.toISOString()
+    : time;
+}
+
+/** Same value on both sides: texts are compared without surrounding spaces. */
+function sameValue(column: ColumnDef, left: unknown, right: unknown): boolean {
+  if (left === null || left === undefined) {
+    return right === null || right === undefined;
+  }
+  if (right === null || right === undefined) return false;
+  if (column.type === "timestamp") {
+    return Date.parse(String(left)) === Date.parse(String(right));
+  }
+  if (typeof left === "string" && typeof right === "string") {
+    return left.trim() === right.trim();
+  }
+  return Object.is(left, right);
+}
+
+function validate(table: TableName, candidate: Fields): ServerRow {
+  const parsed = ROW_SCHEMAS[table].safeParse(candidate);
+  if (!parsed.success) {
+    const path = parsed.error.issues[0]?.path.join(".") ?? "";
+    throw new Rejection(`invalid_row:${path}`);
+  }
+  return { ...candidate, ...parsed.data } as ServerRow;
+}
+
+/** A creation carries every business field of the row, and nothing else. */
+function checkCreatedFields(mutation: PushedMutation): void {
+  const expected = Object.keys(businessColumns(mutation.table));
+  const received = Object.keys(mutation.fields);
+  if (
+    received.length !== expected.length ||
+    !expected.every((name) => received.includes(name))
+  ) {
+    throw new Rejection("invalid_fields");
+  }
+}
+
+/**
+ * A modification may change business fields, restore a deleted row
+ * (`deletedAt: null`) and remove a conflict mention (marker columns set to
+ * null). It can neither delete nor flag a row by itself.
+ */
+function checkUpdatedFields(mutation: PushedMutation): void {
+  const business = businessColumns(mutation.table);
+  for (const [name, value] of Object.entries(mutation.fields)) {
+    if (Object.hasOwn(business, name)) continue;
+    const clearing = name === "deletedAt" || MARKER_COLUMNS.includes(name);
+    if (!clearing || value !== null) throw new Rejection("invalid_fields");
+  }
+}
+
+function pick(source: Fields, names: string[]): Fields {
+  return Object.fromEntries(names.map((name) => [name, source[name]]));
+}
+
+function parentIdOf(table: TableName, row: Fields): string | null {
+  const ownedBy = owner(table);
+  return ownedBy === undefined ? null : (row[ownedBy.column] as string);
+}
+
+/** The mention put on a row kept alive against a deletion. */
+function deleteMention(row: ServerRow, by: string, at: string): Fields {
+  // A copy keeps the mention it already has: it is still to be sorted.
+  if (row.conflictKind === "edit") return {};
+  return {
+    conflictOf: null,
+    conflictKind: "delete",
+    conflictBy: by,
+    conflictAt: at,
+  };
+}
+
+/** The applied deletion of another device, among concurrent writes. */
+function concurrentDeletion(writes: JournalEntry[]): JournalEntry | undefined {
+  return writes.findLast(
+    (entry) => entry.type === "delete" && entry.outcome === "applied",
+  );
+}
+
+/**
+ * Condition 2, through a child: writing in a child of a row that another
+ * device deleted meanwhile keeps that row alive, flagged.
+ */
+async function reviveParent(
+  context: Context,
+  mutation: PushedMutation,
+  row: Fields,
+): Promise<Outcome["conflict"]> {
+  const ownedBy = owner(mutation.table);
+  if (ownedBy === undefined) return undefined;
+  const parentTable = ownedBy.table as TableName;
+  const parentId = row[ownedBy.column] as string;
+  const parent = await lockRow(context.db, parentTable, parentId);
+  if (parent === undefined || parent.deletedAt === null) return undefined;
+  const deletion = concurrentDeletion(
+    await concurrentWrites(
+      context.db,
+      parentId,
+      mutation.knownVersion,
+      context.deviceId,
+    ),
+  );
+  if (deletion === undefined) return undefined;
+  await updateRow(context.db, parentTable, parentId, {
+    deletedAt: null,
+    ...deleteMention(parent, deletion.userId, deletion.actedAt),
+  });
+  touch(context, parentTable, parentId);
+  return { kind: "delete", table: parentTable, rowId: parentId };
+}
+
+/**
+ * What the mutation changes in the row, once the "last gesture wins" columns
+ * are settled: they are written only if this gesture is the most recent one.
+ */
+function resolveChanges(
+  context: Context,
+  mutation: PushedMutation,
+  current: ServerRow,
+  wanted: Fields,
+): Fields {
+  const columns = allColumns(mutation.table);
+  const changes: Fields = {};
+  const gesture: string[] = [];
+  for (const [name, value] of Object.entries(wanted)) {
+    if (conflictPolicy(mutation.table, name) === "last-gesture-wins") {
+      gesture.push(name);
+    } else if (!sameValue(columns[name]!, current[name], value)) {
+      changes[name] = value;
+    }
+  }
+  const timeColumn = GESTURE_TIME_COLUMN[mutation.table];
+  if (gesture.length === 0 || timeColumn === undefined) return changes;
+
+  const incoming = clamp(
+    context,
+    (wanted[timeColumn] as string | null | undefined) ?? mutation.actedAt,
+  );
+  const latest = current[timeColumn] as string | null;
+  // At the same time, the gesture that arrives last wins.
+  if (latest !== null && Date.parse(incoming) < Date.parse(latest)) {
+    return changes;
+  }
+  for (const name of gesture) {
+    const value = name === timeColumn ? incoming : wanted[name];
+    if (!sameValue(columns[name]!, current[name], value)) changes[name] = value;
+  }
+  return changes;
+}
+
+const NOTHING_WRITTEN = { writtenRowId: null, serverVersion: null } as const;
+
+/** A creation of a row the server does not have. */
+async function applyCreation(
+  context: Context,
+  mutation: PushedMutation,
+): Promise<Outcome> {
+  checkCreatedFields(mutation);
+  const fields = { ...mutation.fields };
+  const timeColumn = GESTURE_TIME_COLUMN[mutation.table];
+  if (timeColumn !== undefined && typeof fields[timeColumn] === "string") {
+    fields[timeColumn] = clamp(context, fields[timeColumn]);
+  }
+  const row = validate(mutation.table, {
+    ...newRowDefaults(),
+    ...fields,
+    id: mutation.rowId,
+  });
+  const serverVersion = await insertRow(context.db, mutation.table, row);
+  const conflict = await reviveParent(context, mutation, row);
+  return {
+    status: conflict === undefined ? "applied" : "conflict",
+    conflict,
+    writtenRowId: mutation.rowId,
+    serverVersion,
+    parentId: parentIdOf(mutation.table, row),
+  };
+}
+
+/**
+ * A modification, or a creation of a row that already exists: the same thing
+ * created on two devices merges, field by field, like two modifications made
+ * without knowing the row.
+ */
+async function applyChange(
+  context: Context,
+  mutation: PushedMutation,
+  current: ServerRow,
+): Promise<Outcome> {
+  const { db, deviceId, session } = context;
+  const { table } = mutation;
+  const wanted: Fields = { ...mutation.fields };
+  if (mutation.type === "create") {
+    checkCreatedFields(mutation);
+    // Creating something is wanting it to exist.
+    if (current.deletedAt !== null) wanted.deletedAt = null;
+  } else {
+    checkUpdatedFields(mutation);
+  }
+
+  const writes = await concurrentWrites(
+    db,
+    current.id,
+    mutation.baseVersion,
+    deviceId,
+  );
+  const changes = resolveChanges(context, mutation, current, wanted);
+  const parentId = parentIdOf(table, { ...current, ...changes });
+
+  // Condition 2: another device deleted the row meanwhile. It stays alive,
+  // with the modification, flagged in the name of who deleted it.
+  const deletion =
+    current.deletedAt === null ? undefined : concurrentDeletion(writes);
+  if (deletion !== undefined) {
+    const row = validate(table, {
+      ...current,
+      ...changes,
+      deletedAt: null,
+      ...deleteMention(current, deletion.userId, deletion.actedAt),
+    });
+    const written = [
+      ...Object.keys(changes),
+      "deletedAt",
+      ...Object.keys(deleteMention(current, "", "")),
+    ];
+    const serverVersion = await updateRow(
+      db,
+      table,
+      current.id,
+      pick(row, [...new Set(written)]),
+    );
+    await reviveParent(context, mutation, row);
+    return {
+      status: "conflict",
+      conflict: { kind: "delete", table, rowId: current.id },
+      writtenRowId: current.id,
+      serverVersion,
+      parentId,
+    };
+  }
+
+  // Condition 1: a field this mutation changes was written meanwhile by
+  // another device, to another value. The whole mutation goes to a copy.
+  const contested = Object.keys(changes).filter(
+    (name) =>
+      Object.hasOwn(businessColumns(table), name) &&
+      conflictPolicy(table, name) === "duplicate" &&
+      writes.some((entry) => Object.hasOwn(entry.fields, name)),
+  );
+  if (contested.length > 0) {
+    const copyId = conflictCopyId(mutation.id);
+    const copy = validate(table, {
+      ...current,
+      ...pick(
+        wanted,
+        Object.keys(wanted).filter((name) =>
+          Object.hasOwn(businessColumns(table), name),
+        ),
+      ),
+      id: copyId,
+      deletedAt: null,
+      conflictOf: current.id,
+      conflictKind: "edit",
+      conflictBy: session.userId,
+      conflictAt: clamp(context, mutation.actedAt),
+    });
+    const serverVersion = await insertRow(db, table, copy);
+    context.copies.set(current.id, copyId);
+    await reviveParent(context, mutation, copy);
+    return {
+      status: "conflict",
+      conflict: { kind: "edit", table, rowId: copyId },
+      writtenRowId: copyId,
+      serverVersion,
+      parentId: parentIdOf(table, copy),
+    };
+  }
+
+  if (Object.keys(changes).length === 0) {
+    return { status: "applied", ...NOTHING_WRITTEN, parentId };
+  }
+  const row = validate(table, { ...current, ...changes });
+  const serverVersion = await updateRow(
+    db,
+    table,
+    current.id,
+    pick(row, Object.keys(changes)),
+  );
+  const conflict = await reviveParent(context, mutation, row);
+  return {
+    status: conflict === undefined ? "applied" : "conflict",
+    conflict,
+    writtenRowId: current.id,
+    serverVersion,
+    parentId,
+  };
+}
+
+/**
+ * A modification of a row whose incoming version was already set aside
+ * earlier in this push: it continues that version, in the copy, so that one
+ * offline session produces one copy per row.
+ */
+async function applyToCopy(
+  context: Context,
+  mutation: PushedMutation,
+  copy: ServerRow,
+): Promise<Outcome> {
+  checkUpdatedFields(mutation);
+  const { table } = mutation;
+  const columns = allColumns(table);
+  const changes = Object.fromEntries(
+    Object.entries(mutation.fields).filter(
+      ([name, value]) =>
+        Object.hasOwn(businessColumns(table), name) &&
+        !sameValue(columns[name]!, copy[name], value),
+    ),
+  );
+  const conflict = { kind: "edit", table, rowId: copy.id } as const;
+  const parentId = parentIdOf(table, { ...copy, ...changes });
+  if (Object.keys(changes).length === 0) {
+    return { status: "conflict", conflict, ...NOTHING_WRITTEN, parentId };
+  }
+  const row = validate(table, { ...copy, ...changes });
+  const serverVersion = await updateRow(
+    context.db,
+    table,
+    copy.id,
+    pick(row, Object.keys(changes)),
+  );
+  return {
+    status: "conflict",
+    conflict,
+    writtenRowId: copy.id,
+    serverVersion,
+    parentId,
+  };
+}
+
+async function applyDeletion(
+  context: Context,
+  mutation: PushedMutation,
+): Promise<Outcome> {
+  const { db, deviceId, session } = context;
+  const { table } = mutation;
+  const current = await lockRow(db, table, mutation.rowId);
+  if (current === undefined) throw new Rejection("unknown_row");
+  const parentId = parentIdOf(table, current);
+  // Deleted on both sides: nothing to do, and nothing to flag.
+  if (current.deletedAt !== null) {
+    return { status: "applied", ...NOTHING_WRITTEN, parentId };
+  }
+
+  // Condition 3: another device wrote something else than a deletion, in the
+  // row or in one of its children, that this device had not seen.
+  const writes = await concurrentWrites(
+    db,
+    current.id,
+    mutation.baseVersion,
+    deviceId,
+  );
+  const modified =
+    writes.some((entry) => entry.type !== "delete") ||
+    (await hasConcurrentChildWrite(
+      db,
+      current.id,
+      mutation.knownVersion,
+      deviceId,
+    ));
+  if (modified) {
+    const mention = deleteMention(
+      current,
+      session.userId,
+      clamp(context, mutation.actedAt),
+    );
+    const kind: ConflictKind = current.conflictKind ?? "delete";
+    const conflict = { kind, table, rowId: current.id };
+    if (Object.keys(mention).length === 0) {
+      return { status: "conflict", conflict, ...NOTHING_WRITTEN, parentId };
+    }
+    const serverVersion = await updateRow(db, table, current.id, mention);
+    return {
+      status: "conflict",
+      conflict,
+      writtenRowId: current.id,
+      serverVersion,
+      parentId,
+    };
+  }
+
+  const serverVersion = await updateRow(db, table, current.id, {
+    deletedAt: clamp(context, mutation.actedAt),
+  });
+  return {
+    status: "applied",
+    writtenRowId: current.id,
+    serverVersion,
+    parentId,
+  };
+}
+
+async function apply(
+  context: Context,
+  mutation: PushedMutation,
+): Promise<Outcome> {
+  if (mutation.type === "delete") return applyDeletion(context, mutation);
+
+  if (mutation.type === "update") {
+    const copyId = context.copies.get(mutation.rowId);
+    const copy =
+      copyId === undefined
+        ? undefined
+        : await lockRow(context.db, mutation.table, copyId);
+    if (copy !== undefined) return applyToCopy(context, mutation, copy);
+  }
+
+  const current = await lockRow(context.db, mutation.table, mutation.rowId);
+  if (current !== undefined) return applyChange(context, mutation, current);
+  if (mutation.type === "update") throw new Rejection("unknown_row");
+  return applyCreation(context, mutation);
+}
+
+/**
+ * Errors of Postgres that are the fault of the data sent (integrity
+ * constraint, invalid value): the mutation is rejected. Anything else is a
+ * failure of the server, and fails the whole push.
+ */
+function dataErrorReason(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { code, constraint } = error as {
+    code?: unknown;
+    constraint?: unknown;
+  };
+  if (typeof code !== "string" || !/^2[23]/.test(code)) return undefined;
+  return typeof constraint === "string"
+    ? `constraint:${constraint}`
+    : `data:${code}`;
+}
+
+/**
+ * Applies one mutation in a savepoint: whatever it wrote is undone if it
+ * turns out to be invalid, and the following mutations are not affected.
+ */
+async function process(
+  context: Context,
+  mutation: PushedMutation,
+): Promise<Outcome> {
+  const { db } = context;
+  await db.query("savepoint mutation");
+  try {
+    const outcome = await apply(context, mutation);
+    // Foreign keys are deferred: check them now, while the mutation that
+    // breaks one can still be undone alone.
+    await db.query("set constraints all immediate");
+    await db.query("release savepoint mutation");
+    return outcome;
+  } catch (error) {
+    await db.query("rollback to savepoint mutation");
+    const reason =
+      error instanceof Rejection ? error.reason : dataErrorReason(error);
+    if (reason === undefined) throw error;
+    return {
+      status: "rejected",
+      reason,
+      ...NOTHING_WRITTEN,
+      parentId: null,
+    };
+  } finally {
+    await db.query("set constraints all deferred");
+  }
+}
+
+function toResult(id: string, outcome: Outcome): MutationResult {
+  return {
+    id,
+    status: outcome.status,
+    ...(outcome.conflict === undefined ? {} : { conflict: outcome.conflict }),
+    ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+  };
+}
+
+/**
+ * Processes a push in one transaction. The caller gives a connection of its
+ * own; a failure leaves the database as it was, and the device sends the
+ * same mutations again.
+ */
+export async function processPush(
+  client: Pick<ClientBase, "query">,
+  input: PushInput,
+): Promise<PushResponse> {
+  const context: Context = {
+    db: client,
+    session: input.session,
+    deviceId: input.deviceId,
+    now: input.now ?? new Date(),
+    copies: new Map(),
+    touched: new Map(),
+  };
+  const results: MutationResult[] = [];
+  const aimed: RowRef[] = [];
+
+  await client.query("begin");
+  try {
+    await client.query("select pg_advisory_xact_lock($1)", [SYNC_LOCK]);
+
+    for (const received of input.mutations) {
+      // Already processed: same answer as the first time, nothing applied.
+      const processed = await findProcessed(client, received.id);
+      if (processed !== undefined) {
+        const { table, rowId, result } = processed;
+        results.push(result);
+        aimed.push({ table, id: rowId });
+        touch(context, table, rowId);
+        if (result.conflict !== undefined) {
+          touch(context, result.conflict.table, result.conflict.rowId);
+          if (
+            result.conflict.kind === "edit" &&
+            result.conflict.rowId !== rowId
+          ) {
+            context.copies.set(rowId, result.conflict.rowId);
+          }
+        }
+        continue;
+      }
+
+      const parsed = pushedMutationSchema.safeParse(received);
+      if (!parsed.success) {
+        // Not even a mutation: nothing to record, and it will be refused the
+        // same way if it comes back.
+        results.push({
+          id: received.id,
+          status: "rejected",
+          reason: "invalid_mutation",
+        });
+        continue;
+      }
+      const mutation = parsed.data;
+      const outcome = await process(context, mutation);
+      await record(
+        client,
+        { userId: context.session.userId, deviceId: context.deviceId },
+        mutation,
+        outcome,
+      );
+      results.push(toResult(mutation.id, outcome));
+      aimed.push({ table: mutation.table, id: mutation.rowId });
+      touch(context, mutation.table, mutation.rowId);
+      if (outcome.conflict !== undefined) {
+        touch(context, outcome.conflict.table, outcome.conflict.rowId);
+      }
+    }
+
+    const rows: Partial<Record<TableName, ServerRow[]>> = {};
+    const found = new Set<string>();
+    for (const table of TABLE_NAMES) {
+      const ids = context.touched.get(table);
+      if (ids === undefined) continue;
+      const current = await readRows(client, table, [...ids]);
+      if (current.length > 0) rows[table] = current;
+      for (const row of current) found.add(row.id);
+    }
+    const missing = aimed.filter(
+      (ref, index) =>
+        !found.has(ref.id) &&
+        aimed.findIndex((other) => other.id === ref.id) === index,
+    );
+
+    await client.query("commit");
+    return { results, rows: rows as Partial<Dataset>, missing };
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  }
+}

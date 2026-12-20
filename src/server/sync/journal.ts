@@ -1,0 +1,174 @@
+/**
+ * The journal of writes (`sync_journal`): what makes a push idempotent and
+ * what conflict detection reads (ADR 0001, § 6.1).
+ */
+import type { ConflictKind } from "@/lib/model/schema";
+import type { TableName } from "@/lib/model/tables";
+import type { MutationResult, PushedMutation } from "@/lib/sync/protocol";
+
+import type { Db } from "./rows";
+
+/** What processing a mutation did. */
+export interface Outcome {
+  status: MutationResult["status"];
+  /** The row that now carries a conflict mention because of this mutation. */
+  conflict?: { kind: ConflictKind; table: TableName; rowId: string };
+  /** Row written, and the version it received; both empty if nothing was. */
+  writtenRowId: string | null;
+  serverVersion: number | null;
+  /** Parent of the written row, for the tables owned by another one. */
+  parentId: string | null;
+  reason?: string;
+}
+
+/** A write found in the journal. */
+export interface JournalEntry {
+  type: PushedMutation["type"];
+  outcome: MutationResult["status"];
+  fields: Record<string, unknown>;
+  userId: string;
+  deviceId: string;
+  actedAt: string;
+  serverVersion: number;
+}
+
+const ENTRY_COLUMNS = `
+  type,
+  outcome,
+  fields,
+  user_id as "userId",
+  device_id as "deviceId",
+  to_char(acted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "actedAt",
+  server_version::float8 as "serverVersion"
+`;
+
+/** A mutation already processed: the row it aimed at and the answer given. */
+export interface Processed {
+  table: TableName;
+  rowId: string;
+  result: MutationResult;
+}
+
+/** The answer already given to a mutation, if it has been processed before. */
+export async function findProcessed(
+  db: Db,
+  mutationId: string,
+): Promise<Processed | undefined> {
+  const { rows } = await db.query<{
+    outcome: MutationResult["status"];
+    conflictKind: ConflictKind | null;
+    conflictRowId: string | null;
+    conflictTable: TableName | null;
+    tableName: TableName;
+    rowId: string;
+    reason: string | null;
+  }>(
+    `select outcome, conflict_kind as "conflictKind",
+            conflict_row_id as "conflictRowId",
+            conflict_table as "conflictTable", table_name as "tableName",
+            row_id as "rowId", reason
+     from sync_journal where mutation_id = $1`,
+    [mutationId],
+  );
+  const entry = rows[0];
+  if (entry === undefined) return undefined;
+  const conflict =
+    entry.conflictKind !== null &&
+    entry.conflictRowId !== null &&
+    entry.conflictTable !== null
+      ? {
+          kind: entry.conflictKind,
+          table: entry.conflictTable,
+          rowId: entry.conflictRowId,
+        }
+      : undefined;
+  return {
+    table: entry.tableName,
+    rowId: entry.rowId,
+    result: {
+      id: mutationId,
+      status: entry.outcome,
+      ...(conflict === undefined ? {} : { conflict }),
+      ...(entry.reason === null ? {} : { reason: entry.reason }),
+    },
+  };
+}
+
+export async function record(
+  db: Db,
+  author: { userId: string; deviceId: string },
+  mutation: PushedMutation,
+  outcome: Outcome,
+): Promise<void> {
+  await db.query(
+    `insert into sync_journal (
+       mutation_id, user_id, device_id, table_name, row_id, parent_id, type,
+       fields, base_version, known_version, outcome, conflict_kind,
+       conflict_table, conflict_row_id, written_row_id, server_version,
+       reason, acted_at
+     ) values (
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+       $17, $18
+     )`,
+    [
+      mutation.id,
+      author.userId,
+      author.deviceId,
+      mutation.table,
+      mutation.rowId,
+      outcome.parentId,
+      mutation.type,
+      JSON.stringify(mutation.fields),
+      mutation.baseVersion,
+      mutation.knownVersion,
+      outcome.status,
+      outcome.conflict?.kind ?? null,
+      outcome.conflict?.table ?? null,
+      outcome.conflict?.rowId ?? null,
+      outcome.writtenRowId,
+      outcome.serverVersion,
+      outcome.reason ?? null,
+      mutation.actedAt,
+    ],
+  );
+}
+
+/**
+ * Concurrent writes of a row: those recorded above the version the device
+ * knew, by another device. Writes of the same device are never concurrent
+ * with one another.
+ */
+export async function concurrentWrites(
+  db: Db,
+  rowId: string,
+  baseVersion: number,
+  deviceId: string,
+): Promise<JournalEntry[]> {
+  const { rows } = await db.query<JournalEntry>(
+    `select ${ENTRY_COLUMNS} from sync_journal
+     where written_row_id = $1 and server_version > $2 and device_id <> $3
+     order by server_version`,
+    [rowId, baseVersion, deviceId],
+  );
+  return rows;
+}
+
+/**
+ * True when another device wrote something else than a deletion in a child
+ * of the row, above what this device had received.
+ */
+export async function hasConcurrentChildWrite(
+  db: Db,
+  parentId: string,
+  knownVersion: number,
+  deviceId: string,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from sync_journal
+     where parent_id = $1 and server_version > $2 and device_id <> $3
+       and type <> 'delete'
+     limit 1`,
+    [parentId, knownVersion, deviceId],
+  );
+  return (rowCount ?? 0) > 0;
+}
