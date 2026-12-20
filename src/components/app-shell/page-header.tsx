@@ -1,7 +1,7 @@
 "use client";
 
 import { PwaNotices } from "@/components/pwa/pwa-notices";
-import { useSyncStatus } from "@/lib/sync-status";
+import { useSyncState } from "@/lib/sync-status";
 
 import { SyncStatusIndicator } from "./sync-status-indicator";
 
@@ -16,7 +16,7 @@ type PageHeaderProps = {
  * notices (new version, installation) come right under it.
  */
 export function PageHeader({ title, description }: PageHeaderProps) {
-  const syncStatus = useSyncStatus();
+  const { status, pendingCount } = useSyncState();
 
   return (
     <>
@@ -32,7 +32,11 @@ export function PageHeader({ title, description }: PageHeaderProps) {
           ) : null}
         </div>
         <div className="-mr-1.5 flex flex-none lg:hidden">
-          <SyncStatusIndicator status={syncStatus} variant="compact" />
+          <SyncStatusIndicator
+            status={status}
+            pendingCount={pendingCount}
+            variant="compact"
+          />
         </div>
       </header>
       <PwaNotices />
