@@ -546,6 +546,74 @@ describe("shopping list", () => {
     );
   });
 
+  it("says where a moved line comes from, and flags it until it is sent", async () => {
+    const market = storeNamed("Marché");
+    const bakery = storeNamed("Boulangerie");
+    const before = selectShoppingList(await readSnapshot(db), START);
+    const line = before.lines.find(
+      (candidate) =>
+        candidate.storeId === market.id &&
+        candidate.sources.every((source) => source.kind === "planned"),
+    )!;
+    expect(line).toMatchObject({
+      usualStoreId: market.id,
+      movedFrom: null,
+      pending: false,
+      manualItem: null,
+    });
+
+    await store.shopping.moveToStore(line, bakery.id);
+    const moved = selectShoppingList(await readSnapshot(db), START).lines.find(
+      (candidate) =>
+        candidate.label === line.label && candidate.storeId === bakery.id,
+    )!;
+
+    expect(moved.movedFrom?.store?.label).toBe("Marché");
+    expect(moved.usualStoreId).toBe(market.id);
+    expect(moved.pending).toBe(true);
+  });
+
+  it("drops an article typed by hand the day after it was checked", async () => {
+    const earlier = createLocalStore(db, {
+      now: () => new Date(2026, 11, 20, 18),
+    });
+    const today = createLocalStore(db, {
+      now: () => new Date(2026, 11, 21, 9),
+    });
+    const old = await earlier.shopping.addItem({
+      label: "Piles",
+      storeId: null,
+    });
+    const fresh = await today.shopping.addItem({
+      label: "Sacs poubelle",
+      storeId: null,
+    });
+    for (const [writer, id] of [
+      [earlier, old],
+      [today, fresh],
+    ] as const) {
+      const line = selectShoppingList(await readSnapshot(db), START).lines.find(
+        (candidate) => candidate.sources.some((source) => source.itemId === id),
+      )!;
+      await writer.shopping.setChecked(line, true);
+    }
+
+    const lines = selectShoppingList(await readSnapshot(db), START).lines;
+    // Checked on 20 December: gone on the 21st.
+    expect(lines.map((line) => line.label)).not.toContain("Piles");
+    // Checked today: stays, with its row.
+    const kept = lines.find((line) => line.label === "Sacs poubelle")!;
+    expect(kept.checked).toBe(true);
+    expect(kept.manualItem?.id).toBe(fresh);
+    expect(kept.usualStoreId).toBeUndefined();
+    // Still there when reading the 20th.
+    expect(
+      selectShoppingList(await readSnapshot(db), "2026-12-20").lines.map(
+        (line) => line.label,
+      ),
+    ).toContain("Piles");
+  });
+
   it("puts the articles of a deleted store with those without store", async () => {
     const market = storeNamed("Marché");
     const before = selectShoppingList(await readSnapshot(db), START);

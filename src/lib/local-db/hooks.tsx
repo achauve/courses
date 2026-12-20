@@ -302,6 +302,7 @@ export type {
   MealItem,
   MealNoteEntry,
   NoteUse,
+  ShoppingLineView,
   ShoppingListView,
   ShoppingSection,
   UpcomingMeal,

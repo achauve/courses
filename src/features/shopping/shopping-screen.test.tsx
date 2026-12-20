@@ -1,0 +1,277 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { LocalDb } from "@/lib/local-db/db";
+import { LocalDbProvider } from "@/lib/local-db/hooks";
+import { seedLocalDb } from "@/lib/local-db/seed";
+import { createTestDb, readDataset } from "@/lib/local-db/testing";
+import { buildDemoData } from "@/lib/model/demo-data";
+import type { Dataset } from "@/lib/model/schema";
+
+import { ShoppingScreen } from "./shopping-screen";
+
+// Saturday 19 December 2026, in the morning.
+const TODAY = "2026-12-19";
+
+let db: LocalDb;
+
+beforeEach(() => {
+  // Only the date is faked: the local database keeps its real timers.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 19, 10));
+  db = createTestDb();
+  localStorage.clear();
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await db.delete();
+});
+
+async function renderScreen(data: Dataset = buildDemoData(TODAY)) {
+  await seedLocalDb(db, data);
+  const user = userEvent.setup();
+  render(
+    <LocalDbProvider db={db}>
+      <ShoppingScreen />
+    </LocalDbProvider>,
+  );
+  await screen.findByRole("form", { name: "Ajouter un article" });
+  return user;
+}
+
+const section = (name: string) =>
+  screen.getByRole("region", { name: new RegExp(`^${name}`) });
+const toBuy = (store: string) =>
+  screen.getByRole("list", { name: `À acheter · ${store}` });
+const taken = (store: string) =>
+  screen.queryByRole("list", { name: `Pris · ${store}` });
+const line = (container: HTMLElement, label: string) =>
+  within(container).getByRole("checkbox", { name: new RegExp(`^${label}`) });
+
+describe("ShoppingScreen", () => {
+  it("shows the articles by store, the taken ones struck at the bottom", async () => {
+    await renderScreen();
+
+    expect(
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+    ).toEqual([
+      "Supermarché13 à acheter",
+      "Marché16 à acheter",
+      "Boulangerie1 à acheter",
+      "Sans magasin2 à acheter",
+    ]);
+    expect(
+      screen.getByText("Du sam. 19 au ven. 25 décembre"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("32 à acheter · 1 pris")).toBeInTheDocument();
+
+    expect(line(toBuy("Supermarché"), "Crème fraîche")).toHaveTextContent(
+      /3 plats · /,
+    );
+    expect(line(toBuy("Supermarché"), "Papier toilette")).toHaveTextContent(
+      "Ajouté à la main",
+    );
+    const baguette = line(taken("Boulangerie")!, "Baguette");
+    expect(baguette).toBeChecked();
+    expect(
+      within(section("Boulangerie")).getByRole("heading", { level: 3 }),
+    ).toHaveTextContent("Pris · 1");
+    expect(
+      within(section("Boulangerie")).getByRole("button", {
+        name: "Options pour Baguette",
+      }),
+    ).toHaveAttribute("aria-haspopup", "dialog");
+  });
+
+  it("says what is left of a line checked in part, and checks the rest", async () => {
+    const user = await renderScreen();
+
+    const eggs = line(toBuy("Supermarché"), "Œufs");
+    expect(eggs).toHaveAttribute("aria-checked", "mixed");
+    expect(eggs).toHaveTextContent(/Reste pour .* · déjà pris pour /);
+
+    await user.click(eggs);
+    await waitFor(() =>
+      expect(line(taken("Supermarché")!, "Œufs")).toBeChecked(),
+    );
+    const { shoppingItems } = await readDataset(db);
+    expect(
+      shoppingItems.filter((item) => item.kind === "planned" && item.checked),
+    ).toHaveLength(4);
+  });
+
+  it("checks a line with the whole row, then unchecks it", async () => {
+    const user = await renderScreen();
+
+    await user.click(line(toBuy("Marché"), "Citron"));
+    // It stays in place a moment, then goes down to « Pris ».
+    expect(line(toBuy("Marché"), "Citron")).toBeChecked();
+    await waitFor(() => expect(taken("Marché")).toBeInTheDocument());
+    expect(line(taken("Marché")!, "Citron")).toBeChecked();
+    expect(screen.getByText("31 à acheter · 2 pris")).toBeInTheDocument();
+
+    await user.click(line(taken("Marché")!, "Citron"));
+    await waitFor(() =>
+      expect(line(toBuy("Marché"), "Citron")).not.toBeChecked(),
+    );
+    expect(taken("Marché")).not.toBeInTheDocument();
+  });
+
+  it("folds a store where everything is taken, and hides the taken articles", async () => {
+    const user = await renderScreen();
+
+    await user.click(line(toBuy("Boulangerie"), "Pain de campagne"));
+    const folded = await within(section("Boulangerie")).findByRole("button", {
+      name: /Tout est pris · 2/,
+    });
+    expect(folded).toHaveAttribute("aria-expanded", "false");
+    expect(taken("Boulangerie")).not.toBeInTheDocument();
+    await user.click(folded);
+    expect(folded).toHaveAttribute("aria-expanded", "true");
+    expect(line(taken("Boulangerie")!, "Baguette")).toBeChecked();
+
+    await user.click(line(toBuy("Marché"), "Ail"));
+    await waitFor(() => expect(taken("Marché")).toBeInTheDocument());
+    const hide = screen.getByRole("button", {
+      name: "Masquer les articles pris",
+    });
+    await user.click(hide);
+    expect(hide).toHaveAttribute("aria-pressed", "true");
+    expect(taken("Marché")).not.toBeInTheDocument();
+    // A setting of this device.
+    expect(localStorage.getItem("courses:shopping.hide-taken")).toBe("1");
+  });
+
+  it("adds articles by hand one after the other, in the last store used", async () => {
+    const user = await renderScreen();
+    const field = screen.getByRole("textbox", { name: "Nouvel article" });
+
+    await user.type(field, "Piles AAA{Enter}");
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
+    expect(
+      await within(section("Sans magasin")).findByRole("checkbox", {
+        name: /^Piles AAA/,
+      }),
+    ).toHaveTextContent("Ajouté à la main");
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Magasin du nouvel article : aucun",
+      }),
+    );
+    await user.click(await screen.findByRole("radio", { name: "Marché" }));
+    await user.type(field, "Sacs congélation");
+    await user.click(
+      screen.getByRole("button", { name: "Ajouter Sacs congélation" }),
+    );
+    expect(
+      await within(section("Marché")).findByRole("checkbox", {
+        name: /^Sacs congélation/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Magasin du nouvel article : Marché",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("moves an article to another store for this time, and puts it back", async () => {
+    const user = await renderScreen();
+
+    await user.click(
+      within(section("Marché")).getByRole("button", {
+        name: "Options pour Citron",
+      }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Citron" });
+    expect(within(sheet).getByText("Marché · 1 plat")).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("radiogroup", {
+        name: "Magasin, pour cette fois",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("radio", { name: /^Marché/ }),
+    ).toHaveTextContent("habituel");
+    await user.click(within(sheet).getByRole("radio", { name: "Boulangerie" }));
+
+    expect(
+      await screen.findByText(
+        "« Citron » déplacé vers Boulangerie, pour cette fois.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await within(toBuy("Boulangerie")).findByRole("checkbox", {
+        name: /^Citron/,
+      }),
+    ).toHaveTextContent("Déplacé depuis Marché");
+    // The ingredient keeps its store in the dish.
+    const { dishIngredients, stores } = await readDataset(db);
+    const market = stores.find((store) => store.label === "Marché")!;
+    expect(
+      dishIngredients.find((row) => row.label === "Citron")?.defaultStoreId,
+    ).toBe(market.id);
+
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(
+      await within(toBuy("Marché")).findByRole("checkbox", { name: /^Citron/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("renames and deletes an article typed by hand from its sheet", async () => {
+    const user = await renderScreen();
+
+    await user.click(
+      screen.getByRole("button", { name: "Options pour Papier toilette" }),
+    );
+    const sheet = await screen.findByRole("dialog", {
+      name: "Papier toilette",
+    });
+    const name = within(sheet).getByRole("textbox", {
+      name: "Nom de l’article",
+    });
+    await user.clear(name);
+    await user.type(name, "Papier toilette recyclé{Enter}");
+    expect(
+      await screen.findByRole("checkbox", { name: /^Papier toilette recyclé/ }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Options pour Papier toilette recyclé",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Supprimer l’article" }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    await user.click(
+      within(confirm).getByRole("button", { name: "Supprimer" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: /^Papier toilette/ }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("explains where the list comes from when it is empty", async () => {
+    const data = buildDemoData(TODAY);
+    await renderScreen({ ...data, mealDishes: [], shoppingItems: [] });
+
+    expect(
+      screen.getByRole("heading", { name: "Rien à acheter pour l’instant" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Prévoir un repas" }),
+    ).toHaveAttribute("href", "/");
+    expect(screen.getByText("Rien à acheter")).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Nouvel article" }),
+    ).toBeInTheDocument();
+  });
+});

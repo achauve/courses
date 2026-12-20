@@ -4,12 +4,18 @@ import { Soup } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { ToBuyBadge } from "@/features/shopping/to-buy-badge";
 import { APP_NAME } from "@/lib/app";
 import { useSyncState } from "@/lib/sync-status";
 
 import { AccountLink } from "./account-link";
 import { ConflictCounter } from "./conflict-counter";
-import { isActivePath, NAVIGATION_LABEL, navigationItems } from "./navigation";
+import {
+  isActivePath,
+  NAVIGATION_LABEL,
+  navigationItems,
+  SHOPPING_PATH,
+} from "./navigation";
 import { SyncStatusIndicator } from "./sync-status-indicator";
 
 /** Main navigation on desktop: brand, four entries, sync status at the foot. */
@@ -44,6 +50,7 @@ export function Sidebar() {
               className="size-5 flex-none group-aria-[current=page]:text-primary"
             />
             {label}
+            {href === SHOPPING_PATH ? <ToBuyBadge className="ml-auto" /> : null}
           </Link>
         ))}
       </nav>

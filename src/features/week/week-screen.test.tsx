@@ -572,6 +572,9 @@ describe("WeekScreen", () => {
       await user.click(
         within(dialog).getByRole("button", { name: "Ajouter 1 texte libre" }),
       );
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
       const dinner = within(day(/^Lundi/)).getByRole("region", {
         name: "Dîner",
       });

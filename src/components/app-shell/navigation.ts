@@ -14,10 +14,13 @@ export type NavigationItem = {
 
 export const NAVIGATION_LABEL = "Navigation principale";
 
+/** The Courses screen: its entry carries the number of articles to buy. */
+export const SHOPPING_PATH = "/courses";
+
 export const navigationItems: readonly NavigationItem[] = [
   { href: "/", label: "Semaine", icon: CalendarDays },
   { href: "/plats", label: "Plats", icon: CookingPot },
-  { href: "/courses", label: "Courses", icon: ShoppingBasket },
+  { href: SHOPPING_PATH, label: "Courses", icon: ShoppingBasket },
   { href: "/historique", label: "Historique", icon: History },
 ];
 
