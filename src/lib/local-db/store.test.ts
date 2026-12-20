@@ -567,6 +567,44 @@ describe("categories", () => {
   });
 });
 
+describe("free text entries of the meals", () => {
+  const meal = { date: "2026-12-24", slot: "dinner" } as const;
+
+  it("adds, corrects, takes out and puts back an entry, one mutation each", async () => {
+    const id = await store.meals.addNote(meal, "  Restaurant ");
+    await store.meals.renameNote(id, "Chez les parents");
+    await store.meals.removeNote(id);
+    await store.meals.restoreNote(id);
+
+    expect(await db.mealNotes.get(id)).toMatchObject({
+      ...meal,
+      label: "Chez les parents",
+      deletedAt: null,
+    });
+    expect(
+      (await mutations()).map(({ table, type, fields }) => [
+        table,
+        type,
+        fields,
+      ]),
+    ).toEqual([
+      ["mealNotes", "create", { ...meal, label: "Restaurant" }],
+      ["mealNotes", "update", { label: "Chez les parents" }],
+      ["mealNotes", "delete", {}],
+      ["mealNotes", "update", { deletedAt: null }],
+    ]);
+  });
+
+  it("keeps two entries of the same text apart, and refuses an empty one", async () => {
+    const first = await store.meals.addNote(meal, "Restes");
+    const second = await store.meals.addNote(meal, "Restes");
+
+    expect(first).not.toBe(second);
+    await expect(store.meals.addNote(meal, "  ")).rejects.toThrow();
+    expect(await db.mealNotes.count()).toBe(2);
+  });
+});
+
 describe("stores", () => {
   it("adds a store after the last one and moves it by writing one row", async () => {
     const market = await store.stores.create({ label: "Marché" });

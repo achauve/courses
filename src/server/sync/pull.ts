@@ -20,7 +20,7 @@ export async function readChanges(
   cursor: number,
   pageSize = PULL_PAGE_SIZE,
 ): Promise<PullResponse> {
-  // One snapshot for the seven tables: a push that commits in the middle is
+  // One snapshot for every table: a push that commits in the middle is
   // either entirely in the answer or entirely above the new cursor.
   await client.query("begin isolation level repeatable read read only");
   try {

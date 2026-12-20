@@ -191,6 +191,11 @@ export const fields = {
     icon,
   }),
   store: (label: string, position = 1) => ({ label, position }),
+  mealNote: (date: string, slot: MealSlot, label: string) => ({
+    date,
+    slot,
+    label,
+  }),
   ingredient: (dishId: string, label: string, position = 1) => ({
     dishId,
     label,

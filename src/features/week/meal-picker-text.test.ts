@@ -20,6 +20,7 @@ const day = (
   date,
   lunch: lunch.map(entry),
   dinner: dinner.map(entry),
+  items: { lunch: [], dinner: [] },
 });
 
 describe("lastMealDates", () => {

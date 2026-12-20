@@ -123,6 +123,7 @@ describe("Dexie stores", () => {
       dishIngredients: "id, dishId",
       mealDishes: "id, date, dishId",
       shoppingItems: "id, mealDishId",
+      mealNotes: "id, date",
     });
   });
 });

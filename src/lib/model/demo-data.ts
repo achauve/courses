@@ -164,6 +164,15 @@ const MEALS: [offset: number, slot: MealSlot, dishes: string[]][] = [
   [6, "dinner", ["curry-lentilles"]],
 ];
 
+/**
+ * Free text entries of the meals: day offset, slot and text. Both in the
+ * history, so that the week keeps its nine meals of dishes.
+ */
+const NOTES: [offset: number, slot: MealSlot, label: string][] = [
+  [-3, "lunch", "Restaurant"],
+  [-1, "dinner", "Restes"],
+];
+
 const demoId = (kind: string, key: string) =>
   deterministicId("demo", kind, key);
 const storeId = (key: StoreKey) => demoId("store", key);
@@ -232,6 +241,13 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         dishId: dishId(dishKey),
       })),
     ),
+    mealNotes: NOTES.map(([offset, slot, label]) => ({
+      ...defaults,
+      id: demoId("meal-note", `${offset}/${slot}`),
+      date: addDays(startDate, offset),
+      slot,
+      label,
+    })),
     shoppingItems: [
       // Two articles typed by hand, one of them already bought.
       {

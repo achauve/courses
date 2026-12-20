@@ -217,6 +217,24 @@ export const mealDishSchema = z
     checkDeterministicId(row, mealDishId(row.date, row.slot, row.dishId), ctx);
   });
 
+// --- Meal note ------------------------------------------------------------
+
+/**
+ * A line of free text in a meal, next to its dishes ("Restaurant",
+ * "Restes"): no ingredients, no categories, nothing on the shopping list.
+ * Its identifier is random: two notes added to the same meal on two devices
+ * are two lines, and its text can be corrected.
+ */
+export const mealNoteFieldsSchema = z.object({
+  date: civilDateSchema,
+  slot: mealSlotSchema,
+  label: labelSchema,
+});
+
+export const mealNoteSchema = z
+  .object({ ...syncShape, ...mealNoteFieldsSchema.shape })
+  .superRefine(checkConflictMarker);
+
 // --- Shopping item --------------------------------------------------------
 
 /**
@@ -292,6 +310,7 @@ export const ROW_SCHEMAS = {
   dishIngredients: dishIngredientSchema,
   mealDishes: mealDishSchema,
   shoppingItems: shoppingItemSchema,
+  mealNotes: mealNoteSchema,
 } as const satisfies Record<TableName, z.ZodType>;
 
 export type Category = z.infer<typeof categorySchema>;
@@ -303,6 +322,7 @@ export type DishCategory = z.infer<typeof dishCategorySchema>;
 export type DishIngredient = z.infer<typeof dishIngredientSchema>;
 export type MealDish = z.infer<typeof mealDishSchema>;
 export type ShoppingItem = z.infer<typeof shoppingItemSchema>;
+export type MealNote = z.infer<typeof mealNoteSchema>;
 
 export type ConflictKind = z.infer<typeof conflictKindSchema>;
 export type ShoppingItemKind = z.infer<typeof shoppingItemKindSchema>;
