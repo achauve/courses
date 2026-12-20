@@ -378,7 +378,7 @@ function CheckRow({
       <span
         aria-hidden="true"
         className={cn(
-          "grid size-6 flex-none place-items-center rounded-lg border-[1.5px] border-input bg-card text-transparent",
+          "grid size-6 flex-none place-items-center rounded-[0.5rem] border-[1.5px] border-input bg-card text-transparent",
           on && "border-primary bg-primary text-primary-foreground",
           inMeal && "opacity-60",
         )}

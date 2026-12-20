@@ -7,7 +7,12 @@
  * Conflict copies are kept and placed right after their original, so that a
  * screen can show them with the conflict mention (ADR 0001, § 6.2).
  */
-import { WEEK_LENGTH, windowDates, type CivilDate } from "@/lib/model/dates";
+import {
+  toCivilDate,
+  WEEK_LENGTH,
+  windowDates,
+  type CivilDate,
+} from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { normalizeLabel, searchKey } from "@/lib/model/labels";
@@ -18,6 +23,7 @@ import type {
   DishIngredient,
   MealDish,
   MealNote,
+  ShoppingItem,
   Store,
 } from "@/lib/model/schema";
 import {
@@ -107,15 +113,36 @@ export interface UpcomingMeal {
   slot: MealSlot;
 }
 
+/** A line of the shopping list, with what the list screen shows of it. */
+export interface ShoppingLineView extends ShoppingLine {
+  /** True while a gesture on this line waits to be sent. */
+  pending: boolean;
+  /**
+   * The usual store of the ingredients of the line (null: no store), from
+   * the dishes; undefined for an article typed by hand.
+   */
+  usualStoreId: string | null | undefined;
+  /**
+   * Set when the line was moved, for this list, away from the usual store of
+   * its ingredients: that store (null: it had none). « Déplacé depuis… »
+   */
+  movedFrom: { store: Store | null } | null;
+  /**
+   * The article typed by hand behind the line, if any: its conflict mention,
+   * and what renaming or deleting it applies to.
+   */
+  manualItem: ShoppingItem | null;
+}
+
 export interface ShoppingSection {
   /** Null for the articles without a store, always last. */
   store: Store | null;
-  lines: ShoppingLine[];
+  lines: ShoppingLineView[];
 }
 
 export interface ShoppingListView {
   /** Every line, sorted by label. */
-  lines: ShoppingLine[];
+  lines: ShoppingLineView[];
   /** The same lines by store, in the order of the stores. */
   sections: ShoppingSection[];
   /** Number of lines still to buy. */
@@ -494,9 +521,54 @@ export function countPlannedMeals(days: DayMeals[]): number {
   );
 }
 
+/** An article typed by hand, checked on a day before `day`. */
+const isBoughtBefore = (item: ShoppingItem, day: CivilDate) =>
+  item.kind === "manual" &&
+  item.checked &&
+  item.checkedAt !== null &&
+  toCivilDate(new Date(item.checkedAt)) < day;
+
+/** What the lines of the list are read against. */
+interface LineContext {
+  pending: Snapshot["pending"];
+  stores: Store[];
+  /** Usual store of each ingredient line, by identifier. */
+  usualStores: Map<string, string | null>;
+  items: Map<string, ShoppingItem>;
+}
+
+function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
+  const { pending, stores, usualStores, items } = context;
+  let usualStoreId: string | null | undefined;
+  let movedFrom: ShoppingLineView["movedFrom"] = null;
+  let manualItem: ShoppingItem | null = null;
+  for (const source of line.sources) {
+    if (source.kind === "manual") {
+      manualItem ??= items.get(source.itemId) ?? null;
+      continue;
+    }
+    const usual = usualStores.get(source.dishIngredientId) ?? null;
+    usualStoreId ??= usual;
+    if (movedFrom === null && usual !== line.storeId) {
+      movedFrom = {
+        store: stores.find((store) => store.id === usual) ?? null,
+      };
+    }
+  }
+  return {
+    ...line,
+    pending: line.sources.some((source) => pending.has(source.itemId)),
+    usualStoreId,
+    movedFrom,
+    manualItem,
+  };
+}
+
 /**
  * The shopping list of the `length` days starting at `from`, by store.
  * A deleted store counts as no store; a deleted dish brings no ingredient.
+ * An article typed by hand leaves the list at the end of the day it was
+ * checked: from the next day on, it is no longer given.
  */
 export function selectShoppingList(
   snapshot: Snapshot,
@@ -508,7 +580,7 @@ export function selectShoppingList(
   const liveStore = (id: string | null) =>
     id !== null && known.has(id) ? id : null;
 
-  const lines = buildShoppingList(
+  const built = buildShoppingList(
     {
       dishes: snapshot.dishes.filter(isLive),
       dishIngredients: snapshot.dishIngredients.map((line) => ({
@@ -516,14 +588,25 @@ export function selectShoppingList(
         defaultStoreId: liveStore(line.defaultStoreId),
       })),
       mealDishes: snapshot.mealDishes,
-      shoppingItems: snapshot.shoppingItems.map((item) => ({
-        ...item,
-        storeId: liveStore(item.storeId),
-      })),
+      shoppingItems: snapshot.shoppingItems
+        .filter((item) => !isBoughtBefore(item, from))
+        .map((item) => ({ ...item, storeId: liveStore(item.storeId) })),
     },
     from,
     length,
   );
+  const context: LineContext = {
+    pending: snapshot.pending,
+    stores,
+    usualStores: new Map(
+      snapshot.dishIngredients.map((row) => [
+        row.id,
+        liveStore(row.defaultStoreId),
+      ]),
+    ),
+    items: new Map(snapshot.shoppingItems.map((item) => [item.id, item])),
+  };
+  const lines = built.map((line) => lineView(line, context));
 
   const sections: ShoppingSection[] = [...stores, null]
     .map((store) => ({

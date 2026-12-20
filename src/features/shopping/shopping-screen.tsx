@@ -1,12 +1,337 @@
 "use client";
 
-import { PageHeader } from "@/components/app-shell/page-header";
+import { cn } from "cn";
+import { CalendarDays, Check, ShoppingBasket, Store } from "lucide-react";
+import Link from "next/link";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  ICON_BUTTON,
+} from "@/components/ui/styles";
+import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
+import { useToday } from "@/features/week/use-today";
+import { periodLabel } from "@/features/week/week-text";
+import {
+  type ShoppingLineView,
+  useDeviceSetting,
+  useLocalStore,
+  useShoppingList,
+  useStores,
+} from "@/lib/local-db/hooks";
+import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
+
+import { AddItem } from "./add-item";
+import { ItemSheet } from "./item-sheet";
+import { sectionKey, ShoppingSection } from "./shopping-section";
+import { listCountLabel, movedMessage } from "./shopping-text";
+
+/** Where the stores are managed (#28). */
+export const STORES_PATH = "/courses/magasins";
+
+/** How long a checked article stays in place before going down. */
+const SETTLE_MS = 500;
+
+/** Key of the device setting « Masquer les articles pris ». */
+const HIDE_TAKEN = "shopping.hide-taken";
+
+const TITLE = "Liste de courses";
+
+/**
+ * The shopping list of the seven days shown in the week: the ingredients of
+ * the meals, plus the articles added by hand, by store. Made to be checked
+ * with one hand in the shop, with or without network.
+ */
 export function ShoppingScreen() {
+  const today = useToday();
+  // The date of the device is unknown while the page is rendered on the
+  // server: the list shows up once the page runs on the device.
+  if (today === null) return <PageHeader title={TITLE} />;
+  return <ShoppingList today={today} />;
+}
+
+function ShoppingList({ today }: { today: CivilDate }) {
+  const list = useShoppingList(today);
+  const stores = useStores();
+  const localStore = useLocalStore();
+  const [hideSetting, setHideSetting] = useDeviceSetting(HIDE_TAKEN);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [settling, setSettling] = useState<ReadonlySet<string>>(new Set());
+  const [reviewing, setReviewing] = useState(false);
+  const [sheet, setSheet] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<ShoppingLineView | null>(null);
+  const [notice, setNotice] = useState<UndoNotice | null>(null);
+  const noticeCount = useRef(0);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+
+  const dismissNotice = useCallback(() => setNotice(null), []);
+  const notify = (message: string, onUndo?: () => void) => {
+    noticeCount.current += 1;
+    setNotice({ id: noticeCount.current, message, onUndo });
+  };
+
+  const total = list?.lines.length ?? 0;
+  const remaining = list?.remainingCount ?? 0;
+  const allTaken = total > 0 && remaining === 0 && settling.size === 0;
+  const hideTaken = hideSetting === "1" && !reviewing;
+  const sheetLine = list?.lines.find((line) => line.key === sheet) ?? null;
+
+  const toggleSet = (set: ReadonlySet<string>, key: string, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(key);
+    else next.delete(key);
+    return next;
+  };
+
+  const check = (line: ShoppingLineView, checked: boolean) => {
+    if (checked) {
+      // The article goes down to « Pris » a moment later, so that the list
+      // does not jump under the thumb.
+      setSettling((current) => toggleSet(current, line.key, true));
+      const timer = setTimeout(() => {
+        timers.current.delete(timer);
+        setSettling((current) => toggleSet(current, line.key, false));
+      }, SETTLE_MS);
+      timers.current.add(timer);
+    } else {
+      setSettling((current) => toggleSet(current, line.key, false));
+    }
+    localStore.shopping.setChecked(line, checked).catch((error: unknown) => {
+      console.error(error);
+      notify("L’article n’a pas pu être coché. Réessayez.");
+    });
+  };
+
+  const move = async (line: ShoppingLineView, storeId: string | null) => {
+    setSheet(null);
+    const from = line.storeId;
+    const ref = { sources: line.sources };
+    try {
+      await localStore.shopping.moveToStore(ref, storeId);
+    } catch (error) {
+      console.error(error);
+      notify("L’article n’a pas pu être déplacé. Réessayez.");
+      return;
+    }
+    // A store where everything was taken opens again to show the article.
+    const target = list?.sections.find(
+      (section) => (section.store?.id ?? null) === storeId,
+    );
+    if (target?.lines.every((item) => item.checked)) {
+      setOpened((current) => toggleSet(current, storeId ?? "none", true));
+    }
+    const store = stores?.find((item) => item.id === storeId) ?? null;
+    notify(movedMessage(line.label, store), () => {
+      localStore.shopping.moveToStore(ref, from).catch(() => {
+        notify("L’article n’a pas pu être remis à sa place.");
+      });
+    });
+  };
+
+  const rename = (line: ShoppingLineView, label: string) => {
+    if (!line.manualItem) return;
+    localStore.shopping
+      .updateItem(line.manualItem.id, { label })
+      .then(() => setSheet(null))
+      .catch(() => notify("L’article n’a pas pu être renommé. Réessayez."));
+  };
+
+  const remove = async (line: ShoppingLineView) => {
+    setDeleting(null);
+    if (!line.manualItem) return;
+    try {
+      await localStore.shopping.removeItem(line.manualItem.id);
+    } catch {
+      notify("L’article n’a pas pu être supprimé. Réessayez.");
+    }
+  };
+
+  const description = list ? (
+    <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
+      <span>{periodLabel(today, addDays(today, WEEK_LENGTH - 1))}</span>
+      <span>{listCountLabel(remaining, total)}</span>
+    </p>
+  ) : null;
+
+  // Waits for « Masquer les articles pris », so taken articles do not flash.
+  const showList =
+    list !== undefined &&
+    hideSetting !== undefined &&
+    total > 0 &&
+    (!allTaken || reviewing);
+
   return (
-    <PageHeader
-      title="Liste de courses"
-      description="Votre liste de courses s’affichera ici."
-    />
+    <>
+      <PageHeader
+        title={TITLE}
+        description={description}
+        actions={
+          <Link
+            href={STORES_PATH}
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              BUTTON_OUTLINE,
+            )}
+          >
+            <Store aria-hidden="true" />
+            Magasins
+          </Link>
+        }
+      />
+
+      {list && stores ? (
+        <>
+          <AddItem stores={stores} />
+
+          {showList ? (
+            <div className="flex items-center justify-between gap-2 lg:mt-2">
+              <Chip
+                pressed={hideSetting === "1"}
+                onClick={() => {
+                  setHideSetting(hideSetting === "1" ? null : "1").catch(() =>
+                    notify("Le réglage n’a pas pu être enregistré. Réessayez."),
+                  );
+                }}
+              >
+                {hideSetting === "1" ? <Check aria-hidden="true" /> : null}
+                Masquer les articles pris
+              </Chip>
+              <Link
+                href={STORES_PATH}
+                aria-label="Gérer les magasins"
+                className={cn(ICON_BUTTON, "-mr-1.5 lg:hidden")}
+              >
+                <Store aria-hidden="true" />
+              </Link>
+            </div>
+          ) : null}
+
+          {showList ? (
+            <div className="lg:mt-4 lg:columns-2 lg:gap-6">
+              {list.sections.map((section) => {
+                const key = sectionKey(section);
+                return (
+                  <ShoppingSection
+                    key={key}
+                    section={section}
+                    hideTaken={hideTaken}
+                    settling={settling}
+                    open={reviewing || opened.has(key)}
+                    onToggle={() =>
+                      setOpened((current) =>
+                        toggleSet(current, key, !current.has(key)),
+                      )
+                    }
+                    onCheck={check}
+                    onOptions={(line) => setSheet(line.key)}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
+
+          {total === 0 ? (
+            <Empty
+              icon={<ShoppingBasket aria-hidden="true" className="size-6" />}
+              title="Rien à acheter pour l’instant"
+              text="La liste se remplit toute seule avec les ingrédients des repas des sept prochains jours. Vous pouvez aussi y ajouter un article à la main."
+            >
+              <Link
+                href="/"
+                className={cn(buttonVariants(), BUTTON_PRIMARY, "mt-3")}
+              >
+                <CalendarDays aria-hidden="true" />
+                Prévoir un repas
+              </Link>
+            </Empty>
+          ) : null}
+
+          {allTaken && !reviewing ? (
+            <Empty
+              icon={<Check aria-hidden="true" className="size-6" />}
+              title="Tout est pris"
+              text={
+                total === 1
+                  ? "Le seul article de la semaine est coché. La liste se complétera si le menu change."
+                  : `Les ${total} articles de la semaine sont cochés. La liste se complétera si le menu change.`
+              }
+            >
+              <Button
+                variant="outline"
+                className={cn(BUTTON_OUTLINE, "mt-3")}
+                onClick={() => setReviewing(true)}
+              >
+                Revoir les articles pris
+              </Button>
+            </Empty>
+          ) : null}
+        </>
+      ) : null}
+
+      {sheetLine && stores ? (
+        <ItemSheet
+          key={sheetLine.key}
+          line={sheetLine}
+          stores={stores}
+          onClose={() => setSheet(null)}
+          onMove={(storeId) => move(sheetLine, storeId)}
+          onRename={(label) => rename(sheetLine, label)}
+          onDelete={() => {
+            setSheet(null);
+            setDeleting(sheetLine);
+          }}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) void remove(deleting);
+        }}
+        title={`Supprimer « ${deleting?.label ?? ""} » de la liste ?`}
+        description="L’article ajouté à la main disparaît de la liste, sur vos deux appareils."
+        confirmLabel="Supprimer"
+        destructive
+      />
+
+      <UndoToast notice={notice} onDismiss={dismissNotice} />
+    </>
+  );
+}
+
+type EmptyProps = {
+  icon: ReactNode;
+  title: string;
+  text: string;
+  children: ReactNode;
+};
+
+function Empty({ icon, title, text, children }: EmptyProps) {
+  return (
+    <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
+      <span className="grid size-14 place-items-center rounded-full bg-accent text-primary">
+        {icon}
+      </span>
+      <h2 className="font-display text-xl/7 font-semibold">{title}</h2>
+      <p className="max-w-80 text-sm text-muted-foreground">{text}</p>
+      {children}
+    </div>
   );
 }

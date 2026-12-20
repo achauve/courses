@@ -29,9 +29,11 @@ import { getLocalDb } from "./instance";
 import {
   markSessionRevoked,
   readAccount,
+  readDeviceSetting,
   readMemberNames,
   readSignedOut,
   storeAccount,
+  storeDeviceSetting,
   type Account,
   type SignedOut,
 } from "./meta";
@@ -271,6 +273,23 @@ export function useAccount(): Account | null | undefined {
 }
 
 /**
+ * A setting of this device only, never synced: `null` until set, `undefined`
+ * until the database has answered. See `readDeviceSetting`.
+ */
+export function useDeviceSetting(
+  key: string,
+): [string | null | undefined, (value: string | null) => Promise<void>] {
+  const db = useLocalDb();
+  const query = useCallback(() => readDeviceSetting(db, key), [db, key]);
+  const value = useLiveQuery(query);
+  const setValue = useCallback(
+    (next: string | null) => storeDeviceSetting(db, key, next),
+    [db, key],
+  );
+  return [value, setValue];
+}
+
+/**
  * Whether the device was signed out (and emptied) since the last sign-in:
  * `null` if not, `undefined` until the database has answered.
  */
@@ -345,6 +364,7 @@ export type {
   MealItem,
   MealNoteEntry,
   NoteUse,
+  ShoppingLineView,
   ShoppingListView,
   ShoppingSection,
   UpcomingMeal,

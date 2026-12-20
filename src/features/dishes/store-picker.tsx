@@ -1,6 +1,7 @@
 "use client";
 
-import { Ban, Check, Store as StoreIcon } from "lucide-react";
+import { cn } from "cn";
+import { Ban, Check, ChevronDown, Store as StoreIcon } from "lucide-react";
 import {
   useRef,
   useState,
@@ -30,6 +31,8 @@ type StorePickerProps = {
   anchor: HTMLElement | null;
   /** The ingredient the store is chosen for; `null` for the one being added. */
   ingredient: string | null;
+  /** What is being added, when `ingredient` is null: an ingredient by default. */
+  newItem?: "ingredient" | "article";
   value: string | null;
   stores: Store[];
   /** Called with the chosen store (`null`: no store); the picker then closes. */
@@ -45,6 +48,7 @@ type StorePickerProps = {
 export function StorePicker({
   anchor,
   ingredient,
+  newItem = "ingredient",
   value,
   stores,
   onSelect,
@@ -58,9 +62,10 @@ export function StorePicker({
   const creating = useRef(false);
   const [createFailed, setCreateFailed] = useState(false);
 
+  const newName = newItem === "article" ? "article" : "ingrédient";
   const groupLabel = ingredient
     ? `Magasin de ${ingredient}`
-    : "Magasin du nouvel ingrédient";
+    : `Magasin du nouvel ${newName}`;
   const trimmedLabel = newLabel.trim();
 
   async function createStore(event: FormEvent) {
@@ -211,11 +216,49 @@ export function StorePicker({
         <SheetHeader closeLabel="Fermer" className="px-2 pt-3 pr-0 pb-2">
           <SheetTitle>Magasin</SheetTitle>
           <SheetDescription>
-            {ingredient ?? "Nouvel ingrédient"}
+            {ingredient ?? `Nouvel ${newName}`}
           </SheetDescription>
         </SheetHeader>
         {content}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * The store of a line (`.storebtn`): under the label on mobile, beside it
+ * from 1024 px, in a grid of the ingredient row. Opens the `StorePicker`.
+ */
+export function StoreButton({
+  store,
+  label,
+  onClick,
+}: {
+  store: Store | null;
+  label: string;
+  onClick: (anchor: HTMLElement) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={`${label} : ${store?.label ?? "aucun"}`}
+      onClick={(event) => onClick(event.currentTarget)}
+      className={cn(
+        "col-start-2 row-start-2 inline-flex min-h-11 max-w-full items-start gap-1.5 justify-self-start rounded-lg pt-[0.3125rem] pr-2 pl-1 text-left text-sm/5 font-medium",
+        "lg:col-start-3 lg:row-start-1 lg:ml-2 lg:items-center lg:justify-self-stretch lg:border lg:border-input lg:bg-card lg:py-0 lg:pr-2.5 lg:pl-3",
+        store === null && "font-normal text-muted-foreground",
+      )}
+    >
+      <StoreIcon
+        aria-hidden="true"
+        className="mt-0.5 size-4 flex-none text-muted-foreground lg:mt-0"
+      />
+      <span className="truncate">{store?.label ?? "Sans magasin"}</span>
+      <ChevronDown
+        aria-hidden="true"
+        className="mt-0.5 size-4 flex-none text-muted-foreground lg:mt-0 lg:ml-auto"
+      />
+    </button>
   );
 }

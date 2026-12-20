@@ -86,6 +86,8 @@ Pourquoi ne pas stocker les articles générés :
 
 Magasin d'un article : celui de l'ingrédient par défaut ; un article déplacé dans la liste porte `store_overridden = true` et son propre `store_id` (qui peut être vide : « sans magasin »), sans modifier l'ingrédient. Le déplacement vaut pour cette occurrence seulement.
 
+Un article ajouté à la main et coché quitte la liste à la fin du jour où il a été coché (date locale de `checked_at`) : la ligne reste en base, `useShoppingList` ne la montre plus. Un article planifié, lui, quitte la liste avec son repas, quand la fenêtre avance.
+
 Contrepartie : le calcul se fait à chaque affichage, sur quelques dizaines de lignes, et une liste passée n'est pas conservée telle quelle (elle reste recalculable, puisque repas et états sont conservés).
 
 ## Lire et écrire depuis un écran
@@ -122,7 +124,7 @@ Chaque hook renvoie `undefined` tant que la première lecture n'a pas répondu, 
 | `useNoteUses(today)` | Les textes libres déjà écrits dans un repas, un par texte (casse et espaces mis à part), le plus récent d'abord : `{ label, lastDate, nextDate }`, avec le dernier jour passé et le prochain jour prévu (`null` sinon). Un texte qui n'est plus dans aucun repas n'est pas donné. | « Déjà noté » dans le choix d'un repas. |
 | `useHistory(today, weekCount)` | `{ weeks, hasMore }` : les `weekCount` semaines (du lundi au dimanche) les plus récentes qui ont un repas avant aujourd'hui, la plus récente d'abord, quelle que soit leur ancienneté. Chaque semaine : `{ monday, until, current, days, mealCount }`, `days` ne gardant que les jours qui ont un repas (au format de `useMeals`) ; la semaine en cours s'arrête à hier. `hasMore` dit s'il reste des semaines plus anciennes. | Historique : augmenter `weekCount` affiche les semaines précédentes. Un plat supprimé depuis reste dans les repas passés, avec son `deletedAt`. |
 | `useUpcomingMeals(dishId, today)` | Les repas `{ date, slot }` où le plat est prévu à partir d'aujourd'hui inclus, dans l'ordre, quel que soit leur éloignement | Confirmation de suppression d'un plat : ce sont exactement les repas dont `store.dishes.remove(id, { today })` le retire (même règle, `isUpcoming`). |
-| `useShoppingList(from, length = 7)` | `{ lines, sections, remainingCount }` : les lignes de `buildShoppingList`, les mêmes rangées par magasin (dans l'ordre des magasins, « sans magasin » en dernier), et le nombre de lignes restant à acheter | Liste de courses, pastille de l'onglet Courses. |
+| `useShoppingList(from, length = 7)` | `{ lines, sections, remainingCount }` : les lignes de `buildShoppingList`, les mêmes rangées par magasin (dans l'ordre des magasins, « sans magasin » en dernier), et le nombre de lignes restant à acheter. Chaque ligne dit en plus si un de ses articles attend d'être envoyé (`pending`), le magasin habituel de l'ingrédient (`usualStoreId`, absent pour un article manuel), le magasin d'origine d'une ligne déplacée (`movedFrom`) et l'article manuel qu'elle porte (`manualItem`). Les articles manuels cochés avant `from` n'y sont plus | Liste de courses, pastille de l'onglet Courses. |
 | `useMemberNames()` | Prénoms des personnes qui synchronisent, par compte : `{ [conflictBy]: "Camille" }`. Vide avant la première synchro | Mention d'un conflit, « Conflit · Camille, 18/12 à 19:42 ». |
 | `usePendingChangeCount()` | Nombre de modifications faites sur cet appareil et pas encore envoyées | Indicateur de synchro (déjà branché dans la coque), bandeaux « Vos 2 modifications… ». |
 
@@ -201,6 +203,7 @@ L'envoi de la file, l'application des lignes reçues et le rejeu des mutations e
 - **Entrées libres dans l'historique** (#16) : la vue semaine lit `items` depuis #54 ; l'historique, pas encore écrit, devra faire de même.
 - **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère. Les comptes sont les deux membres déclarés dans l'environnement (voir [auth.md](auth.md)), sans table à eux.
 - **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)).
+- **Liste de courses** : aucune écriture ne rend son magasin habituel à un article déplacé (`store_overridden` reste vrai, même quand on le remet dans son magasin d'origine), et un article manuel supprimé ne se restaure pas (l'écran demande donc confirmation).
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.
 
 ## Commandes

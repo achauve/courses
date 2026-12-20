@@ -18,15 +18,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { cn } from "cn";
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronDown,
-  GripVertical,
-  Plus,
-  Store as StoreIcon,
-  X,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 import {
   useImperativeHandle,
   useRef,
@@ -47,6 +39,7 @@ import type { Store } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import type { IngredientLine } from "./dish-form-state";
+import { StoreButton } from "./store-picker";
 
 /** What the form can ask of the lines. */
 export interface IngredientLinesHandle {
@@ -75,40 +68,6 @@ function keep<Element>(
 
 function isEnter(event: KeyboardEvent<HTMLInputElement>): boolean {
   return event.key === "Enter" && !event.nativeEvent.isComposing;
-}
-
-function StoreButton({
-  store,
-  label,
-  onClick,
-}: {
-  store: Store | null;
-  label: string;
-  onClick: (anchor: HTMLElement) => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      aria-label={`${label} : ${store?.label ?? "aucun"}`}
-      onClick={(event) => onClick(event.currentTarget)}
-      className={cn(
-        "col-start-2 row-start-2 inline-flex min-h-11 max-w-full items-start gap-1.5 justify-self-start rounded-lg pt-[0.3125rem] pr-2 pl-1 text-left text-sm/5 font-medium",
-        "lg:col-start-3 lg:row-start-1 lg:ml-2 lg:items-center lg:justify-self-stretch lg:border lg:border-input lg:bg-card lg:py-0 lg:pr-2.5 lg:pl-3",
-        store === null && "font-normal text-muted-foreground",
-      )}
-    >
-      <StoreIcon
-        aria-hidden="true"
-        className="mt-0.5 size-4 flex-none text-muted-foreground lg:mt-0"
-      />
-      <span className="truncate">{store?.label ?? "Sans magasin"}</span>
-      <ChevronDown
-        aria-hidden="true"
-        className="mt-0.5 size-4 flex-none text-muted-foreground lg:mt-0 lg:ml-auto"
-      />
-    </button>
-  );
 }
 
 type RowProps = {

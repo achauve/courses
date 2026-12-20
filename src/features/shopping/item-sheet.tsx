@@ -1,0 +1,212 @@
+"use client";
+
+import { cn } from "cn";
+import { Ban, Check, Store as StoreIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { BUTTON_OUTLINE, FIELD } from "@/components/ui/styles";
+import type { ShoppingLineView, Store } from "@/lib/local-db/hooks";
+import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+
+import { mealLabel, sheetSubtitle } from "./shopping-text";
+
+type ItemSheetProps = {
+  line: ShoppingLineView;
+  stores: Store[];
+  onClose: () => void;
+  /** Another store for this list (`null`: no store). */
+  onMove: (storeId: string | null) => void;
+  /** Only for an article typed by hand. */
+  onRename: (label: string) => void;
+  onDelete: () => void;
+};
+
+const SECTION_LABEL =
+  "mt-4 mb-1 text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase first:mt-0";
+
+/**
+ * The sheet of an article (« … »): for which dishes and meals, with the
+ * state of each, and its store for this list only. An article typed by hand
+ * can also be renamed or deleted here.
+ */
+export function ItemSheet({
+  line,
+  stores,
+  onClose,
+  onMove,
+  onRename,
+  onDelete,
+}: ItemSheetProps) {
+  const store = stores.find((item) => item.id === line.storeId) ?? null;
+  const manual = line.sources.every((source) => source.kind === "manual")
+    ? line.manualItem
+    : null;
+  const storeGroupId = `magasin-${line.key}`;
+
+  const option = (storeId: string | null, icon: ReactNode, label: string) => {
+    const checked = storeId === line.storeId;
+    return (
+      <button
+        key={storeId ?? "none"}
+        type="button"
+        role="radio"
+        aria-checked={checked}
+        onClick={() => (checked ? onClose() : onMove(storeId))}
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm font-medium hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-checked:font-semibold [&_svg]:size-5 [&_svg]:flex-none [&_svg]:text-muted-foreground"
+      >
+        {icon}
+        <span className="min-w-0 flex-1 truncate">
+          {label}
+          {storeId === line.usualStoreId ? (
+            <span className="ml-2 font-normal text-muted-foreground">
+              habituel
+            </span>
+          ) : null}
+        </span>
+        {checked ? (
+          <Check aria-hidden="true" className="text-primary!" />
+        ) : null}
+      </button>
+    );
+  };
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <SheetContent>
+        <SheetHeader closeLabel="Fermer">
+          <SheetTitle>{line.label}</SheetTitle>
+          <SheetDescription>{sheetSubtitle(line, store)}</SheetDescription>
+        </SheetHeader>
+        <SheetBody>
+          {manual ? (
+            <RenameItem
+              label={manual.label ?? line.label}
+              onRename={onRename}
+            />
+          ) : (
+            <>
+              <h3 className={SECTION_LABEL}>Pour</h3>
+              <ul className="divide-y divide-border">
+                {line.sources.map((source) =>
+                  source.kind === "planned" ? (
+                    <li
+                      key={source.itemId}
+                      className="flex items-baseline justify-between gap-4 py-2.5"
+                    >
+                      <span>
+                        {source.dishName}
+                        <small className="block text-sm text-muted-foreground">
+                          {mealLabel(source.date, source.slot)}
+                        </small>
+                      </span>
+                      <span className="flex-none text-sm text-muted-foreground">
+                        {source.checked ? "Déjà pris" : "À acheter"}
+                      </span>
+                    </li>
+                  ) : (
+                    <li key={source.itemId} className="py-2.5">
+                      Ajouté à la main
+                    </li>
+                  ),
+                )}
+              </ul>
+            </>
+          )}
+
+          <h3 id={storeGroupId} className={SECTION_LABEL}>
+            {manual ? "Magasin" : "Magasin, pour cette fois"}
+          </h3>
+          <div
+            role="radiogroup"
+            aria-labelledby={storeGroupId}
+            className="-mx-3"
+          >
+            {stores.map((item) =>
+              option(item.id, <StoreIcon aria-hidden="true" />, item.label),
+            )}
+            {option(null, <Ban aria-hidden="true" />, "Sans magasin")}
+          </div>
+          {manual ? null : (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Le déplacement vaut pour cette liste seulement. Pour changer le
+              magasin habituel, modifiez l’ingrédient dans le plat.
+            </p>
+          )}
+
+          {manual ? (
+            <Button
+              variant="outline"
+              className={cn(
+                BUTTON_OUTLINE,
+                "mt-5 w-full border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive lg:w-auto dark:border-destructive dark:hover:bg-destructive/10",
+              )}
+              onClick={onDelete}
+            >
+              Supprimer l’article
+            </Button>
+          ) : null}
+        </SheetBody>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** The label of an article typed by hand, changed in place. */
+function RenameItem({
+  label,
+  onRename,
+}: {
+  label: string;
+  onRename: (label: string) => void;
+}) {
+  const [value, setValue] = useState(label);
+  const text = value.trim();
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text !== "" && text !== label) onRename(text);
+      }}
+    >
+      <label htmlFor="article-nom" className={cn(SECTION_LABEL, "block")}>
+        Nom de l’article
+      </label>
+      <div className="flex gap-2">
+        <Input
+          id="article-nom"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          autoComplete="off"
+          enterKeyHint="done"
+          maxLength={LABEL_MAX_LENGTH}
+          className={cn(FIELD, "flex-1")}
+        />
+        <Button
+          type="submit"
+          variant="outline"
+          aria-disabled={text === "" || text === label || undefined}
+          className={cn(BUTTON_OUTLINE, "aria-disabled:text-muted-foreground")}
+        >
+          Renommer
+        </Button>
+      </div>
+      <p className="mt-1 text-sm text-muted-foreground">Ajouté à la main.</p>
+    </form>
+  );
+}
