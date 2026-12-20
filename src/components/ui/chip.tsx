@@ -2,12 +2,14 @@ import { cn } from "cn";
 import type { ComponentProps } from "react";
 
 type ChipProps = Omit<ComponentProps<"button">, "type" | "aria-pressed"> & {
-  pressed: boolean;
+  /** On or off; leave it out for a chip that is an action, not a toggle. */
+  pressed?: boolean;
 };
 
 /**
  * A pill that is on or off (design: `.chip`): filter of a list, choice among
- * a few options. The pill is 32 px high inside a 44 px target.
+ * a few options; without `pressed`, an action drawn the same way. The pill
+ * is 32 px high inside a 44 px target.
  */
 export function Chip({ pressed, className, ...props }: ChipProps) {
   return (

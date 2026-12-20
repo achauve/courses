@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { DayMeals, MealEntry } from "@/lib/local-db/queries";
+import type { DayMeals, MealEntry } from "@/lib/local-db/hooks";
 
 import {
   addButtonLabel,

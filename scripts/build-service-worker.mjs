@@ -21,6 +21,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCREENS = [
   { url: "/", prerendered: "index.html" },
   { url: "/plats", prerendered: "plats.html" },
+  { url: "/plats/categories", prerendered: "plats/categories.html" },
   { url: "/courses", prerendered: "courses.html" },
   { url: "/historique", prerendered: "historique.html" },
 ];

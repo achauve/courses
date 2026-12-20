@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { DayMeals } from "@/lib/local-db/queries";
-
 import {
   capitalize,
   categoryCountLabel,
@@ -9,7 +7,6 @@ import {
   deletionConsequence,
   dishCountLabel,
   ingredientCountLabel,
-  mealsWithDish,
   resultCountLabel,
 } from "./dish-text";
 
@@ -71,32 +68,6 @@ describe("conflictLabel", () => {
 });
 
 describe("deleting a dish planned in coming meals", () => {
-  const entry = (id: string) => ({ dish: { id } }) as DayMeals["lunch"][number];
-  const noItems = { items: { lunch: [], dinner: [] } };
-  const days: DayMeals[] = [
-    {
-      date: "2026-12-20",
-      lunch: [entry("gratin")],
-      dinner: [entry("soupe")],
-      ...noItems,
-    },
-    { date: "2026-12-21", lunch: [], dinner: [], ...noItems },
-    {
-      date: "2026-12-23",
-      lunch: [entry("soupe")],
-      dinner: [entry("quiche"), entry("gratin")],
-      ...noItems,
-    },
-  ];
-
-  it("finds the meals of the dish, in order", () => {
-    expect(mealsWithDish(days, "gratin")).toEqual([
-      { date: "2026-12-20", slot: "lunch" },
-      { date: "2026-12-23", slot: "dinner" },
-    ]);
-    expect(mealsWithDish(days, "tajine")).toEqual([]);
-  });
-
   it("names the only meal concerned", () => {
     expect(deletionConsequence([{ date: "2026-12-20", slot: "lunch" }])).toBe(
       "Ce plat est prévu au déjeuner de dimanche 20 : il sera retiré de ce repas. Les repas déjà passés gardent sa trace dans l’historique.",
@@ -104,7 +75,12 @@ describe("deleting a dish planned in coming meals", () => {
   });
 
   it("names every meal concerned", () => {
-    expect(deletionConsequence(mealsWithDish(days, "soupe"))).toBe(
+    expect(
+      deletionConsequence([
+        { date: "2026-12-20", slot: "dinner" },
+        { date: "2026-12-23", slot: "lunch" },
+      ]),
+    ).toBe(
       "Ce plat est prévu au dîner de dimanche 20 et au déjeuner de mercredi 23 : il sera retiré de ces repas. Les repas déjà passés gardent sa trace dans l’historique.",
     );
   });

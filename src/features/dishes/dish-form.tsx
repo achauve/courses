@@ -20,12 +20,15 @@ import { BUTTON_OUTLINE, BUTTON_PRIMARY, FIELD } from "@/components/ui/styles";
 import {
   useCategories,
   useLocalStore,
-  useMeals,
   useStores,
+  useUpcomingMeals,
 } from "@/lib/local-db/hooks";
-import type { DishView } from "@/lib/local-db/queries";
+import type { DishView } from "@/lib/local-db/hooks";
 import { toCivilDate } from "@/lib/model/dates";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+
+import { orderCategories } from "@/features/categories/category-order";
+import { CategoryMark } from "@/features/categories/category-tag";
 
 import { ConflictFlag, ConflictNote } from "./dish-badges";
 import {
@@ -42,21 +45,19 @@ import {
   type DishFormErrors,
   type DishFormValues,
 } from "./dish-form-state";
-import { deletionConsequence, mealsWithDish } from "./dish-text";
+import { deletionConsequence } from "./dish-text";
 import {
   IngredientLines,
   type IngredientLinesHandle,
   type StoreTarget,
 } from "./ingredient-lines";
+import { NewCategory } from "./new-category";
 import { StorePicker } from "./store-picker";
 
 const SAVE_FAILED =
   "L’enregistrement a échoué : rien n’a été modifié. Réessayez.";
 const DELETE_FAILED =
   "La suppression a échoué : le plat est toujours là. Réessayez.";
-
-/** How far ahead a deletion looks for meals that plan the dish. */
-const UPCOMING_DAYS = 366;
 
 type DishFormProps = {
   /** The dish to change; `null` to create one. */
@@ -107,6 +108,7 @@ export function DishForm({
   /** What leaving the form leads to, while the household is asked. */
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [creatingCategory, setCreatingCategory] = useState(false);
   // Escape drops a line being moved with the keyboard: it must not close the
   // form as well.
   const movingLine = useRef(false);
@@ -196,6 +198,12 @@ export function DishForm({
             details.cancel();
             return;
           }
+          // Escape gives up the new category, then the form.
+          if (creatingCategory) {
+            details.cancel();
+            setCreatingCategory(false);
+            return;
+          }
         }
         leave(onClose);
       }}
@@ -206,7 +214,7 @@ export function DishForm({
           {subtitle ? <SheetDescription>{subtitle}</SheetDescription> : null}
           {dish?.conflictKind ? (
             <SheetDescription className="mt-1">
-              <ConflictFlag dish={dish} />
+              <ConflictFlag row={dish} />
             </SheetDescription>
           ) : null}
         </SheetHeader>
@@ -279,27 +287,41 @@ export function DishForm({
                   ? "Autant que vous voulez, ou aucune."
                   : "Aucune catégorie pour l’instant."}
               </span>
-              {categories.length > 0 ? (
-                <div className="flex flex-wrap gap-x-2">
-                  {categories.map((category) => {
-                    const pressed = values.categoryIds.includes(category.id);
-                    return (
-                      <Chip
-                        key={category.id}
-                        pressed={pressed}
-                        onClick={() =>
-                          update((current) =>
-                            toggleCategory(current, category.id),
-                          )
-                        }
-                      >
-                        {pressed ? <Check aria-hidden="true" /> : null}
-                        {category.label}
-                      </Chip>
-                    );
-                  })}
-                </div>
-              ) : null}
+              <div className="flex flex-wrap gap-x-2">
+                {orderCategories(categories).map((category) => {
+                  const pressed = values.categoryIds.includes(category.id);
+                  return (
+                    <Chip
+                      key={category.id}
+                      pressed={pressed}
+                      onClick={() =>
+                        update((current) =>
+                          toggleCategory(current, category.id),
+                        )
+                      }
+                    >
+                      {pressed ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <CategoryMark category={category} />
+                      )}
+                      {category.label}
+                    </Chip>
+                  );
+                })}
+                <NewCategory
+                  categories={categories}
+                  open={creatingCategory}
+                  onOpenChange={setCreatingCategory}
+                  onAdded={(categoryId) =>
+                    update((current) =>
+                      current.categoryIds.includes(categoryId)
+                        ? current
+                        : toggleCategory(current, categoryId),
+                    )
+                  }
+                />
+              </div>
             </div>
 
             <div
@@ -454,13 +476,13 @@ function DeleteDishDialog({
 }: DeleteDishDialogProps) {
   const localStore = useLocalStore();
   const [today] = useState(() => toCivilDate(new Date()));
-  const days = useMeals(today, UPCOMING_DAYS);
+  const meals = useUpcomingMeals(dish.id, today);
   const removing = useRef(false);
 
   return (
     <ConfirmDialog
       // The question waits for the meals: it must name them.
-      open={days !== undefined}
+      open={meals !== undefined}
       onCancel={onCancel}
       onConfirm={async () => {
         if (removing.current) return;
@@ -476,7 +498,7 @@ function DeleteDishDialog({
         onDeleted();
       }}
       title={`Supprimer « ${dish.name} » ?`}
-      description={deletionConsequence(mealsWithDish(days ?? [], dish.id))}
+      description={deletionConsequence(meals ?? [])}
       confirmLabel="Supprimer"
       destructive
     />

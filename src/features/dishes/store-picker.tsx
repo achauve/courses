@@ -20,9 +20,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { BUTTON_OUTLINE, FIELD } from "@/components/ui/styles";
-import { useLocalStore } from "@/lib/local-db/hooks";
+import { useLocalStore, type Store } from "@/lib/local-db/hooks";
 import { normalizeLabel } from "@/lib/model/labels";
-import { LABEL_MAX_LENGTH, type Store } from "@/lib/model/schema";
+import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 import { useIsDesktop } from "@/lib/use-media-query";
 
 type StorePickerProps = {

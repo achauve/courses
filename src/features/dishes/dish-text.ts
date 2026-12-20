@@ -1,7 +1,5 @@
 /** Wording of the dishes screens, kept apart from the components. */
-import type { DayMeals } from "@/lib/local-db/queries";
-import type { CivilDate } from "@/lib/model/dates";
-import type { ConflictKind } from "@/lib/model/schema";
+import type { ConflictKind, UpcomingMeal } from "@/lib/local-db/hooks";
 
 export function ingredientCountLabel(count: number): string {
   if (count === 0) return "Aucun ingrédient";
@@ -53,8 +51,8 @@ export function formatConflictDate(at: string, timeZone?: string): string {
  * that keeps a set-aside version, "Conflit · suppression par Alex, …" for a
  * row whose deletion was refused. `null` for a row without conflict.
  *
- * `author` is the first name of the other person. The local database only
- * knows their identifier for now: without a name, the date stands alone.
+ * `author` is the first name of the other person: unknown before the first
+ * synchronisation, the date then stands alone.
  */
 export function conflictLabel(
   row: ConflictInfo,
@@ -69,23 +67,6 @@ export function conflictLabel(
       : `Conflit · suppression, ${date}`;
   }
   return author ? `Conflit · ${author}, ${date}` : `Conflit · ${date}`;
-}
-
-export interface UpcomingMeal {
-  date: CivilDate;
-  slot: "lunch" | "dinner";
-}
-
-/** The meals of `days` where the dish is planned, in order. */
-export function mealsWithDish(
-  days: DayMeals[],
-  dishId: string,
-): UpcomingMeal[] {
-  return days.flatMap((day) =>
-    (["lunch", "dinner"] as const)
-      .filter((slot) => day[slot].some((entry) => entry.dish.id === dishId))
-      .map((slot) => ({ date: day.date, slot })),
-  );
 }
 
 /** "au déjeuner de dimanche 20" */

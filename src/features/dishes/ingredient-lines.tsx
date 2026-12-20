@@ -43,7 +43,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { FIELD, ICON_BUTTON } from "@/components/ui/styles";
-import { LABEL_MAX_LENGTH, type Store } from "@/lib/model/schema";
+import type { Store } from "@/lib/local-db/hooks";
+import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import type { IngredientLine } from "./dish-form-state";
 

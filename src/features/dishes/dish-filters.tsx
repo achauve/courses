@@ -6,8 +6,11 @@ import { Search, X } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { FIELD, ICON_BUTTON } from "@/components/ui/styles";
-import type { CategoryView } from "@/lib/local-db/queries";
+import type { CategoryView } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+
+import { CategoryMark } from "@/features/categories/category-tag";
+import { orderCategories } from "@/features/categories/category-order";
 
 /** Search of a dish by name, with its clear button. */
 export function DishSearchField({
@@ -76,12 +79,13 @@ export function CategoryFilter({
       <Chip pressed={value === null} onClick={() => onChange(null)}>
         Tous
       </Chip>
-      {categories.map((item) => (
+      {orderCategories(categories).map((item) => (
         <Chip
           key={item.id}
           pressed={item.id === value}
           onClick={() => onChange(item.id)}
         >
+          <CategoryMark category={item} />
           {item.label}
         </Chip>
       ))}

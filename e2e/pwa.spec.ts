@@ -8,8 +8,13 @@ const screens = [
   { link: "Courses", path: "/courses", heading: "Liste de courses" },
   { link: "Historique", path: "/historique", heading: "Historique" },
 ];
+// Reached from a screen, not from the navigation.
+const subScreens = [{ path: "/plats/categories", heading: "Catégories" }];
 
-async function expectScreen(page: Page, screen: (typeof screens)[number]) {
+async function expectScreen(
+  page: Page,
+  screen: { path: string; heading: string },
+) {
   await expect(page).toHaveURL(screen.path);
   await expect(
     page.getByRole("heading", { level: 1, name: screen.heading }),
@@ -17,7 +22,7 @@ async function expectScreen(page: Page, screen: (typeof screens)[number]) {
 }
 
 test.describe("offline", () => {
-  test("after a first visit, the four screens open without network", async ({
+  test("after a first visit, every screen opens without network", async ({
     page,
     context,
   }) => {
@@ -26,7 +31,7 @@ test.describe("offline", () => {
     await visitAndWaitForServiceWorker(page);
     await context.setOffline(true);
 
-    for (const screen of screens) {
+    for (const screen of [...screens, ...subScreens]) {
       // A full document load, as when the app is started from the home screen.
       await page.goto(screen.path);
       await expectScreen(page, screen);

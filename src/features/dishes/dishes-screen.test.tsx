@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
+import { storeMembers } from "@/lib/local-db/meta";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
 import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
@@ -104,7 +105,7 @@ describe("the list of dishes", () => {
     expect(lines).toHaveLength(10);
     expect(lines[0]).toBe("Curry de lentillesNormal4 ingrédients");
     expect(lines[1]).toBe("Gratin dauphinoisLong4 ingrédients");
-    expect(lines[7]).toBe("Salade niçoiseFroidRapide5 ingrédients");
+    expect(lines[7]).toBe("Salade niçoiseRapideFroid5 ingrédients");
     expect(lines[9]).toMatch(/^Taboulé/);
     expect(screen.getByText("10 plats")).toBeInTheDocument();
     expect(screen.getByText("4 catégories")).toBeInTheDocument();
@@ -143,7 +144,7 @@ describe("the list of dishes", () => {
 
     await waitFor(async () =>
       expect(await rows()).toEqual([
-        "Salade niçoiseFroidRapide5 ingrédients",
+        "Salade niçoiseRapideFroid5 ingrédients",
         "TabouléFroid5 ingrédients",
       ]),
     );
@@ -218,21 +219,25 @@ describe("the list of dishes", () => {
     ).toBeInTheDocument();
   });
 
-  it("flags a dish kept in spite of a deletion", async () => {
+  it("flags a dish kept in spite of a deletion, with the author's name", async () => {
     const data = demo();
     const conflictAt = "2026-12-18T18:42:00.000Z";
+    const author = newId();
     Object.assign(
       data.dishes.find((dish) => dish.name === "Taboulé")!,
       {
         conflictKind: "delete",
-        conflictBy: newId(),
+        conflictBy: author,
         conflictAt,
       },
     );
+    await storeMembers(db, [{ id: author, displayName: "Camille" }]);
     await renderScreen(data);
 
-    expect((await rows())[9]).toBe(
-      `TabouléConflit · suppression, ${formatConflictDate(conflictAt)}Froid5 ingrédients`,
+    await waitFor(async () =>
+      expect((await rows())[9]).toBe(
+        `TabouléConflit · suppression par Camille, ${formatConflictDate(conflictAt)}Froid5 ingrédients`,
+      ),
     );
   });
 });
@@ -369,6 +374,68 @@ describe("the form of a dish", () => {
     ]);
   });
 
+  it("creates a category on the fly, checked for the dish", async () => {
+    const user = await renderScreen(demo());
+    const form = await openForm(user, /^Taboulé/);
+    const categories = within(form).getByRole("group", { name: "Catégories" });
+
+    await user.click(
+      within(categories).getByRole("button", { name: "Nouvelle catégorie" }),
+    );
+    const field = within(categories).getByRole("textbox", {
+      name: "Nom de la nouvelle catégorie",
+    });
+    expect(field).toHaveFocus();
+    // Enter adds the category: it does not save the dish.
+    await user.keyboard("Végé{Enter}");
+
+    const chip = await within(categories).findByRole("button", {
+      name: "Végé",
+    });
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(categories).getByRole("button", { name: "Nouvelle catégorie" }),
+    ).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Modifier le plat" })).toBe(form);
+
+    // A name already taken checks the existing category.
+    await user.click(
+      within(categories).getByRole("button", { name: "Nouvelle catégorie" }),
+    );
+    await user.keyboard(" rapide {Enter}");
+    expect(
+      within(categories).getByRole("button", { name: "Rapide" }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await save(user);
+    await waitFor(async () =>
+      expect((await rows())[9]).toBe("TabouléRapideFroidVégé5 ingrédients"),
+    );
+    const { categories: stored } = await readDataset(db);
+    expect(stored.filter((category) => category.label === "Végé")).toEqual([
+      expect.objectContaining({ color: "sage", icon: null }),
+    ]);
+  });
+
+  it("gives up a new category with Escape, the form staying open", async () => {
+    const user = await renderScreen(demo());
+    const form = await openForm(user, /^Taboulé/);
+
+    await user.click(
+      within(form).getByRole("button", { name: "Nouvelle catégorie" }),
+    );
+    await user.keyboard("Plat du dimanche{Escape}");
+
+    expect(
+      within(form).queryByRole("textbox", {
+        name: "Nom de la nouvelle catégorie",
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Modifier le plat" })).toBe(form);
+    const { categories } = await readDataset(db);
+    expect(categories).toHaveLength(4);
+  });
+
   it("requires a name", async () => {
     const user = await renderScreen();
     await user.click(
@@ -448,7 +515,7 @@ describe("the form of a dish", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     await waitFor(async () =>
-      expect((await rows())[1]).toBe("Gratin de mamieLongNormal3 ingrédients"),
+      expect((await rows())[1]).toBe("Gratin de mamieNormalLong3 ingrédients"),
     );
     await user.click(await row(/^Gratin de mamie/));
     const detail = await screen.findByRole("dialog", {

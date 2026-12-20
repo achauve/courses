@@ -14,8 +14,8 @@ import {
   countPlannedMeals,
   type DayMeals,
   type MealEntry,
-} from "@/lib/local-db/queries";
-import type { MealRef } from "@/lib/local-db/store";
+} from "@/lib/local-db/hooks";
+import type { MealRef } from "@/lib/local-db/hooks";
 import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
 
 import { MealPicker } from "./meal-picker";

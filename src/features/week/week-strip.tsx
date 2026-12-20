@@ -1,6 +1,6 @@
 import { cn } from "cn";
 
-import type { DayMeals } from "@/lib/local-db/queries";
+import type { DayMeals } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 
 import {

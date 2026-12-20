@@ -2,7 +2,7 @@
  * Words and dates of the week view. Pure functions: civil dates in, French
  * text out, whatever the time zone of the device.
  */
-import type { DayMeals } from "@/lib/local-db/queries";
+import type { DayMeals } from "@/lib/local-db/hooks";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 
