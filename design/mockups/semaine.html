@@ -52,7 +52,7 @@
             <h1 class="page-title">Cette semaine</h1>
             <p class="page-sub">
               <span>Du sam. 19 au ven. 25 décembre</span>
-              <span>9 repas prévus</span>
+              <span>10 repas prévus</span>
             </p>
           </div>
           <!-- Mobile : état de synchronisation + compte -->
@@ -127,8 +127,8 @@
         <a class="daypill" href="#jeu-24">
           <span class="daypill__dow">jeu.</span>
           <span class="daypill__num">24</span>
-          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
-          <span class="sr-only">dîner prévu</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
         </a>
         <a class="daypill" href="#ven-25">
           <span class="daypill__dow">ven.</span>
@@ -226,6 +226,11 @@
                     <span class="dish__name">Soupe de potimarron</span>
                     <span class="dish__tags"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
                   </a>
+                </li>
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Restes du bourguignon<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
                 </li>
               </ul>
             </section>
@@ -337,12 +342,18 @@
               <h2 class="day__name" id="jeu-24-titre">Jeudi <span class="day__date">24 décembre</span></h2>
             </header>
             <div class="day__meals">
-            <section class="meal meal--empty">
+            <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
-                <span class="meal__none">Rien de prévu</span>
-                <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
               </div>
+              <ul class="dishes">
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Chez les parents<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
             </section>
             <section class="meal">
               <div class="meal__head">
