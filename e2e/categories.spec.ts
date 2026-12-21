@@ -22,9 +22,9 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   page,
   context,
 }) => {
-  const normal = carriers("Normal");
+  const oven = carriers("Au four");
   const rapide = carriers("Rapide");
-  expect(normal.length).toBeGreaterThan(0);
+  expect(oven.length).toBeGreaterThan(0);
   expect(rapide.length).toBeGreaterThan(1);
 
   await visitAndWaitForServiceWorker(page);
@@ -42,9 +42,9 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   ).toBeVisible();
   await expect(categoryRows(page)).toHaveText([
     /^Rapide/,
-    /^Normal/,
-    /^Long/,
     /^Froid/,
+    /^Au four/,
+    /^Mijoté/,
   ]);
 
   // Create.
@@ -55,17 +55,17 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   await expect(categoryRows(page).nth(4)).toHaveText("VégéAucun plat");
 
   // Rename, with another hue and pictogram.
-  await page.getByRole("button", { name: "Modifier Normal" }).click();
+  await page.getByRole("button", { name: "Modifier Au four" }).click();
   const editor = page.getByRole("form", {
-    name: "Modifier la catégorie Normal",
+    name: "Modifier la catégorie Au four",
   });
-  await editor.getByRole("textbox", { name: "Nom" }).fill("Mijoté");
-  await editor.getByRole("radio", { name: "Prune" }).click();
-  await editor.getByRole("radio", { name: "Flamme" }).click();
+  await editor.getByRole("textbox", { name: "Nom" }).fill("Gratins");
+  await editor.getByRole("radio", { name: "Argile" }).click();
+  await editor.getByRole("radio", { name: "Étoile" }).click();
   await editor.getByRole("button", { name: "Enregistrer" }).click();
   await expect(editor).toBeHidden();
-  await expect(categoryRows(page).nth(1)).toHaveText(
-    `Mijoté${normal.length === 1 ? "1 plat" : `${normal.length} plats`}`,
+  await expect(categoryRows(page).nth(2)).toHaveText(
+    `Gratins${oven.length === 1 ? "1 plat" : `${oven.length} plats`}`,
   );
 
   // Delete, after a confirmation that counts the dishes.
@@ -79,9 +79,9 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   await dialog.getByRole("button", { name: "Supprimer" }).click();
   await expect(dialog).toBeHidden();
   await expect(categoryRows(page)).toHaveText([
-    /^Mijoté/,
-    /^Long/,
     /^Froid/,
+    /^Gratins/,
+    /^Mijoté/,
     /^Végé/,
   ]);
 
@@ -90,7 +90,7 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   const dishes = page.getByRole("list", { name: "Plats" }).getByRole("button");
   await expect(dishes).toHaveCount(data.dishes.length);
   await expect(
-    dishes.filter({ hasText: normal[0] }).getByText("Mijoté"),
+    dishes.filter({ hasText: oven[0] }).getByText("Gratins"),
   ).toBeVisible();
   await expect(page.getByRole("main").getByText("Rapide")).toHaveCount(0);
 
@@ -101,5 +101,5 @@ test("categories are created, renamed and deleted from the dishes, without netwo
     page
       .getByRole("group", { name: "Filtrer par catégorie" })
       .getByRole("button"),
-  ).toHaveText(["Tous", "Mijoté", "Long", "Froid", "Végé"]);
+  ).toHaveText(["Tous", "Froid", "Gratins", "Mijoté", "Végé"]);
 });

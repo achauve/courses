@@ -58,9 +58,9 @@ describe("demo data", () => {
     expect(data.dishes).toHaveLength(10);
     expect(data.categories.map((category) => category.label)).toEqual([
       "Rapide",
-      "Normal",
-      "Long",
       "Froid",
+      "Au four",
+      "Mijoté",
     ]);
     // Every dish has at least one category and one ingredient.
     for (const dish of data.dishes) {

@@ -108,11 +108,21 @@ async function dishJourney(page: Page) {
   await expect(
     form.getByRole("button", { name: "Magasin de Lait : Supermarché" }),
   ).toBeVisible();
-  await form.getByRole("button", { name: "Long", exact: true }).click();
+  // The starting set has Rapide and Froid only: the household adds its own.
+  const categories = form.getByRole("group", { name: "Catégories" });
+  await categories.getByRole("button", { name: "Nouvelle catégorie" }).click();
+  const category = categories.getByRole("textbox", {
+    name: "Nom de la nouvelle catégorie",
+  });
+  await category.fill("Au four");
+  await category.press("Enter");
+  await expect(
+    categories.getByRole("button", { name: "Au four", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await saveForm(page, form);
 
   await expect(dishRows(page)).toHaveText([
-    /^Gratin dauphinois(?:Modification en attente d’envoi)?Long4 ingrédients$/,
+    /^Gratin dauphinois(?:Modification en attente d’envoi)?Au four4 ingrédients$/,
   ]);
 
   // A second dish, with a store chosen among the existing ones.
@@ -150,12 +160,12 @@ async function dishJourney(page: Page) {
 
   // Find it by filter: one category at a time.
   const filter = page.getByRole("group", { name: "Filtrer par catégorie" });
-  await filter.getByRole("button", { name: "Long", exact: true }).click();
+  await filter.getByRole("button", { name: "Au four", exact: true }).click();
   await expect(dishRows(page)).toHaveText([/^Gratin dauphinois/]);
   await filter.getByRole("button", { name: "Froid", exact: true }).click();
   await expect(dishRows(page)).toHaveText([/^Salade verte/]);
   await expect(
-    filter.getByRole("button", { name: "Long", exact: true }),
+    filter.getByRole("button", { name: "Au four", exact: true }),
   ).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Tout afficher" }).click();
   await expect(dishRows(page)).toHaveCount(2);
@@ -200,7 +210,7 @@ async function dishJourney(page: Page) {
   await saveForm(page, form);
 
   await expect(dishRows(page)).toHaveText([
-    /^Gratin de mamie(?:Modification en attente d’envoi)?Long3 ingrédients$/,
+    /^Gratin de mamie(?:Modification en attente d’envoi)?Au four3 ingrédients$/,
     /^Salade verte/,
   ]);
   await dishRow(page, "Gratin de mamie").click();

@@ -2,7 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/db/testing";
 import { conflictCopyId, newId } from "@/lib/model/ids";
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import {
+  EVERY_INITIAL_CATEGORY,
+  RETIRED_INITIAL_CATEGORIES,
+} from "@/lib/model/initial-data";
 import { pullResponseSchema } from "@/lib/sync/protocol";
 
 import { readChanges, recordMember } from "./pull";
@@ -32,10 +35,17 @@ describe("pull", () => {
   it("gives everything to a device that has nothing", async () => {
     const response = await pull(0);
 
-    // The initial categories, inserted by a migration.
+    // The initial categories, inserted by a migration, Normal and Long
+    // deleted by another one: a deletion goes out like any other row.
     expect(response.rows.categories?.map((row) => row.id).sort()).toEqual(
-      INITIAL_CATEGORIES.map((category) => category.id).sort(),
+      EVERY_INITIAL_CATEGORY.map((category) => category.id).sort(),
     );
+    expect(
+      response.rows.categories
+        ?.filter((row) => row.deletedAt !== null)
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual(RETIRED_INITIAL_CATEGORIES.map((category) => category.id).sort());
     expect(response.hasMore).toBe(false);
     expect(response.cursor).toBeGreaterThan(0);
     // What goes out is what a device accepts.

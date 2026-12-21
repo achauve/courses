@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
 import { conflictCopyId, newId } from "@/lib/model/ids";
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import {
+  INITIAL_CATEGORIES,
+  RETIRED_INITIAL_CATEGORIES,
+} from "@/lib/model/initial-data";
+import { newRowDefaults } from "@/lib/model/schema";
 import type { Dataset, Dish } from "@/lib/model/schema";
 
 import type { LocalDb } from "./db";
@@ -46,6 +50,8 @@ const dishNamed = (name: string) =>
   data.dishes.find((dish) => dish.name === name)!;
 const storeNamed = (label: string) =>
   data.stores.find((row) => row.label === label)!;
+const categoryNamed = (label: string) =>
+  data.categories.find((row) => row.label === label)!;
 const names = (dishes: { name: string }[]) => dishes.map((dish) => dish.name);
 
 /** A copy set aside by the server after a conflicting rename. */
@@ -117,10 +123,10 @@ describe("dishes", () => {
     await store.dishes.save({
       id: gratin.id,
       name: gratin.name,
-      categoryIds: INITIAL_CATEGORIES.map((category) => category.id),
+      categoryIds: data.categories.map((category) => category.id),
       ingredients: lines.slice(1),
     });
-    await store.categories.remove(INITIAL_CATEGORIES[2].id);
+    await store.categories.remove(categoryNamed("Au four").id);
     await store.stores.remove(storeNamed("Supermarché").id);
     await store.dishes.remove(dishNamed("Salade niçoise").id);
 
@@ -132,8 +138,8 @@ describe("dishes", () => {
     expect(selectDish(snapshot, newId())).toBeNull();
     expect(view.categories.map((category) => category.label)).toEqual([
       "Rapide",
-      "Normal",
       "Froid",
+      "Mijoté",
     ]);
     expect(
       view.ingredients.map((line) => [line.label, line.defaultStore?.label]),
@@ -153,7 +159,7 @@ describe("dishes", () => {
     await store.dishes.save({
       id: gratin.id,
       name: gratin.name,
-      categoryIds: [INITIAL_CATEGORIES[2].id],
+      categoryIds: [categoryNamed("Au four").id],
       ingredients: [
         { ...lines[0], label: "Pommes de terre nouvelles" },
         ...lines.slice(1),
@@ -189,12 +195,12 @@ describe("categories and stores", () => {
 
     expect(categories.map((category) => category.label)).toEqual([
       "Rapide",
-      "Normal",
-      "Long",
       "Froid",
+      "Au four",
+      "Mijoté",
     ]);
-    const expected = (key: string) => {
-      const id = INITIAL_CATEGORIES.find((c) => c.key === key)!.id;
+    const expected = (label: string) => {
+      const id = categoryNamed(label).id;
       return data.dishCategories.filter(
         (link) =>
           link.categoryId === id &&
@@ -202,11 +208,11 @@ describe("categories and stores", () => {
       ).length;
     };
     expect(categories.map((category) => category.dishCount)).toEqual(
-      ["rapide", "normal", "long", "froid"].map(expected),
+      ["Rapide", "Froid", "Au four", "Mijoté"].map(expected),
     );
   });
 
-  it("orders the categories as the mockups: the initial four, then by label", async () => {
+  it("orders the categories as the mockups: the initial ones, then by label", async () => {
     const rapide = INITIAL_CATEGORIES.find((c) => c.key === "rapide")!.id;
     await store.categories.create({ label: "Végé" });
     await store.categories.create({ label: "apéro" });
@@ -225,10 +231,10 @@ describe("categories and stores", () => {
     expect(selectCategories(snapshot).map((c) => c.label)).toEqual([
       "Vite fait",
       "Express",
-      "Normal",
-      "Long",
       "Froid",
       "apéro",
+      "Au four",
+      "Mijoté",
       "Végé",
     ]);
     // A dish carries its categories in the same order.
@@ -239,6 +245,22 @@ describe("categories and stores", () => {
       "Vite fait",
       "Froid",
     ]);
+  });
+
+  it("keeps Normal and Long, for a household that kept them, between Rapide and Froid", async () => {
+    await db.categories.bulkAdd(
+      RETIRED_INITIAL_CATEGORIES.map(({ id, label, color, icon }) => ({
+        ...newRowDefaults(),
+        id,
+        label,
+        color,
+        icon,
+      })),
+    );
+
+    expect(
+      selectCategories(await readSnapshot(db)).map((c) => c.label),
+    ).toEqual(["Rapide", "Normal", "Long", "Froid", "Au four", "Mijoté"]);
   });
 
   it("lists the stores in display order", async () => {

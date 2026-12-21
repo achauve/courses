@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { INITIAL_CATEGORIES } from "./initial-data";
+import {
+  EVERY_INITIAL_CATEGORY,
+  INITIAL_CATEGORIES,
+  RETIRED_INITIAL_CATEGORIES,
+} from "./initial-data";
 import { CATEGORY_COLORS, CATEGORY_ICONS } from "./schema";
 import { ROW_SCHEMAS } from "./schema";
 import {
@@ -129,7 +133,7 @@ describe("Dexie stores", () => {
 });
 
 describe("initial categories", () => {
-  it("are the ones inserted by the server migration", () => {
+  it("were the ones inserted by the server migration", () => {
     const sql = readFileSync(
       "src/db/migrations/0002_initial_categories.sql",
       "utf8",
@@ -138,7 +142,7 @@ describe("initial categories", () => {
       ([, id, label]) => ({ id, label }),
     );
     expect(inserted).toEqual(
-      INITIAL_CATEGORIES.map(({ id, label }) => ({ id, label })),
+      EVERY_INITIAL_CATEGORY.map(({ id, label }) => ({ id, label })),
     );
     expect(inserted.map(({ label }) => label)).toEqual([
       "Rapide",
@@ -157,8 +161,38 @@ describe("initial categories", () => {
       ...sql.matchAll(/\('([0-9a-f-]{36})'::uuid, '([a-z]+)', '([a-z]+)'\)/g),
     ].map(([, id, color, icon]) => ({ id, color, icon }));
     expect(styled).toEqual(
-      INITIAL_CATEGORIES.map(({ id, color, icon }) => ({ id, color, icon })),
+      EVERY_INITIAL_CATEGORY.map(({ id, color, icon }) => ({
+        id,
+        color,
+        icon,
+      })),
     );
+  });
+
+  it("are the ones the server migration that retires Normal and Long leaves", () => {
+    const sql = readFileSync(
+      "src/db/migrations/0007_retire_initial_categories.sql",
+      "utf8",
+    );
+    const retired = [
+      ...sql.matchAll(
+        /\('([0-9a-f-]{36})'::uuid, '([^']+)', '([a-z]+)', '([a-z]+)'\)/g,
+      ),
+    ].map(([, id, label, color, icon]) => ({ id, label, color, icon }));
+    expect(retired).toEqual(
+      RETIRED_INITIAL_CATEGORIES.map(({ id, label, color, icon }) => ({
+        id,
+        label,
+        color,
+        icon,
+      })),
+    );
+    expect(INITIAL_CATEGORIES.map(({ label }) => label)).toEqual([
+      "Rapide",
+      "Froid",
+    ]);
+    // It takes the lock of the pushes (SYNC_LOCK, src/server/sync/push.ts).
+    expect(sql).toContain("select pg_advisory_xact_lock(4930918);");
   });
 
   it("are allowed by the checks of the server migration, and so is every other value", () => {
