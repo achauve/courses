@@ -406,12 +406,15 @@ test("a line of the form is moved by dragging its handle", async ({ page }) => {
   await addIngredient(form, "Deux");
   await addIngredient(form, "Trois");
 
-  const from = await form
-    .getByRole("button", { name: "Déplacer Un" })
-    .boundingBox();
-  const to = await form
-    .getByRole("button", { name: "Déplacer Trois" })
-    .boundingBox();
+  // The mouse only reaches what is on screen: on a short screen the lines
+  // sit below the fold of the form, under the name, course and link.
+  const first = form.getByRole("button", { name: "Déplacer Un" });
+  const last = form.getByRole("button", { name: "Déplacer Trois" });
+  await last.scrollIntoViewIfNeeded();
+  await expect(first).toBeInViewport();
+  await expect(last).toBeInViewport();
+  const from = await first.boundingBox();
+  const to = await last.boundingBox();
   await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
   await page.mouse.down();
   await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2 + 4, {
