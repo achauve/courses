@@ -221,6 +221,21 @@ export function useUpcomingMeals(
 }
 
 /**
+ * The meals from `today` on where at least one of the dishes is planned, in
+ * time order: the ones `dishes.removeMany` takes them out of.
+ */
+export function useUpcomingMealsOf(
+  dishIds: readonly string[],
+  today: CivilDate,
+): UpcomingMeal[] | undefined {
+  const select = useCallback(
+    (snapshot: Snapshot) => selectUpcomingMeals(snapshot, dishIds, today),
+    [dishIds, today],
+  );
+  return useSnapshotQuery(select);
+}
+
+/**
  * The last day before `today` each dish was in a meal, by dish, however long
  * ago.
  */
@@ -441,6 +456,7 @@ export function useHistory(
 
 export { countPlannedMeals, NO_MEAL_USE } from "./queries";
 export type { History, HistoryWeek } from "./history";
+export type { BulkChange, BulkResult } from "./bulk";
 export type {
   CategoryView,
   DayMeals,

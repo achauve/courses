@@ -610,13 +610,16 @@ export function isUpcoming(
  */
 export function selectUpcomingMeals(
   snapshot: Snapshot,
-  dishId: string,
+  dishId: string | readonly string[],
   today: CivilDate,
 ): UpcomingMeal[] {
   const slots: MealSlot[] = ["lunch", "dinner"];
+  const dishIds = new Set(typeof dishId === "string" ? [dishId] : dishId);
   const meals = new Map<string, UpcomingMeal>();
   for (const mealDish of snapshot.mealDishes) {
-    if (mealDish.dishId !== dishId || !isUpcoming(mealDish, today)) continue;
+    if (!dishIds.has(mealDish.dishId) || !isUpcoming(mealDish, today)) {
+      continue;
+    }
     const { date, slot } = mealDish;
     meals.set(`${date} ${slot}`, { date, slot });
   }

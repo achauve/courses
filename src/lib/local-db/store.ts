@@ -29,8 +29,17 @@ import type {
   Fields,
 } from "@/lib/model/schema";
 
+import {
+  addCategory,
+  removeCategory,
+  removeDish,
+  removeDishes,
+  setCourse,
+  undoBulk,
+  type BulkChange,
+  type BulkResult,
+} from "./bulk";
 import type { LocalDb } from "./db";
-import { isUpcoming } from "./queries";
 import {
   RowNotFoundError,
   write,
@@ -145,6 +154,24 @@ export interface LocalStore {
      * meals keep it.
      */
     remove(id: string, options?: { today?: CivilDate }): Promise<void>;
+    /**
+     * Bulk actions of the table (ticket #107), each in one gesture. Dishes
+     * deleted meanwhile and dishes that would not change are left out; the
+     * result says how many changed and what, for `undo`.
+     */
+    addCategory(dishIds: string[], categoryId: string): Promise<BulkResult>;
+    removeCategory(dishIds: string[], categoryId: string): Promise<BulkResult>;
+    setCourse(dishIds: string[], course: Course): Promise<BulkResult>;
+    /** Deletes each dish as `remove` does. */
+    removeMany(
+      dishIds: string[],
+      options?: { today?: CivilDate },
+    ): Promise<BulkResult>;
+    /**
+     * « Annuler » of a bulk action: puts back the values it changed, where
+     * they have not changed since.
+     */
+    undo(changes: BulkChange[]): Promise<void>;
   };
   meals: {
     /**
@@ -502,14 +529,20 @@ export function createLocalStore(
 
       remove: (id, { today = toCivilDate(new Date()) } = {}) =>
         run(async (tx) => {
-          await tx.remove("dishes", id);
-          const planned = await tx.where("mealDishes", "dishId", id);
-          for (const mealDish of planned) {
-            if (isUpcoming(mealDish, today)) {
-              await tx.remove("mealDishes", mealDish.id);
-            }
+          if ((await tx.get("dishes", id)) === undefined) {
+            throw new RowNotFoundError("dishes", id);
           }
+          await removeDish(tx, id, today);
         }),
+      addCategory: (dishIds, categoryId) =>
+        run((tx) => addCategory(tx, dishIds, categoryId)),
+      removeCategory: (dishIds, categoryId) =>
+        run((tx) => removeCategory(tx, dishIds, categoryId)),
+      setCourse: (dishIds, course) =>
+        run((tx) => setCourse(tx, dishIds, course)),
+      removeMany: (dishIds, { today = toCivilDate(new Date()) } = {}) =>
+        run((tx) => removeDishes(tx, dishIds, today)),
+      undo: (changes) => run((tx) => undoBulk(tx, changes)),
     },
 
     meals: {
