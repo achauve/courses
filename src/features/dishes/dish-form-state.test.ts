@@ -19,6 +19,7 @@ import {
 function form(overrides: Partial<DishFormValues> = {}): DishFormValues {
   return {
     name: "Gratin",
+    course: "main",
     recipeUrl: "",
     savedRecipeUrl: null,
     categoryIds: [],
@@ -39,6 +40,7 @@ describe("initialDishFormValues", () => {
   it("starts a new dish empty, or with the name searched for", () => {
     expect(initialDishFormValues(null)).toEqual({
       name: "",
+      course: "main",
       recipeUrl: "",
       savedRecipeUrl: null,
       categoryIds: [],
@@ -140,6 +142,7 @@ describe("toDishInput", () => {
     expect(toDishInput(values, "dish-1")).toEqual({
       id: "dish-1",
       name: "Gratin dauphinois",
+      course: "main",
       recipeUrl: null,
       categoryIds: [],
       ingredients: [
@@ -153,6 +156,15 @@ describe("toDishInput", () => {
     const input = toDishInput(form({ lines: [], draftLabel: "Sel" }));
     expect(input).not.toHaveProperty("id");
     expect(input.ingredients).toEqual([{ label: "Sel", defaultStoreId: null }]);
+  });
+});
+
+describe("the course", () => {
+  it("is a main for a new dish, and is saved as chosen", () => {
+    expect(initialDishFormValues(null).course).toBe("main");
+    const values = form({ course: "dessert" });
+    expect(toDishInput(values).course).toBe("dessert");
+    expect(isDirty(values, form())).toBe(true);
   });
 });
 

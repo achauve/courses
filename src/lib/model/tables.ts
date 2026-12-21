@@ -6,6 +6,7 @@
  * schema (generated from it) and the validation schemas (checked by the unit
  * tests). The sync engine (#18) is meant to drive its generic code from it.
  */
+import { DEFAULT_COURSE } from "./courses";
 
 export type ColumnType =
   "uuid" | "text" | "boolean" | "date" | "timestamp" | "double" | "bigint";
@@ -29,9 +30,10 @@ export interface ColumnDef {
   conflict?: ConflictPolicy;
   /**
    * Added after devices were in use: a creation sent by a device older than
-   * the column leaves it out, and it is then null. Nullable columns only.
+   * the column leaves it out, and the column then takes `value` (the default
+   * of its migration, for a column that may not be null).
    */
-  addedLater?: true;
+  addedLater?: { value: string | null };
 }
 
 export interface TableDef {
@@ -85,7 +87,13 @@ export const TABLES = {
     columns: {
       name: { type: "text", nullable: false },
       /** An http(s) address of a recipe (ticket #92). */
-      recipeUrl: { type: "text", nullable: true, addedLater: true },
+      recipeUrl: { type: "text", nullable: true, addedLater: { value: null } },
+      /** Starter, main or dessert (ticket #93, `courses.ts`). */
+      course: {
+        type: "text",
+        nullable: false,
+        addedLater: { value: DEFAULT_COURSE },
+      },
     },
   },
   stores: {

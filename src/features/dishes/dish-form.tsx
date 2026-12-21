@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "cn";
 import { Check, CircleAlert, Trash2 } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
@@ -24,6 +25,7 @@ import {
   useUpcomingMeals,
 } from "@/lib/local-db/hooks";
 import type { DishView } from "@/lib/local-db/hooks";
+import { COURSE_LABELS, COURSES } from "@/lib/model/courses";
 import { toCivilDate } from "@/lib/model/dates";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
@@ -81,6 +83,17 @@ type DishFormProps = {
  * Nothing is written before "Enregistrer", and leaving with changes asks
  * first. Mount it when the panel opens: it reads `dish` once.
  */
+/**
+ * A choice among the courses, drawn as a chip (`Chip`): a native radio
+ * button, so that the arrows move the choice.
+ */
+const COURSE_CHOICE = cn(
+  "relative isolate inline-flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium whitespace-nowrap",
+  "before:absolute before:inset-x-0 before:inset-y-1.5 before:-z-10 before:rounded-full before:border before:border-input before:bg-card before:transition-colors hover:before:bg-accent",
+  "has-checked:text-primary-foreground has-checked:before:border-primary has-checked:before:bg-primary has-checked:hover:before:bg-primary",
+  "has-focus-visible:before:ring-3 has-focus-visible:before:ring-ring/50",
+);
+
 const LINK =
   "min-h-11 px-1 text-sm font-semibold text-primary underline underline-offset-3";
 
@@ -121,6 +134,7 @@ export function DishForm({
   const draftRef = useRef<HTMLInputElement>(null);
   const nameId = useId();
   const nameErrorId = useId();
+  const courseName = useId();
   const recipeUrlRef = useRef<HTMLInputElement>(null);
   const recipeUrlId = useId();
   const recipeUrlHintId = useId();
@@ -284,6 +298,27 @@ export function DishForm({
                 </p>
               ) : null}
             </div>
+
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="mb-1.5 text-sm font-semibold">Type</legend>
+              <div className="-my-1.5 flex flex-wrap gap-x-2">
+                {COURSES.map((course) => (
+                  <label key={course} className={COURSE_CHOICE}>
+                    <input
+                      type="radio"
+                      name={courseName}
+                      value={course}
+                      checked={values.course === course}
+                      onChange={() =>
+                        update((current) => ({ ...current, course }))
+                      }
+                      className="sr-only"
+                    />
+                    {COURSE_LABELS[course]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">

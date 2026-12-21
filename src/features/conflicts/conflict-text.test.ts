@@ -31,6 +31,7 @@ describe("describeConflict", () => {
       id: newId(),
       name: "Tajine",
       recipeUrl: null,
+      course: "main" as const,
       conflictKind: "delete",
       conflictBy: BY,
       conflictAt: AT,
@@ -133,6 +134,7 @@ describe("describeConflict", () => {
       id: newId(),
       name: "Tajine",
       recipeUrl: "https://recettes.example.test/tajine",
+      course: "main",
     };
     const copy: Rows["dishes"] = {
       ...original,
@@ -163,12 +165,13 @@ describe("describeConflict", () => {
       "Recette sur recettes.example.test · Aucun ingrédient · aucun repas à venir",
     );
     expect(view.versions[1].meta).toBe(
-      "Recette sur autres.example.test · Le nom et le lien seuls : ingrédients et repas restent sur l’autre version",
+      "Recette sur autres.example.test · Le nom, le type et le lien seuls : ingrédients et repas restent sur l’autre version",
     );
     expect(view.versions[1].action?.label).toBe("Garder cette version");
-    expect(viewOf({ ...copy, recipeUrl: null }).versions[1].meta).toMatch(
-      /^Sans lien de recette · /,
-    );
+    expect(
+      viewOf({ ...copy, recipeUrl: null, course: "main" as const }).versions[1]
+        .meta,
+    ).toMatch(/^Sans lien de recette · /);
 
     // The same link: nothing about it, as before.
     const renamed = viewOf({
@@ -180,5 +183,17 @@ describe("describeConflict", () => {
       "Le nom seul : ingrédients et repas restent sur l’autre version",
     );
     expect(renamed.versions[1].action?.label).toBe("Garder ce nom");
+
+    // The course, alone or with the link.
+    expect(
+      viewOf({
+        ...copy,
+        recipeUrl: original.recipeUrl,
+        course: "dessert",
+      }).versions.map((version) => version.meta?.split(" · ")[0]),
+    ).toEqual(["Plat", "Dessert"]);
+    expect(viewOf({ ...copy, course: "starter" }).versions[1].meta).toMatch(
+      /^Entrée · Recette sur autres\.example\.test · Le nom, le type/,
+    );
   });
 });

@@ -7,6 +7,11 @@ import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { FIELD, ICON_BUTTON } from "@/components/ui/styles";
 import type { CategoryView } from "@/lib/local-db/hooks";
+import {
+  COURSE_FILTER_LABELS,
+  COURSES,
+  type Course,
+} from "@/lib/model/courses";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import { CategoryMark } from "@/features/categories/category-tag";
@@ -86,6 +91,39 @@ export function CategoryFilter({
         >
           <CategoryMark category={item} />
           {item.label}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+/** « Tous » or one course, as a row of chips. */
+export function CourseFilter({
+  value,
+  onChange,
+  className,
+}: {
+  /** The chosen course, `null` for all. */
+  value: Course | null;
+  onChange: (course: Course | null) => void;
+  className?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Filtrer par type"
+      className={cn("-mx-4 flex gap-2 px-4", className)}
+    >
+      <Chip pressed={value === null} onClick={() => onChange(null)}>
+        Tous
+      </Chip>
+      {COURSES.map((course) => (
+        <Chip
+          key={course}
+          pressed={course === value}
+          onClick={() => onChange(course)}
+        >
+          {COURSE_FILTER_LABELS[course]}
         </Chip>
       ))}
     </div>

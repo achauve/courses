@@ -15,14 +15,15 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { BUTTON_PRIMARY } from "@/components/ui/styles";
-import { CategoryTags } from "@/features/categories/category-tag";
 import { ConflictFlag } from "@/features/dishes/dish-badges";
 import {
   CategoryFilter,
+  CourseFilter,
   DishSearchField,
 } from "@/features/dishes/dish-filters";
 import { DishFormPanel } from "@/features/dishes/dish-form-panel";
-import { capitalize } from "@/features/dishes/dish-text";
+import { DishTags, hasDishTags } from "@/features/dishes/dish-tags";
+import { capitalize, noDishTitle } from "@/features/dishes/dish-text";
 import {
   useCategories,
   useDishes,
@@ -33,6 +34,7 @@ import {
   type DishView,
   type MealRef,
 } from "@/lib/local-db/hooks";
+import type { Course } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
 import { normalizeLabel } from "@/lib/model/labels";
 
@@ -77,6 +79,7 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
   const store = useLocalStore();
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [course, setCourse] = useState<Course | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   /** Free texts checked, by comparison key, as they will be written. */
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
@@ -86,7 +89,7 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
 
   const categories = useCategories();
   const category = categories?.find((item) => item.id === categoryId) ?? null;
-  const list = useDishes({ search, categoryId: category?.id });
+  const list = useDishes({ search, categoryId: category?.id, course });
   const [day] = useMeals(meal.date, 1) ?? [];
   const lastDates = useLastMealDates(today);
   const noteUses = useNoteUses(today);
@@ -199,6 +202,11 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
               className="lg:-mx-6 lg:px-6"
             />
           ) : null}
+          <CourseFilter
+            value={course}
+            onChange={setCourse}
+            className="lg:-mx-6 lg:px-6"
+          />
         </div>
 
         <SheetBody className="pt-1">
@@ -231,11 +239,7 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
               </p>
             ) : (
               <Empty
-                title={
-                  category
-                    ? `Aucun plat nommé « ${query} » dans « ${category.label} »`
-                    : `Aucun plat nommé « ${query} »`
-                }
+                title={noDishTitle(query, category, course)}
                 text={NO_DISH_TEXT}
               />
             )
@@ -246,12 +250,12 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
               title={
                 list.total === 0
                   ? "Votre carnet de plats est vide"
-                  : `Aucun plat dans « ${category?.label} »`
+                  : noDishTitle("", category, course)
               }
               text={
                 list.total === 0
                   ? firstDishText(meal.date, meal.slot)
-                  : "Choisissez une autre catégorie, ou créez un plat."
+                  : "Changez de filtre, ou créez un plat."
               }
             >
               <Button
@@ -404,9 +408,9 @@ function DishRow({ dish, ...row }: DishRowProps) {
     <CheckRow {...row}>
       <span className="font-medium">{dish.name}</span>
       <ConflictFlag row={dish} />
-      {dish.categories.length > 0 ? (
+      {hasDishTags(dish) ? (
         <span className="flex flex-wrap gap-1">
-          <CategoryTags categories={dish.categories} />
+          <DishTags dish={dish} />
         </span>
       ) : null}
     </CheckRow>

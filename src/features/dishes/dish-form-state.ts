@@ -4,6 +4,7 @@
  */
 import type { DishView } from "@/lib/local-db/hooks";
 import type { DishInput } from "@/lib/local-db/hooks";
+import { DEFAULT_COURSE, type Course } from "@/lib/model/courses";
 import {
   parseRecipeUrlInput,
   RECIPE_URL_MAX_LENGTH,
@@ -21,6 +22,7 @@ export interface IngredientLine {
 
 export interface DishFormValues {
   name: string;
+  course: Course;
   /** Text of the field « Lien de la recette ». */
   recipeUrl: string;
   /** The link the dish had when the form opened. */
@@ -49,6 +51,7 @@ export function initialDishFormValues(
 ): DishFormValues {
   return {
     name: dish?.name ?? name,
+    course: dish?.course ?? DEFAULT_COURSE,
     recipeUrl: dish?.recipeUrl ?? "",
     savedRecipeUrl: dish?.recipeUrl ?? null,
     categoryIds: dish?.categories.map((category) => category.id) ?? [],
@@ -141,6 +144,7 @@ export function toDishInput(values: DishFormValues, id?: string): DishInput {
   return {
     ...(id ? { id } : {}),
     name: values.name.trim(),
+    course: values.course,
     recipeUrl: recipeUrlOf(values),
     categoryIds: values.categoryIds,
     ingredients: lines

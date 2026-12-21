@@ -15,6 +15,7 @@ import {
 } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
+import { courseRank, type Course } from "@/lib/model/courses";
 import { normalizeLabel, searchKey } from "@/lib/model/labels";
 import type {
   Category,
@@ -67,6 +68,8 @@ export interface DishFilter {
   search?: string;
   /** Keeps the dishes of this category only. */
   categoryId?: string | null;
+  /** Keeps the dishes of this course only. */
+  course?: Course | null;
 }
 
 export interface DishList {
@@ -97,7 +100,7 @@ export type MealItem =
 
 export interface DayMeals {
   date: CivilDate;
-  /** Dishes of each meal, in the order they were added. */
+  /** Dishes of each meal: starter, main, dessert, each in order of addition. */
   lunch: MealEntry[];
   dinner: MealEntry[];
   /**
@@ -285,17 +288,18 @@ export function selectDish(snapshot: Snapshot, id: string): DishView | null {
   return view !== undefined && isLive(view) ? view : null;
 }
 
-/** Search by name and filter by category, combined. */
+/** Search by name, filters by category and by course, combined. */
 export function filterDishes(
   dishes: DishView[],
-  { search = "", categoryId = null }: DishFilter = {},
+  { search = "", categoryId = null, course = null }: DishFilter = {},
 ): DishView[] {
   const wanted = searchKey(search);
   return dishes.filter(
     (dish) =>
       (wanted === "" || searchKey(dish.name).includes(wanted)) &&
       (categoryId === null ||
-        dish.categories.some((category) => category.id === categoryId)),
+        dish.categories.some((category) => category.id === categoryId)) &&
+      (course === null || dish.course === course),
   );
 }
 
@@ -489,7 +493,7 @@ export function selectMeals(
       day.items[slot].push(
         ...day[slot].map((entry) => ({ kind: "dish" as const, ...entry })),
       );
-      day.items[slot].sort(byAddition);
+      day.items[slot] = inCourseOrder(day.items[slot].sort(byAddition));
       day[slot] = day.items[slot].flatMap((item) =>
         item.kind === "dish"
           ? [
@@ -504,6 +508,21 @@ export function selectMeals(
     }
   }
   return [...days.values()];
+}
+
+/**
+ * The entries of a meal, in order of addition, with its dishes in the order
+ * of the courses: starter, main, dessert; dishes of the same course in order
+ * of addition. A free text entry keeps its place among the entries: the
+ * dishes move around it, in the places dishes held.
+ */
+function inCourseOrder(items: MealItem[]): MealItem[] {
+  const dishes = items
+    .filter((item) => item.kind === "dish")
+    // Stable: the order of addition stays within a course.
+    .sort((a, b) => courseRank(a.dish.course) - courseRank(b.dish.course));
+  let next = 0;
+  return items.map((item) => (item.kind === "dish" ? dishes[next++]! : item));
 }
 
 /**

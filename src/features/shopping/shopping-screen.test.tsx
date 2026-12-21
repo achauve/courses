@@ -237,6 +237,7 @@ describe("ShoppingScreen", () => {
       id: newId(),
       name: "Lasagnes",
       recipeUrl: null,
+      course: "main" as const,
     };
     const planned = mealDishId(TODAY, "dinner", lasagna.id);
     const user = await renderScreen({

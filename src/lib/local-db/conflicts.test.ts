@@ -41,6 +41,7 @@ describe("conflicts to sort", () => {
       id: newId(),
       name: "Gratin",
       recipeUrl: null,
+      course: "main" as const,
     });
 
     expect(await countConflicts(db)).toBe(0);
@@ -53,6 +54,7 @@ describe("conflicts to sort", () => {
       id: newId(),
       name: "Gratin",
       recipeUrl: null,
+      course: "main" as const,
     };
     const copy = {
       ...dish,
@@ -99,6 +101,7 @@ describe("conflicts to sort", () => {
       id: newId(),
       name: "Gratin",
       recipeUrl: null,
+      course: "main" as const,
     };
     await db.dishes.bulkAdd([
       dish,
@@ -124,6 +127,7 @@ describe("conflicts to sort", () => {
       id: newId(),
       name: "Gratin",
       recipeUrl: null,
+      course: "main" as const,
     };
     const copy = {
       ...dish,
@@ -158,6 +162,7 @@ describe("conflicts to sort", () => {
       id: newId(),
       name: "Orpheline",
       recipeUrl: null,
+      course: "main" as const,
       ...copyOf(newId(), "2026-12-19T18:42:00.000Z"),
     };
     await db.dishes.add(copy);

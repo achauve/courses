@@ -104,7 +104,7 @@ describe("demo data", () => {
   it("fills an empty database without queuing anything", async () => {
     expect(await loadDemoData(db)).toBe(true);
 
-    expect(await db.dishes.count()).toBe(10);
+    expect(await db.dishes.count()).toBe(11);
     expect(await db.stores.count()).toBe(3);
     expect(await db.categories.count()).toBe(4);
     expect(await countPendingMutations(db)).toBe(0);

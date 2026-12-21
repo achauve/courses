@@ -47,12 +47,14 @@ async function renamedDish() {
     id: newId(),
     name: "Gratin dauphinois",
     recipeUrl: null,
+    course: "main" as const,
   };
   const copy = {
     ...synced(4),
     id: newId(),
     name: "Gratin de mamie",
     recipeUrl: null,
+    course: "main" as const,
     conflictOf: dish.id,
     conflictKind: "edit" as const,
     conflictBy: BOB,
@@ -244,6 +246,7 @@ describe("ConflictsScreen", () => {
       id: newId(),
       name: "Curry",
       recipeUrl: null,
+      course: "main" as const,
       conflictKind: "delete" as const,
       conflictBy: BOB,
       conflictAt: AT,

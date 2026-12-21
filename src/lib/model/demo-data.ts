@@ -6,6 +6,7 @@
  *
  * Identifiers are deterministic: seeding twice writes the same rows.
  */
+import { DEFAULT_COURSE, type Course } from "./courses";
 import { addDays, type CivilDate } from "./dates";
 import {
   deterministicId,
@@ -47,6 +48,8 @@ const STORES: { key: StoreKey; label: string }[] = [
 interface DemoDish {
   key: string;
   name: string;
+  /** A main when left out. */
+  course?: Course;
   categories: CategoryKey[];
   /** Ingredient label and default store, if any. */
   ingredients: [label: string, store: StoreKey | null][];
@@ -101,6 +104,7 @@ const DISHES: DemoDish[] = [
   {
     key: "soupe-potiron",
     name: "Soupe de potiron",
+    course: "starter",
     categories: ["mijote"],
     ingredients: [
       ["Potiron", "marche"],
@@ -144,6 +148,7 @@ const DISHES: DemoDish[] = [
   {
     key: "taboule",
     name: "Taboulé",
+    course: "starter",
     categories: ["froid"],
     ingredients: [
       ["Semoule", "supermarche"],
@@ -162,6 +167,16 @@ const DISHES: DemoDish[] = [
       ["Lait de coco", "supermarche"],
       ["Oignons", "marche"],
       ["Curry", null],
+    ],
+  },
+  {
+    key: "mousse-chocolat",
+    name: "Mousse au chocolat",
+    course: "dessert",
+    categories: ["froid"],
+    ingredients: [
+      ["Chocolat noir", "supermarche"],
+      ["Œufs", "supermarche"],
     ],
   },
 ];
@@ -231,6 +246,7 @@ export function buildDemoData(startDate: CivilDate): Dataset {
       id: dishId(dish.key),
       name: dish.name,
       recipeUrl: null,
+      course: dish.course ?? DEFAULT_COURSE,
     })),
     stores: STORES.map((store, index) => ({
       ...defaults,

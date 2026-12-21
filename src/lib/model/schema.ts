@@ -14,6 +14,7 @@ import {
   plannedShoppingItemId,
   shoppingDishId,
 } from "./ids";
+import { COURSES } from "./courses";
 import { isRecipeUrl, RECIPE_URL_MAX_LENGTH } from "./recipe-url";
 import type { TableName } from "./tables";
 
@@ -181,6 +182,7 @@ export const dishFieldsSchema = z.object({
   name: labelSchema,
   /** Link to a recipe, if any. */
   recipeUrl: recipeUrlSchema.nullable(),
+  course: z.enum(COURSES),
 });
 
 export const dishSchema = z

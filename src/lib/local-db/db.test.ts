@@ -348,6 +348,81 @@ describe("the link of a dish to its recipe (version 7)", () => {
   });
 });
 
+describe("the course of a dish (version 8)", () => {
+  it("makes mains of the dishes and creations of before, and reads the server again", async () => {
+    const v7 = new Dexie(db.name);
+    v7.version(1).stores(firstStores());
+    v7.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v7.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v7.version(4).stores({});
+    v7.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v7.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    v7.version(7).stores({});
+    const synced = "00000000-0000-4000-8000-0000000000e1";
+    const created = "00000000-0000-4000-8000-0000000000e2";
+    await v7.table("dishes").add({
+      ...synced3,
+      id: synced,
+      name: "Tarte Tatin",
+      recipeUrl: null,
+    });
+    const queued = (
+      type: "create" | "update",
+      rowId: string,
+      fields: Record<string, unknown>,
+    ) => ({
+      id: crypto.randomUUID(),
+      batchId: crypto.randomUUID(),
+      table: "dishes",
+      rowId,
+      type,
+      fields,
+      baseVersion: type === "create" ? 0 : 3,
+      knownVersion: 3,
+      actedAt: "2026-12-19T18:42:00.000Z",
+    });
+    await v7
+      .table(MUTATIONS_STORE)
+      .bulkAdd([
+        queued("update", synced, { name: "Tarte Tatin maison" }),
+        queued("create", created, { name: "Soupe", recipeUrl: null }),
+      ]);
+    await v7.table(META_STORE).put({ key: "cursor", value: 3 });
+    v7.close();
+
+    const dish = await db.dishes.get(synced);
+    expect(dish?.course).toBe("main");
+    expect(ROW_SCHEMAS.dishes.safeParse(dish).success).toBe(true);
+    const [update, create] = await db.mutations.toArray();
+    // The change of before says nothing of the course: the server keeps it.
+    expect(update.fields).toEqual({ name: "Tarte Tatin maison" });
+    expect(create.fields).toEqual({
+      name: "Soupe",
+      recipeUrl: null,
+      course: "main",
+    });
+    expect(await readPullFrom(db)).toBe(0);
+    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
+  });
+});
+
+/** A dish row as the server sent it, before the columns added later. */
+const synced3 = {
+  createdAt: "2026-12-01T08:00:00.000Z",
+  updatedAt: "2026-12-01T08:00:00.000Z",
+  serverVersion: 3,
+  deletedAt: null,
+  conflictOf: null,
+  conflictKind: null,
+  conflictBy: null,
+  conflictAt: null,
+};
+
 describe("local database content", () => {
   it("stores the demo data and reads it back valid and unchanged", async () => {
     const data = buildDemoData(START);
@@ -364,7 +439,7 @@ describe("local database content", () => {
     const data = buildDemoData(START);
     await seedLocalDb(db, data);
     await seedLocalDb(db, data);
-    expect(await db.dishes.count()).toBe(10);
+    expect(await db.dishes.count()).toBe(11);
     expect(await db.mealDishes.count()).toBe(data.mealDishes.length);
   });
 

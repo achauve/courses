@@ -179,6 +179,7 @@ describe("buildShoppingList, dishes without ingredient", () => {
     id: newId(),
     name: "Lasagnes",
     recipeUrl: null,
+    course: "main" as const,
   };
   const tuesday = addDays(START, 1);
   const thursday = addDays(START, 3);
