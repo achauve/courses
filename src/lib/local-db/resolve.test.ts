@@ -50,11 +50,17 @@ const deleteMention = {
 };
 
 async function dishPair() {
-  const original = { ...synced(3), id: newId(), name: "Gratin dauphinois" };
+  const original = {
+    ...synced(3),
+    id: newId(),
+    name: "Gratin dauphinois",
+    recipeUrl: null,
+  };
   const copy = {
     ...synced(4),
     id: newId(),
     name: "Gratin de mamie",
+    recipeUrl: null,
     ...copyOf(original.id),
   };
   await db.dishes.bulkAdd([original, copy]);
@@ -66,7 +72,12 @@ const resolve = (table: TableName, rowId: string, choice: ResolutionChoice) =>
 
 describe("resolutionChoices", () => {
   it("offers three choices for a copy next to its original, two for a link", () => {
-    const original = { ...synced(3), id: newId(), name: "Gratin" };
+    const original = {
+      ...synced(3),
+      id: newId(),
+      name: "Gratin",
+      recipeUrl: null,
+    };
     const copy = { ...original, id: newId(), ...copyOf(original.id) };
     expect(resolutionChoices({ table: "dishes", row: copy, original })).toEqual(
       ["keepCurrent", "keepOther", "keepBoth"],
@@ -94,7 +105,13 @@ describe("resolutionChoices", () => {
   });
 
   it("offers to keep or delete a row kept against a deletion, or a copy left alone", () => {
-    const row = { ...synced(3), id: newId(), name: "Curry", ...deleteMention };
+    const row = {
+      ...synced(3),
+      id: newId(),
+      name: "Curry",
+      recipeUrl: null,
+      ...deleteMention,
+    };
     expect(resolutionChoices({ table: "dishes", row, original: null })).toEqual(
       ["keep", "remove"],
     );
@@ -204,6 +221,7 @@ describe("resolveConflict", () => {
       ...synced(3),
       id: newId(),
       name: "Tajine",
+      recipeUrl: null,
       ...deleteMention,
     };
     await db.dishes.add(dish);

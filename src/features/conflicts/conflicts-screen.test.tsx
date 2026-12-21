@@ -42,11 +42,17 @@ const synced = (version: number) => ({
 });
 
 async function renamedDish() {
-  const dish = { ...synced(3), id: newId(), name: "Gratin dauphinois" };
+  const dish = {
+    ...synced(3),
+    id: newId(),
+    name: "Gratin dauphinois",
+    recipeUrl: null,
+  };
   const copy = {
     ...synced(4),
     id: newId(),
     name: "Gratin de mamie",
+    recipeUrl: null,
     conflictOf: dish.id,
     conflictKind: "edit" as const,
     conflictBy: BOB,
@@ -237,6 +243,7 @@ describe("ConflictsScreen", () => {
       ...synced(3),
       id: newId(),
       name: "Curry",
+      recipeUrl: null,
       conflictKind: "delete" as const,
       conflictBy: BOB,
       conflictAt: AT,

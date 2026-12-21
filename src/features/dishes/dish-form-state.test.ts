@@ -19,6 +19,8 @@ import {
 function form(overrides: Partial<DishFormValues> = {}): DishFormValues {
   return {
     name: "Gratin",
+    recipeUrl: "",
+    savedRecipeUrl: null,
     categoryIds: [],
     lines: [
       { key: "a", id: "ingredient-a", label: "Pommes de terre", storeId: "s1" },
@@ -37,6 +39,8 @@ describe("initialDishFormValues", () => {
   it("starts a new dish empty, or with the name searched for", () => {
     expect(initialDishFormValues(null)).toEqual({
       name: "",
+      recipeUrl: "",
+      savedRecipeUrl: null,
       categoryIds: [],
       lines: [],
       draftLabel: "",
@@ -136,6 +140,7 @@ describe("toDishInput", () => {
     expect(toDishInput(values, "dish-1")).toEqual({
       id: "dish-1",
       name: "Gratin dauphinois",
+      recipeUrl: null,
       categoryIds: [],
       ingredients: [
         { id: "ingredient-a", label: "Pommes de terre", defaultStoreId: "s1" },
@@ -148,6 +153,62 @@ describe("toDishInput", () => {
     const input = toDishInput(form({ lines: [], draftLabel: "Sel" }));
     expect(input).not.toHaveProperty("id");
     expect(input.ingredients).toEqual([{ label: "Sel", defaultStoreId: null }]);
+  });
+});
+
+describe("the link of the recipe", () => {
+  const saved = "https://recettes.example.test/gratin";
+
+  it("keeps the link of the dish as it was when left alone", () => {
+    // Even written otherwise than the form would write it.
+    const odd = "HTTPS://Recettes.example.test/gratin";
+    const values = form({ recipeUrl: odd, savedRecipeUrl: odd });
+    expect(toDishInput(values).recipeUrl).toBe(odd);
+    expect(validateDishForm(values)).toEqual({});
+    expect(isDirty(values, values)).toBe(false);
+  });
+
+  it("writes a new address as parsed, completed with https", () => {
+    const values = form({ recipeUrl: " www.example.test/tajine " });
+    expect(validateDishForm(values)).toEqual({});
+    expect(toDishInput(values).recipeUrl).toBe(
+      "https://www.example.test/tajine",
+    );
+    expect(isDirty(values, form())).toBe(true);
+  });
+
+  it("removes the link when the field is emptied", () => {
+    const values = form({ recipeUrl: "  ", savedRecipeUrl: saved });
+    expect(validateDishForm(values)).toEqual({});
+    expect(toDishInput(values).recipeUrl).toBeNull();
+  });
+
+  it("refuses another scheme, a word and a too long address", () => {
+    expect(
+      validateDishForm(form({ recipeUrl: "javascript:alert(1)" })).recipeUrl,
+    ).toBe("Seules les adresses web en http:// ou https:// sont acceptées.");
+    expect(
+      validateDishForm(form({ recipeUrl: "data:text/html,x" })).recipeUrl,
+    ).toBe("Seules les adresses web en http:// ou https:// sont acceptées.");
+    expect(validateDishForm(form({ recipeUrl: "gratin" })).recipeUrl).toBe(
+      "Cette adresse n’est pas valide : collez l’adresse de la page de la recette.",
+    );
+    expect(
+      validateDishForm(
+        form({ recipeUrl: `https://example.test/${"a".repeat(2048)}` }),
+      ).recipeUrl,
+    ).toBe(
+      // A narrow no-break space between the thousands, as French writes it.
+      "Cette adresse est trop longue (2\u202f048 caractères au plus).",
+    );
+  });
+
+  it("reports the name and the link together", () => {
+    expect(
+      Object.keys(
+        validateDishForm(form({ name: "", recipeUrl: "ftp://x.test" })),
+      ),
+    ).toEqual(["name", "recipeUrl"]);
   });
 });
 

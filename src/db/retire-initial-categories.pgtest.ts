@@ -46,12 +46,16 @@ const ids = (categories: readonly InitialCategory[]) =>
 
 let database: TestDatabase;
 
-/** Applies the migrations that come before `RETIRING`: a database of before. */
+/**
+ * Applies every migration but `RETIRING`: a database of before, as far as
+ * categories go. The later ones are applied too, since the code of today,
+ * which the devices of these tests sync with, reads their columns.
+ */
 async function migrateBeforeRetiring(): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "migrations-"));
   try {
     for (const name of await listMigrations()) {
-      if (name >= RETIRING) continue;
+      if (name === RETIRING) continue;
       await copyFile(path.join(MIGRATIONS_DIR, name), path.join(dir, name));
     }
     await migrate(database.client, dir);

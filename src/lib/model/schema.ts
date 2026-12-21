@@ -9,6 +9,7 @@
 import { z } from "zod";
 
 import { dishCategoryId, mealDishId, plannedShoppingItemId } from "./ids";
+import { isRecipeUrl, RECIPE_URL_MAX_LENGTH } from "./recipe-url";
 import type { TableName } from "./tables";
 
 export const LABEL_MAX_LENGTH = 120;
@@ -148,8 +149,16 @@ export const categorySchema = z
 
 // --- Dish -----------------------------------------------------------------
 
+/** An http or https address, as `parseRecipeUrlInput` stores it. */
+export const recipeUrlSchema = z
+  .string()
+  .max(RECIPE_URL_MAX_LENGTH)
+  .refine(isRecipeUrl, "Only http and https addresses are accepted");
+
 export const dishFieldsSchema = z.object({
   name: labelSchema,
+  /** Link to a recipe, if any. */
+  recipeUrl: recipeUrlSchema.nullable(),
 });
 
 export const dishSchema = z

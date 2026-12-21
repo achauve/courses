@@ -12,6 +12,8 @@ export interface MetaEntry {
 }
 
 const CURSOR = "cursor";
+/** Where a full reading of the server is, when one is due (`REREAD`). */
+export const REREAD = "reread";
 const DEVICE_ID = "deviceId";
 const MEMBERS = "members";
 
@@ -32,6 +34,31 @@ export async function advanceCursor(
   if (cursor > (await readCursor(db))) {
     await db.meta.put({ key: CURSOR, value: cursor });
   }
+}
+
+/**
+ * Position of a full reading of the server, due when an upgrade of the local
+ * database needs the rows again, with the columns the previous version of
+ * the application dropped (version 6: the link of a dish). Null when none is
+ * due. It runs from 0, apart from the cursor, which keeps saying what the
+ * device knows when it writes.
+ */
+export async function readReread(db: LocalDb): Promise<number | null> {
+  const entry = await db.meta.get(REREAD);
+  return typeof entry?.value === "number" ? entry.value : null;
+}
+
+/**
+ * Moves the full reading forward, or ends it with `null`. Inside the
+ * transaction of a pull (`applyPullResponse`), which refuses a signed-out
+ * device.
+ */
+export async function storeReread(
+  db: LocalDb,
+  position: number | null,
+): Promise<void> {
+  if (position === null) await db.meta.delete(REREAD);
+  else await db.meta.put({ key: REREAD, value: position });
 }
 
 /**

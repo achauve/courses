@@ -4,7 +4,11 @@
  */
 import type { DishView } from "@/lib/local-db/hooks";
 import type { DishInput } from "@/lib/local-db/hooks";
-import { dishFieldsSchema, LABEL_MAX_LENGTH } from "@/lib/model/schema";
+import {
+  parseRecipeUrlInput,
+  RECIPE_URL_MAX_LENGTH,
+} from "@/lib/model/recipe-url";
+import { labelSchema, LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 export interface IngredientLine {
   /** Identity of the line in the form; survives reordering. */
@@ -17,6 +21,10 @@ export interface IngredientLine {
 
 export interface DishFormValues {
   name: string;
+  /** Text of the field « Lien de la recette ». */
+  recipeUrl: string;
+  /** The link the dish had when the form opened. */
+  savedRecipeUrl: string | null;
   categoryIds: string[];
   lines: IngredientLine[];
   /** Text typed in the line that adds an ingredient. */
@@ -41,6 +49,8 @@ export function initialDishFormValues(
 ): DishFormValues {
   return {
     name: dish?.name ?? name,
+    recipeUrl: dish?.recipeUrl ?? "",
+    savedRecipeUrl: dish?.recipeUrl ?? null,
     categoryIds: dish?.categories.map((category) => category.id) ?? [],
     lines:
       dish?.ingredients.map((ingredient) => ({
@@ -131,6 +141,7 @@ export function toDishInput(values: DishFormValues, id?: string): DishInput {
   return {
     ...(id ? { id } : {}),
     name: values.name.trim(),
+    recipeUrl: recipeUrlOf(values),
     categoryIds: values.categoryIds,
     ingredients: lines
       .map((line) => ({
@@ -140,6 +151,18 @@ export function toDishInput(values: DishFormValues, id?: string): DishInput {
       }))
       .filter((line) => line.label !== ""),
   };
+}
+
+/**
+ * The link saving the form writes. Left as it was, the link the dish had is
+ * kept as is: rewriting it in its parsed form would be a change. An address
+ * the form refuses never gets this far (`validateDishForm`).
+ */
+function recipeUrlOf(values: DishFormValues): string | null {
+  const text = values.recipeUrl.trim();
+  if (text === (values.savedRecipeUrl ?? "")) return values.savedRecipeUrl;
+  const parsed = parseRecipeUrlInput(text);
+  return parsed.ok ? parsed.value : text;
 }
 
 /** Whether saving `values` would change anything compared with `initial`. */
@@ -159,18 +182,29 @@ export function isDirty(
 
 export interface DishFormErrors {
   name?: string;
+  recipeUrl?: string;
   /** The local database refused the dish: nothing was written. */
   save?: string;
 }
 
+const RECIPE_URL_ERRORS = {
+  scheme: "Seules les adresses web en http:// ou https:// sont acceptées.",
+  invalid:
+    "Cette adresse n’est pas valide : collez l’adresse de la page de la recette.",
+  tooLong: `Cette adresse est trop longue (${RECIPE_URL_MAX_LENGTH.toLocaleString("fr")} caractères au plus).`,
+} as const;
+
 export function validateDishForm(values: DishFormValues): DishFormErrors {
+  const errors: DishFormErrors = {};
   if (values.name.trim() === "") {
-    return { name: "Donnez un nom au plat." };
+    errors.name = "Donnez un nom au plat.";
+  } else if (!labelSchema.safeParse(values.name).success) {
+    errors.name = `Le nom ne peut pas dépasser ${LABEL_MAX_LENGTH} caractères.`;
   }
-  if (!dishFieldsSchema.safeParse({ name: values.name }).success) {
-    return {
-      name: `Le nom ne peut pas dépasser ${LABEL_MAX_LENGTH} caractères.`,
-    };
+  const text = values.recipeUrl.trim();
+  if (text !== (values.savedRecipeUrl ?? "")) {
+    const parsed = parseRecipeUrlInput(text);
+    if (!parsed.ok) errors.recipeUrl = RECIPE_URL_ERRORS[parsed.error];
   }
-  return {};
+  return errors;
 }

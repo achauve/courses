@@ -28,7 +28,7 @@ Les lignes portent les mêmes noms de propriétés en camelCase dans la base loc
 | Table (Postgres) | Champs métier | Identifiant |
 |---|---|---|
 | `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`) | Aléatoire ; déterministe pour le jeu initial (Rapide, Froid ; Normal et Long jusqu'au ticket #81). |
-| `dishes` | `name` | Aléatoire. |
+| `dishes` | `name`, `recipe_url` (lien facultatif vers la recette, voir plus bas) | Aléatoire. |
 | `stores` | `label`, `position` (ordre d'affichage) | Aléatoire. |
 | `dish_categories` | `dish_id`, `category_id` | Déterministe : plat + catégorie. |
 | `dish_ingredients` | `dish_id`, `label` (texte libre), `position`, `default_store_id` (facultatif) | Aléatoire. |
@@ -46,6 +46,12 @@ Chaque table porte en plus les colonnes de synchro de l'ADR (§ 6.1) :
 | `conflict_of`, `conflict_kind`, `conflict_by`, `conflict_at` | Marqueur de conflit. Copie d'une modification en conflit : `conflict_kind = 'edit'` et `conflict_of` désigne l'original. Élément conservé malgré une suppression concurrente : `conflict_kind = 'delete'`, sans `conflict_of`. |
 
 Règle de conflit par champ, portée par le catalogue : duplication partout, sauf `shopping_items.checked` et `checked_at`, où le dernier geste gagne (ADR § 9, point 1).
+
+### Le lien d'un plat vers sa recette
+
+`dishes.recipe_url` (#92), facultatif : une adresse `http://` ou `https://` de 2 048 caractères au plus, rien d'autre (`isRecipeUrl`, `src/lib/model/recipe-url.ts`). Le schéma Zod la vérifie sur l'appareil et dans le push ; une contrainte de la migration `0008` la vérifie encore dans Postgres. Le formulaire passe ce que la personne tape par `parseRecipeUrlInput` : champ vide, pas de lien ; une adresse sans schéma (`www.example.test/tajine`) est complétée en `https://` ; tout autre schéma (`javascript:`, `data:`, `file:`…) est refusé avec un message ; l'hôte doit contenir un point. Laissé tel quel, le lien enregistré n'est pas réécrit. Rien n'est jamais téléchargé depuis l'adresse, ni par l'appareil ni par le serveur : elle n'est qu'un `href`, posé seulement si `isRecipeUrl` l'accepte (`RecipeLink`).
+
+Une colonne ajoutée après la mise en production porte `addedLater` dans le catalogue : une création envoyée par un appareil plus ancien l'omet, et le serveur la tient pour nulle. Un tel appareil retire la colonne de ce qu'il reçoit (Zod ignore une clé inconnue) et ne l'envoie jamais dans une modification : il ne peut donc ni l'effacer, ni créer de conflit sur elle (le conflit ne porte que sur un champ écrit des deux côtés). La version 6 de sa base locale, une fois l'application à jour, relit tout le serveur pour retrouver les liens qu'il a manqués (voir [sync.md](sync.md)).
 
 ## Choix de modélisation
 
@@ -142,7 +148,7 @@ Règles communes aux lectures :
 
 | Fonction | Effet |
 |---|---|
-| `store.dishes.save({ id?, name, categoryIds, ingredients })` | Crée le plat (sans `id`) ou l'enregistre tel que le formulaire le présente : nom, catégories, lignes d'ingrédients `{ id?, label, defaultStoreId }` dans l'ordre voulu. Une ligne absente de la liste est supprimée. Seul ce qui a changé est écrit. Renvoie l'identifiant du plat. |
+| `store.dishes.save({ id?, name, recipeUrl?, categoryIds, ingredients })` | Crée le plat (sans `id`) ou l'enregistre tel que le formulaire le présente : nom, lien de la recette (`null` le retire ; absent, une modification garde celui du plat), catégories, lignes d'ingrédients `{ id?, label, defaultStoreId }` dans l'ordre voulu. Une ligne absente de la liste est supprimée. Seul ce qui a changé est écrit. Renvoie l'identifiant du plat. |
 | `store.dishes.remove(id, { today? })` | Supprime le plat et le retire des repas à partir d'aujourd'hui ; les repas passés le gardent. |
 | `store.categories.create({ label, color?, icon? })`, `.rename(id, label)`, `.update(id, { label?, color?, icon? })`, `.remove(id)` | Sans `color`, une nouvelle catégorie reçoit la teinte la moins utilisée par les catégories vivantes (la première de la palette à égalité) ; sans `icon`, aucun pictogramme. Supprimer une catégorie ne supprime aucun plat. |
 | `store.stores.create({ label })`, `.rename(id, label)`, `.move(id, index)`, `.remove(id)` | Un magasin créé se place en dernier ; `move` le met à l'indice voulu de la liste de `useStores()` en n'écrivant que lui. |
@@ -195,7 +201,7 @@ Table locale `mutations` (version 2 du schéma Dexie ; `knownVersion` depuis la 
 
 Ce que la file offre à la synchro (#18), dans `src/lib/local-db/mutations.ts` : `listPendingMutations(db, limit?)` (dans l'ordre), `countPendingMutations`, `countPendingChanges` (par geste), `listPendingRowIds`, `acknowledgeMutations(db, ids)`.
 
-`serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro. La version 3 du schéma Dexie ajoute la table `meta` (identifiant de l'appareil, curseur de lecture, prénoms des personnes) et un index sur `conflictKind`. La version 5 ajoute la table `mealNotes`. La version 4 donne une teinte et un pictogramme aux catégories d'une base existante : ceux des maquettes pour le jeu initial, une teinte encore libre pour les autres, et la même teinte aux créations de catégorie encore en file (le serveur refuse une catégorie sans teinte).
+`serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro. La version 3 du schéma Dexie ajoute la table `meta` (identifiant de l'appareil, curseur de lecture, prénoms des personnes) et un index sur `conflictKind`. La version 5 ajoute la table `mealNotes`. La version 4 donne une teinte et un pictogramme aux catégories d'une base existante : ceux des maquettes pour le jeu initial, une teinte encore libre pour les autres, et la même teinte aux créations de catégorie encore en file (le serveur refuse une catégorie sans teinte). La version 6 donne un lien de recette vide aux plats d'une base existante et aux créations de plat encore en file, et, si l'appareil a déjà synchronisé, demande une relecture complète du serveur (clé `reread` de `meta`).
 
 L'envoi de la file, l'application des lignes reçues et le rejeu des mutations en attente sont décrits dans [sync.md](sync.md).
 
@@ -232,7 +238,7 @@ Toutes lisent `DATABASE_URL` (voir le README). `pnpm test:db` travaille dans un 
 
 ### Import de menus
 
-`pnpm db:import-menus <fichier.json>` (`src/db/import-menus.ts`) écrit dans Postgres des repas tenus hors de l'application, comme historique. Les appareils les reçoivent par un pull ordinaire : rien ne passe par la file d'un appareil. Le fichier donne une liste `meals` de repas : `date`, `slot` (`lunch` ou `dinner`) et `entries` dans l'ordre, chacune `{ "kind": "dish", "name": … }` ou `{ "kind": "note", "label": … }` ; les autres clés sont ignorées. Une liste `dishes`, facultative (ticket #77), donne des plats à avoir dans le catalogue, avec les catégories de départ qu'ils portent : `{ "name": …, "categories": ["rapide", "froid"] }`, la clé `categories` étant obligatoire et pouvant être vide. Un fichier sans `dishes` s'importe comme avant.
+`pnpm db:import-menus <fichier.json>` (`src/db/import-menus.ts`) écrit dans Postgres des repas tenus hors de l'application, comme historique. Les appareils les reçoivent par un pull ordinaire : rien ne passe par la file d'un appareil. Le fichier donne une liste `meals` de repas : `date`, `slot` (`lunch` ou `dinner`) et `entries` dans l'ordre, chacune `{ "kind": "dish", "name": … }` ou `{ "kind": "note", "label": … }` ; les autres clés sont ignorées. Une liste `dishes`, facultative (ticket #77), donne des plats à avoir dans le catalogue, avec les catégories de départ qu'ils portent : `{ "name": …, "categories": ["rapide", "froid"] }`, la clé `categories` étant obligatoire et pouvant être vide. Un fichier sans `dishes` s'importe comme avant. L'import ne lit ni n'écrit le lien de la recette : un plat qu'il crée n'en a pas, un plat existant garde le sien.
 
 - **Repas passés seulement** : un repas daté d'aujourd'hui ou après est refusé (il nourrirait la liste de courses).
 - **Plats** : le plat que l'import a déjà créé (même identifiant, même renommé) tant qu'il vit ; sinon un plat vivant de même nom (`normalizeLabel`, le plus ancien, jamais une copie en conflit), sinon le plat importé supprimé depuis, s'il existe (rien ne le ramène), sinon un nouveau plat sans ingrédient ni catégorie, d'identifiant `deterministicId("import-menus", "dish", normalizeLabel(nom))`. Un plat n'est créé que si un repas importé s'en sert ou si `dishes` le nomme ; son nom est celui du premier repas qui s'en sert, sinon celui de la liste. Un plat de `dishes` importé puis supprimé dans l'application n'est ni recréé ni classé, et il est signalé.

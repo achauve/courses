@@ -1,9 +1,10 @@
 "use client";
 
+import { cn } from "cn";
 import { Pencil } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Sheet,
   SheetBody,
@@ -19,6 +20,7 @@ import { useDish } from "@/lib/local-db/hooks";
 import { CategoryTags } from "@/features/categories/category-tag";
 
 import { ConflictFlag, ConflictNote } from "./dish-badges";
+import { RecipeLink } from "./recipe-link";
 
 type DishDetailProps = {
   dishId: string;
@@ -126,6 +128,16 @@ export function DishDetail({
                 <Pencil aria-hidden="true" />
                 Modifier le plat
               </Button>
+              <RecipeLink
+                url={dish.recipeUrl}
+                className={cn(
+                  buttonVariants({ variant: "outline" }),
+                  BUTTON_OUTLINE,
+                  "flex-1 lg:min-w-32 lg:flex-none",
+                )}
+              >
+                Voir la recette
+              </RecipeLink>
               {actions}
             </SheetFooter>
           </>

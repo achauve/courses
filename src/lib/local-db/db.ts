@@ -13,7 +13,7 @@ import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import type { Category, CategoryColor, Rows } from "@/lib/model/schema";
 import { dexieStores, type TableName } from "@/lib/model/tables";
 
-import type { MetaEntry } from "./meta";
+import { REREAD, type MetaEntry } from "./meta";
 import type { Mutation } from "./mutations";
 
 export const LOCAL_DB_NAME = "courses";
@@ -132,5 +132,33 @@ export function createLocalDb(
   // Version 5: free text entries of the meals ("Restaurant"), with the index
   // on the conflict mention every table has.
   db.version(5).stores(tablesOf(["mealNotes"], ", conflictKind"));
+  // Version 6: the link of a dish to its recipe (no index). The previous
+  // version dropped it from what the server sent: its dishes get it as none,
+  // and so do its creations still queued, then the next sync reads every row
+  // again to find the links it missed. Until then a dish shows no link, and
+  // saving it unchanged sends none: nothing is erased on the server.
+  db.version(6)
+    .stores({})
+    .upgrade(async (transaction) => {
+      await transaction
+        .table<Rows["dishes"]>("dishes")
+        .toCollection()
+        .modify((row) => {
+          row.recipeUrl ??= null;
+        });
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (mutation.table === "dishes" && mutation.type === "create") {
+            mutation.fields = { recipeUrl: null, ...mutation.fields };
+          }
+        });
+      // Only a device that has read the server has something to read again.
+      const meta = transaction.table<MetaEntry>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD, value: 0 });
+      }
+    });
   return db;
 }

@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
-import { readCursor, readDeviceId } from "@/lib/local-db/meta";
+import {
+  advanceCursor,
+  readCursor,
+  readDeviceId,
+  readReread,
+  storeReread,
+} from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
 import { purgeDevice } from "@/lib/local-db/purge";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
@@ -31,6 +37,7 @@ function serverDish(id: string, name: string, serverVersion: number): Dish {
     ...newRowDefaults(),
     id,
     name,
+    recipeUrl: null,
     serverVersion,
     createdAt: NOW,
     updatedAt: NOW,
@@ -244,6 +251,65 @@ describe("a sync", () => {
     expect(server.pulls).toBe(3);
     expect(await db.dishes.count()).toBe(3);
     expect(await readCursor(db)).toBe(3);
+  });
+
+  it("reads the server again from the start when an upgrade asks for it, the cursor kept", async () => {
+    const dishId = newId();
+    await advanceCursor(db, 9);
+    await storeReread(db, 0);
+    const link = "https://recettes.example.test/gratin";
+    server.onPull = ({ cursor }) =>
+      cursor === 0
+        ? {
+            rows: {
+              dishes: [{ ...serverDish(dishId, "Gratin", 5), recipeUrl: link }],
+            },
+            cursor: 5,
+            hasMore: true,
+          }
+        : { rows: {}, cursor: 9, hasMore: false };
+
+    await engine.sync();
+
+    expect(await db.dishes.get(dishId)).toMatchObject({ recipeUrl: link });
+    // Read once from the start, then as usual from the cursor.
+    expect(
+      server.requests.map(
+        (request) => (request.body as { cursor: number }).cursor,
+      ),
+    ).toEqual([0, 5, 9]);
+    expect(await readCursor(db)).toBe(9);
+    expect(await readReread(db)).toBeNull();
+
+    await engine.sync();
+    expect(server.pulls).toBe(4);
+  });
+
+  it("takes a reading of the server again where it stopped", async () => {
+    await advanceCursor(db, 9);
+    await storeReread(db, 0);
+    server.onPull = ({ cursor }) =>
+      cursor === 0
+        ? { rows: {}, cursor: 5, hasMore: true }
+        : refusal(503, "unavailable");
+
+    await engine.sync();
+    expect(engine.getState().status).toBe("error");
+    expect(await readReread(db)).toBe(5);
+    expect(await readCursor(db)).toBe(9);
+
+    server.onPull = ({ cursor }) => ({
+      rows: {},
+      cursor: Math.max(cursor, 9),
+      hasMore: false,
+    });
+    await engine.sync();
+    expect(
+      server.requests
+        .slice(-2)
+        .map((request) => (request.body as { cursor: number }).cursor),
+    ).toEqual([5, 9]);
+    expect(await readReread(db)).toBeNull();
   });
 
   it("replaces the rows the device created by itself with those of the server", async () => {

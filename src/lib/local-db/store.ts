@@ -53,6 +53,11 @@ export interface DishInput {
   /** Identifier of the dish to change; leave out to create one. */
   id?: string;
   name: string;
+  /**
+   * Link to its recipe, an http(s) address (`parseRecipeUrlInput`); null
+   * removes it. Left out, a change keeps the link the dish has.
+   */
+  recipeUrl?: string | null;
   categoryIds: string[];
   /** Every line of the dish, in display order. */
   ingredients: DishIngredientInput[];
@@ -256,9 +261,17 @@ export function createLocalStore(
         run(async (tx) => {
           const id = input.id ?? newId();
           if (input.id === undefined) {
-            await tx.create("dishes", id, { name: input.name });
+            await tx.create("dishes", id, {
+              name: input.name,
+              recipeUrl: input.recipeUrl ?? null,
+            });
           } else {
-            await tx.update("dishes", id, { name: input.name });
+            await tx.update("dishes", id, {
+              name: input.name,
+              ...(input.recipeUrl === undefined
+                ? {}
+                : { recipeUrl: input.recipeUrl }),
+            });
           }
 
           // Categories: one link per category, with a deterministic

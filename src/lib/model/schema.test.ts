@@ -9,6 +9,7 @@ import {
 import {
   categorySchema,
   dishCategorySchema,
+  dishSchema,
   dishIngredientSchema,
   mealDishSchema,
   newRowDefaults,
@@ -184,6 +185,48 @@ describe("conflict marker", () => {
         }),
       ),
     ).toEqual(["conflictOf"]);
+  });
+});
+
+describe("dish", () => {
+  const dish = {
+    ...newRowDefaults(),
+    id: newId(),
+    name: "Tajine",
+    recipeUrl: null,
+  };
+
+  it("may carry an http or https link to its recipe, or none", () => {
+    expect(dishSchema.safeParse(dish).success).toBe(true);
+    expect(
+      dishSchema.safeParse({
+        ...dish,
+        recipeUrl: "https://recettes.example.test/tajine",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a link of another scheme", () => {
+    for (const recipeUrl of [
+      "javascript:alert(1)",
+      "data:,x",
+      "file:///x",
+      "",
+    ]) {
+      expect(issuePaths(dishSchema.safeParse({ ...dish, recipeUrl }))).toEqual([
+        "recipeUrl",
+      ]);
+    }
+  });
+
+  it("drops a column it does not know instead of refusing the row", () => {
+    // What the previous version did with the link, and what this one will
+    // do with a column added after it.
+    const parsed = dishSchema.parse({
+      ...dish,
+      photo: "https://example.test/p",
+    });
+    expect(parsed).toEqual(dish);
   });
 });
 

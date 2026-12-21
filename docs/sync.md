@@ -80,6 +80,8 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 
 La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`. Version 2 (#48) : une catégorie a une teinte obligatoire, qu'un client de la version 1 n'envoie pas ; il reçoit `426` et garde sa file, que la version 4 de sa base locale complète après la mise à jour. Version 3 (#53) : la table `mealNotes`. Un client de la version 2 retirerait ses lignes d'un pull tout en avançant son curseur, et ne les recevrait plus jamais ; il reçoit `426`.
 
+Le lien de la recette d'un plat (#92) ne change pas la version. Un client précédent continue de synchroniser sans rien abîmer : il ignore le champ à la réception, ne l'envoie jamais dans une modification, et sa création sans le champ est acceptée (colonne `addedLater`, voir [data-model.md](data-model.md)). Il perd seulement les liens de son affichage, et les retrouve après sa mise à jour : la version 6 de sa base locale demande une **relecture complète** (clé `reread` de `meta`). Au pull suivant, l'appareil relit le serveur page par page depuis 0, puis reprend au curseur. Le curseur ne recule pas (il dit au serveur ce que l'appareil savait au moment d'un geste, `knownVersion`), et la position de la relecture est gardée dans la même transaction que chaque page : une relecture interrompue reprend où elle s'était arrêtée. Les tests : `src/server/sync/recipe-url.pgtest.ts` et `src/lib/sync/two-devices.pgtest.ts`.
+
 ## Côté serveur
 
 ### Un push
