@@ -25,6 +25,7 @@ import type { TableName } from "@/lib/model/tables";
 
 import {
   countConflicts,
+  listConflictKeys,
   listConflicts,
   selectConflicts,
   type Conflict,
@@ -61,6 +62,7 @@ import {
   selectNoteUses,
   selectShoppingList,
   selectStores,
+  selectStoreUses,
   selectUpcomingMeals,
   type CategoryView,
   type DayMeals,
@@ -70,6 +72,7 @@ import {
   type NoteUse,
   type ShoppingListView,
   type Snapshot,
+  type StoreUses,
   type UpcomingMeal,
 } from "./queries";
 import { createLocalStore, type LocalStore } from "./store";
@@ -147,6 +150,11 @@ export function useCategories(): CategoryView[] | undefined {
 /** The stores, in display order. */
 export function useStores(): Store[] | undefined {
   return useSnapshotQuery(selectStores);
+}
+
+/** The ingredients of the dishes counted by store. See `StoreUses`. */
+export function useStoreUses(): StoreUses | undefined {
+  return useSnapshotQuery(selectStoreUses);
 }
 
 /**
@@ -256,6 +264,13 @@ export function usePendingChangeCount(): number | undefined {
  * Number of conflicts left to sort, all screens together. `undefined` until
  * the database has answered.
  */
+/** The keys of the conflicts left to sort (`conflictKey`). */
+export function useConflictKeys(): string[] | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => listConflictKeys(db), [db]);
+  return useLiveQuery(query);
+}
+
 export function useConflictCount(): number | undefined {
   const db = useLocalDb();
   const query = useCallback(() => countConflicts(db), [db]);
@@ -414,6 +429,7 @@ export type {
   ShoppingLineView,
   ShoppingListView,
   ShoppingSection,
+  StoreUses,
   UpcomingMeal,
 } from "./queries";
 export type {
@@ -427,6 +443,7 @@ export type {
 } from "./store";
 export type { Account, SignedOut } from "./meta";
 export type { Conflict } from "./conflicts";
+export { conflictKey } from "./conflicts";
 export { resolutionChoices } from "./resolve";
 export type { ResolutionChoice } from "./resolve";
 export type { ShoppingLine } from "@/lib/model/shopping-list";

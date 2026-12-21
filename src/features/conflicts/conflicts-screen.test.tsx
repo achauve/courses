@@ -154,6 +154,41 @@ describe("ConflictsScreen", () => {
     ).toBeInTheDocument();
   });
 
+  it("never shows the card nor the counter again while the choice is written", async () => {
+    const { copy } = await renamedDish();
+    const user = renderScreen();
+    await user.click(
+      within(await card("Gratin dauphinois")).getByRole("button", {
+        name: "Garder ce nom",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Annuler" })).toHaveFocus(),
+    );
+
+    // Anything that shows up again between the end of « Annuler » and the
+    // write reaching the live queries.
+    const shown: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (screen.queryByRole("listitem")) shown.push("card");
+      if (document.querySelector("[data-conflict-count]"))
+        shown.push("counter");
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      await user.keyboard("{Escape}");
+      await waitFor(async () =>
+        expect((await db.dishes.get(copy.id))!.deletedAt).not.toBeNull(),
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Aucun conflit à trier" }),
+      ).toBeInTheDocument();
+    } finally {
+      observer.disconnect();
+    }
+    expect(shown).toEqual([]);
+  });
+
   it("brings the card back, unwritten, on « Annuler »", async () => {
     await renamedDish();
     const user = renderScreen();

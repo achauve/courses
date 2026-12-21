@@ -89,4 +89,40 @@ describe("describeConflict", () => {
       "Il sera retiré des 2 repas à venir où il est prévu",
     );
   });
+
+  it("leads to the stores screen from a store in conflict", () => {
+    const original: Rows["stores"] = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "Marché",
+      position: 1,
+    };
+    const copy: Rows["stores"] = {
+      ...original,
+      id: newId(),
+      label: "Halles",
+      conflictOf: original.id,
+      conflictKind: "edit",
+      conflictBy: BY,
+      conflictAt: AT,
+    };
+    const view = describeConflict(
+      {
+        table: "stores",
+        kind: "edit",
+        row: copy,
+        original,
+        by: BY,
+        byName: "Alex",
+        at: AT,
+      } as Conflict,
+      snapshotOf({ stores: [original, copy] }),
+      TODAY,
+    );
+
+    expect(view.link).toEqual({
+      href: "/courses/magasins",
+      label: "Voir les magasins",
+    });
+  });
 });

@@ -18,6 +18,7 @@ import {
   selectNoteUses,
   selectShoppingList,
   selectStores,
+  selectStoreUses,
   selectUpcomingMeals,
   type MealItem,
 } from "./queries";
@@ -249,6 +250,37 @@ describe("categories and stores", () => {
       selectStores(await readSnapshot(db)).map((row) => row.label),
     ).toEqual(["Boulangerie", "Supermarché", "Épicerie"]);
     expect(added).toBeDefined();
+  });
+
+  it("counts the ingredients of each store, those of a deleted store going without", async () => {
+    const live = (row: { deletedAt: string | null }) => row.deletedAt === null;
+    const ingredients = data.dishIngredients.filter(live);
+    const of = (label: string) =>
+      ingredients.filter((row) => row.defaultStoreId === storeNamed(label).id)
+        .length;
+    const market = of("Marché");
+    const without = ingredients.filter(
+      (row) => row.defaultStoreId === null,
+    ).length;
+    const salad = dishNamed("Salade niçoise");
+    const saladLines = ingredients.filter((row) => row.dishId === salad.id);
+
+    await store.stores.remove(storeNamed("Marché").id);
+    await store.dishes.remove(salad.id);
+    const uses = selectStoreUses(await readSnapshot(db));
+
+    const removed = (label: string | null) =>
+      saladLines.filter(
+        (row) =>
+          row.defaultStoreId === (label === null ? null : storeNamed(label).id),
+      ).length;
+    expect(uses.byStore[storeNamed("Marché").id]).toBeUndefined();
+    expect(uses.byStore[storeNamed("Supermarché").id]).toBe(
+      of("Supermarché") - removed("Supermarché"),
+    );
+    expect(uses.none).toBe(
+      without + market - removed(null) - removed("Marché"),
+    );
   });
 });
 
