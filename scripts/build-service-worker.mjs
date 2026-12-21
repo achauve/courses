@@ -13,11 +13,20 @@ import { fileURLToPath } from "node:url";
 import { getManifest } from "@serwist/build";
 import { build } from "esbuild";
 
+import {
+  copyToVercelOutput,
+  describeServerDir,
+  findPrerenderedDocument,
+} from "./build-output.mjs";
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const distDir = path.join(root, ".next");
+const serverDir = path.join(distDir, "server");
 
 // The screens that must open without network: every route of the navigation
 // (src/components/app-shell/navigation.ts). Each one is a static document,
-// prerendered by `next build` at the given path under .next/server/app/.
+// prerendered by `next build`: `prerendered` is its file, found under
+// .next/server/ in one of the layouts of scripts/build-output.mjs.
 const SCREENS = [
   { url: "/", prerendered: "index.html" },
   { url: "/plats", prerendered: "plats.html" },
@@ -29,22 +38,54 @@ const SCREENS = [
   { url: "/connexion", prerendered: "connexion.html" },
 ];
 
-const OUTPUT_FILES = ["public/sw.js", "public/sw.js.map"];
+const WORKER_FILES = ["sw.js", "sw.js.map"];
+const OUTPUT_FILES = WORKER_FILES.map((file) => `public/${file}`);
 
 /** A document changes revision, and is downloaded again, when its HTML changes. */
 async function screenEntry({ url, prerendered }) {
-  const file = path.join(root, ".next/server/app", prerendered);
-  let html;
-  try {
-    html = await readFile(file);
-  } catch (error) {
-    throw new Error(
-      `Cannot precache ${url}: ${file} is missing. Run \`next build\` first, and check that the screen is still prerendered.`,
-      { cause: error },
-    );
+  const { file, found } = await findPrerenderedDocument(serverDir, prerendered);
+  if (file === undefined) {
+    return {
+      problem:
+        found.length === 0
+          ? `${url}: no ${prerendered}`
+          : `${url}: ${found.length} files named ${prerendered}, one expected:\n${found.map((name) => `    - ${path.relative(serverDir, name)}`).join("\n")}`,
+    };
   }
-  return { url, revision: createHash("sha256").update(html).digest("hex") };
+  const html = await readFile(file);
+  return {
+    entry: { url, revision: createHash("sha256").update(html).digest("hex") },
+    source: path.relative(serverDir, file),
+  };
 }
+
+// Every screen is looked for before failing, so that the error lists all the
+// missing ones at once.
+const screens = await Promise.all(SCREENS.map(screenEntry));
+const problems = screens.flatMap(({ problem }) => (problem ? [problem] : []));
+if (problems.length > 0) {
+  throw new Error(
+    [
+      `Cannot precache ${problems.length} of the ${SCREENS.length} screens. Run \`next build\` first, and check that each screen is still prerendered.`,
+      ...problems.map((problem) => `  - ${problem}`),
+      await describeServerDir(serverDir, {
+        nextVersion: await readFile(
+          path.join(root, "node_modules/next/package.json"),
+          "utf8",
+        ).then(
+          (text) => JSON.parse(text).version,
+          () => undefined,
+        ),
+      }),
+    ].join("\n"),
+  );
+}
+// Says which layout this build used: app/ without an adapter, route-cache/
+// with one.
+const layouts = new Set(screens.map(({ source }) => source.split(path.sep)[0]));
+console.log(
+  `Service worker: ${SCREENS.length} screens, read from .next/server/{${[...layouts].join(",")}}/.`,
+);
 
 const { manifestEntries, count, size, warnings } = await getManifest({
   globDirectory: root,
@@ -58,7 +99,7 @@ const { manifestEntries, count, size, warnings } = await getManifest({
   // These file names already contain a hash of their content.
   dontCacheBustURLsMatching: /^\/_next\/static\//,
   modifyURLPrefix: { ".next/static/": "/_next/static/", "public/": "/" },
-  additionalPrecacheEntries: await Promise.all(SCREENS.map(screenEntry)),
+  additionalPrecacheEntries: screens.map(({ entry }) => entry),
 });
 
 for (const warning of warnings) {
@@ -85,4 +126,15 @@ await build({
 
 console.log(
   `Service worker: public/sw.js, ${count} precached files (${(size / 1024).toFixed(0)} KiB).`,
+);
+
+const vercelStatic = await copyToVercelOutput(
+  distDir,
+  path.join(root, "public"),
+  WORKER_FILES,
+);
+console.log(
+  vercelStatic === null
+    ? "Service worker: no Vercel Build Output (.next/output/config.json), served from public/."
+    : `Service worker: also copied to ${path.relative(root, vercelStatic)}/, the Build Output of Vercel's adapter.`,
 );

@@ -101,7 +101,7 @@ Les autres (`PGHOST`, `POSTGRES_URL`, `NEON_PROJECT_ID`…) sont ignorées par l
 
 ## Étape 3 : brancher le sous-domaine de l'application
 
-1. Projet Vercel : **Settings → Domains → Add Existing**.
+1. Projet Vercel : ouvrez la page **Domains** depuis le menu latéral du projet, et ajoutez-y un domaine. Selon la version du tableau de bord de Vercel, cette page peut se trouver sous **Settings**.
 2. Saisissez `courses.example.test` (votre sous-domaine, pas le domaine nu).
 3. Vercel affiche l'enregistrement DNS à créer. Pour un sous-domaine, c'est en général un enregistrement **CNAME**. Chez votre registraire (ou service DNS), créez-le **exactement** comme Vercel l'indique.
 4. Revenez sur la page **Domains** : le domaine passe à « Valid Configuration » quand le DNS est propagé (minutes à heures). Le certificat HTTPS est délivré et renouvelé par Vercel, sans rien à faire.
@@ -163,13 +163,18 @@ Si une variable manque ou est mal formée, le journal de build la nomme (jamais 
    Node v26.x.y, pnpm 12.30.1, environment: production
    Production environment: complete.
    …
+   Running onBuildComplete from Vercel
+   …
+   Service worker: 8 screens, read from .next/server/{route-cache}/.
    Service worker: public/sw.js, N precached files (… KiB).
+   Service worker: also copied to .next/output/static/, the Build Output of Vercel's adapter.
    $ pnpm db:migrate
    Applied 6 migration(s):
      0001_initial_schema.sql
      …
    ```
 
+   - Les trois lignes `Service worker:` doivent y être. La dernière dit que le service worker de ce build a été copié dans la sortie du déploiement (voir « Le service worker sur Vercel »). Si elle dit `no Vercel Build Output`, c'est que Vercel n'a pas utilisé son adaptateur : le service worker part alors par `public/`, mais prévenez l'équipe, ce n'est pas le chemin prévu.
    - La ligne `pnpm 12.30.1` doit dire **12.30.1**. Une autre version signifie que `ENABLE_EXPERIMENTAL_COREPACK` n'a pas agi (voir « Quand un déploiement échoue »).
    - Aux déploiements suivants : `Database is up to date.`
    - Un message de pg sur « SSL modes » apparaît dans les journaux d'exécution : c'est un avertissement sans conséquence, la connexion est bien chiffrée et le certificat vérifié.
@@ -180,7 +185,7 @@ Si une variable manque ou est mal formée, le journal de build la nomme (jamais 
    | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
    | L'application s'ouvre                       | Ouvrir `https://courses.example.test` dans un navigateur.                                                                                | La page de connexion ou la Semaine, en HTTPS, sans alerte de certificat.                      |
    | Pas d'indexation                            | Dans un terminal : `curl -sI https://courses.example.test` puis `curl -s https://courses.example.test/robots.txt`.                       | En-tête `x-robots-tag: noindex, nofollow, noarchive` ; `robots.txt` avec `Disallow: /`.      |
-   | Le service worker est servi                 | Ouvrir `https://courses.example.test/sw.js`.                                                                                             | Du code JavaScript (pas une page d'erreur 404).                                               |
+   | Le service worker est servi                 | Dans un terminal : `curl -sI https://courses.example.test/sw.js`, puis ouvrir la même adresse dans un navigateur.                        | `HTTP/2 200` (pas `404`), `content-type` JavaScript, `cache-control: no-cache, no-store, must-revalidate` ; la page montre du code JavaScript. |
    | Connexion                                   | Saisir l'adresse d'un membre, **Recevoir mon code**.                                                                                     | L'e-mail arrive en moins d'une minute (regardez aussi les indésirables) ; le code ouvre l'application ; le lien aussi. |
    | Adresse inconnue                            | Saisir une adresse qui n'est pas dans la liste.                                                                                          | L'application refuse l'adresse, aucun e-mail n'est envoyé.                                    |
    | Synchronisation entre deux appareils        | Connecter l'ordinateur **et** l'iPhone. Ajouter un plat sur l'un.                                                                        | Il apparaît sur l'autre en une trentaine de secondes ; l'indicateur de synchronisation n'affiche pas d'erreur. |
@@ -242,6 +247,7 @@ Vercel, **Deployments**, le déploiement en échec, **Build Logs**. Le premier m
 | `Migration 000X_….sql failed`                                                       | Une migration a échoué ; elle a été annulée.                                | Voir « Revenir en arrière » ci-dessus ; prévenir l'équipe.                                                 |
 | Une version de pnpm autre que 12.30.1 en tête du journal                           | Vercel n'a pas pris la version de pnpm du dépôt.                            | Vérifier la variable `ENABLE_EXPERIMENTAL_COREPACK=1` (Production) ; sinon prévenir l'équipe.              |
 | Une erreur sur la version de Node                                                  | Vercel n'a pas pris la version de Node du dépôt.                            | **Settings → Build and Deployment → Node.js Version : 26.x** ; sinon prévenir l'équipe.                    |
+| `Cannot precache N of the 8 screens`, suivi de listes de dossiers et de fichiers    | Le service worker ne trouve pas les écrans que `next build` a préparés.     | Copier **tout** le message, listes comprises, et le transmettre à l'équipe : il dit où les écrans ont été cherchés et ce que le build contenait à la place. Rien n'est en ligne, les migrations n'ont pas tourné. |
 | Un échec de `next build` (erreur de code)                                          | Le code fusionné ne se construit pas.                                       | Prévenir l'équipe : le correctif passe par une PR. En attendant, la version précédente reste en ligne.     |
 
 Quand l'application **est en ligne mais se comporte mal** : **Logs** du projet (journaux d'exécution).
@@ -265,7 +271,7 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
 
 1. Que Vercel prend bien la version de **pnpm 12.30.1** (variable `ENABLE_EXPERIMENTAL_COREPACK`) et celle de **Node 26** (`engines.node` à `26.x`).
 2. Que **`vercel.json`** est lu comme prévu : commande de build, région `fra1`, et **aucun déploiement des branches autres que `main`** (aucun déploiement de PR ne doit apparaître).
-3. Que **`public/sw.js`**, écrit après `next build` par la commande de build, **est bien servi** par Vercel (contrôle de l'étape 7).
+3. Que le **service worker** est bien servi par Vercel, à jour et avec son en-tête `Cache-Control` (contrôles de l'étape 7 : les lignes `Service worker:` du journal, `/sw.js` en `200`, l'ouverture hors ligne). Le chemin qu'il prend est établi d'après le code de Next.js et de l'adaptateur de Vercel, et reproduit en local avec un adaptateur qui l'imite (voir « Le service worker sur Vercel ») ; seul un déploiement le constate.
 4. Que la **connexion à Neon** fonctionne telle quelle (TLS, pooler, réveil de la base) depuis les fonctions de Vercel, et que `pnpm db:migrate` joint la base **depuis l'environnement de build** de Vercel.
 5. Que le **verrou consultatif et les transactions** de la synchronisation se comportent derrière le pooler de Neon. L'analyse du code dit que oui (voir ci-dessous), mais seul un essai à deux appareils le prouve : c'est le contrôle de synchronisation de l'étape 7.
 6. Que **Resend** délivre : réception, délai, indésirables. Le domaine d'envoi est la partie la plus sujette aux surprises (DNS).
@@ -278,6 +284,10 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
 - **Ce qui fonctionne derrière le pooler de Neon** (PgBouncer en mode transaction, d'après la documentation de Neon) : le code du serveur n'utilise que des **verrous consultatifs de transaction** (`pg_advisory_xact_lock`, pris dans la synchronisation, l'import et la connexion), des transactions ouvertes et fermées sur **une même connexion** prise au pool, et aucune instruction de session (pas de `set`, pas de requête nommée, pas de `listen`). Ces usages sont ceux que le pooler permet. **Le verrou de session `pg_advisory_lock` des migrations, lui, ne tiendrait pas** : d'où l'adresse directe. À ne pas introduire dans le code serveur : `set`/`reset`, `listen`/`notify`, tables temporaires, `prepare`, verrou de session.
 - **Le build ne lit pas la base** (et la CI le garantit : le build y tourne sans `DATABASE_URL`). Une route qui interrogerait Postgres à la construction ferait échouer le build. Les routes de synchronisation sont dynamiques.
 - **Un nouvel écran** s'ajoute toujours à `SCREENS` de `scripts/build-service-worker.mjs` (voir `CLAUDE.md`).
+- **Le service worker sur Vercel.** Vercel branche son adaptateur sur `next build` (variable `NEXT_ADAPTER_PATH`, ligne `Running onBuildComplete from Vercel` du journal). Deux conséquences, que `scripts/build-output.mjs` prend en charge :
+  - **Les écrans prérendus ne sont plus au même endroit.** Avec un adaptateur, quel qu'il soit, Next.js 16.5 les écrit dans `.next/server/route-cache/APP_PAGE/<empreinte>/$/<écran>.html`, et plus dans `.next/server/app/<écran>.html` (fonction `getRouteCacheKey` de Next.js). Le script cherche dans les deux, exige un seul document par écran, et sinon échoue en listant ce que contient `.next/server/`. C'était la cause de l'échec du premier déploiement.
+  - **Le service worker est écrit après la sortie du déploiement.** L'adaptateur copie `public/` dans `.next/output/static/` pendant `next build`, donc avant que `public/sw.js` n'existe. Le builder de Vercel recopie ensuite `public/` à la fin de la commande de build, sans remplacer un fichier déjà là : sur un dépôt fraîchement cloné, c'est ce qui livre `sw.js`. Par précaution, le script copie lui-même `sw.js` et `sw.js.map` dans `.next/output/static/` quand `.next/output/config.json` existe : le service worker déployé reste celui du build même si un ancien `public/sw.js` traînait, ou si une autre version du builder ne faisait plus cette copie. Seul le premier point (les écrans déplacés) a causé l'échec ; celui-ci est une garantie. L'en-tête `Cache-Control` de `/sw.js` vient de `next.config.ts`, que l'adaptateur traduit en règles de routage.
+  - **Reproduire en local**, sans compte : `NEXT_ADAPTER_PATH=<un adaptateur> pnpm build`. Un adaptateur qui ne fait rien suffit pour la disposition des écrans ; pour la copie du service worker, un adaptateur dont `onBuildComplete` copie `public/` dans `<distDir>/output/static/` et écrit `<distDir>/output/config.json`, comme celui de Vercel. Ne pas faire de l'adaptateur de Vercel une dépendance du projet.
 - **Postgres** : Neon crée par Vercel utilise Postgres 18, la CI Postgres 17.12. Les migrations sont du SQL standard ; passer la CI à 18 serait un ticket à part.
 - **Tester la commande de build en local** (sans compte, sans base distante) : `pnpm build:vercel` hors de Vercel ne fait que `pnpm build` ; avec `VERCEL_ENV=production` et des variables factices elle fait tout, migrations comprises, sur un Postgres local.
 
@@ -288,4 +298,5 @@ Documentation consultée pour écrire ce guide et le paramétrage (décembre 202
 - Vercel : [versions de Node prises en charge](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [gestionnaires de paquets](https://vercel.com/docs/package-managers), [Corepack et commande de build](https://vercel.com/docs/builds/configure-a-build), [`vercel.json`](https://vercel.com/docs/project-configuration/vercel-json), [configuration Git (`deploymentEnabled`)](https://vercel.com/docs/project-configuration/git-configuration), [régions des fonctions](https://vercel.com/docs/functions/configuring-functions/region) et [liste des régions](https://vercel.com/docs/regions), [Skew Protection](https://vercel.com/docs/skew-protection), [Deployment Checks](https://vercel.com/docs/deployments/deployment-checks), [Instant Rollback](https://vercel.com/docs/instant-rollback), [variables sensibles](https://vercel.com/docs/environment-variables/sensitive-environment-variables), [ajouter un domaine](https://vercel.com/docs/domains/working-with-domains/add-a-domain).
 - Neon : [pooling de connexions](https://neon.com/docs/connect/connection-pooling), [intégration gérée par Vercel et variables injectées](https://neon.com/docs/guides/vercel-managed-integration), [régions](https://neon.com/docs/introduction/regions), [pooling serverless](https://neon.com/docs/guides/serverless-connection-pooling).
 - Resend : [domaines](https://resend.com/docs/dashboard/domains/introduction), [ajouter et vérifier un domaine](https://resend.com/docs/add-a-domain), [clés d'API](https://resend.com/docs/dashboard/api-keys/introduction).
+- Le service worker sur Vercel : la documentation des adaptateurs livrée avec Next.js (`node_modules/next/dist/docs/app/api-reference/adapters/`), le code de Next.js 16.5.3 (`next/dist/build/index.js`, appel de `onBuildComplete` ; `next/dist/server/lib/route-cache-key.js`), et le code publié de l'adaptateur de Vercel, `@vercel/next` 41.0.2 (`dist/index.js` : `NEXT_ADAPTER_PATH`, copie de `public/` après la commande de build ; `dist/adapter/index.js` : `handlePublicFiles`, `config.json`), lu dans un dossier temporaire sans l'exécuter.
 - Next.js (documentation livrée avec la version installée) : `node_modules/next/dist/docs/app/guides/deploying-to-platforms.md`, `…/api-reference/config/next-config-js/deploymentId.md`, `…/api-reference/file-conventions/metadata/robots.md`.
