@@ -151,7 +151,7 @@ async function dishJourney(page: Page) {
   // The link of its recipe: only a web address.
   const recipe = form.getByRole("textbox", { name: "Lien de la recette" });
   await recipe.fill("javascript:alert(1)");
-  await form.getByRole("button", { name: "Enregistrer" }).click();
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(form.getByRole("alert")).toHaveText(
     "Seules les adresses web en http:// ou https:// sont acceptées.",
   );

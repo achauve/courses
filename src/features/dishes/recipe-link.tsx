@@ -22,11 +22,12 @@ export function RecipeLink({ url, children, className }: RecipeLinkProps) {
       href={url}
       target="_blank"
       rel="noopener noreferrer"
+      // The name says where it opens; it starts with the visible text.
+      aria-label={`${children}, dans un nouvel onglet`}
       className={cn("inline-flex items-center gap-2", className)}
     >
       <ExternalLink aria-hidden="true" className="size-4" />
       {children}
-      <span className="sr-only">, dans un nouvel onglet</span>
     </a>
   );
 }
