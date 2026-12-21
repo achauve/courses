@@ -1,17 +1,22 @@
 /**
  * Import of past menus kept outside the application (ticket #70): a file of
  * meals, each a date, a slot and its entries in order, written to Postgres as
- * dishes, dishes of meals and free texts. Devices then receive them with an
- * ordinary pull. See docs/data-model.md, « Import de menus ».
+ * dishes, dishes of meals and free texts; and, optionally (ticket #77), a
+ * list of dishes to have in the catalogue, with the categories of the
+ * starting set they belong to. Devices then receive them with an ordinary
+ * pull. See docs/data-model.md, « Import de menus ».
  *
  * Rules:
  * - only past meals;
  * - a dish of the file is the dish this import created before (same
  *   deterministic id, even renamed) while it lives, else a live dish of the
- *   same name (`normalizeLabel`), else a new dish without ingredient nor
- *   category;
+ *   same name (`normalizeLabel`), else a new dish without ingredient, created
+ *   if a meal uses it or the list names it;
  * - a meal that holds, in the database, an entry this import would not
  *   write, even taken out since, is left as it is, and reported;
+ * - likewise a dish that has, in the database, a link to a category this
+ *   import would not write for it, even taken out since: the household
+ *   classified it; a deleted dish, or a deleted category, gets no link;
  * - a row this import would write is never written twice: an imported row
  *   deleted or changed since stays as it is;
  * - all or nothing: the file and every row are checked before the first
@@ -21,7 +26,13 @@ import type { ClientBase } from "pg";
 import { z } from "zod";
 
 import { toCivilDate, type CivilDate } from "@/lib/model/dates";
-import { deterministicId, mealDishId, type MealSlot } from "@/lib/model/ids";
+import {
+  deterministicId,
+  dishCategoryId,
+  mealDishId,
+  type MealSlot,
+} from "@/lib/model/ids";
+import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { normalizeLabel } from "@/lib/model/labels";
 import {
   civilDateSchema,
@@ -67,9 +78,43 @@ const mealSchema = z.object({
   entries: z.array(entrySchema),
 });
 
+/** Keys of the categories a listed dish can belong to: the starting set. */
+const CATEGORY_KEYS = INITIAL_CATEGORIES.map((category) => category.key);
+
+const listedDishSchema = z.object({
+  name: importedLabelSchema,
+  categories: z.array(
+    z.string().refine((key) => CATEGORY_KEYS.includes(key), {
+      message: `Unknown category: one of ${CATEGORY_KEYS.join(", ")}`,
+    }),
+  ),
+});
+
 export const menusFileSchema = z
-  .object({ meals: z.array(mealSchema) })
-  .superRefine(({ meals }, context) => {
+  .object({
+    meals: z.array(mealSchema),
+    dishes: z.array(listedDishSchema).optional(),
+  })
+  .superRefine(({ meals, dishes = [] }, context) => {
+    const listed = new Set<string>();
+    dishes.forEach((dish, index) => {
+      const key = normalizeLabel(dish.name);
+      if (listed.has(key)) {
+        context.addIssue({
+          code: "custom",
+          path: ["dishes", index],
+          message: `The dish ${JSON.stringify(dish.name)} is listed twice`,
+        });
+      }
+      listed.add(key);
+      if (new Set(dish.categories).size !== dish.categories.length) {
+        context.addIssue({
+          code: "custom",
+          path: ["dishes", index, "categories"],
+          message: `The dish ${JSON.stringify(dish.name)} has the same category twice`,
+        });
+      }
+    });
     const seen = new Set<string>();
     meals.forEach((meal, index) => {
       const key = `${meal.date} ${meal.slot}`;
@@ -108,15 +153,30 @@ export class InvalidMenusFileError extends Error {
 export interface ImportReport {
   /** Meals of the file with at least one entry. */
   meals: number;
+  /** Dishes created because a meal of the file uses them. */
   dishesCreated: number;
-  /** Dishes of the file that already existed: same name, or imported before. */
+  /**
+   * Dishes of the meals, or of the list, that already existed: same name,
+   * or imported before.
+   */
   dishesReused: number;
+  /** Dishes created because the list names them, without any meal. */
+  listedDishesCreated: number;
   mealDishesInserted: number;
   mealNotesInserted: number;
   /** Entries already in the database, even deleted since: never written again. */
   entriesAlreadyThere: number;
   /** Meals the application has written in, left as they are. */
   skippedMeals: { date: string; slot: MealSlot }[];
+  categoryLinksInserted: number;
+  /** Links already in the database, even taken out since: never written again. */
+  categoryLinksAlreadyThere: number;
+  /** Dishes of the list classified in the application, left as they are. */
+  classifiedDishes: string[];
+  /** Dishes of the list deleted in the application: no link, not recreated. */
+  deletedDishes: string[];
+  /** Categories of the starting set deleted in the application: no link. */
+  deletedCategories: string[];
 }
 
 /** An entry of a meal, with its rank in the meal of the file. */
@@ -128,6 +188,7 @@ type Entry = { rank: number } & (
 interface Plan {
   report: ImportReport;
   dishes: Rows["dishes"][];
+  dishCategories: Rows["dishCategories"][];
   /** By meal, in the order of the file: the rank is the order on screen. */
   meals: { entries: Entry[] }[];
 }
@@ -163,6 +224,16 @@ interface ExistingDish {
   copy: boolean;
 }
 
+interface ExistingLink {
+  id: string;
+  dishId: string;
+}
+
+interface ExistingCategory {
+  id: string;
+  deleted: boolean;
+}
+
 interface ExistingEntry {
   id: string;
   date: string;
@@ -177,6 +248,15 @@ async function readExisting(db: Db, file: MenusFile, candidates: string[]) {
      from ${TABLES.dishes.sqlName}
      order by created_at, id`,
   );
+  // Every link, copies and deleted ones included: a link the household
+  // took out is still a choice it made.
+  const { rows: links } = await db.query<ExistingLink>(
+    `select id, dish_id as "dishId" from ${TABLES.dishCategories.sqlName}`,
+  );
+  const { rows: categories } = await db.query<ExistingCategory>(
+    `select id, deleted_at is not null as deleted
+     from ${TABLES.categories.sqlName}`,
+  );
   const dates = [...new Set(file.meals.map((meal) => meal.date))];
   const entries: ExistingEntry[] = [];
   for (const table of ["mealDishes", "mealNotes"] as const) {
@@ -189,12 +269,13 @@ async function readExisting(db: Db, file: MenusFile, candidates: string[]) {
     );
     entries.push(...rows);
   }
-  return { dishes, entries };
+  return { dishes, links, categories, entries };
 }
 
 /** What the import would write, and its report. Reads only. */
 async function plan(db: Db, file: MenusFile): Promise<Plan> {
   // The dish of each name: imported before, else a live dish of that name.
+  // The spelling of the first meal that uses it, else that of the list.
   const names = new Map<string, string>();
   for (const meal of file.meals) {
     for (const entry of meal.entries) {
@@ -202,6 +283,11 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
       const key = normalizeLabel(entry.name);
       if (!names.has(key)) names.set(key, entry.name);
     }
+  }
+  const listed = file.dishes ?? [];
+  for (const dish of listed) {
+    const key = normalizeLabel(dish.name);
+    if (!names.has(key)) names.set(key, dish.name);
   }
   const candidates: string[] = [];
   for (const meal of file.meals) {
@@ -245,10 +331,16 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
     meals: 0,
     dishesCreated: 0,
     dishesReused: 0,
+    listedDishesCreated: 0,
     mealDishesInserted: 0,
     mealNotesInserted: 0,
     entriesAlreadyThere: 0,
     skippedMeals: [],
+    categoryLinksInserted: 0,
+    categoryLinksAlreadyThere: 0,
+    classifiedDishes: [],
+    deletedDishes: [],
+    deletedCategories: [],
   };
   const usedDishes = new Set<string>();
   const meals: Plan["meals"] = [];
@@ -302,24 +394,80 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
     });
   }
 
+  const listedKeys = new Set(listed.map((dish) => normalizeLabel(dish.name)));
   const dishes: Rows["dishes"][] = [];
   for (const [key, name] of names) {
     const dish = dishOf.get(key)!;
-    if (!usedDishes.has(dish.id)) continue;
+    const used = usedDishes.has(dish.id);
+    if (!used && !listedKeys.has(key)) continue;
     if (dish.exists) {
-      report.dishesReused += 1;
+      // Listed only, and deleted in the application: reported below.
+      if (used || dishById.get(dish.id)?.deleted !== true) {
+        report.dishesReused += 1;
+      }
       continue;
     }
-    report.dishesCreated += 1;
+    if (used) report.dishesCreated += 1;
+    else report.listedDishesCreated += 1;
     dishes.push({ ...newRowDefaults(), id: dish.id, name });
   }
+
+  // The categories of the listed dishes.
+  const categoryById = new Map(
+    existing.categories.map((category) => [category.id, category]),
+  );
+  const categoryOf = new Map(
+    INITIAL_CATEGORIES.map((category) => [category.key, category.id]),
+  );
+  const linkIds = new Set(existing.links.map((link) => link.id));
+  const linksOf = new Map<string, string[]>();
+  for (const link of existing.links) {
+    linksOf.set(link.dishId, [...(linksOf.get(link.dishId) ?? []), link.id]);
+  }
+  const deletedCategories = new Set<string>();
+  const dishCategories: Rows["dishCategories"][] = [];
+  for (const { name, categories } of listed) {
+    const dishId = dishOf.get(normalizeLabel(name))!.id;
+    if (dishById.get(dishId)?.deleted === true) {
+      report.deletedDishes.push(name);
+      continue;
+    }
+    if (categories.length === 0) continue;
+    const planned = categories.map((key) => {
+      const categoryId = categoryOf.get(key)!;
+      return { key, categoryId, id: dishCategoryId(dishId, categoryId) };
+    });
+    // Classified in the application: a link this import would not write,
+    // even taken out since.
+    const ours = new Set(planned.map((link) => link.id));
+    if ((linksOf.get(dishId) ?? []).some((id) => !ours.has(id))) {
+      report.classifiedDishes.push(name);
+      continue;
+    }
+    for (const { key, categoryId, id } of planned) {
+      if (categoryById.get(categoryId)?.deleted !== false) {
+        // Deleted in the application: nothing brings it back.
+        deletedCategories.add(key);
+        continue;
+      }
+      if (linkIds.has(id)) {
+        report.categoryLinksAlreadyThere += 1;
+        continue;
+      }
+      report.categoryLinksInserted += 1;
+      dishCategories.push({ ...newRowDefaults(), id, dishId, categoryId });
+    }
+  }
+  report.deletedCategories = CATEGORY_KEYS.filter((key) =>
+    deletedCategories.has(key),
+  );
   for (const { entries } of meals) {
     for (const { table } of entries) {
       if (table === "mealDishes") report.mealDishesInserted += 1;
       else report.mealNotesInserted += 1;
     }
   }
-  return { report, dishes, meals };
+  return { report, dishes, dishCategories, meals };
 }
 
 /** Every row as the model wants it, before anything is written. */
@@ -336,6 +484,7 @@ function validate(planned: Plan): void {
     }
   };
   for (const dish of planned.dishes) check("dishes", dish);
+  for (const link of planned.dishCategories) check("dishCategories", link);
   for (const { entries } of planned.meals) {
     for (const { table, row } of entries) check(table, row);
   }
@@ -350,7 +499,7 @@ const serverOnly: readonly string[] = SERVER_ONLY_COLUMNS;
  */
 async function insert(
   db: Db,
-  table: "dishes" | "mealDishes" | "mealNotes",
+  table: "dishes" | "dishCategories" | "mealDishes" | "mealNotes",
   row: Record<string, unknown>,
   rank: number,
 ): Promise<void> {
@@ -392,6 +541,9 @@ export async function importMenus(
     validate(planned);
     if (!dryRun) {
       for (const dish of planned.dishes) await insert(db, "dishes", dish, 0);
+      for (const link of planned.dishCategories) {
+        await insert(db, "dishCategories", link, 0);
+      }
       for (const { entries } of planned.meals) {
         for (const { table, row, rank } of entries) {
           await insert(db, table, row, rank);
