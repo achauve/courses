@@ -15,7 +15,7 @@ import type { z } from "zod";
 import type { LocalDb } from "@/lib/local-db/db";
 import {
   DeviceSignedOutError,
-  readCursor,
+  readPullFrom,
   readDeviceId,
   readSignedOut,
 } from "@/lib/local-db/meta";
@@ -202,7 +202,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Reads what changed on the server, page by page. */
   async function pull(): Promise<void> {
     for (;;) {
-      const cursor = await readCursor(db);
+      const cursor = await readPullFrom(db);
       const response = await post(
         SYNC_PATHS.pull,
         { schemaVersion: SYNC_SCHEMA_VERSION, cursor },

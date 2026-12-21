@@ -8,7 +8,12 @@
  */
 import { z } from "zod";
 
-import { dishCategoryId, mealDishId, plannedShoppingItemId } from "./ids";
+import {
+  dishCategoryId,
+  mealDishId,
+  plannedShoppingItemId,
+  shoppingDishId,
+} from "./ids";
 import type { TableName } from "./tables";
 
 export const LABEL_MAX_LENGTH = 120;
@@ -299,6 +304,29 @@ export const shoppingItemSchema = z
     }
   });
 
+// --- Shopping dish --------------------------------------------------------
+
+/**
+ * The state, in the shopping list, of a planned dish that has no ingredient:
+ * the list shows the dish itself, under its name (ticket #91). Like a planned
+ * item, the row exists only once the household checks or moves the line.
+ */
+export const shoppingDishFieldsSchema = z.object({
+  mealDishId: idSchema,
+  /** The store it was moved to; null: no store, as a dish has none. */
+  storeId: idSchema.nullable(),
+  checked: z.boolean(),
+  /** When the last check or uncheck gesture was made, on the device. */
+  checkedAt: timestampSchema.nullable(),
+});
+
+export const shoppingDishSchema = z
+  .object({ ...syncShape, ...shoppingDishFieldsSchema.shape })
+  .superRefine((row, ctx) => {
+    checkConflictMarker(row, ctx);
+    checkDeterministicId(row, shoppingDishId(row.mealDishId), ctx);
+  });
+
 // --- Catalogue ------------------------------------------------------------
 
 /** Row schema of each synchronised table. */
@@ -311,6 +339,7 @@ export const ROW_SCHEMAS = {
   mealDishes: mealDishSchema,
   shoppingItems: shoppingItemSchema,
   mealNotes: mealNoteSchema,
+  shoppingDishes: shoppingDishSchema,
 } as const satisfies Record<TableName, z.ZodType>;
 
 export type Category = z.infer<typeof categorySchema>;
@@ -323,6 +352,7 @@ export type DishIngredient = z.infer<typeof dishIngredientSchema>;
 export type MealDish = z.infer<typeof mealDishSchema>;
 export type ShoppingItem = z.infer<typeof shoppingItemSchema>;
 export type MealNote = z.infer<typeof mealNoteSchema>;
+export type ShoppingDish = z.infer<typeof shoppingDishSchema>;
 
 export type ConflictKind = z.infer<typeof conflictKindSchema>;
 export type ShoppingItemKind = z.infer<typeof shoppingItemKindSchema>;

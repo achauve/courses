@@ -305,6 +305,79 @@ describe("two devices of the household", () => {
     }
   });
 
+  it("show a dish without ingredient in the list, checked on one and then moved on the other", async () => {
+    const lasagna = await newDish(a, "Lasagnes");
+    const market = await a.store.stores.create({ label: "Marché" });
+    await a.store.meals.addDishes(DINNER, [lasagna]);
+    await converge();
+    const dishLine = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+        (line) => line.label === "Lasagnes",
+      );
+
+    expect(await dishLine(b)).toMatchObject({ storeId: null, checked: false });
+    a.time = "2026-12-18T10:00:00.000Z";
+    await a.store.shopping.setChecked((await dishLine(a))!, true);
+    await converge();
+    b.time = "2026-12-18T10:01:00.000Z";
+    await b.store.shopping.moveToStore((await dishLine(b))!, market);
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await dishLine(device)).toMatchObject({
+        storeId: market,
+        checked: true,
+      });
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+
+    // Once it has an ingredient, the ingredient replaces it on both devices.
+    await b.store.dishes.save({
+      id: lasagna,
+      name: "Lasagnes",
+      categoryIds: [],
+      ingredients: [{ label: "Feuilles de lasagne", defaultStoreId: null }],
+    });
+    await converge();
+    for (const device of [a, b]) {
+      const labels = selectShoppingList(
+        await readSnapshot(device.db),
+        WEEK,
+      ).lines.map((line) => line.label);
+      expect(labels).toContain("Feuilles de lasagne");
+      expect(labels).not.toContain("Lasagnes");
+    }
+    expect(await journalOutcomes()).not.toHaveProperty("rejected");
+  });
+
+  it("let the last gesture win on a dish without ingredient checked on both, without a copy", async () => {
+    const lasagna = await newDish(a, "Lasagnes");
+    await a.store.meals.addDishes(DINNER, [lasagna]);
+    await converge();
+    const dishLine = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+        (line) => line.label === "Lasagnes",
+      )!;
+
+    // Neither device has the state of the line yet: both create it.
+    b.time = "2026-12-18T09:50:00.000Z";
+    await b.store.shopping.setChecked(await dishLine(b), true);
+    b.time = "2026-12-18T10:05:00.000Z";
+    await b.store.shopping.setChecked(await dishLine(b), false);
+    a.time = "2026-12-18T10:00:00.000Z";
+    await a.store.shopping.setChecked(await dishLine(a), true);
+    await b.sync();
+    await a.sync();
+    await b.sync();
+
+    for (const device of [a, b]) {
+      expect(await device.db.shoppingDishes.toArray()).toMatchObject([
+        { checked: false, checkedAt: "2026-12-18T10:05:00.000Z" },
+      ]);
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
   it("drop a change the server refuses, and take its state instead", async () => {
     // A row this device has and the server has never heard of.
     const ghost = newId();
@@ -517,6 +590,37 @@ describe("sorting a conflict out, on two devices", () => {
           (row) => row.deletedAt === null,
         ),
       ).toMatchObject([{ id: note, label: "Restes de curry" }]);
+    }
+  });
+
+  it("sorts a dish without ingredient checked on one and moved on the other, like an ingredient", async () => {
+    const lasagna = await newDish(a, "Lasagnes");
+    const market = await a.store.stores.create({ label: "Marché" });
+    await a.store.meals.addDishes(DINNER, [lasagna]);
+    await converge();
+    const dishLine = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+        (line) => line.label === "Lasagnes",
+      )!;
+
+    // Both create the state of the line: the store of the second one goes
+    // to a copy to sort, as for an ingredient of a planned dish.
+    await a.store.shopping.setChecked(await dishLine(a), true);
+    await b.store.shopping.moveToStore(await dishLine(b), market);
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(1);
+      expect(await dishLine(device)).toMatchObject({
+        storeId: null,
+        checked: true,
+      });
+    }
+    await sort(b, "keepOther");
+    await converge();
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      expect(await dishLine(device)).toMatchObject({ storeId: market });
     }
   });
 });

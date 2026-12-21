@@ -15,6 +15,7 @@ import {
   mealDishId,
   newId,
   plannedShoppingItemId,
+  shoppingDishId,
   type MealSlot,
 } from "@/lib/model/ids";
 import { assignPositions } from "@/lib/model/positions";
@@ -177,6 +178,42 @@ async function writePlannedItem(
     ...changes,
     ...checkedAt,
     ...moved,
+    deletedAt: null,
+  });
+}
+
+/**
+ * Creates the state of a planned dish without ingredient in the list, or
+ * changes the existing one (ticket #91): same rules as a planned item.
+ */
+async function writeDishItem(
+  tx: WriteContext,
+  source: Extract<ShoppingLineSource, { kind: "dish" }>,
+  changes: { checked: boolean } | { storeId: string | null },
+): Promise<void> {
+  const id = shoppingDishId(source.mealDishId);
+  const current = await tx.get("shoppingDishes", id);
+  const checkedAt = "checked" in changes ? { checkedAt: tx.now } : {};
+
+  if (current === undefined) {
+    // Nothing to remember for a line that was never touched.
+    if ("checked" in changes && !changes.checked) return;
+    if ("storeId" in changes && changes.storeId === null) return;
+    await tx.create("shoppingDishes", id, {
+      mealDishId: source.mealDishId,
+      storeId: null,
+      checked: false,
+      checkedAt: null,
+      ...changes,
+      ...checkedAt,
+    });
+    return;
+  }
+  if ("checked" in changes && current.checked === changes.checked) return;
+  if ("storeId" in changes && current.storeId === changes.storeId) return;
+  await tx.update("shoppingDishes", id, {
+    ...changes,
+    ...checkedAt,
     deletedAt: null,
   });
 }
@@ -411,6 +448,10 @@ export function createLocalStore(
               await writePlannedItem(tx, source, { checked });
               continue;
             }
+            if (source.kind === "dish") {
+              await writeDishItem(tx, source, { checked });
+              continue;
+            }
             const item = await tx.get("shoppingItems", source.itemId);
             if (item !== undefined && item.checked !== checked) {
               await tx.update("shoppingItems", source.itemId, {
@@ -425,6 +466,8 @@ export function createLocalStore(
           for (const source of sources) {
             if (source.kind === "planned") {
               await writePlannedItem(tx, source, { storeId });
+            } else if (source.kind === "dish") {
+              await writeDishItem(tx, source, { storeId });
             } else {
               await tx.update("shoppingItems", source.itemId, { storeId });
             }

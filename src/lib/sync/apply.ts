@@ -9,6 +9,7 @@
 import type { LocalDb } from "@/lib/local-db/db";
 import {
   advanceCursor,
+  advanceRereading,
   refuseIfSignedOut,
   storeMembers,
 } from "@/lib/local-db/meta";
@@ -165,6 +166,7 @@ export function applyPullResponse(
     const affected = await storeServerRows(db, response.rows);
     await replayPending(db, affected);
     await advanceCursor(db, response.cursor);
+    await advanceRereading(db, response.cursor, response.hasMore);
     await storeMembers(db, response.members ?? []);
   });
 }

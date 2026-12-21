@@ -6,21 +6,55 @@ import type { ShoppingLine, ShoppingLineView } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 
-import { dayNoun, dayNumber, SLOT_TITLE } from "../week/week-text";
+import { dayNoun, dayNumber, SLOT_NOUN, SLOT_TITLE } from "../week/week-text";
 
-type PlannedSource = Extract<
-  ShoppingLine["sources"][number],
-  { kind: "planned" }
->;
+type Source = ShoppingLine["sources"][number];
+type PlannedSource = Extract<Source, { kind: "planned" }>;
+/** A planned dish without ingredient: the line is the dish itself. */
+type DishSource = Extract<Source, { kind: "dish" }>;
 
 const planned = (line: Pick<ShoppingLine, "sources">) =>
   line.sources.filter(
     (source): source is PlannedSource => source.kind === "planned",
   );
 
+const dishes = (line: Pick<ShoppingLine, "sources">) =>
+  line.sources.filter((source): source is DishSource => source.kind === "dish");
+
 /** Each dish once, in the order of the meals. */
-const dishNames = (sources: PlannedSource[]) => [
+const dishNames = (sources: (PlannedSource | DishSource)[]) => [
   ...new Set(sources.map((source) => source.dishName)),
+];
+
+/** « le dîner de mardi » */
+const mealPhrase = ({ date, slot }: { date: CivilDate; slot: MealSlot }) =>
+  `le ${SLOT_NOUN[slot]} de ${dayNoun(date)}`;
+
+/**
+ * What a line of a dish without ingredient says, never the dish's name again:
+ * « Plat à prévoir · Dîner de mardi 22 », « Plat à prévoir · 2 repas ».
+ */
+export function dishLineLabel(line: Pick<ShoppingLine, "sources">): string {
+  const sources = dishes(line);
+  if (sources.length === 0) return "";
+  if (sources.length > 1) return `Plat à prévoir · ${sources.length} repas`;
+  return `Plat à prévoir · ${mealLabel(sources[0]!.date, sources[0]!.slot)}`;
+}
+
+/**
+ * Who the sources are for, in « Reste pour … »: the dish of an ingredient,
+ * the meal of a dish to plan (its name is already the label of the line).
+ */
+const forWhom = (sources: Source[]) => [
+  ...new Set(
+    sources.flatMap((source) =>
+      source.kind === "planned"
+        ? [source.dishName]
+        : source.kind === "dish"
+          ? [mealPhrase(source)]
+          : [],
+    ),
+  ),
 ];
 
 /** A line checked for some of its dishes only: « Ligne cochée en partie ». */
@@ -52,11 +86,11 @@ export function dishesLabel(line: Pick<ShoppingLine, "sources">): string {
  * is checked in part, where it was moved from, or else where it comes from.
  */
 export function lineMeta(line: ShoppingLineView): string[] {
-  const sources = planned(line);
+  const sources = line.sources.filter((source) => source.kind !== "manual");
   const meta: string[] = [];
   if (isPartlyChecked(line) && sources.length > 0) {
-    const left = dishNames(sources.filter((source) => !source.checked));
-    const taken = dishNames(sources.filter((source) => source.checked));
+    const left = forWhom(sources.filter((source) => !source.checked));
+    const taken = forWhom(sources.filter((source) => source.checked));
     const parts = [`Reste pour ${left.join(", ")}`];
     if (taken.length > 0) parts.push(`déjà pris pour ${taken.join(", ")}`);
     meta.push(parts.join(" · "));
@@ -69,7 +103,13 @@ export function lineMeta(line: ShoppingLineView): string[] {
     );
   }
   if (meta.length === 0) {
-    meta.push(sources.length === 0 ? "Ajouté à la main" : dishesLabel(line));
+    if (sources.length === 0) meta.push("Ajouté à la main");
+    if (planned(line).length > 0) meta.push(dishesLabel(line));
+  }
+  // A dish to plan always says so, moved or not: its label is the dish's
+  // name, and nothing else would tell it from an article.
+  if (dishes(line).length > 0 && !isPartlyChecked(line)) {
+    meta.push(dishLineLabel(line));
   }
   return meta;
 }
@@ -105,7 +145,7 @@ export function sheetSubtitle(
   line: Pick<ShoppingLine, "sources">,
   store: { label: string } | null,
 ): string {
-  const names = dishNames(planned(line));
+  const names = dishNames([...planned(line), ...dishes(line)]);
   const from =
     names.length === 0
       ? "Ajouté à la main"

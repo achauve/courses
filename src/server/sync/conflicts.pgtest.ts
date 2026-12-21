@@ -21,6 +21,7 @@ import {
   plannedItem,
   readRow,
   rowsWhere,
+  shoppingDish,
   statuses,
 } from "./testing";
 
@@ -474,6 +475,56 @@ describe("checked state of a shopping item: the last gesture wins", () => {
       // One item, no copy, in the state of the most recent gesture.
       expect(result.items).toHaveLength(1);
       expect(result.items[0]).toMatchObject({
+        checked: false,
+        checkedAt: at("10:05"),
+        ...NO_MENTION,
+      });
+    },
+  );
+
+  it.each(["A first", "B first"] as const)(
+    "applies to a dish without ingredient the same way (%s)",
+    async (order) => {
+      const dishId = newId();
+      const meal = mealDish("2026-12-24", "dinner", dishId);
+      await a.apply(
+        a.create("dishes", dishId, fields.dish(`Lasagnes ${newId()}`)),
+        a.create("mealDishes", meal.id, meal.fields),
+      );
+      await bothSync();
+
+      const ofA = shoppingDish(meal.id, true, at("10:00"));
+      const ofB = shoppingDish(meal.id, true, at("09:50"));
+      const fromA = [
+        a.create("shoppingDishes", ofA.id, ofA.fields, { at: at("10:00") }),
+      ];
+      const fromB = [
+        b.create("shoppingDishes", ofB.id, ofB.fields, { at: at("09:50") }),
+        b.update(
+          "shoppingDishes",
+          ofB.id,
+          { checked: false, checkedAt: at("10:05") },
+          { at: at("10:05") },
+        ),
+      ];
+      const responses =
+        order === "A first"
+          ? [await a.push(fromA), await b.push(fromB)]
+          : [await b.push(fromB), await a.push(fromA)];
+
+      expect(responses.flatMap(statuses)).toEqual([
+        "applied",
+        "applied",
+        "applied",
+      ]);
+      const rows = await rowsWhere(
+        database,
+        "shoppingDishes",
+        "mealDishId",
+        meal.id,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
         checked: false,
         checkedAt: at("10:05"),
         ...NO_MENTION,
