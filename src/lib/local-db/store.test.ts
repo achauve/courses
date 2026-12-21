@@ -532,6 +532,143 @@ describe("saving a dish", () => {
   });
 });
 
+describe("changing some fields of a dish (a cell of the table)", () => {
+  const [rapide, froid] = INITIAL_CATEGORIES.map(({ id }) => id);
+
+  async function tart() {
+    const id = await store.dishes.save({
+      name: "Tarte aux pommes",
+      categoryIds: [rapide!],
+      ingredients: [{ label: "Pommes", defaultStoreId: null }],
+    });
+    await acknowledgeMutations(
+      db,
+      (await mutations()).map((mutation) => mutation.id),
+    );
+    return id;
+  }
+
+  it("writes the field changed alone, in one mutation", async () => {
+    const id = await tart();
+
+    expect(await store.dishes.change(id, { name: " Tarte fine " })).toBe(true);
+
+    expect((await db.dishes.get(id))?.name).toBe("Tarte fine");
+    const queued = await mutations();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      table: "dishes",
+      rowId: id,
+      type: "update",
+      fields: { name: "Tarte fine" },
+    });
+  });
+
+  it("writes the link and the course alone", async () => {
+    const id = await tart();
+
+    await store.dishes.change(id, {
+      recipeUrl: "https://cuisine.example.test/tarte",
+    });
+    await store.dishes.change(id, { course: "dessert" });
+    await store.dishes.change(id, { recipeUrl: null });
+
+    expect(
+      (await mutations()).map(({ table, fields }) => [table, fields]),
+    ).toEqual([
+      ["dishes", { recipeUrl: "https://cuisine.example.test/tarte" }],
+      ["dishes", { course: "dessert" }],
+      ["dishes", { recipeUrl: null }],
+    ]);
+  });
+
+  it("writes nothing for a value equal to the one stored", async () => {
+    const id = await tart();
+
+    expect(
+      await store.dishes.change(id, {
+        name: "Tarte aux pommes",
+        course: "main",
+        recipeUrl: null,
+        addCategoryIds: [rapide!],
+        removeCategoryIds: [froid!],
+      }),
+    ).toBe(false);
+
+    expect(await mutations()).toEqual([]);
+  });
+
+  it("adds and takes off the categories given, and leaves the others", async () => {
+    const id = await tart();
+    const normal = await store.categories.create({ label: "Normal" });
+    // Put on the dish meanwhile, by the other device: not to be taken off.
+    await store.dishes.change(id, { addCategoryIds: [normal] });
+    await acknowledgeMutations(
+      db,
+      (await mutations()).map((mutation) => mutation.id),
+    );
+
+    await store.dishes.change(id, {
+      addCategoryIds: [froid!],
+      removeCategoryIds: [rapide!],
+    });
+
+    const live = (await db.dishCategories.where("dishId").equals(id).toArray())
+      .filter((link) => link.deletedAt === null)
+      .map((link) => link.categoryId)
+      .sort();
+    expect(live).toEqual([froid!, normal].sort());
+    expect(
+      (await mutations()).map(({ table, type, rowId }) => [table, type, rowId]),
+    ).toEqual([
+      ["dishCategories", "create", dishCategoryId(id, froid!)],
+      ["dishCategories", "delete", dishCategoryId(id, rapide!)],
+    ]);
+    // One gesture.
+    expect(await countPendingChanges(db)).toBe(1);
+
+    // A link taken off earlier is restored, not created again.
+    await store.dishes.change(id, { addCategoryIds: [rapide!] });
+    expect((await mutations()).at(-1)).toMatchObject({
+      table: "dishCategories",
+      type: "update",
+      rowId: dishCategoryId(id, rapide!),
+      fields: { deletedAt: null },
+    });
+  });
+
+  it("never writes the ingredients", async () => {
+    const id = await tart();
+
+    await store.dishes.change(id, { name: "Tarte fine", course: "dessert" });
+
+    expect((await mutations()).some((m) => m.table === "dishIngredients")).toBe(
+      false,
+    );
+  });
+
+  it("refuses a dish deleted meanwhile, and writes nothing", async () => {
+    const id = await tart();
+    await store.dishes.remove(id, { today: TODAY });
+    const before = await mutations();
+
+    await expect(store.dishes.change(id, { name: "Tarte" })).rejects.toThrow(
+      RowNotFoundError,
+    );
+    expect(await mutations()).toEqual(before);
+  });
+
+  it("refuses an empty name, and writes nothing", async () => {
+    const id = await tart();
+
+    await expect(store.dishes.change(id, { name: "  " })).rejects.toThrow(
+      ZodError,
+    );
+    expect(await mutations()).toEqual([]);
+    expect((await db.dishes.get(id))?.name).toBe("Tarte aux pommes");
+  });
+});
+
 describe("categories", () => {
   it("gives a new category the least used hue, without pictogram", async () => {
     await addInitialCategories(db);

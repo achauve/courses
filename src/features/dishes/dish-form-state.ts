@@ -198,13 +198,33 @@ const RECIPE_URL_ERRORS = {
   tooLong: `Cette adresse est trop longue (${RECIPE_URL_MAX_LENGTH.toLocaleString("fr")} caractères au plus).`,
 } as const;
 
+/** Why a name is refused, as the form says it; nothing for a valid one. */
+export function nameError(name: string): string | undefined {
+  if (name.trim() === "") return "Donnez un nom au plat.";
+  if (!labelSchema.safeParse(name).success) {
+    return `Le nom ne peut pas dépasser ${LABEL_MAX_LENGTH} caractères.`;
+  }
+  return undefined;
+}
+
+/**
+ * The link typed for a dish, as stored (null: none), or why it is refused,
+ * as the form says it.
+ */
+export function readRecipeUrl(
+  text: string,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  const parsed = parseRecipeUrlInput(text);
+  return parsed.ok
+    ? parsed
+    : { ok: false, error: RECIPE_URL_ERRORS[parsed.error] };
+}
+
+/** What the form refuses, field by field: nothing is saved while any is. */
 export function validateDishForm(values: DishFormValues): DishFormErrors {
   const errors: DishFormErrors = {};
-  if (values.name.trim() === "") {
-    errors.name = "Donnez un nom au plat.";
-  } else if (!labelSchema.safeParse(values.name).success) {
-    errors.name = `Le nom ne peut pas dépasser ${LABEL_MAX_LENGTH} caractères.`;
-  }
+  const name = nameError(values.name);
+  if (name) errors.name = name;
   const text = values.recipeUrl.trim();
   if (text !== (values.savedRecipeUrl ?? "")) {
     const parsed = parseRecipeUrlInput(text);
