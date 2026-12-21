@@ -10,6 +10,7 @@ import {
   categorySchema,
   dishCategorySchema,
   dishIngredientSchema,
+  isCategoryIcon,
   mealDishSchema,
   newRowDefaults,
   shoppingItemSchema,
@@ -73,7 +74,7 @@ describe("category", () => {
     expect(categorySchema.safeParse({ ...row, icon: null }).success).toBe(true);
   });
 
-  it("rejects a missing or unknown hue and an unknown pictogram", () => {
+  it("rejects a missing or unknown hue", () => {
     const withoutColor: Partial<typeof row> = { ...row };
     delete withoutColor.color;
     expect(issuePaths(categorySchema.safeParse(withoutColor))).toEqual([
@@ -82,9 +83,17 @@ describe("category", () => {
     expect(
       issuePaths(categorySchema.safeParse({ ...row, color: "red" })),
     ).toEqual(["color"]);
-    expect(
-      issuePaths(categorySchema.safeParse({ ...row, icon: "pizza" })),
-    ).toEqual(["icon"]);
+  });
+
+  it("holds a pictogram only a later version knows as it is, but not an empty one", () => {
+    const later = { ...row, icon: "eggplant" };
+    expect(categorySchema.parse(later)).toEqual(later);
+    expect(isCategoryIcon("eggplant")).toBe(false);
+    expect(isCategoryIcon("carrot")).toBe(true);
+    expect(isCategoryIcon(null)).toBe(false);
+    expect(issuePaths(categorySchema.safeParse({ ...row, icon: "" }))).toEqual([
+      "icon",
+    ]);
   });
 });
 

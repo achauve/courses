@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -199,16 +199,21 @@ describe("initial categories", () => {
   });
 
   it("are allowed by the checks of the server migration, and so is every other value", () => {
-    const sql = readFileSync(
-      "src/db/migrations/0004_category_style_and_members.sql",
-      "utf8",
-    );
-    const allowed = (constraint: string) =>
-      [
-        ...new RegExp(`${constraint}\\s+check \\(\\w+ in \\(([^)]*)\\)`)
-          .exec(sql)![1]!
-          .matchAll(/'([a-z]+)'/g),
-      ].map(([, value]) => value);
+    // The latest definition of each check, whichever migration made it.
+    const migrations = readdirSync("src/db/migrations")
+      .filter((name) => name.endsWith(".sql"))
+      .sort()
+      .map((name) => readFileSync(`src/db/migrations/${name}`, "utf8"));
+    const allowed = (constraint: string) => {
+      const pattern = new RegExp(
+        `${constraint}\\s+check \\(\\w+ in \\(([^)]*)\\)`,
+      );
+      const latest = migrations
+        .map((sql) => pattern.exec(sql)?.[1])
+        .filter((values) => values !== undefined)
+        .at(-1)!;
+      return [...latest.matchAll(/'([a-z]+)'/g)].map(([, value]) => value);
+    };
     expect(allowed("categories_color_check")).toEqual([...CATEGORY_COLORS]);
     expect(allowed("categories_icon_check")).toEqual([...CATEGORY_ICONS]);
   });

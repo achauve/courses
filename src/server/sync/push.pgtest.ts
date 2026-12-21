@@ -259,6 +259,30 @@ describe("rejected mutations", () => {
     },
   );
 
+  it("writes the vegetable pictogram, and refuses alone one it does not know", async () => {
+    const carrot = a.create("categories", newId(), {
+      ...fields.category("Légumes"),
+      icon: "carrot",
+    });
+    const unknown = a.create("categories", newId(), {
+      ...fields.category("Aubergines"),
+      icon: "eggplant",
+    });
+    const response = await a.push([carrot, unknown]);
+
+    // Refused by the server, not by the check of Postgres: the push goes on.
+    expect(response.results).toEqual([
+      { id: carrot.id, status: "applied" },
+      { id: unknown.id, status: "rejected", reason: "invalid_row:icon" },
+    ]);
+    expect(await readRow(database, "categories", carrot.rowId)).toMatchObject({
+      icon: "carrot",
+    });
+    expect(
+      await readRow(database, "categories", unknown.rowId),
+    ).toBeUndefined();
+  });
+
   it("answers a rejected mutation the same way when it comes back", async () => {
     const invalid = a.create("dishes", newId(), fields.dish(""));
     const first = await a.push([invalid]);
