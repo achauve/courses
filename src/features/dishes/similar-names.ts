@@ -43,10 +43,18 @@ const PLURAL_MIN_LENGTH = 3;
 const TYPO_MIN_LENGTH = 7;
 
 /**
+ * A shorter name than this, in words, prolongs into another dish, not into a
+ * duplicate: « Chili con carne » is not a second « Chili », « Salade niçoise »
+ * not a second « Salade ». Measured on the household's notebook: one-word
+ * names gave 37 of the 43 prolongations, 3 of them duplicates.
+ */
+const PROLONGED_MIN_WORDS = 2;
+
+/**
  * A name that more than this many other names prolong is a family, not a
- * duplicate: « Salade » before eight different salads would gather half the
- * notebook. Its prolongations are then left apart; the other rules still
- * apply to it.
+ * duplicate: « Tarte aux pommes » before eight different apple tarts would
+ * gather them all. Its prolongations are then left apart; the other rules
+ * still apply to it.
  */
 export const FAMILY_SIZE = 3;
 
@@ -138,9 +146,13 @@ function sameWordsAnyOrder(a: Word[], b: Word[]): boolean {
   return match(0);
 }
 
-/** True if the first words of `long` are the words of `short`, in order. */
+/**
+ * True if the first words of `long` are the words of `short`, in order, and
+ * `short` has two words at least.
+ */
 function startsWithWords(long: Word[], short: Word[]): boolean {
   return (
+    short.length >= PROLONGED_MIN_WORDS &&
     short.length < long.length &&
     short.every((word, index) => sameWord(word, long[index]))
   );
@@ -152,8 +164,9 @@ function startsWithWords(long: Word[], short: Word[]): boolean {
  *   small words, plurals and a typo in a long word aside);
  * - `reordered`: the same words in another order, two words at least
  *   (« Curry de poulet » and « Poulet au curry »);
- * - `prolongs`: one name starts with all the words of the other (« Gratin
- *   dauphinois de mamie » prolongs « Gratin dauphinois »);
+ * - `prolongs`: one name starts with all the words of the other, two words
+ *   at least (« Gratin dauphinois de mamie » prolongs « Gratin dauphinois »,
+ *   « Chili con carne » does not prolong « Chili »);
  * - `null`: not close.
  */
 export type NameRelation = "same" | "reordered" | "prolongs";

@@ -82,7 +82,7 @@ describe("close names", () => {
     expect(relation("Gratin dauphinois", "Gratin dauphinois de mamie")).toBe(
       "prolongs",
     );
-    expect(relation("Chili con carne", "Chili")).toBe("prolongs");
+    expect(relation("Tarte aux pommes fine", "Tarte pommes")).toBe("prolongs");
   });
 
   describe("keeps the false friends apart", () => {
@@ -116,6 +116,14 @@ describe("close names", () => {
       expect(relation("Gâteau sans gluten", "Gâteau gluten")).toBeNull();
     });
 
+    it("a generic name of one word and a precise dish", () => {
+      expect(relation("Chili", "Chili con carne")).toBeNull();
+      expect(relation("Salade", "Salade niçoise")).toBeNull();
+      expect(relation("Gâteau sans gluten", "Gâteau")).toBeNull();
+      // A name of one word stays close to the same word.
+      expect(relation("Salade", "Salades")).toBe("same");
+    });
+
     it("a single word in another order is no order at all", () => {
       expect(relation("Soupe", "Salade")).toBeNull();
     });
@@ -136,7 +144,6 @@ describe("groups of close names", () => {
         "Tarte",
       ]),
     ).toEqual([
-      { title: "Chili", dishes: ["Chili", "Chili con carne"] },
       { title: "Crème brûlée", dishes: ["Crème brûlée", "Creme brulee"] },
       {
         title: "Gratin dauphinois",
@@ -157,35 +164,38 @@ describe("groups of close names", () => {
   });
 
   it("keeps a family name apart from its many prolongations", () => {
-    const salads = [
-      "Salade composée",
-      "Salade de chèvre chaud",
-      "Salade de lentilles",
-      "Salade niçoise",
+    const tarts = [
+      "Tarte aux pommes caramélisées",
+      "Tarte aux pommes de mamie",
+      "Tarte aux pommes fine",
+      "Tarte aux pommes rapide",
     ];
-    expect(salads).toHaveLength(FAMILY_SIZE + 1);
-    expect(groupNames(["Salade", ...salads])).toEqual([]);
-    expect(familyNames(names("Salade", ...salads))).toEqual([0]);
+    expect(tarts).toHaveLength(FAMILY_SIZE + 1);
+    expect(groupNames(["Tarte aux pommes", ...tarts])).toEqual([]);
+    expect(familyNames(names("Tarte aux pommes", ...tarts))).toEqual([0]);
     // Up to FAMILY_SIZE prolongations, the short name is still a duplicate.
-    expect(groupNames(["Salade", ...salads.slice(1)])).toEqual([
-      { title: "Salade", dishes: ["Salade", ...salads.slice(1)] },
+    expect(groupNames(["Tarte aux pommes", ...tarts.slice(1)])).toEqual([
+      {
+        title: "Tarte aux pommes",
+        dishes: ["Tarte aux pommes", ...tarts.slice(1)],
+      },
     ]);
   });
 
   it("still gathers the duplicates inside a family", () => {
     expect(
       groupNames([
-        "Salade",
-        "Salade composée",
-        "Salade de chèvre chaud",
-        "Salade de lentilles",
-        "Salade niçoise",
-        "Salades niçoises",
+        "Tarte aux pommes",
+        "Tarte aux pommes caramélisées",
+        "Tarte aux pommes de mamie",
+        "Tarte aux pommes fine",
+        "Tarte aux pommes rapide",
+        "Tartes aux pommes fines",
       ]),
     ).toEqual([
       {
-        title: "Salade niçoise",
-        dishes: ["Salade niçoise", "Salades niçoises"],
+        title: "Tarte aux pommes fine",
+        dishes: ["Tarte aux pommes fine", "Tartes aux pommes fines"],
       },
     ]);
   });
@@ -224,7 +234,13 @@ describe("groups of close names", () => {
 
   it("tells how each pair is close, for measuring the rule", () => {
     expect(
-      nameLinks(names("Chili", "Chili con carne", "Chili con carné")),
+      nameLinks(
+        names(
+          "Gratin dauphinois",
+          "Gratin dauphinois de mamie",
+          "Gratins dauphinois de mamie",
+        ),
+      ),
     ).toEqual([
       { first: 0, second: 1, relation: "prolongs" },
       { first: 0, second: 2, relation: "prolongs" },

@@ -208,9 +208,11 @@ Ces trois cas ne se cumulent pas dans un même mot : sinon « Pâté », sans so
 
 - avec les mêmes mots, dans le même ordre ;
 - avec les mêmes mots dans un autre ordre, s'il y en a deux au moins (« Curry de poulet », « Poulet au curry ») ;
-- quand l'un prolonge l'autre : il commence par tous ses mots, dans l'ordre (« Gratin dauphinois de mamie » prolonge « Gratin dauphinois » ; « Chili con carne » prolonge « Chili »). Un mot ajouté au début ou au milieu ne suffit pas.
+- quand l'un prolonge l'autre : il commence par tous ses mots, dans l'ordre, et le plus court en a deux au moins (« Gratin dauphinois de mamie » prolonge « Gratin dauphinois »). Un mot ajouté au début ou au milieu ne suffit pas.
 
-**Les familles.** Un nom que plus de 3 autres prolongent est une famille, pas un doublon. Par exemple, « Salade » devant « Salade niçoise », « Salade de lentilles » et deux autres salades. Ses prolongements ne sont pas rapprochés de lui : sinon un seul plat « Salade » ou « Soupe » ferait remonter toutes les salades ou toutes les soupes. Les autres règles s'appliquent toujours : « Salade niçoise » et « Salades niçoises » restent proches.
+Un nom d'un seul mot n'est jamais rapproché par prolongement : « Chili con carne » n'est pas un second « Chili », ni « Salade niçoise » une seconde « Salade ». Il reste proche du même mot (« Salade », « Salades »). Mesuré sur le carnet du foyer : les noms d'un mot donnaient 37 des 43 prolongements, dont 3 doublons seulement. Sans eux, le filtre rassemble 12 plats au lieu de 67, en 5 groupes.
+
+**Les familles.** Un nom que plus de 3 autres prolongent est une famille, pas un doublon. Par exemple, « Tarte aux pommes » devant « Tarte aux pommes fine », « Tarte aux pommes de mamie » et deux autres tartes. Ses prolongements ne sont pas rapprochés de lui : sinon un seul plat « Tarte aux pommes » ferait remonter toutes les tartes aux pommes. Les autres règles s'appliquent toujours : « Tarte aux pommes fine » et « Tartes aux pommes fines » restent proches.
 
 **Les groupes.** Deux plats sont dans le même groupe si une chaîne de noms proches les relie. Un plat est dans un groupe au plus ; un plat sans nom proche n'est dans aucun. Les groupes se calculent parmi les plats que laissent la recherche et les autres filtres : un plat qui n'est pas affiché ne rapproche rien.
 

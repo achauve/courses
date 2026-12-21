@@ -24,8 +24,8 @@ const dish = (
 
 // In the order of the table: by name.
 const DISHES = [
-  dish("chili", "Chili", { ingredients: [] }),
-  dish("chili-carne", "Chili con carne"),
+  dish("chili", "Chili sin carne", { ingredients: [] }),
+  dish("chili-carne", "Chili sin carne rapide"),
   dish("gratin", "Gratin dauphinois"),
   dish("gratin-mamie", "Gratin dauphinois de mamie", {
     categories: [],
@@ -99,7 +99,10 @@ describe("the cleanup filters", () => {
         dishes: ids(group.dishes),
       })),
     ).toEqual([
-      { title: "Noms proches de « Chili »", dishes: ["chili", "chili-carne"] },
+      {
+        title: "Noms proches de « Chili sin carne »",
+        dishes: ["chili", "chili-carne"],
+      },
       {
         title: "Noms proches de « Gratin dauphinois »",
         dishes: ["gratin", "gratin-mamie"],
