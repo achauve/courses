@@ -23,6 +23,8 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Ban,
+  Check,
   CircleAlert,
   GripVertical,
   Pencil,
@@ -56,6 +58,7 @@ import {
   ICON_BUTTON,
 } from "@/components/ui/styles";
 import {
+  useDefaultStoreId,
   useLocalStore,
   useStores,
   useStoreUses,
@@ -84,6 +87,8 @@ const MOVE_FAILED =
   "Le déplacement a échoué : l’ordre n’a pas changé. Réessayez.";
 const DELETE_FAILED =
   "La suppression a échoué : le magasin est toujours là. Réessayez.";
+const DEFAULT_FAILED =
+  "Le choix n’a pas pu être enregistré : le magasin par défaut n’a pas changé. Réessayez.";
 
 /**
  * The stores of the household, opened from the shopping list, in the order
@@ -94,6 +99,7 @@ const DELETE_FAILED =
 export function StoresScreen() {
   const stores = useStores();
   const uses = useStoreUses();
+  const defaultStoreId = useDefaultStoreId();
   const localStore = useLocalStore();
   const [deleting, setDeleting] = useState<Store | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -128,7 +134,7 @@ export function StoresScreen() {
         description="La liste de courses suit cet ordre : rangez vos magasins dans celui de votre tournée."
       />
 
-      {stores && uses ? (
+      {stores && uses && defaultStoreId !== undefined ? (
         <div className="max-w-160">
           {failure ? (
             <p
@@ -144,6 +150,7 @@ export function StoresScreen() {
             <StoreList
               stores={stores}
               uses={uses}
+              defaultStoreId={defaultStoreId}
               onDelete={setDeleting}
               onFailure={setFailure}
             />
@@ -156,6 +163,14 @@ export function StoresScreen() {
           )}
 
           <AddStore stores={stores} />
+
+          {stores.length > 0 ? (
+            <DefaultStoreChoice
+              stores={stores}
+              defaultStoreId={defaultStoreId}
+              onFailure={setFailure}
+            />
+          ) : null}
         </div>
       ) : null}
 
@@ -179,6 +194,7 @@ export function StoresScreen() {
 type StoreListProps = {
   stores: Store[];
   uses: StoreUses;
+  defaultStoreId: string | null;
   onDelete: (store: Store) => void;
   onFailure: (message: string | null) => void;
 };
@@ -188,7 +204,13 @@ type StoreListProps = {
  * bottom. Each move is written at once; until the database says so, the list
  * keeps the order the person made.
  */
-function StoreList({ stores, uses, onDelete, onFailure }: StoreListProps) {
+function StoreList({
+  stores,
+  uses,
+  defaultStoreId,
+  onDelete,
+  onFailure,
+}: StoreListProps) {
   const localStore = useLocalStore();
   const [order, setOrder] = useState<string[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -307,6 +329,7 @@ function StoreList({ stores, uses, onDelete, onFailure }: StoreListProps) {
               <StoreRow
                 key={store.id}
                 store={store}
+                isDefault={store.id === defaultStoreId}
                 count={uses.byStore[store.id] ?? 0}
                 editing={editing === store.id}
                 registerGrip={(element) => keep(grips, store.id, element)}
@@ -375,6 +398,8 @@ function StoreList({ stores, uses, onDelete, onFailure }: StoreListProps) {
 
 type StoreRowProps = {
   store: Store;
+  /** Where the dishes without ingredient go (ticket #101). */
+  isDefault: boolean;
   count: number;
   editing: boolean;
   /** Every store, for a name that must stay unique. */
@@ -389,6 +414,7 @@ type StoreRowProps = {
 
 function StoreRow({
   store,
+  isDefault,
   count,
   editing,
   stores,
@@ -473,6 +499,11 @@ function StoreRow({
           <span className="flex min-w-0 flex-1 flex-col items-start">
             <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium break-words">{store.label}</span>
+              {isDefault ? (
+                <span className="inline-flex h-6 items-center rounded-full border border-border bg-muted px-2 text-xs/none font-semibold whitespace-nowrap text-muted-foreground">
+                  Par défaut
+                </span>
+              ) : null}
               <ConflictFlag row={store} />
             </span>
             <span className="text-sm text-muted-foreground">
@@ -604,6 +635,88 @@ function StoreEditor({ store, stores, onDone }: StoreEditorProps) {
         </Button>
       </div>
     </form>
+  );
+}
+
+type DefaultStoreChoiceProps = {
+  stores: Store[];
+  defaultStoreId: string | null;
+  onFailure: (message: string | null) => void;
+};
+
+/**
+ * Where the planned dishes without ingredient go in the shopping list, for
+ * the whole household (ticket #101): one store, or none. Written at once;
+ * the lines follow, those moved by hand excepted.
+ */
+function DefaultStoreChoice({
+  stores,
+  defaultStoreId,
+  onFailure,
+}: DefaultStoreChoiceProps) {
+  const localStore = useLocalStore();
+  const titleId = useId();
+  const textId = useId();
+  const choosing = useRef(false);
+
+  async function choose(storeId: string | null) {
+    if (choosing.current || storeId === defaultStoreId) return;
+    choosing.current = true;
+    try {
+      await localStore.stores.setDefault(storeId);
+      onFailure(null);
+    } catch (error) {
+      console.error(error);
+      onFailure(DEFAULT_FAILED);
+    } finally {
+      choosing.current = false;
+    }
+  }
+
+  const option = (storeId: string | null, icon: ReactNode, label: string) => {
+    const checked = storeId === defaultStoreId;
+    return (
+      <button
+        key={storeId ?? "none"}
+        type="button"
+        role="radio"
+        aria-checked={checked}
+        onClick={() => void choose(storeId)}
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm font-medium hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-checked:font-semibold [&_svg]:size-5 [&_svg]:flex-none [&_svg]:text-muted-foreground"
+      >
+        {icon}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {checked ? (
+          <Check aria-hidden="true" className="text-primary!" />
+        ) : null}
+      </button>
+    );
+  };
+
+  return (
+    <section aria-labelledby={titleId} className="mt-8">
+      <h2 id={titleId} className="text-base font-semibold">
+        Magasin par défaut
+      </h2>
+      <p id={textId} className="mt-1 text-sm text-muted-foreground">
+        Les plats sans ingrédient se rangent dans ce magasin, sur les deux
+        appareils. Les articles et les ingrédients sans magasin restent dans «
+        Sans magasin ».
+      </p>
+      <div
+        role="radiogroup"
+        aria-labelledby={titleId}
+        aria-describedby={textId}
+        className="mt-2 rounded-xl border border-border bg-card p-1"
+      >
+        {stores
+          .filter((store) => store.conflictOf === null)
+          .map((store) =>
+            option(store.id, <StoreIcon aria-hidden="true" />, store.label),
+          )}
+        {option(null, <Ban aria-hidden="true" />, "Aucun : « Sans magasin »")}
+      </div>
+    </section>
   );
 }
 

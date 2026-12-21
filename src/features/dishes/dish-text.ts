@@ -1,5 +1,6 @@
 /** Wording of the dishes screens, kept apart from the components. */
 import type { ConflictKind, UpcomingMeal } from "@/lib/local-db/hooks";
+import { COURSE_FILTER_LABELS, type Course } from "@/lib/model/courses";
 
 export function ingredientCountLabel(count: number): string {
   if (count === 0) return "Aucun ingrédient";
@@ -94,4 +95,38 @@ export function deletionConsequence(meals: UpcomingMeal[]): string {
       ? "il sera retiré de ce repas"
       : "il sera retiré de ces repas";
   return `Ce plat est prévu ${list} : ${removal}. ${HISTORY_SENTENCE}`;
+}
+
+/**
+ * Where a filtered list of dishes looked, after « Aucun plat… »: « dans
+ * « Froid » », « parmi les desserts », « parmi les desserts de « Froid » »;
+ * empty without filter.
+ */
+export function filterScope(
+  category: { label: string } | null,
+  course: Course | null,
+): string {
+  const among =
+    course === null
+      ? null
+      : `parmi les ${COURSE_FILTER_LABELS[course].toLowerCase()}`;
+  if (category === null) return among ?? "";
+  return among === null
+    ? `dans « ${category.label} »`
+    : `${among} de « ${category.label} »`;
+}
+
+/** « Aucun plat » with what was searched and filtered, as a title. */
+export function noDishTitle(
+  query: string,
+  category: { label: string } | null,
+  course: Course | null,
+): string {
+  return [
+    "Aucun plat",
+    query === "" ? null : `nommé « ${query} »`,
+    filterScope(category, course) || null,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 }

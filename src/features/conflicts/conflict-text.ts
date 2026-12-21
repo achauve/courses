@@ -20,7 +20,10 @@ import type {
   ResolutionChoice,
 } from "@/lib/local-db/hooks";
 import { conflictKey, resolutionChoices } from "@/lib/local-db/hooks";
+import { COURSE_LABELS } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
+import { householdSettingsId } from "@/lib/model/ids";
+import { dishLineStore } from "@/lib/model/shopping-list";
 import type { Rows } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
 
@@ -153,6 +156,17 @@ const WORDS: Record<TableName, Words> = {
     keep: "Garder dans la liste",
     remove: "Retirer de la liste",
     removed: "retiré de la liste",
+  },
+  // Never in conflict: its columns follow the last gesture, and it is never
+  // deleted (ticket #101).
+  householdSettings: {
+    kind: "Magasins",
+    this: "ce réglage",
+    the: "le réglage",
+    plural: "réglages",
+    keep: "Garder le réglage",
+    remove: "Retirer le réglage",
+    removed: "retiré",
   },
 };
 
@@ -290,6 +304,8 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
         look: "plain" as const,
       };
     }
+    case "householdSettings":
+      return { value: "Magasin par défaut", look: "plain" as const };
   }
 }
 
@@ -349,11 +365,20 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
     }
     case "shoppingDishes": {
       const item = row as Rows["shoppingDishes"];
-      const store = lookup.get("stores", item.storeId);
+      const store = lookup.get(
+        "stores",
+        dishLineStore(
+          item,
+          lookup.get("householdSettings", householdSettingsId())
+            ?.defaultStoreId ?? null,
+        ),
+      );
       return `${store?.deletedAt === null ? store.label : "Sans magasin"} · ${
         item.checked ? "pris" : "à acheter"
       }`;
     }
+    case "householdSettings":
+      return null;
   }
 }
 
@@ -377,6 +402,23 @@ function recipeNote(dish: Rows["dishes"]): string {
   } catch {
     return "Lien de recette illisible";
   }
+}
+
+/**
+ * What tells two versions of a dish apart besides their name: their course
+ * and their link, when they differ on it. Null when they differ on neither.
+ */
+function dishNotes(
+  original: Rows["dishes"],
+  copy: Rows["dishes"],
+): { inPlace: string; aside: string } | null {
+  const notes = (dish: Rows["dishes"]) => [
+    ...(original.course === copy.course ? [] : [COURSE_LABELS[dish.course]]),
+    ...(original.recipeUrl === copy.recipeUrl ? [] : [recipeNote(dish)]),
+  ];
+  const inPlace = notes(original);
+  if (inPlace.length === 0) return null;
+  return { inPlace: inPlace.join(" · "), aside: notes(copy).join(" · ") };
 }
 
 function withNote(meta: string | null, note: string): string {
@@ -529,15 +571,15 @@ export function describeConflict(
   const inPlace = valueOf(lookup, table, original);
   let inPlaceMeta = metaOf(lookup, table, original);
   let asideMeta = aside.meta;
-  if (
-    table === "dishes" &&
-    (row as Rows["dishes"]).recipeUrl !== (original as Rows["dishes"]).recipeUrl
-  ) {
-    inPlaceMeta = withNote(inPlaceMeta, recipeNote(original as Rows["dishes"]));
-    asideMeta = withNote(
-      "Le nom et le lien seuls : ingrédients et repas restent sur l’autre version",
-      recipeNote(row as Rows["dishes"]),
-    );
+  if (table === "dishes") {
+    const notes = dishNotes(original as Rows["dishes"], row as Rows["dishes"]);
+    if (notes !== null) {
+      inPlaceMeta = withNote(inPlaceMeta, notes.inPlace);
+      asideMeta = withNote(
+        "Le nom, le type et le lien seuls : ingrédients et repas restent sur l’autre version",
+        notes.aside,
+      );
+    }
   }
   return {
     ...base,

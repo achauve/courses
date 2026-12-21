@@ -240,7 +240,7 @@ describe("two devices of the household", () => {
 
     // Bob's device on the previous version: the link dropped from what it
     // received, and a rename that says nothing of it.
-    await b.db.dishes.update(dishId, { recipeUrl: null });
+    await b.db.dishes.update(dishId, { recipeUrl: null, course: "main" });
     await b.store.dishes.save({
       id: dishId,
       name: "Curry vert",
@@ -316,6 +316,38 @@ describe("two devices of the household", () => {
     });
   });
 
+  it("share the default store, one only after two choices made offline", async () => {
+    const market = await a.store.stores.create({ label: "Marché" });
+    const grocer = await a.store.stores.create({ label: "Primeur" });
+    await converge();
+
+    await a.store.stores.setDefault(market);
+    await converge();
+    expect(await b.db.householdSettings.toArray()).toEqual([
+      expect.objectContaining({ defaultStoreId: market }),
+    ]);
+
+    // Both choose offline; B's choice is the later one, and A syncs last.
+    a.time = "2026-12-18T11:00:00.000Z";
+    await a.store.stores.setDefault(null);
+    b.time = "2026-12-18T11:05:00.000Z";
+    await b.store.stores.setDefault(grocer);
+    await b.sync();
+    await a.sync();
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await device.db.householdSettings.toArray()).toEqual([
+        expect.objectContaining({ defaultStoreId: grocer, conflictOf: null }),
+      ]);
+      expect(
+        (await device.db.stores.toArray()).filter(
+          (store) => store.conflictOf !== null,
+        ),
+      ).toEqual([]);
+    }
+  });
+
   it("see the vegetable pictogram chosen on the other device", async () => {
     const vegetables = await a.store.categories.create({
       label: "Légumes",
@@ -332,6 +364,48 @@ describe("two devices of the household", () => {
     expect(await a.db.categories.get(vegetables)).toMatchObject({
       icon: "leaf",
     });
+  });
+
+  it("share the course of a dish, which a device of the previous version keeps", async () => {
+    // A new dish is a main; it is made a dessert, then reaches the other side.
+    const dishId = await newDish(a, "Tarte Tatin");
+    expect(await a.db.dishes.get(dishId)).toMatchObject({ course: "main" });
+    await a.store.dishes.save({
+      id: dishId,
+      name: "Tarte Tatin",
+      course: "dessert",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await converge();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({ course: "dessert" });
+
+    // Bob's device on the previous version: the course dropped from what it
+    // received (a main after its upgrade), and a rename that says nothing of it.
+    await b.db.dishes.update(dishId, { course: "main" });
+    await b.store.dishes.save({
+      id: dishId,
+      name: "Tarte Tatin maison",
+      course: "main",
+      categoryIds: [],
+      ingredients: [],
+    });
+    expect((await b.db.mutations.toArray()).map((m) => m.fields)).toEqual([
+      { name: "Tarte Tatin maison" },
+    ]);
+    await converge();
+    expect(await a.db.dishes.get(dishId)).toMatchObject({
+      name: "Tarte Tatin maison",
+      course: "dessert",
+    });
+    expect(await countConflicts(a.db)).toBe(0);
+
+    // Updated, version 8 of its database reads the server again.
+    await b.db.dishes.update(dishId, { course: "main" });
+    await b.db.meta.put({ key: REREAD_FROM, value: 0 });
+    await b.sync();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({ course: "dessert" });
+    expect(await b.rows()).toEqual(await a.rows());
   });
 
   it("keep both names of a dish renamed on each side, the second as a flagged copy", async () => {
@@ -525,6 +599,7 @@ describe("two devices of the household", () => {
       id: ghost,
       name: "Fantôme",
       recipeUrl: null,
+      course: "main",
     });
     await a.store.dishes.save({
       id: ghost,

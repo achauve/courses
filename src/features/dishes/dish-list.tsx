@@ -4,10 +4,9 @@ import { useId } from "react";
 
 import type { DishView } from "@/lib/local-db/hooks";
 
-import { CategoryTags } from "@/features/categories/category-tag";
-
 import { ConflictFlag, PendingMark } from "./dish-badges";
 import { ingredientCountLabel } from "./dish-text";
+import { DishTags, hasDishTags } from "./dish-tags";
 
 const COLUMNS =
   "lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_9rem] lg:items-center lg:gap-4";
@@ -79,7 +78,7 @@ function DishRow({ dish, first, showPending, onOpen }: DishRowProps) {
         aria-label={`Modifier ${dish.name}`}
         aria-describedby={[
           marked ? marksId : null,
-          dish.categories.length > 0 ? categoriesId : null,
+          hasDishTags(dish) ? categoriesId : null,
           ingredientsId,
         ]
           .filter((id) => id !== null)
@@ -109,7 +108,7 @@ function DishRow({ dish, first, showPending, onOpen }: DishRowProps) {
             id={categoriesId}
             className="flex flex-wrap gap-1 empty:hidden lg:empty:flex"
           >
-            <CategoryTags categories={dish.categories} />
+            <DishTags dish={dish} />
           </span>
           <span id={ingredientsId} className="text-sm text-muted-foreground">
             {dish.conflictKind === "edit" && dish.ingredients.length === 0

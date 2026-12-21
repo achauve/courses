@@ -13,8 +13,9 @@ import {
   windowDates,
   type CivilDate,
 } from "@/lib/model/dates";
-import type { MealSlot } from "@/lib/model/ids";
+import { householdSettingsId, type MealSlot } from "@/lib/model/ids";
 import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
+import { courseRank, type Course } from "@/lib/model/courses";
 import { normalizeLabel, searchKey } from "@/lib/model/labels";
 import type {
   Category,
@@ -67,6 +68,8 @@ export interface DishFilter {
   search?: string;
   /** Keeps the dishes of this category only. */
   categoryId?: string | null;
+  /** Keeps the dishes of this course only. */
+  course?: Course | null;
 }
 
 export interface DishList {
@@ -97,7 +100,7 @@ export type MealItem =
 
 export interface DayMeals {
   date: CivilDate;
-  /** Dishes of each meal, in the order they were added. */
+  /** Dishes of each meal: starter, main, dessert, each in order of addition. */
   lunch: MealEntry[];
   dinner: MealEntry[];
   /**
@@ -285,17 +288,18 @@ export function selectDish(snapshot: Snapshot, id: string): DishView | null {
   return view !== undefined && isLive(view) ? view : null;
 }
 
-/** Search by name and filter by category, combined. */
+/** Search by name, filters by category and by course, combined. */
 export function filterDishes(
   dishes: DishView[],
-  { search = "", categoryId = null }: DishFilter = {},
+  { search = "", categoryId = null, course = null }: DishFilter = {},
 ): DishView[] {
   const wanted = searchKey(search);
   return dishes.filter(
     (dish) =>
       (wanted === "" || searchKey(dish.name).includes(wanted)) &&
       (categoryId === null ||
-        dish.categories.some((category) => category.id === categoryId)),
+        dish.categories.some((category) => category.id === categoryId)) &&
+      (course === null || dish.course === course),
   );
 }
 
@@ -395,6 +399,21 @@ export function selectStores(snapshot: Snapshot): Store[] {
   return withCopiesAfterOriginals(snapshot.stores.filter(isLive), byPosition);
 }
 
+/**
+ * The default store of the household (ticket #101), where the planned dishes
+ * without ingredient go: null without one, or once that store is deleted.
+ */
+export function selectDefaultStoreId(snapshot: Snapshot): string | null {
+  const id =
+    snapshot.householdSettings.find(
+      (row) => row.id === householdSettingsId() && row.deletedAt === null,
+    )?.defaultStoreId ?? null;
+  return id !== null &&
+    snapshot.stores.some((store) => store.id === id && isLive(store))
+    ? id
+    : null;
+}
+
 /** How many ingredients of the dishes carry each store. */
 export interface StoreUses {
   /** By store id; a store no ingredient carries is absent. */
@@ -489,7 +508,7 @@ export function selectMeals(
       day.items[slot].push(
         ...day[slot].map((entry) => ({ kind: "dish" as const, ...entry })),
       );
-      day.items[slot].sort(byAddition);
+      day.items[slot] = inCourseOrder(day.items[slot].sort(byAddition));
       day[slot] = day.items[slot].flatMap((item) =>
         item.kind === "dish"
           ? [
@@ -504,6 +523,21 @@ export function selectMeals(
     }
   }
   return [...days.values()];
+}
+
+/**
+ * The entries of a meal, in order of addition, with its dishes in the order
+ * of the courses: starter, main, dessert; dishes of the same course in order
+ * of addition. A free text entry keeps its place among the entries: the
+ * dishes move around it, in the places dishes held.
+ */
+function inCourseOrder(items: MealItem[]): MealItem[] {
+  const dishes = items
+    .filter((item) => item.kind === "dish")
+    // Stable: the order of addition stays within a course.
+    .sort((a, b) => courseRank(a.dish.course) - courseRank(b.dish.course));
+  let next = 0;
+  return items.map((item) => (item.kind === "dish" ? dishes[next++]! : item));
 }
 
 /**
@@ -568,11 +602,13 @@ interface LineContext {
   stores: Store[];
   /** Usual store of each ingredient line, by identifier. */
   usualStores: Map<string, string | null>;
+  /** Usual store of a dish without ingredient: the default one. */
+  defaultStoreId: string | null;
   items: Map<string, ShoppingItem>;
 }
 
 function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
-  const { pending, stores, usualStores, items } = context;
+  const { pending, stores, usualStores, defaultStoreId, items } = context;
   let usualStoreId: string | null | undefined;
   let movedFrom: ShoppingLineView["movedFrom"] = null;
   let manualItem: ShoppingItem | null = null;
@@ -581,10 +617,10 @@ function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
       manualItem ??= items.get(source.itemId) ?? null;
       continue;
     }
-    // A dish has no store of its own.
+    // A dish has no store of its own: it goes to the default one.
     const usual =
       source.kind === "dish"
-        ? null
+        ? defaultStoreId
         : (usualStores.get(source.dishIngredientId) ?? null);
     usualStoreId ??= usual;
     if (movedFrom === null && usual !== line.storeId) {
@@ -617,6 +653,7 @@ export function selectShoppingList(
   const known = new Set(stores.map((store) => store.id));
   const liveStore = (id: string | null) =>
     id !== null && known.has(id) ? id : null;
+  const defaultStoreId = selectDefaultStoreId(snapshot);
 
   const built = buildShoppingList(
     {
@@ -633,6 +670,7 @@ export function selectShoppingList(
         ...state,
         storeId: liveStore(state.storeId),
       })),
+      defaultStoreId,
     },
     from,
     length,
@@ -646,6 +684,7 @@ export function selectShoppingList(
         liveStore(row.defaultStoreId),
       ]),
     ),
+    defaultStoreId,
     items: new Map(snapshot.shoppingItems.map((item) => [item.id, item])),
   };
   const lines = built.map((line) => lineView(line, context));

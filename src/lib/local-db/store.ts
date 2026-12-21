@@ -9,9 +9,11 @@
  * stay as they are, and the reads leave them out.
  */
 import { pickCategoryColor } from "@/lib/model/categories";
+import { DEFAULT_COURSE, type Course } from "@/lib/model/courses";
 import { toCivilDate, type CivilDate } from "@/lib/model/dates";
 import {
   dishCategoryId,
+  householdSettingsId,
   mealDishId,
   newId,
   plannedShoppingItemId,
@@ -20,7 +22,7 @@ import {
 } from "@/lib/model/ids";
 import { assignPositions } from "@/lib/model/positions";
 import type { ShoppingLineSource } from "@/lib/model/shopping-list";
-import type { CategoryColor, CategoryIcon } from "@/lib/model/schema";
+import type { CategoryColor, CategoryIcon, Fields } from "@/lib/model/schema";
 
 import type { LocalDb } from "./db";
 import { isUpcoming } from "./queries";
@@ -59,6 +61,9 @@ export interface DishInput {
    * removes it. Left out, a change keeps the link the dish has.
    */
   recipeUrl?: string | null;
+  /** Starter, main or dessert. Left out, a new dish is a main and a change
+   * keeps the course the dish has. */
+  course?: Course;
   categoryIds: string[];
   /** Every line of the dish, in display order. */
   ingredients: DishIngredientInput[];
@@ -95,6 +100,12 @@ export interface LocalStore {
     move(id: string, index: number): Promise<void>;
     /** Its ingredients and articles show as "without store". */
     remove(id: string): Promise<void>;
+    /**
+     * Chooses where the planned dishes without ingredient go in the shopping
+     * list (ticket #101); null: no default store. The list stays computed:
+     * no line is written.
+     */
+    setDefault(id: string | null): Promise<void>;
   };
   dishes: {
     /**
@@ -187,9 +198,20 @@ async function writePlannedItem(
   });
 }
 
+/** The default store of the household, if it is still there (ticket #101). */
+async function defaultStoreOf(tx: WriteContext): Promise<string | null> {
+  const settings = await tx.get("householdSettings", householdSettingsId());
+  const id = settings?.deletedAt === null ? settings.defaultStoreId : null;
+  if (id === null) return null;
+  const store = await tx.get("stores", id);
+  return store !== undefined && store.deletedAt === null ? id : null;
+}
+
 /**
  * Creates the state of a planned dish without ingredient in the list, or
- * changes the existing one (ticket #91): same rules as a planned item.
+ * changes the existing one (ticket #91): same rules as a planned item. Put
+ * back in its usual store, the default one, it follows that store again
+ * (ticket #101); put anywhere else, « Sans magasin » included, it stays.
  */
 async function writeDishItem(
   tx: WriteContext,
@@ -198,29 +220,39 @@ async function writeDishItem(
 ): Promise<void> {
   const id = shoppingDishId(source.mealDishId);
   const current = await tx.get("shoppingDishes", id);
-  const checkedAt = "checked" in changes ? { checkedAt: tx.now } : {};
+  let wanted: Partial<Fields["shoppingDishes"]>;
+  if ("checked" in changes) {
+    wanted = { checked: changes.checked, checkedAt: tx.now };
+  } else {
+    const usual = changes.storeId === (await defaultStoreOf(tx));
+    wanted = usual
+      ? { storeId: null, storeOverridden: false }
+      : { storeId: changes.storeId, storeOverridden: true };
+  }
 
   if (current === undefined) {
     // Nothing to remember for a line that was never touched.
     if ("checked" in changes && !changes.checked) return;
-    if ("storeId" in changes && changes.storeId === null) return;
+    if (wanted.storeOverridden === false) return;
     await tx.create("shoppingDishes", id, {
       mealDishId: source.mealDishId,
       storeId: null,
+      storeOverridden: false,
       checked: false,
       checkedAt: null,
-      ...changes,
-      ...checkedAt,
+      ...wanted,
     });
     return;
   }
   if ("checked" in changes && current.checked === changes.checked) return;
-  if ("storeId" in changes && current.storeId === changes.storeId) return;
-  await tx.update("shoppingDishes", id, {
-    ...changes,
-    ...checkedAt,
-    deletedAt: null,
-  });
+  if (
+    "storeId" in changes &&
+    current.storeId === wanted.storeId &&
+    current.storeOverridden === wanted.storeOverridden
+  ) {
+    return;
+  }
+  await tx.update("shoppingDishes", id, { ...wanted, deletedAt: null });
 }
 
 export function createLocalStore(
@@ -291,6 +323,22 @@ export function createLocalStore(
         run(async (tx) => {
           await tx.remove("stores", id);
         }),
+      setDefault: (storeId) =>
+        run(async (tx) => {
+          const id = householdSettingsId();
+          const current = await tx.get("householdSettings", id);
+          const fields = {
+            defaultStoreId: storeId,
+            defaultStoreChosenAt: tx.now,
+          };
+          if (current === undefined) {
+            if (storeId !== null)
+              await tx.create("householdSettings", id, fields);
+            return;
+          }
+          if (current.defaultStoreId === storeId) return;
+          await tx.update("householdSettings", id, fields);
+        }),
     },
 
     dishes: {
@@ -301,6 +349,7 @@ export function createLocalStore(
             await tx.create("dishes", id, {
               name: input.name,
               recipeUrl: input.recipeUrl ?? null,
+              course: input.course ?? DEFAULT_COURSE,
             });
           } else {
             await tx.update("dishes", id, {
@@ -308,6 +357,7 @@ export function createLocalStore(
               ...(input.recipeUrl === undefined
                 ? {}
                 : { recipeUrl: input.recipeUrl }),
+              ...(input.course === undefined ? {} : { course: input.course }),
             });
           }
 

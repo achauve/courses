@@ -77,12 +77,12 @@ describe("live reads", () => {
       (filter: { search?: string }) => useDishes(filter),
       { wrapper, initialProps: {} },
     );
-    await waitFor(() => expect(result.current?.total).toBe(10));
+    await waitFor(() => expect(result.current?.total).toBe(11));
 
     rerender({ search: "gratin" });
     // The filter applies at once: no loading state between two searches.
     expect(result.current).toMatchObject({
-      total: 10,
+      total: 11,
       dishes: [{ name: "Gratin dauphinois" }],
     });
 
@@ -95,7 +95,7 @@ describe("live reads", () => {
     );
     await waitFor(() =>
       expect(result.current).toMatchObject({
-        total: 11,
+        total: 12,
         dishes: [
           { name: "Gratin dauphinois" },
           { name: "Gratin de courgettes", pending: true },

@@ -71,7 +71,7 @@ describe("dishes", () => {
   it("lists the dishes by name, with their categories and ingredients", async () => {
     const dishes = selectDishes(await readSnapshot(db));
 
-    expect(dishes).toHaveLength(10);
+    expect(dishes).toHaveLength(11);
     expect(names(dishes)).toEqual(
       [...names(dishes)].sort((a, b) => a.localeCompare(b, "fr")),
     );
@@ -112,7 +112,19 @@ describe("dishes", () => {
       names(filterDishes(dishes, { search: "salade", categoryId: quick })),
     ).toEqual(["Salade niçoise"]);
     expect(filterDishes(dishes, { search: "zzz" })).toEqual([]);
-    expect(filterDishes(dishes)).toHaveLength(10);
+    // By course, with the others.
+    expect(names(filterDishes(dishes, { course: "starter" }))).toEqual([
+      "Soupe de potiron",
+      "Taboulé",
+    ]);
+    expect(
+      names(filterDishes(dishes, { course: "starter", categoryId: quick })),
+    ).toEqual([]);
+    expect(
+      names(filterDishes(dishes, { course: "dessert", search: "MOUSSE" })),
+    ).toEqual(["Mousse au chocolat"]);
+    expect(filterDishes(dishes, { course: "main" })).toHaveLength(8);
+    expect(filterDishes(dishes)).toHaveLength(11);
   });
 
   it("leaves out what was deleted: dishes, lines, categories, stores", async () => {
@@ -179,7 +191,7 @@ describe("dishes", () => {
     const dishes = selectDishes(await readSnapshot(db));
     const index = dishes.findIndex((dish) => dish.id === gratin.id);
 
-    expect(dishes).toHaveLength(11);
+    expect(dishes).toHaveLength(12);
     expect(dishes[index + 1]).toMatchObject({
       name: "Tian de pommes de terre",
       conflictOf: gratin.id,
@@ -365,6 +377,36 @@ describe("meals", () => {
     ]);
     expect(day.dinner.every((entry) => entry.pending)).toBe(true);
     expect(day.lunch).toEqual([]);
+  });
+
+  it("puts a meal in course order, free texts in their place", async () => {
+    const meal = { date: "2026-12-25", slot: "lunch" } as const;
+    // Added dessert first, then a main, a text, a starter, another main.
+    await store.meals.addDishes(meal, [dishNamed("Mousse au chocolat").id]);
+    await store.meals.addDishes(meal, [dishNamed("Ratatouille").id]);
+    await store.meals.addNote(meal, "Fromages");
+    await store.meals.addDishes(meal, [dishNamed("Taboulé").id]);
+    await store.meals.addDishes(meal, [dishNamed("Quiche lorraine").id]);
+
+    const day = selectMeals(await readSnapshot(db), START)[4];
+
+    expect(
+      day.items.lunch.map((item) =>
+        item.kind === "dish" ? item.dish.name : `« ${item.note.label} »`,
+      ),
+    ).toEqual([
+      "Taboulé",
+      "Ratatouille",
+      "« Fromages »",
+      "Quiche lorraine",
+      "Mousse au chocolat",
+    ]);
+    expect(day.lunch.map((entry) => entry.dish.name)).toEqual([
+      "Taboulé",
+      "Ratatouille",
+      "Quiche lorraine",
+      "Mousse au chocolat",
+    ]);
   });
 
   it("still shows a deleted dish in a past meal", async () => {

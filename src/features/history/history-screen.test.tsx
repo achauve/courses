@@ -143,6 +143,20 @@ describe("HistoryScreen", () => {
     ).toBeVisible();
   });
 
+  it("serves a past meal starter, main, dessert", async () => {
+    await renderScreen(
+      withMeals([
+        ["2026-12-15", "dinner", "Mousse au chocolat"],
+        ["2026-12-15", "dinner", "Ratatouille"],
+        ["2026-12-15", "dinner", "Taboulé"],
+      ]),
+    );
+
+    expect(mealButtons(await week("Du 14 au 18 décembre"))).toEqual([
+      "Dîner Taboulé, Ratatouille, Mousse au chocolat",
+    ]);
+  });
+
   it("keeps the name of a dish deleted since, and shows a free text as such", async () => {
     await renderScreen(withMeals(PAST, ["Gratin dauphinois"]));
     await week("Du 7 au 13 décembre");

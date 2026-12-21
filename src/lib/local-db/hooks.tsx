@@ -61,6 +61,7 @@ import {
   selectMeals,
   selectNoteUses,
   selectShoppingList,
+  selectDefaultStoreId,
   selectStores,
   selectStoreUses,
   selectUpcomingMeals,
@@ -152,6 +153,11 @@ export function useStores(): Store[] | undefined {
   return useSnapshotQuery(selectStores);
 }
 
+/** The default store of the household. See `selectDefaultStoreId`. */
+export function useDefaultStoreId(): string | null | undefined {
+  return useSnapshotQuery(selectDefaultStoreId);
+}
+
 /** The ingredients of the dishes counted by store. See `StoreUses`. */
 export function useStoreUses(): StoreUses | undefined {
   return useSnapshotQuery(selectStoreUses);
@@ -163,14 +169,14 @@ export function useStoreUses(): StoreUses | undefined {
  */
 export function useDishes(filter: DishFilter = {}): DishList | undefined {
   const all = useSnapshotQuery(selectDishes);
-  const { search, categoryId } = filter;
+  const { search, categoryId, course } = filter;
   return useMemo(
     () =>
       all && {
-        dishes: filterDishes(all, { search, categoryId }),
+        dishes: filterDishes(all, { search, categoryId, course }),
         total: all.length,
       },
-    [all, search, categoryId],
+    [all, search, categoryId, course],
   );
 }
 

@@ -203,7 +203,19 @@ describe("dish", () => {
     id: newId(),
     name: "Tajine",
     recipeUrl: null,
+    course: "main",
   };
+
+  it("is a starter, a main or a dessert, and nothing else", () => {
+    for (const course of ["starter", "main", "dessert"]) {
+      expect(dishSchema.safeParse({ ...dish, course }).success).toBe(true);
+    }
+    for (const course of ["plat", "Main", "", null, undefined]) {
+      expect(issuePaths(dishSchema.safeParse({ ...dish, course }))).toEqual([
+        "course",
+      ]);
+    }
+  });
 
   it("may carry an http or https link to its recipe, or none", () => {
     expect(dishSchema.safeParse(dish).success).toBe(true);

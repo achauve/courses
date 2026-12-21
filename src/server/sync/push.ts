@@ -78,6 +78,7 @@ const MARKER_COLUMNS = [
 const GESTURE_TIME_COLUMN: Partial<Record<TableName, string>> = {
   shoppingItems: "checkedAt",
   shoppingDishes: "checkedAt",
+  householdSettings: "defaultStoreChosenAt",
 };
 
 export interface PushInput {
@@ -163,7 +164,8 @@ function validate(table: TableName, candidate: Fields): ServerRow {
 
 /**
  * A creation carries every business field of the row, and nothing else. A
- * device older than a column `addedLater` leaves that one out: it is null.
+ * device older than a column `addedLater` leaves that one out: it takes the
+ * value the catalogue gives.
  * Returns the fields, completed.
  */
 function createdFields(mutation: PushedMutation): Fields {
@@ -174,8 +176,8 @@ function createdFields(mutation: PushedMutation): Fields {
   }
   for (const [name, column] of Object.entries(columns)) {
     if (Object.hasOwn(fields, name)) continue;
-    if (column.addedLater !== true) throw new Rejection("invalid_fields");
-    fields[name] = null;
+    if (column.addedLater === undefined) throw new Rejection("invalid_fields");
+    fields[name] = column.addedLater.value;
   }
   return fields;
 }

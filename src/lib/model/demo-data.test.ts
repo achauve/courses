@@ -8,8 +8,11 @@ import { TABLES, TABLE_NAMES, type ColumnDef, type TableName } from "./tables";
 const START = "2026-12-21";
 const data = buildDemoData(START);
 
-/** Every demo dish has ingredients: no dish of its own in the list. */
-const EMPTY_TABLES: TableName[] = ["shoppingDishes"];
+/**
+ * Every demo dish has ingredients: no dish of its own in the list. No default
+ * store either: the household chooses it.
+ */
+const EMPTY_TABLES: TableName[] = ["shoppingDishes", "householdSettings"];
 
 describe("demo data", () => {
   it.each(TABLE_NAMES)(
@@ -60,7 +63,14 @@ describe("demo data", () => {
       "Marché",
       "Boulangerie",
     ]);
-    expect(data.dishes).toHaveLength(10);
+    expect(data.dishes).toHaveLength(11);
+    // Two starters and a dessert, among mains.
+    const ofCourse = (course: string) =>
+      data.dishes
+        .filter((dish) => dish.course === course)
+        .map((dish) => dish.name);
+    expect(ofCourse("starter")).toEqual(["Soupe de potiron", "Taboulé"]);
+    expect(ofCourse("dessert")).toEqual(["Mousse au chocolat"]);
     expect(data.categories.map((category) => category.label)).toEqual([
       "Rapide",
       "Froid",

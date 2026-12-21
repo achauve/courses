@@ -3,6 +3,7 @@ import { migrate } from "@/db/migrate";
 import { openTestDatabase, type TestDatabase } from "@/db/testing";
 import {
   dishCategoryId,
+  householdSettingsId,
   mealDishId,
   newId,
   plannedShoppingItemId,
@@ -237,7 +238,24 @@ export function shoppingDish(
 ) {
   return {
     id: shoppingDishId(mealDishRowId),
-    fields: { mealDishId: mealDishRowId, storeId: null, checked, checkedAt },
+    fields: {
+      mealDishId: mealDishRowId,
+      storeId: null,
+      storeOverridden: false,
+      checked,
+      checkedAt,
+    },
+  };
+}
+
+/** The settings of the household, with the default store chosen at `chosenAt`. */
+export function householdSettings(
+  defaultStoreId: string | null,
+  chosenAt: string,
+) {
+  return {
+    id: householdSettingsId(),
+    fields: { defaultStoreId, defaultStoreChosenAt: chosenAt },
   };
 }
 

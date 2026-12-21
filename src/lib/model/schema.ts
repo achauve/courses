@@ -10,10 +10,12 @@ import { z } from "zod";
 
 import {
   dishCategoryId,
+  householdSettingsId,
   mealDishId,
   plannedShoppingItemId,
   shoppingDishId,
 } from "./ids";
+import { COURSES } from "./courses";
 import { isRecipeUrl, RECIPE_URL_MAX_LENGTH } from "./recipe-url";
 import type { TableName } from "./tables";
 
@@ -181,6 +183,7 @@ export const dishFieldsSchema = z.object({
   name: labelSchema,
   /** Link to a recipe, if any. */
   recipeUrl: recipeUrlSchema.nullable(),
+  course: z.enum(COURSES),
 });
 
 export const dishSchema = z
@@ -339,8 +342,13 @@ export const shoppingItemSchema = z
  */
 export const shoppingDishFieldsSchema = z.object({
   mealDishId: idSchema,
-  /** The store it was moved to; null: no store, as a dish has none. */
+  /**
+   * The store it was moved to. Null: the default store of the household,
+   * unless `storeOverridden` (then « Sans magasin »).
+   */
   storeId: idSchema.nullable(),
+  /** Put in a store by hand, « Sans magasin » included (ticket #101). */
+  storeOverridden: z.boolean(),
   checked: z.boolean(),
   /** When the last check or uncheck gesture was made, on the device. */
   checkedAt: timestampSchema.nullable(),
@@ -351,6 +359,26 @@ export const shoppingDishSchema = z
   .superRefine((row, ctx) => {
     checkConflictMarker(row, ctx);
     checkDeterministicId(row, shoppingDishId(row.mealDishId), ctx);
+  });
+
+// --- Household settings ---------------------------------------------------
+
+/**
+ * What the household sets once for the whole application (ticket #101): one
+ * row, of a fixed identifier.
+ */
+export const householdSettingsFieldsSchema = z.object({
+  /** Where the planned dishes without ingredient go; null: no store. */
+  defaultStoreId: idSchema.nullable(),
+  /** When the default store was last chosen, on the device. */
+  defaultStoreChosenAt: timestampSchema.nullable(),
+});
+
+export const householdSettingsSchema = z
+  .object({ ...syncShape, ...householdSettingsFieldsSchema.shape })
+  .superRefine((row, ctx) => {
+    checkConflictMarker(row, ctx);
+    checkDeterministicId(row, householdSettingsId(), ctx);
   });
 
 // --- Catalogue ------------------------------------------------------------
@@ -366,6 +394,7 @@ export const ROW_SCHEMAS = {
   shoppingItems: shoppingItemSchema,
   mealNotes: mealNoteSchema,
   shoppingDishes: shoppingDishSchema,
+  householdSettings: householdSettingsSchema,
 } as const satisfies Record<TableName, z.ZodType>;
 
 export type Category = z.infer<typeof categorySchema>;
@@ -379,6 +408,7 @@ export type MealDish = z.infer<typeof mealDishSchema>;
 export type ShoppingItem = z.infer<typeof shoppingItemSchema>;
 export type MealNote = z.infer<typeof mealNoteSchema>;
 export type ShoppingDish = z.infer<typeof shoppingDishSchema>;
+export type HouseholdSettings = z.infer<typeof householdSettingsSchema>;
 
 export type ConflictKind = z.infer<typeof conflictKindSchema>;
 export type ShoppingItemKind = z.infer<typeof shoppingItemKindSchema>;

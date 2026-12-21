@@ -37,6 +37,7 @@ function serverDish(id: string, name: string, serverVersion: number): Dish {
     id,
     name,
     recipeUrl: null,
+    course: "main",
     serverVersion,
     createdAt: NOW,
     updatedAt: NOW,

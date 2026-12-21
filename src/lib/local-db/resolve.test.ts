@@ -55,12 +55,14 @@ async function dishPair() {
     id: newId(),
     name: "Gratin dauphinois",
     recipeUrl: null,
+    course: "main" as const,
   };
   const copy = {
     ...synced(4),
     id: newId(),
     name: "Gratin de mamie",
     recipeUrl: null,
+    course: "main" as const,
     ...copyOf(original.id),
   };
   await db.dishes.bulkAdd([original, copy]);
@@ -77,6 +79,7 @@ describe("resolutionChoices", () => {
       id: newId(),
       name: "Gratin",
       recipeUrl: null,
+      course: "main" as const,
     };
     const copy = { ...original, id: newId(), ...copyOf(original.id) };
     expect(resolutionChoices({ table: "dishes", row: copy, original })).toEqual(
@@ -110,6 +113,7 @@ describe("resolutionChoices", () => {
       id: newId(),
       name: "Curry",
       recipeUrl: null,
+      course: "main" as const,
       ...deleteMention,
     };
     expect(resolutionChoices({ table: "dishes", row, original: null })).toEqual(
@@ -222,6 +226,7 @@ describe("resolveConflict", () => {
       id: newId(),
       name: "Tajine",
       recipeUrl: null,
+      course: "main" as const,
       ...deleteMention,
     };
     await db.dishes.add(dish);

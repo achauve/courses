@@ -16,10 +16,12 @@ import {
 } from "@/components/ui/sheet";
 import { BUTTON_OUTLINE } from "@/components/ui/styles";
 import { useDish } from "@/lib/local-db/hooks";
+import { showsCourse } from "@/lib/model/courses";
 
 import { CategoryTags } from "@/features/categories/category-tag";
 
 import { ConflictFlag, ConflictNote } from "./dish-badges";
+import { CourseTag } from "./dish-tags";
 import { RecipeLink } from "./recipe-link";
 
 type DishDetailProps = {
@@ -71,6 +73,12 @@ export function DishDetail({
                 <div className="mb-4">
                   <ConflictNote dish={dish} onOpenOriginal={onOpenDish} />
                 </div>
+              ) : null}
+
+              {showsCourse(dish.course) ? (
+                <p className="flex">
+                  <CourseTag course={dish.course} />
+                </p>
               ) : null}
 
               {dish.categories.length > 0 ? (

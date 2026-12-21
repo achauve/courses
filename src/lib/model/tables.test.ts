@@ -53,12 +53,19 @@ describe("catalogue and validation schemas", () => {
 });
 
 describe("catalogue structure", () => {
-  it("adds later only columns that may be null, which a creation may leave out", () => {
+  it("gives a column added later a value its row schema accepts", () => {
     for (const table of TABLE_NAMES) {
       const columns: Record<string, ColumnDef> = tables[table].columns;
+      const shape: Record<
+        string,
+        { safeParse: (value: unknown) => { success: boolean } }
+      > = ROW_SCHEMAS[table].shape;
       for (const [name, column] of Object.entries(columns)) {
         if (column.addedLater) {
-          expect(column.nullable, `${table}.${name}`).toBe(true);
+          expect(
+            shape[name].safeParse(column.addedLater.value).success,
+            `${table}.${name}`,
+          ).toBe(true);
         }
       }
     }
@@ -113,7 +120,7 @@ describe("conflict policy", () => {
     expect(conflictPolicy("mealDishes", "deletedAt")).toBe("duplicate");
   });
 
-  it("makes the checked state in the shopping list the only exception", () => {
+  it("makes the checked state in the shopping list and the default store the only exceptions", () => {
     const exceptions = TABLE_NAMES.flatMap((table) =>
       Object.keys(allColumns(table))
         .filter(
@@ -126,6 +133,8 @@ describe("conflict policy", () => {
       "shoppingItems.checkedAt",
       "shoppingDishes.checked",
       "shoppingDishes.checkedAt",
+      "householdSettings.defaultStoreId",
+      "householdSettings.defaultStoreChosenAt",
     ]);
   });
 });
@@ -142,6 +151,7 @@ describe("Dexie stores", () => {
       shoppingItems: "id, mealDishId",
       mealNotes: "id, date",
       shoppingDishes: "id, mealDishId",
+      householdSettings: "id",
     });
   });
 });

@@ -344,6 +344,31 @@ describe("WeekScreen", () => {
     expect(within(sheet).queryByRole("link")).not.toBeInTheDocument();
   });
 
+  it("serves a meal starter, main, dessert, whatever the order of addition", async () => {
+    await renderScreen(
+      withMeals([
+        [0, "dinner", "Mousse au chocolat"],
+        [0, "dinner", "Gratin dauphinois"],
+        [0, "dinner", "Soupe de potiron"],
+      ]),
+    );
+    const dinner = within(day(/^Samedi/)).getByRole("region", {
+      name: "Dîner",
+    });
+
+    const dishes = within(dinner)
+      .getAllByRole("button")
+      .map((button) => button.textContent)
+      .filter((text) => /Mousse|Gratin|Soupe/.test(text ?? ""));
+    expect(dishes).toEqual([
+      expect.stringMatching(/^Soupe de potiron.*Entrée/),
+      expect.stringMatching(/^Gratin dauphinois/),
+      expect.stringMatching(/^Mousse au chocolat.*Dessert/),
+    ]);
+    // A main shows no course.
+    expect(dishes[1]).not.toMatch(/Plat/);
+  });
+
   it("moves to the next day past midnight", async () => {
     vi.setSystemTime(new Date(2026, 11, 19, 23, 59));
     await renderScreen(buildDemoData(TODAY));
@@ -451,6 +476,39 @@ describe("WeekScreen", () => {
       expect(pick(dialog, "Ratatouille")).not.toHaveTextContent(
         "Dernière fois",
       );
+    });
+
+    it("filters the dishes by course, with the category", async () => {
+      const user = await renderScreen(buildDemoData(TODAY));
+      const dialog = await openPicker(
+        user,
+        "Ajouter un plat au déjeuner de dimanche",
+      );
+      await within(dialog).findByRole("checkbox", { name: /^Ratatouille/ });
+      const courses = within(dialog).getByRole("group", {
+        name: "Filtrer par type",
+      });
+
+      await user.click(
+        within(courses).getByRole("button", { name: "Entrées" }),
+      );
+      expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
+      expect(pick(dialog, "Soupe de potiron")).toBeVisible();
+      expect(pick(dialog, "Taboulé")).toBeVisible();
+
+      await user.click(
+        within(courses).getByRole("button", { name: "Desserts" }),
+      );
+      await user.click(
+        within(
+          within(dialog).getByRole("group", { name: "Filtrer par catégorie" }),
+        ).getByRole("button", { name: "Rapide" }),
+      );
+      expect(
+        await within(dialog).findByText(
+          "Aucun plat parmi les desserts de « Rapide »",
+        ),
+      ).toBeVisible();
     });
 
     it("creates a missing dish, which joins the meal", async () => {
