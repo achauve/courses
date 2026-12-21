@@ -4,12 +4,14 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les r
 
 ## Procédure du PR MERGER
 
+> **Les commandes sont écrites avec des valeurs d'exemple, sans chevrons** (un terminal prend `<` et `>` pour des redirections, et la commande échoue ou crée un fichier parasite) : `42` est un numéro de PR, `1a2b3c4d5e6f` un SHA de commit, `ma-branche` un nom de branche, `123456789` un numéro d'exécution ou de ruleset. Les remplacer par les vraies valeurs avant de lancer la commande.
+
 1. **Ordre de merge.** Le chef de projet donne l'ordre dans lequel merger les PR prêtes. Le PR MERGER ne merge que les PR de cette liste, une à la fois.
 2. **Vérifier la PR.** Titre au format Conventional Commits en anglais, corps avec `Closes #<numéro>`, une seule PR par ticket. Les PR Dependabot n'ont pas de ticket : elles sont dispensées du `Closes #<numéro>` (voir [PR Dependabot](#pr-dependabot)).
 3. **Mettre la branche à jour avec `main`.** Si `main` a avancé depuis le dernier push de la PR :
 
    ```bash
-   gh pr update-branch <numéro> -R achauve/courses
+   gh pr update-branch 42 -R achauve/courses
    ```
 
    En cas de conflit, ne pas le résoudre soi-même : le signaler au chef de projet, qui renvoie la PR à son auteur.
@@ -17,13 +19,13 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les r
 4. **Attendre les deux checks** sur le dernier commit de la branche : `Quality checks` et `E2E tests`.
 
    ```bash
-   gh pr checks <numéro> -R achauve/courses --watch
+   gh pr checks 42 -R achauve/courses --watch
    ```
 
    Lire ensuite le SHA du dernier commit et l'état de ses checks **dans un seul appel** :
 
    ```bash
-   gh pr view <numéro> -R achauve/courses --json headRefOid,statusCheckRollup \
+   gh pr view 42 -R achauve/courses --json headRefOid,statusCheckRollup \
      -q '{sha: .headRefOid, checks: [.statusCheckRollup[] | {name, conclusion}]}'
    ```
 
@@ -32,7 +34,7 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les r
 5. **Squash merge de ce commit précis, et suppression de la branche.**
 
    ```bash
-   gh pr merge <numéro> -R achauve/courses --squash --delete-branch --match-head-commit <sha>
+   gh pr merge 42 -R achauve/courses --squash --delete-branch --match-head-commit 1a2b3c4d5e6f
    ```
 
    - `--match-head-commit <sha>` fait échouer le merge si la branche a reçu un nouveau commit depuis l'étape 4 : on ne merge que le commit dont les checks ont été vus verts. Si la commande est refusée pour cette raison, reprendre à l'étape 3.
@@ -44,8 +46,8 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les r
 ## Si la CI est rouge
 
 - Ne jamais merger une PR dont un des deux checks est rouge, en attente ou absent.
-- Lire le job en échec : `gh run view <id> -R achauve/courses --log-failed`.
-- Échec sans rapport avec le code (panne de runner, réseau) : relancer une fois avec `gh run rerun <id> -R achauve/courses --failed`.
+- Lire le job en échec : `gh run view 123456789 -R achauve/courses --log-failed`.
+- Échec sans rapport avec le code (panne de runner, réseau) : relancer une fois avec `gh run rerun 123456789 -R achauve/courses --failed`.
 - Échec lié au code, ou deuxième échec après relance : ne rien corriger soi-même, signaler au chef de projet le check et l'étape en échec ; l'auteur de la PR corrige.
 - Si `main` est rouge après un merge : prévenir immédiatement le chef de projet et suspendre les merges jusqu'au correctif.
 
@@ -64,10 +66,10 @@ Les PR Dependabot n'ont pas de ticket : leur corps ne contient pas de `Closes #<
 
 Elles sont mergées sur ordre du chef de projet, **une à la fois**, avec la même commande que les autres PR :
 
-1. **Vérifier si la branche est en retard sur `main`.** La commande renvoie le nombre de commits de `main` absents de la branche (le nom de la branche se lit avec `gh pr view <numéro> -R achauve/courses --json headRefName -q .headRefName`) :
+1. **Vérifier si la branche est en retard sur `main`.** La commande renvoie le nombre de commits de `main` absents de la branche (le nom de la branche se lit avec `gh pr view 42 -R achauve/courses --json headRefName -q .headRefName`) :
 
    ```bash
-   gh api "repos/achauve/courses/compare/main...<branche>" --jq .behind_by
+   gh api "repos/achauve/courses/compare/main...ma-branche" --jq .behind_by
    ```
 
    Si le résultat est `0`, la branche est à jour : passer au point 3 sans rien commenter.
@@ -75,7 +77,7 @@ Elles sont mergées sur ordre du chef de projet, **une à la fois**, avec la mê
 2. **Sinon, demander le rebase à Dependabot** en commentant la PR, plutôt qu'avec `gh pr update-branch` ou un push sur sa branche : Dependabot cesse de maintenir une PR dont la branche a été modifiée par quelqu'un d'autre.
 
    ```bash
-   gh pr comment <numéro> -R achauve/courses --body "@dependabot rebase"
+   gh pr comment 42 -R achauve/courses --body "@dependabot rebase"
    ```
 
    Le rebase n'est pas immédiat. Relancer la commande du point 1 jusqu'à ce qu'elle renvoie `0` **avant** de regarder les checks : tant qu'elle renvoie autre chose, les checks verts affichés sont ceux de l'ancien commit, validé contre un `main` dépassé.
@@ -137,6 +139,6 @@ Le ruleset à appliquer si le repo passe sur GitHub Pro ou devient public est d�
 gh api -X POST repos/achauve/courses/rulesets --input .github/rulesets/main.json
 ```
 
-Pour revenir en arrière : `gh api -X DELETE repos/achauve/courses/rulesets/<id>`.
+Pour revenir en arrière : `gh api -X DELETE repos/achauve/courses/rulesets/123456`.
 
 Si un job de `.github/workflows/ci.yml` est renommé, mettre à jour ce fichier et le ruleset, sinon les PR restent bloquées en attente d'un check qui n'existe plus.
