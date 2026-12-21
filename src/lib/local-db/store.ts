@@ -201,7 +201,7 @@ async function writePlannedItem(
 /** The default store of the household, if it is still there (ticket #101). */
 async function defaultStoreOf(tx: WriteContext): Promise<string | null> {
   const settings = await tx.get("householdSettings", householdSettingsId());
-  const id = settings?.defaultStoreId ?? null;
+  const id = settings?.deletedAt === null ? settings.defaultStoreId : null;
   if (id === null) return null;
   const store = await tx.get("stores", id);
   return store !== undefined && store.deletedAt === null ? id : null;
