@@ -1,11 +1,13 @@
 /**
  * `pnpm db:import-menus <file> [--dry-run]`: imports past menus into the
- * database at DATABASE_URL (see src/db/import-menus.ts). With --dry-run,
- * gives the same report and writes nothing.
+ * database (see src/db/import-menus.ts). With --dry-run, gives the same report
+ * and writes nothing. One transaction from start to end: like the migrations,
+ * it uses the direct connection (DATABASE_URL_UNPOOLED when the host gives
+ * one, else DATABASE_URL).
  */
 import { readFile } from "node:fs/promises";
 
-import { connect } from "../connection";
+import { connect, requireDirectDatabaseUrl } from "../connection";
 import { importMenus, InvalidMenusFileError } from "../import-menus";
 
 async function main(): Promise<void> {
@@ -26,7 +28,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const client = await connect();
+  const client = await connect(requireDirectDatabaseUrl());
   try {
     const report = await importMenus(client, input, { dryRun });
     console.log(dryRun ? "Dry run: nothing written." : "Import done.");

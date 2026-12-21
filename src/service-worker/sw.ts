@@ -20,6 +20,15 @@ const serwist = new Serwist({
   // four screens, the JavaScript and CSS of the build, fonts and icons. This
   // is what lets the app start without network.
   precacheEntries: self.__SW_MANIFEST,
+  precacheOptions: {
+    // When the host gives the build a deployment identifier (Vercel's Skew
+    // Protection does), Next.js asks for its assets as
+    // `/_next/static/...?dpl=<id>`. The files are precached without that
+    // parameter: ignore it, or the precache would never be found and the app
+    // would depend on the browser's HTTP cache to start offline. Serwist's own
+    // defaults are kept.
+    ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^dpl$/],
+  },
   // A new version waits until the user accepts it (or until the app is fully
   // closed): activating it under a running page would mix two builds.
   // The page asks for it with a `SKIP_WAITING` message, which Serwist handles.

@@ -95,6 +95,31 @@ test.describe("offline", () => {
     }
   });
 
+  test("an asset asked with a deployment identifier comes from the precache", async ({
+    page,
+    context,
+  }) => {
+    // Hosts such as Vercel give the build an identifier, and Next.js then asks
+    // for every asset as `...?dpl=<id>`. This build has none: ask for one that
+    // the page never requested, so that only the precache can answer.
+    await visitAndWaitForServiceWorker(page);
+    const chunk = await page.evaluate(
+      () =>
+        Array.from(document.scripts)
+          .map((script) => new URL(script.src, location.href).pathname)
+          .find((path) => path.startsWith("/_next/static/chunks/")) ?? null,
+    );
+    expect(chunk).not.toBeNull();
+    await context.setOffline(true);
+
+    const status = await page.evaluate(async (path) => {
+      const response = await fetch(`${path}?dpl=dpl_never_requested`);
+      return response.status;
+    }, chunk);
+
+    expect(status).toBe(200);
+  });
+
   test("a screen opened for the first time offline still loads", async ({
     page,
     context,

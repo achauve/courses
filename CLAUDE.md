@@ -18,13 +18,14 @@ Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package
 
 - `pnpm dev` : serveur de développement.
 - `pnpm build` : build de production, puis génération du service worker `public/sw.js` (`scripts/build-service-worker.mjs`).
+- `pnpm build:vercel` : commande de build de Vercel (variables de production, `pnpm build`, migrations en production) ; hors de Vercel, elle ne fait que `pnpm build`.
 - `pnpm lint` : ESLint.
 - `pnpm typecheck` : `next typegen` puis `tsc --noEmit`.
 - `pnpm format` / `pnpm format:check` : Prettier (écriture / vérification).
 - `pnpm test` : tests unitaires Vitest, une seule passe (`pnpm test:watch` pour le mode surveillance).
 - `pnpm test:e2e` : build puis tests Playwright (`pnpm exec playwright install chromium webkit` une première fois).
 - `pnpm test:db` : tests qui ont besoin de Postgres (`*.pgtest.ts`), dans un schéma temporaire ; `DATABASE_URL` requis.
-- `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`).
+- `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`) ; en production, `DATABASE_URL_UNPOOLED` pour les migrations.
 - `pnpm db:import-menus <fichier> [--dry-run]` : import de repas passés comme historique (`docs/data-model.md`, « Import de menus »).
 
 Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `db:migrate`, `db:seed` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
@@ -41,7 +42,7 @@ pnpm lint && pnpm typecheck && pnpm format:check && pnpm test && pnpm build
 design/                     Design system et maquettes : référence visuelle, tokens dans mockups/tokens.css
 e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; service-worker.ts attend le service worker avant un test hors ligne, local-db.ts écrit des données dans IndexedDB
 public/icons/               Icônes de l'application installée, générées par scripts/generate-icons.mjs
-scripts/                    Scripts Node : build du service worker, génération des icônes
+scripts/                    Scripts Node : build du service worker, génération des icônes, build de Vercel (vercel-build.ts)
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
 src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, /plats/categories, /courses, /historique, /conflits
 src/app/api/sync/           Routes de synchronisation `push` et `pull` (POST)
@@ -63,7 +64,7 @@ src/service-worker/sw.ts    Source du service worker (Serwist), compilée dans p
 src/test/                   Initialisation de Vitest (setup.ts) et simulation d'un navigateur pour les tests (browser.ts)
 ```
 
-Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm).
+Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm), `vercel.json` (déploiement).
 
 Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system et maquettes), `docs/adr/` (décisions d'architecture).
 
@@ -115,6 +116,13 @@ Décrite dans `docs/auth.md`.
 - `pnpm test:e2e` a besoin de `DATABASE_URL` (base migrée) pour `e2e/auth.spec.ts`.
 - Se déconnecter vide l'appareil (`purgeDevice`) ; une session expirée ne vide rien. Toute nouvelle transaction qui écrit dans la base locale commence par `refuseIfSignedOut`, sur une portée qui inclut `meta`.
 
-## Pas encore écrit
+## Déploiement
 
-Le déploiement est remis à plus tard : pas de base distante, Postgres local uniquement.
+Décrit dans `docs/deployment.md` (guide pas à pas pour créer le projet Vercel et la base Neon).
+
+- Production seule, branche `main` seule (`vercel.json`) : pas de déploiement par PR. Aucun secret dans le dépôt : les variables vivent dans Vercel.
+- Vercel construit avec `pnpm build:vercel` (`scripts/vercel-build.ts`) : contrôle des variables de production, `pnpm build`, puis `pnpm db:migrate` en production seulement. Un échec fait échouer le déploiement ; la version précédente reste en ligne.
+- Deux adresses de base : `DATABASE_URL` (exécution, avec pooler de Neon) et `DATABASE_URL_UNPOOLED` (migrations et import, session continue : une adresse `-pooler` est refusée). Le code serveur n'utilise que des verrous et transactions de transaction (`pg_advisory_xact_lock`) sur une connexion prise au pool : pas de `set`, de `listen`, de requête nommée ni de verrou de session hors des migrations.
+- Un retour arrière ne défait pas les migrations : une migration doit rester compatible avec la version précédente de l'application (ajouter d'abord, supprimer dans une version suivante).
+- Le service worker ignore le paramètre `?dpl=` des ressources (protection contre le décalage de version de Vercel). Les en-têtes `X-Robots-Tag` et `robots.txt` interdisent l'indexation.
+- Une nouvelle variable de production obligatoire s'ajoute à `src/server/production-env.ts` (ou à la configuration de connexion) et à `docs/deployment.md`.

@@ -38,6 +38,7 @@ La page d'accueil est alors servie sur <http://localhost:3000>.
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `pnpm dev`                       | Lance le serveur de développement.                                                                               |
 | `pnpm build`                     | Construit l'application pour la production, puis son service worker.                                             |
+| `pnpm build:vercel`              | Commande de build de Vercel : contrôle des variables, `pnpm build`, migrations (production seulement).           |
 | `pnpm start`                     | Sert l'application construite.                                                                                   |
 | `pnpm lint`                      | Analyse le code avec ESLint.                                                                                     |
 | `pnpm typecheck`                 | Génère les types de routes Next.js puis vérifie les types TypeScript.                                            |
@@ -74,7 +75,7 @@ L'application s'installe sur l'écran d'accueil (sur iPhone : Partager, puis « 
 
 ### Base de données
 
-`pnpm db:migrate`, `pnpm db:seed` et `pnpm test:db` ont besoin d'un Postgres local (version 14 ou plus) et de la variable `DATABASE_URL`. Rien n'est encore déployé : il n'y a pas de base distante.
+`pnpm db:migrate`, `pnpm db:seed` et `pnpm test:db` ont besoin d'un Postgres local (version 14 ou plus) et de la variable `DATABASE_URL`. En production, la base est une base Neon : voir [docs/deployment.md](docs/deployment.md).
 
 ```bash
 createdb courses
@@ -104,13 +105,17 @@ La synchro demande d'être connecté, en développement aussi. Copier [`.env.exa
 
 `pnpm test:db` lit `DATABASE_URL` dans l'environnement du terminal et travaille dans un schéma temporaire, supprimé à la fin : il ne modifie pas les données de développement. Les tests unitaires (`pnpm test`) n'ont besoin d'aucune base.
 
+## Déploiement
+
+L'application est hébergée sur Vercel, avec une base Neon, en production seulement (la branche `main`). Le guide pas à pas, de la création des comptes à la première connexion, est dans [docs/deployment.md](docs/deployment.md).
+
 ## Structure
 
 ```text
 design/                     Design system et maquettes (référence visuelle)
 e2e/                        Tests de bout en bout (Playwright)
 public/icons/               Icônes de l'application installée
-scripts/                    Scripts de build : service worker, icônes
+scripts/                    Scripts de build : service worker, icônes, build de Vercel
 src/app/                    Layout racine, styles globaux et tokens du design, manifeste web
 src/app/(app)/              Routes de l'application, rendues dans la coque
 src/app/api/sync/           Routes de synchronisation (push, pull)
