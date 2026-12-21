@@ -13,6 +13,7 @@ Ce que fait le code du ticket #18, d'après l'[ADR 0001](adr/0001-offline-sync.m
 | `src/lib/sync-status.ts` | `useSyncState()` : ce que la coque affiche. |
 | `src/lib/local-db/meta.ts` | Identifiant de l'appareil et curseur de lecture (table locale `meta`). |
 | `src/lib/local-db/conflicts.ts` | Conflits à trier : compteur et liste. |
+| `src/lib/local-db/resolve.ts` | Trier un conflit : les choix possibles et l'écriture de chacun. |
 | `src/app/api/sync/push`, `pull` | Les deux routes. Elles ne font qu'appeler `src/server/sync/http.ts`. |
 | `src/server/auth/session.ts` | `requireSession` : le garde unique des routes (voir [auth.md](auth.md)). |
 | `src/server/sync/push.ts` | Application d'un push et **règle de conflit**. |
@@ -117,7 +118,7 @@ Pas de conflit : champs différents de la même ligne, même valeur des deux cô
 
 **Entrées en texte libre d'un repas** (`mealNotes`) : la règle ordinaire, testée dans `conflicts.pgtest.ts`. Ajoutées hors ligne au même créneau, deux entrées sont deux lignes, sans mention, même de texte identique. Un texte corrigé des deux côtés donne une copie dans le même repas. Une entrée retirée d'un côté et corrigée de l'autre reste, avec la correction, marquée au nom de qui l'a retirée.
 
-**Trier un conflit** est une écriture ordinaire : supprimer la ligne, ou retirer sa mention.
+**Trier un conflit** est une écriture ordinaire : supprimer la ligne, ou retirer sa mention (voir « Trier un conflit » plus bas).
 
 `knownVersion` est le curseur de l'appareil au moment du geste, lu dans la transaction de l'écriture. Sans lui, supprimer un plat après avoir reçu les ingrédients ajoutés par l'autre personne passerait pour un conflit.
 
@@ -157,13 +158,33 @@ Une vérification périodique qui ne trouve rien à envoyer depuis l'état « à
 - `useConflictCount()` : le compteur global, affiché par la coque à côté de l'état de synchro (`ConflictCounter`). Il lit un index, pas les tables.
 - `useConflicts()` : la liste, la plus récente d'abord. Chaque entrée donne `table`, `kind` (`edit` ou `delete`), `row` (la ligne qui porte la mention), `original` (pour une copie, la ligne d'origine ; `null` sinon), `by` (compte de l'auteur), `byName` (son prénom, `null` tant qu'aucun pull ne l'a donné) et `at` (heure de son geste).
 
-L'écran « Conflits à trier » n'est pas fait : le compteur n'est pas encore un lien. Le prénom à afficher dans la mention vient de la session qui synchronise (`displayName`, voir `members` plus haut) : `useMemberNames()` le donne pour n'importe quelle ligne (`conflictBy`), `useConflicts()` le joint à chaque conflit. Les comptes sont les deux membres déclarés dans l'environnement (`AUTH_MEMBER_1_NAME`, etc., voir [auth.md](auth.md)) : il n'y a pas de table des comptes, et `members` garde le prénom de chacun, écrit à chaque connexion et à chaque pull.
+Le prénom à afficher dans la mention vient de la session qui synchronise (`displayName`, voir `members` plus haut) : `useMemberNames()` le donne pour n'importe quelle ligne (`conflictBy`), `useConflicts()` le joint à chaque conflit. Les comptes sont les deux membres déclarés dans l'environnement (`AUTH_MEMBER_1_NAME`, etc., voir [auth.md](auth.md)) : il n'y a pas de table des comptes, et `members` garde le prénom de chacun, écrit à chaque connexion et à chaque pull.
+
+### Trier un conflit
+
+L'écran `/conflits` (`src/features/conflicts/`) liste tous les conflits, toutes tables confondues ; le compteur de la coque y mène. `resolveConflict` (`src/lib/local-db/resolve.ts`) écrit chaque choix en **une seule écriture ordinaire** (`write`), synchronisée comme les autres :
+
+| Conflit | Choix | Écriture |
+| --- | --- | --- |
+| Modification, l'original vit | Garder la version en place | Supprimer la copie. |
+| | Garder l'autre | Reporter sur l'original les champs métier de la copie qui diffèrent (jamais l'état coché), puis supprimer la copie. Ingrédients, catégories et repas restent sur l'original. |
+| | Garder les deux | Retirer la mention de la copie, qui devient une ligne ordinaire. |
+| Suppression (mention sur la ligne elle-même) | Garder | Retirer la mention. |
+| | Supprimer | Supprimer la ligne comme son écran le ferait (un plat quitte aussi ses repas à venir). |
+| Copie dont l'original a été supprimé depuis | Garder | Retirer la mention ; pour une table à identifiant dérivé, ramener l'original avec les valeurs de la copie. |
+| | Ne rien garder | Supprimer la copie. |
+
+« Garder les deux » n'existe pas pour les tables dont l'identifiant est dérivé (`dishCategories`, `mealDishes`, articles `planned`) : la copie ne peut pas devenir une ligne ordinaire, le serveur n'accepte que l'identifiant déterministe.
+
+Le serveur n'accepte jamais qu'un appareil **pose** une mention : un choix ne se défait donc pas par une écriture inverse. L'écran attend que le message « Annuler » disparaisse (8 s, Échap, choix suivant, écran quitté ou application mise en arrière-plan) pour écrire ; d'ici là, le compteur ne compte plus ce conflit (`src/lib/pending-resolutions.ts`, mémoire de l'onglet seulement : un choix jamais écrit redevient un conflit à trier). Si le conflit a été trié entre-temps, sur un autre onglet ou par une synchro, l'écriture n'a pas lieu.
+
+Deux appareils qui trient le même conflit différemment hors ligne ne perdent rien : la règle de conflit s'applique à ces écritures comme aux autres, par exemple une suppression de la copie croisée avec son maintien redevient un conflit de suppression à trier (`src/lib/sync/two-devices.pgtest.ts`).
 
 ## Tests
 
 - `pnpm test:db` (Postgres réel) : `src/server/sync/conflicts.pgtest.ts` couvre chaque ligne du tableau de cas de l'ADR § 6.2 ; `push.pgtest.ts` l'ordre, l'idempotence, les rejets et la transaction unique ; `pull.pgtest.ts` le curseur et la pagination ; `http.pgtest.ts` les routes ; `src/lib/sync/two-devices.pgtest.ts` deux appareils de bout en bout (store local, moteur, routes, Postgres).
-- `pnpm test` : le moteur avec un serveur simulé (`src/lib/sync/engine.test.ts`), le garde (`src/server/auth/session.test.ts`), les conflits à trier, l'indicateur.
-- `pnpm test:e2e` (build de production) : sans session, les routes refusent tout et l'indicateur affiche « Reconnexion requise » ; le service worker ne met rien de l'API en cache. La connexion et la synchro qui la suit (`e2e/auth.spec.ts`) ont besoin de `DATABASE_URL`.
+- `pnpm test` : le moteur avec un serveur simulé (`src/lib/sync/engine.test.ts`), le garde (`src/server/auth/session.test.ts`), les conflits à trier et leur tri (`resolve.test.ts`, `src/features/conflicts/`), l'indicateur.
+- `pnpm test:e2e` (build de production) : `e2e/conflicts.spec.ts` suit le compteur jusqu'à l'écran et trie un conflit ; sans session, les routes refusent tout et l'indicateur affiche « Reconnexion requise » ; le service worker ne met rien de l'API en cache. La connexion et la synchro qui la suit (`e2e/auth.spec.ts`) ont besoin de `DATABASE_URL`.
 
 ## En développement
 

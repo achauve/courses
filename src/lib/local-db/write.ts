@@ -19,9 +19,19 @@ import type { LocalDb } from "./db";
 import { readCursor, refuseIfSignedOut } from "./meta";
 import type { MutationType } from "./mutations";
 
-/** Fields a write may change: the business fields, and the deletion mark. */
+/**
+ * Fields a write may change: the business fields, and two clearings: the
+ * deletion mark (a row brought back) and the conflict mention (a conflict
+ * sorted out). Only the server sets a mention or a deletion date.
+ */
 export type Changes<Table extends TableName> = Partial<
-  Fields[Table] & { deletedAt: null }
+  Fields[Table] & {
+    deletedAt: null;
+    conflictOf: null;
+    conflictKind: null;
+    conflictBy: null;
+    conflictAt: null;
+  }
 >;
 
 export class RowNotFoundError extends Error {

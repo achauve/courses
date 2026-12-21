@@ -1,0 +1,75 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { toCivilDate } from "../src/lib/model/dates";
+import { buildDemoData } from "../src/lib/model/demo-data";
+import { newId } from "../src/lib/model/ids";
+
+import { fillLocalDb } from "./local-db";
+
+const today = toCivilDate(new Date());
+
+/** The demo data, with one of its dishes renamed on another device. */
+function withConflict() {
+  const data = buildDemoData(today);
+  const dish = data.dishes.find((row) => row.name === "Gratin dauphinois")!;
+  data.dishes.push({
+    ...dish,
+    id: newId(),
+    name: "Gratin de mamie",
+    conflictOf: dish.id,
+    conflictKind: "edit",
+    conflictBy: newId(),
+    conflictAt: "2026-12-18T18:42:00.000Z",
+  });
+  return data;
+}
+
+// The counter shows in the sidebar or in the page header, by viewport.
+const counter = (page: Page) =>
+  page
+    .getByRole("link", { name: /1 conflit à trier/ })
+    .filter({ visible: true });
+
+test("the counter leads to the conflicts, and goes once they are sorted", async ({
+  page,
+}) => {
+  await page.goto("/plats");
+  await fillLocalDb(page, withConflict());
+
+  await counter(page).click();
+  await expect(page).toHaveURL("/conflits");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Conflits à trier" }),
+  ).toBeVisible();
+  await expect(counter(page)).toHaveAttribute("aria-current", "page");
+
+  const card = page.getByRole("listitem", { name: "Gratin dauphinois" });
+  await expect(
+    card.getByRole("group", { name: "Version mise de côté" }),
+  ).toContainText(
+    "Le nom seul : ingrédients et repas restent sur l’autre version",
+  );
+  await card.getByRole("button", { name: "Garder ce nom" }).click();
+
+  // The counter goes at once; the choice is written once « Annuler » goes.
+  await expect(
+    page.getByText("« Gratin de mamie » gardé, le doublon est supprimé."),
+  ).toBeVisible();
+  await expect(counter(page)).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Aucun conflit à trier" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Annuler" }).focus();
+  await page.keyboard.press("Escape");
+
+  await expect(page.getByRole("status").getByText(/gardé/)).toHaveCount(0);
+
+  await page
+    .getByRole("navigation", { name: "Navigation principale" })
+    .getByRole("link", { name: "Plats", exact: true })
+    .click();
+  await expect(page).toHaveURL("/plats");
+  await expect(page.getByText("Gratin de mamie")).toBeVisible();
+  await expect(page.getByText("Gratin dauphinois")).toHaveCount(0);
+  await expect(counter(page)).toHaveCount(0);
+});
