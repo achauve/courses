@@ -20,7 +20,10 @@ import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { addDays } from "@/lib/model/dates";
 import { dishCategoryId, mealDishId, newId } from "@/lib/model/ids";
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import {
+  INITIAL_CATEGORIES,
+  RETIRED_INITIAL_CATEGORIES,
+} from "@/lib/model/initial-data";
 import { createSyncEngine } from "@/lib/sync/engine";
 import { SYNC_PATHS } from "@/lib/sync/protocol";
 import type { Session } from "@/server/auth/session";
@@ -781,6 +784,105 @@ describe("the list of dishes and their categories", () => {
       classifiedDishes: ["Tarte verte"],
     });
     expect(await links()).toEqual(before);
+  });
+
+  it("leaves a dish whose link is a conflict copy, or points to a retired category", async () => {
+    await importMenus(client, listed());
+    // A copy of the soup's cold link, set aside by a conflict.
+    await client.query(
+      `insert into dish_categories (
+         id, dish_id, category_id, conflict_of, conflict_kind, conflict_by,
+         conflict_at
+       ) values ($1, $2, $3, $4, 'edit', $5, now())`,
+      [newId(), SOUP, FROID, dishCategoryId(SOUP, FROID), MEMBER.userId],
+    );
+    // The pie was put in Long, of the old starting set (deleted since).
+    const [, long] = RETIRED_INITIAL_CATEGORIES;
+    await client.query(
+      "insert into dish_categories (id, dish_id, category_id) values ($1, $2, $3)",
+      [dishCategoryId(PIE, long!.id), PIE, long!.id],
+    );
+    const before = await links();
+
+    expect(
+      await importMenus(
+        client,
+        listed([
+          { name: "Soupe orange", categories: ["rapide", "froid"] },
+          { name: "Tarte verte", categories: ["rapide"] },
+        ]),
+      ),
+    ).toMatchObject({
+      categoryLinksInserted: 0,
+      categoryLinksAlreadyThere: 0,
+      classifiedDishes: ["Soupe orange", "Tarte verte"],
+    });
+    expect(await links()).toEqual(before);
+  });
+
+  it("finds already there a link a device created meanwhile, and leaves the links of a dish listed without category", async () => {
+    await importMenus(
+      client,
+      listed([
+        { name: "Gâteau bleu", categories: [] },
+        { name: "Salade jaune", categories: [] },
+      ]),
+    );
+    // Written by devices: the same identifier as the import's.
+    for (const [dish, category] of [
+      [CAKE, RAPIDE],
+      [SALAD, FROID],
+    ] as const) {
+      await client.query(
+        "insert into dish_categories (id, dish_id, category_id) values ($1, $2, $3)",
+        [dishCategoryId(dish, category), dish, category],
+      );
+    }
+    const before = await links();
+
+    expect(await importMenus(client, listed())).toMatchObject({
+      categoryLinksInserted: 2,
+      categoryLinksAlreadyThere: 1,
+      classifiedDishes: [],
+    });
+    expect(await links()).toEqual(
+      [...before, link(SOUP, RAPIDE), link(SOUP, FROID)].sort(byId),
+    );
+  });
+
+  it("takes two names of one dish (renamed in the app) as that dish, once", async () => {
+    await importMenus(client, listed());
+    await client.query("update dishes set name = 'Gratin rose' where id = $1", [
+      PIE,
+    ]);
+    const file = {
+      meals: [
+        {
+          date: "2024-03-06",
+          slot: "lunch",
+          entries: [
+            { kind: "dish", name: "Gratin rose" },
+            { kind: "dish", name: "Tarte verte" },
+          ],
+        },
+      ],
+      dishes: [
+        { name: "Tarte verte", categories: ["rapide"] },
+        { name: "Gratin rose", categories: ["froid", "rapide"] },
+      ],
+    };
+
+    expect(await importMenus(client, file)).toEqual({
+      ...NOTHING,
+      meals: 1,
+      dishesReused: 1,
+      mealDishesInserted: 1,
+      categoryLinksInserted: 2,
+    });
+    expect(await mealEntries("2024-03-06", "lunch")).toEqual(["Gratin rose"]);
+    expect(
+      (await links()).filter((row) => row.dishId === PIE).map((row) => row.id),
+    ).toEqual([dishCategoryId(PIE, RAPIDE), dishCategoryId(PIE, FROID)].sort());
   });
 
   it("writes no link to a category of the starting set deleted in the app", async () => {

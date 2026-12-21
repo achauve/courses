@@ -347,7 +347,7 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
   for (const { date, slot, entries } of file.meals) {
     if (entries.length === 0) continue;
     report.meals += 1;
-    const planned: Entry[] = entries.map((entry, index) => {
+    let planned: Entry[] = entries.map((entry, index) => {
       if (entry.kind === "dish") {
         const dishId = dishOf.get(normalizeLabel(entry.name))!.id;
         return {
@@ -374,6 +374,12 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
         },
       };
     });
+    // Two names of the meal can be one dish (an imported dish renamed with
+    // the other name): it is in the meal once, at its first place.
+    const seen = new Set<string>();
+    planned = planned.filter(
+      ({ row }) => !seen.has(row.id) && seen.add(row.id),
+    );
     // Written in the application: an entry this import would not write,
     // even taken out since (the household emptied the meal).
     const ours = new Set(planned.map(({ row }) => row.id));
@@ -396,10 +402,14 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
 
   const listedKeys = new Set(listed.map((dish) => normalizeLabel(dish.name)));
   const dishes: Rows["dishes"][] = [];
+  // Two names can be one dish: counted once.
+  const counted = new Set<string>();
   for (const [key, name] of names) {
     const dish = dishOf.get(key)!;
     const used = usedDishes.has(dish.id);
     if (!used && !listedKeys.has(key)) continue;
+    if (counted.has(dish.id)) continue;
+    counted.add(dish.id);
     if (dish.exists) {
       // Listed only, and deleted in the application: reported below.
       if (used || dishById.get(dish.id)?.deleted !== true) {
@@ -424,10 +434,27 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
   for (const link of existing.links) {
     linksOf.set(link.dishId, [...(linksOf.get(link.dishId) ?? []), link.id]);
   }
-  const deletedCategories = new Set<string>();
-  const dishCategories: Rows["dishCategories"][] = [];
+  // By dish: two names of the list can be one dish (an imported dish
+  // renamed with the other name); it gets the categories of both, under the
+  // first name.
+  const listedDishes = new Map<
+    string,
+    { name: string; categories: string[] }
+  >();
   for (const { name, categories } of listed) {
     const dishId = dishOf.get(normalizeLabel(name))!.id;
+    const known = listedDishes.get(dishId);
+    if (known === undefined) {
+      listedDishes.set(dishId, { name, categories: [...categories] });
+    } else {
+      known.categories.push(
+        ...categories.filter((key) => !known.categories.includes(key)),
+      );
+    }
+  }
+  const deletedCategories = new Set<string>();
+  const dishCategories: Rows["dishCategories"][] = [];
+  for (const [dishId, { name, categories }] of listedDishes) {
     if (dishById.get(dishId)?.deleted === true) {
       report.deletedDishes.push(name);
       continue;
