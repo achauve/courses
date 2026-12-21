@@ -370,6 +370,9 @@ function linkOf(table: TableName, row: AnyRow) {
   if (table === "categories") {
     return { href: "/plats/categories", label: "Voir les catégories" };
   }
+  if (table === "stores") {
+    return { href: "/courses/magasins", label: "Voir les magasins" };
+  }
   if (table === "shoppingItems") {
     return { href: "/courses", label: "Voir la liste de courses" };
   }

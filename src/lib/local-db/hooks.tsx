@@ -62,6 +62,7 @@ import {
   selectNoteUses,
   selectShoppingList,
   selectStores,
+  selectStoreUses,
   selectUpcomingMeals,
   type CategoryView,
   type DayMeals,
@@ -71,6 +72,7 @@ import {
   type NoteUse,
   type ShoppingListView,
   type Snapshot,
+  type StoreUses,
   type UpcomingMeal,
 } from "./queries";
 import { createLocalStore, type LocalStore } from "./store";
@@ -148,6 +150,11 @@ export function useCategories(): CategoryView[] | undefined {
 /** The stores, in display order. */
 export function useStores(): Store[] | undefined {
   return useSnapshotQuery(selectStores);
+}
+
+/** The ingredients of the dishes counted by store. See `StoreUses`. */
+export function useStoreUses(): StoreUses | undefined {
+  return useSnapshotQuery(selectStoreUses);
 }
 
 /**
@@ -422,6 +429,7 @@ export type {
   ShoppingLineView,
   ShoppingListView,
   ShoppingSection,
+  StoreUses,
   UpcomingMeal,
 } from "./queries";
 export type {
