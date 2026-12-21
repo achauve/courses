@@ -8,6 +8,14 @@ const dishRows = (page: Page) =>
 const dishRow = (page: Page, name: string) =>
   dishRows(page).filter({ hasText: name });
 
+/** The ingredients of a form, with their store, in order. */
+const ingredientStores = (form: Locator) =>
+  form
+    .getByRole("button", { name: /^Magasin de / })
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute("aria-label")),
+    );
+
 const ingredientLabels = (form: Locator) =>
   form
     .getByRole("textbox", { name: /^Ingrédient \d+$/ })
@@ -65,9 +73,11 @@ async function saveForm(page: Page, form: Locator) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
+/** A dish of the list opens straight in its form. */
 async function openEditForm(page: Page, name: string) {
-  await dishRow(page, name).click();
-  await page.getByRole("button", { name: "Modifier le plat" }).click();
+  await page
+    .getByRole("button", { name: `Modifier ${name}`, exact: true })
+    .click();
   const form = page.getByRole("dialog", { name: "Modifier le plat" });
   await expect(form).toBeVisible();
   return form;
@@ -170,19 +180,16 @@ async function dishJourney(page: Page) {
   await page.getByRole("button", { name: "Tout afficher" }).click();
   await expect(dishRows(page)).toHaveCount(2);
 
-  // Read it: ingredients and their store.
-  await dishRow(page, "Gratin dauphinois").click();
-  const detail = page.getByRole("dialog", { name: "Gratin dauphinois" });
-  await expect(detail.getByRole("listitem")).toHaveText([
-    "Pommes de terreMarché",
-    "AilMarché",
-    "Crème fraîcheSupermarché",
-    "LaitSupermarché",
+  // Open it, in its form at once: ingredients and their store.
+  form = await openEditForm(page, "Gratin dauphinois");
+  expect(await ingredientStores(form)).toEqual([
+    "Magasin de Pommes de terre : Marché",
+    "Magasin de Ail : Marché",
+    "Magasin de Crème fraîche : Supermarché",
+    "Magasin de Lait : Supermarché",
   ]);
 
   // Change it: name, a label, a deletion, the order of the lines.
-  await detail.getByRole("button", { name: "Modifier le plat" }).click();
-  form = page.getByRole("dialog", { name: "Modifier le plat" });
   await form.getByRole("textbox", { name: "Nom" }).fill("Gratin de mamie");
   await form
     .getByRole("textbox", { name: "Ingrédient 3" })
@@ -213,15 +220,22 @@ async function dishJourney(page: Page) {
     /^Gratin de mamie(?:Modification en attente d’envoi)?Au four3 ingrédients$/,
     /^Salade verte/,
   ]);
-  await dishRow(page, "Gratin de mamie").click();
-  await expect(
-    page.getByRole("dialog", { name: "Gratin de mamie" }).getByRole("listitem"),
-  ).toHaveText([
-    "Pommes de terreMarché",
-    "Crème entièreSupermarché",
-    "AilMarché",
+  // From the keyboard too: Enter on the line opens its form.
+  await page
+    .getByRole("button", { name: "Modifier Gratin de mamie", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  form = page.getByRole("dialog", { name: "Modifier le plat" });
+  await expect(form.getByRole("textbox", { name: "Nom" })).toHaveValue(
+    "Gratin de mamie",
+  );
+  expect(await ingredientStores(form)).toEqual([
+    "Magasin de Pommes de terre : Marché",
+    "Magasin de Crème entière : Supermarché",
+    "Magasin de Ail : Marché",
   ]);
-  await page.getByRole("button", { name: "Fermer", exact: true }).click();
+  await form.getByRole("button", { name: "Fermer sans enregistrer" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Leaving with changes asks first.
   form = await openEditForm(page, "Salade verte");

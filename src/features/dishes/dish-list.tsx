@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
+import { useId } from "react";
 
 import type { DishView } from "@/lib/local-db/hooks";
 
@@ -15,12 +16,13 @@ type DishListProps = {
   dishes: DishView[];
   /** Show which dishes still wait to be sent (offline, sync error). */
   showPending: boolean;
+  /** Opens the form of the dish. */
   onOpen: (dish: DishView) => void;
 };
 
 /**
  * The dishes, one per line: a list in a card on mobile, a three-column table
- * from 1024 px. The whole line opens the dish.
+ * from 1024 px. The whole line opens the form of the dish.
  */
 export function DishList({ dishes, showPending, onOpen }: DishListProps) {
   return (
@@ -40,45 +42,87 @@ export function DishList({ dishes, showPending, onOpen }: DishListProps) {
         <span>Ingrédients</span>
       </li>
       {dishes.map((dish, index) => (
-        <li key={dish.id}>
-          <button
-            type="button"
-            onClick={() => onOpen(dish)}
-            className={cn(
-              "flex min-h-16 w-full items-center gap-3 border-t border-border py-2.5 pr-3 pl-4 text-left transition-colors hover:bg-accent lg:min-h-14",
-              index === 0 && "border-t-0 lg:border-t",
-              dish.conflictKind !== null &&
-                "shadow-[inset_3px_0_0_var(--warning)]",
-            )}
-          >
-            <span
-              className={cn(
-                "flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1",
-                COLUMNS,
-              )}
-            >
-              <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 font-medium">
-                {dish.name}
-                {showPending && dish.pending ? <PendingMark /> : null}
-                <ConflictFlag row={dish} />
-              </span>
-              <span className="flex flex-wrap gap-1 empty:hidden lg:empty:flex">
-                <CategoryTags categories={dish.categories} />
-              </span>
-              <span className="text-sm text-muted-foreground">
-                {dish.conflictKind === "edit" && dish.ingredients.length === 0
-                  ? // A copy holds the dish alone: its lines stay on the other.
-                    "Le nom seul, sans ses ingrédients"
-                  : ingredientCountLabel(dish.ingredients.length)}
-              </span>
-            </span>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-5 flex-none text-muted-foreground"
-            />
-          </button>
-        </li>
+        <DishRow
+          key={dish.id}
+          dish={dish}
+          first={index === 0}
+          showPending={showPending}
+          onOpen={onOpen}
+        />
       ))}
     </ul>
+  );
+}
+
+type DishRowProps = {
+  dish: DishView;
+  first: boolean;
+  showPending: boolean;
+  onOpen: (dish: DishView) => void;
+};
+
+/**
+ * One dish. Its name says what the gesture does, « Modifier <plat> »; what
+ * the line shows besides (marks, categories, ingredients) is its description.
+ */
+function DishRow({ dish, first, showPending, onOpen }: DishRowProps) {
+  const marksId = useId();
+  const categoriesId = useId();
+  const ingredientsId = useId();
+  const pending = showPending && dish.pending;
+  const marked = pending || dish.conflictKind !== null;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onOpen(dish)}
+        aria-label={`Modifier ${dish.name}`}
+        aria-describedby={[
+          marked ? marksId : null,
+          dish.categories.length > 0 ? categoriesId : null,
+          ingredientsId,
+        ]
+          .filter((id) => id !== null)
+          .join(" ")}
+        className={cn(
+          "flex min-h-16 w-full items-center gap-3 border-t border-border py-2.5 pr-3 pl-4 text-left transition-colors hover:bg-accent lg:min-h-14",
+          first && "border-t-0 lg:border-t",
+          dish.conflictKind !== null && "shadow-[inset_3px_0_0_var(--warning)]",
+        )}
+      >
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1",
+            COLUMNS,
+          )}
+        >
+          <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+            {dish.name}
+            {marked ? (
+              <span id={marksId} className="contents">
+                {pending ? <PendingMark /> : null}
+                <ConflictFlag row={dish} />
+              </span>
+            ) : null}
+          </span>
+          <span
+            id={categoriesId}
+            className="flex flex-wrap gap-1 empty:hidden lg:empty:flex"
+          >
+            <CategoryTags categories={dish.categories} />
+          </span>
+          <span id={ingredientsId} className="text-sm text-muted-foreground">
+            {dish.conflictKind === "edit" && dish.ingredients.length === 0
+              ? // A copy holds the dish alone: its lines stay on the other.
+                "Le nom seul, sans ses ingrédients"
+              : ingredientCountLabel(dish.ingredients.length)}
+          </span>
+        </span>
+        <ChevronRight
+          aria-hidden="true"
+          className="size-5 flex-none text-muted-foreground"
+        />
+      </button>
+    </li>
   );
 }
