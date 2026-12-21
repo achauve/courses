@@ -65,9 +65,12 @@ export interface DishCellContext {
  * field here, not a change of the table.
  */
 export interface DishTableColumn {
-  /** Also what a click on its header sorts on. */
-  key: DishSortKey;
+  key: string;
   header: string;
+  /** What a click on its header sorts on; none: a header without sorting. */
+  sortKey?: DishSortKey;
+  /** The name of the dish: the header of its row (`rowheader`). */
+  rowHeader?: boolean;
   /** Width of its `<col>`, at 1024 px then from 1280 px; none: the rest. */
   width?: string;
   /** Figures, on the right of the cell. */
@@ -88,6 +91,8 @@ const MUTED = "text-muted-foreground";
 export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   {
     key: "name",
+    sortKey: "name",
+    rowHeader: true,
     header: "Nom",
     render: ({ dish, pending }) => (
       <span className="flex min-w-0 items-center gap-1.5">
@@ -101,6 +106,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   },
   {
     key: "course",
+    sortKey: "course",
     header: "Type",
     width: "w-22 xl:w-23",
     // « Plat », the default, in grey: a starter and a dessert stand out.
@@ -112,6 +118,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   },
   {
     key: "categories",
+    sortKey: "categories",
     header: "Catégories",
     width: "w-20 xl:w-42",
     render: ({ dish }) =>
@@ -127,6 +134,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   },
   {
     key: "ingredients",
+    sortKey: "ingredients",
     header: "Ingrédients",
     width: "w-24",
     action: "open",
@@ -146,6 +154,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   },
   {
     key: "recipe",
+    sortKey: "recipe",
     header: "Recette",
     width: "w-19 xl:w-35",
     action: "link",
@@ -183,6 +192,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   },
   {
     key: "meals",
+    sortKey: "meals",
     header: "Repas",
     width: "w-20",
     numeric: true,
@@ -191,6 +201,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   },
   {
     key: "last",
+    sortKey: "last",
     header: "Dernier",
     width: "w-23 xl:w-26",
     readOnly: true,
@@ -388,46 +399,56 @@ export function DishTable({
       <thead>
         <tr role="row" aria-rowindex={1}>
           {columns.map((column, index) => {
-            const sorted = sort.key === column.key;
+            const { sortKey } = column;
+            const sorted = sortKey !== undefined && sort.key === sortKey;
             const Arrow = !sorted
               ? ArrowUpDown
               : sort.direction === "ascending"
                 ? ArrowUp
                 : ArrowDown;
+            const focus = {
+              "data-cell": cellKey(0, index),
+              tabIndex: activeRow === 0 && activeColumn === index ? 0 : -1,
+            };
             return (
               <th
                 key={column.key}
                 role="columnheader"
                 scope="col"
                 aria-sort={sorted ? sort.direction : undefined}
+                // A header without sorting is a cell of the grid itself.
+                {...(sortKey === undefined ? focus : {})}
                 className={cn(
-                  "sticky top-0 z-10 h-11 border-b border-border bg-muted p-0 text-left text-[0.8125rem] font-semibold text-muted-foreground first:rounded-tl-xl last:rounded-tr-xl",
+                  "sticky top-0 z-10 h-11 border-b border-border bg-muted p-0 text-left text-[0.8125rem] font-semibold text-muted-foreground outline-none first:rounded-tl-xl last:rounded-tr-xl focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
                   sorted && "text-foreground",
                 )}
               >
-                <button
-                  type="button"
-                  data-cell={cellKey(0, index)}
-                  tabIndex={activeRow === 0 && activeColumn === index ? 0 : -1}
-                  onClick={() => onSortChange(nextSort(sort, column.key))}
-                  className={cn(
-                    "group/sort flex h-11 w-full scroll-mt-0 items-center gap-1 px-2 whitespace-nowrap outline-none hover:text-foreground focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
-                    index === 0 && "rounded-tl-xl",
-                    index === columns.length - 1 && "rounded-tr-xl",
-                    column.numeric && "justify-end",
-                  )}
-                >
-                  {column.header}
-                  <Arrow
-                    aria-hidden="true"
+                {sortKey === undefined ? (
+                  column.header
+                ) : (
+                  <button
+                    type="button"
+                    {...focus}
+                    onClick={() => onSortChange(nextSort(sort, sortKey))}
                     className={cn(
-                      "size-3.5 flex-none",
-                      sorted
-                        ? "text-primary"
-                        : "opacity-0 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100",
+                      "group/sort flex h-11 w-full items-center gap-1 px-2 whitespace-nowrap outline-none hover:text-foreground focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
+                      index === 0 && "rounded-tl-xl",
+                      index === columns.length - 1 && "rounded-tr-xl",
+                      column.numeric && "justify-end",
                     )}
-                  />
-                </button>
+                  >
+                    {column.header}
+                    <Arrow
+                      aria-hidden="true"
+                      className={cn(
+                        "size-3.5 flex-none",
+                        sorted
+                          ? "text-primary"
+                          : "opacity-0 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100",
+                      )}
+                    />
+                  </button>
+                )}
               </th>
             );
           })}
@@ -491,12 +512,12 @@ const DishTableRow = memo(function DishTableRow({
       className="group/row [&:hover>*]:bg-muted [&:last-child>*]:border-b-0"
     >
       {columns.map((column, index) => {
-        const Cell = index === 0 ? "th" : "td";
+        const Cell = column.rowHeader ? "th" : "td";
         return (
           <Cell
             key={column.key}
-            role={index === 0 ? "rowheader" : "gridcell"}
-            scope={index === 0 ? "row" : undefined}
+            role={column.rowHeader ? "rowheader" : "gridcell"}
+            scope={column.rowHeader ? "row" : undefined}
             data-cell={cellKey(row, index)}
             tabIndex={activeColumn === index ? 0 : -1}
             aria-readonly={column.readOnly ? true : undefined}
@@ -508,7 +529,7 @@ const DishTableRow = memo(function DishTableRow({
             }
             className={cn(
               "group/cell h-11 scroll-mt-11 overflow-hidden border-b border-border px-2 text-left font-normal text-ellipsis whitespace-nowrap outline-none focus:shadow-[inset_0_0_0_2px_var(--ring)]",
-              index === 0 && "font-medium",
+              column.rowHeader && "font-medium",
               index === 0 &&
                 dish.conflictKind !== null &&
                 "shadow-[inset_3px_0_0_var(--warning)]",
