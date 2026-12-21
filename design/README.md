@@ -11,6 +11,7 @@ Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance
 | [`mockups/semaine.html`](mockups/semaine.html) | La vue semaine. |
 | [`mockups/plats.html`](mockups/plats.html) | La liste des plats : recherche, filtre, états vides, doublon né d'un conflit. |
 | [`mockups/plat.html`](mockups/plat.html) | Le formulaire de plat : création, modification, ingrédients, suppression. |
+| [`mockups/tableau.html`](mockups/tableau.html) | Le mode Tableau des plats, sur ordinateur : édition dans la cellule, actions en lot, nettoyage (ticket #102). |
 | [`mockups/categories.html`](mockups/categories.html) | La gestion des catégories. |
 | [`mockups/ajout-plat.html`](mockups/ajout-plat.html) | L'ajout d'un plat à un repas depuis la vue semaine, et le retrait. |
 | [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique. |
@@ -41,6 +42,7 @@ semaine.html?etat=hors-ligne
 | --- | --- |
 | `plats.html` | `liste`, `filtre`, `aucun`, `vide`, `conflit` |
 | `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `magasin`, `suppression`, `conflit` |
+| `tableau.html` | `repos`, `tri`, `nom`, `erreur-nom`, `type`, `categories`, `recette`, `erreur-lien`, `panneau`, `selection`, `menu`, `annuler`, `nettoyage`, `suppression`, `proches`, `rien` |
 | `categories.html` | `liste`, `edition`, `suppression` |
 | `ajout-plat.html` | `choix`, `recherche`, `aucun`, `libre`, `creation`, `detail`, `retire`, `texte`, `texte-retire`, `derniere` |
 | `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
@@ -246,7 +248,9 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Magasin d'un ingrédient, ouvrir le choix | `Store`, `ChevronDown` |
 | Options d'un article, ligne cochée en partie | `Ellipsis`, `Minus` |
 | Texte libre dans un repas | `StickyNote` |
-| Conflit (doublon) | `Copy` |
+| Conflit (doublon), noms proches | `Copy` |
+| Mode Tableau : liste ou tableau, tri, lien de recette, erreur | `List`, `Table2`, `ArrowUpDown`, `ExternalLink`, `CircleAlert` |
+| Mode Tableau : ouvrir le panneau, nettoyer, fusionner (lot 2) | `PanelRightOpen`, `BrushCleaning`, `Merge` |
 | Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
 | Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
 
@@ -325,6 +329,137 @@ Chaque ligne d'ingrédient porte un magasin par défaut, facultatif ([`plat.html
 - **Déplacer une ligne** emporte son magasin.
 
 Renommer, supprimer et ordonner les magasins se fait dans l'écran [Magasins](#magasins). Les magasins des maquettes (Marché, Supermarché, Boucherie, Magasin bio) sont des exemples.
+
+### Mode Tableau (ordinateur, ticket #102)
+
+Décision du client (ticket #102) : sur ordinateur, le carnet de plats doit se tenir comme une base de données, qu'on corrige vite et qu'on nettoie ([`tableau.html`](mockups/tableau.html)). Ce premier lot couvre le tableau, l'édition dans la cellule, les actions sur plusieurs plats à la fois et les filtres de nettoyage. La fusion des doublons (lot 2), l'édition des ingrédients dans le tableau, l'import et l'export ne sont pas dessinés, et la liste sur téléphone ne change pas.
+
+- **Bascule Liste / Tableau**, dans l'en-tête de l'écran Plats, avant « Catégories ».
+  - Elle n'existe qu'à partir de 1024 px. En dessous, elle disparaît et la liste s'affiche, quel que soit le choix.
+  - Le choix est mémorisé sur l'appareil, sans synchronisation : chacun garde le sien. L'adresse reste `/plats`.
+  - Dans l'application, c'est un groupe de deux boutons `aria-pressed`. Les maquettes utilisent deux liens, seulement pour passer d'une page à l'autre.
+- **Colonnes** :
+  - une case à cocher, puis Nom, Type, Catégories ;
+  - Ingrédients (leur nombre) et Recette (le site du lien) ;
+  - Repas : le nombre de repas, passés et prévus ;
+  - Dernier : la date du dernier repas passé ; à défaut, la date prévue derrière une icône de calendrier ; sinon « Jamais ».
+
+  L'« Utilisation » du ticket devient donc deux colonnes, Repas et Dernier, pour pouvoir trier sur l'une ou l'autre. Toutes deux sont en lecture seule.
+- **Le nom** sert d'en-tête de ligne. Dans la colonne Type, « Plat », le type par défaut, s'écrit en gris : Entrée et Dessert ressortent.
+- **Tri** :
+  - Un clic sur un en-tête trie, un second clic inverse le sens. Par défaut, le tableau est trié par nom, de A à Z.
+  - Le sens est montré par une flèche terre cuite et annoncé par `aria-sort`. Les autres en-têtes affichent une double flèche au survol et au focus.
+  - Catégories trie sur le nom de la première catégorie ; Recette met d'abord les plats qui ont un lien.
+  - La recherche et les filtres restent au-dessus du tableau, comme dans la liste.
+- **Densité** :
+  - Lignes de 44 px (56 dans la liste), texte de 14 px, une seule ligne par plat. La densité vient de la hauteur des lignes : les cibles gardent leurs 44 px.
+  - À 1280 px, une quinzaine de plats tiennent à l'écran. Avec 200 plats, la page défile : l'en-tête du tableau reste en haut, la barre d'actions en bas. Pas de pagination ; on réduit avec la recherche et les filtres.
+  - À 1024 px, rien ne défile horizontalement. Les catégories se réduisent à leur pictogramme (nom au survol, et toujours lu par les lecteurs d'écran), le lien de recette à « Lien », et les noms longs sont coupés (nom entier au survol).
+
+#### Édition dans la cellule
+
+- **États d'une cellule** :
+  - Au repos : texte simple.
+  - Survol : la ligne se teinte et la cellule modifiable sous la souris prend un contour. Une cellule vide propose son action, par exemple « + Ajouter un lien ».
+  - Cellule active au clavier : contour terre cuite de 2 px.
+  - En édition : fond de carte, contour terre cuite, et le champ occupe toute la cellule.
+- **Ouvrir l'édition** se fait comme dans un tableur : double clic, clic sur la cellule déjà active, ou Entrée ou F2 au clavier. Taper une lettre sur Nom ou Recette commence l'édition en remplaçant le contenu.
+- **Nom et Recette** : un champ texte. Entrée ou Tab enregistrent ; Échap rend la valeur d'avant. Vider le champ Recette retire le lien.
+- **Type** : une liste de trois choix sous la cellule (Entrée, Plat, Dessert), le choix actuel coché. Choisir au clavier (flèches puis Entrée) ou d'un clic enregistre et referme la liste.
+- **Catégories** :
+  - Les pastilles de toutes les catégories s'ouvrent sous la cellule, comme dans le formulaire.
+  - Espace coche ou décoche. Entrée ou un clic en dehors enregistrent ; Échap annule les changements faits dans la cellule.
+  - Créer une catégorie reste réservé au formulaire et à l'écran Catégories.
+- **Ingrédients** :
+  - Entrée ou un clic ouvre le formulaire du plat dans un panneau à droite ([`?vue=panneau`](mockups/tableau.html?vue=panneau)), large de 544 px et sur toute la hauteur. Le tableau reste visible à gauche, sous le voile.
+  - Enregistrer ou fermer rend le focus à la cellule.
+  - Le panneau montre le formulaire des maquettes, qui n'a pas encore les champs Type et Lien de la recette (un autre ticket les ajoutera). Dans l'application, c'est le formulaire livré.
+- **Erreurs** :
+  - Une valeur refusée laisse la cellule en édition, avec un contour rouge. Une bulle sous la cellule dit pourquoi, avec les textes du formulaire : « Donnez un nom au plat. », « Seules les adresses web en http:// ou https:// sont acceptées. ».
+  - Rien n'est écrit tant que la valeur est refusée ; Échap rend la valeur d'avant.
+- **Enregistrement** :
+  - Une cellule validée est écrite tout de suite dans la base locale, comme une modification faite dans le formulaire, puis synchronisée.
+  - Pas de message « Annuler » pour une seule cellule : Échap suffit avant de valider.
+  - Hors ligne, la ligne porte la flèche « en attente d'envoi ».
+
+#### Sélection et actions en lot
+
+- **Case de chaque ligne** : cible de 44 px, dessin de 18 px. Une ligne cochée prend le fond `accent`. Un clic avec Maj coche toute la plage depuis la dernière case cochée.
+- **Case d'en-tête** : vide, partielle (un tiret) ou pleine. Elle coche ou décoche tout le résultat filtré, pas seulement les lignes visibles à l'écran.
+- **Barre d'actions** :
+  - Elle apparaît dès qu'une ligne est cochée, collée en bas de l'écran et centrée sur le tableau. Elle tient sur une ligne à 1280 px, sur deux à 1024 px.
+  - De gauche à droite : vider la sélection (croix), le nombre de plats sélectionnés, « Ajouter une catégorie », « Retirer une catégorie », « Définir le type », la place de « Fusionner », puis « Supprimer ».
+- **Ajouter une catégorie** ouvre le menu des catégories. Celles que tous les plats cochés portent déjà sont grisées (« Déjà sur les 3 ») ; les autres disent sur combien de plats elles sont déjà.
+- **Retirer une catégorie** propose les catégories présentes sur au moins un plat coché, avec leur nombre.
+- **Définir le type** propose Entrée, Plat et Dessert.
+- **Après une action** :
+  - Le changement est fait tout de suite et la sélection reste, pour enchaîner une autre action.
+  - Le message « Annuler » dit ce qui a été fait (« « Rapide » ajoutée à 3 plats. ») et s'affiche au-dessus de la barre. Annuler défait toute l'action.
+- **Supprimer** :
+  - Une confirmation (`ConfirmDialog`) compte les plats et en nomme jusqu'à trois (« et 9 autres »). Elle dit de quels repas à venir ils seront retirés ; les repas passés gardent leur nom.
+  - Après la suppression, le message « Annuler » s'affiche aussi.
+- **Fusionner** (lot 2) a sa place réservée dans la barre, entre « Définir le type » et « Supprimer ». La maquette la dessine en pointillés pour la repérer : elle n'est pas à développer.
+
+#### Filtres de nettoyage
+
+- **Où** : une troisième rangée de filtres, sous les catégories et les types, introduite par « À nettoyer » et un filet pointillé. Ils n'existent qu'en mode Tableau.
+- **Les quatre filtres** :
+  - « Sans catégorie » et « Sans ingrédient » ;
+  - « Jamais planifié » : aucun repas, ni passé ni prévu ;
+  - « Noms proches » : les plats regroupés, sous un intitulé ambré, sans tri. C'est là que s'ouvrira la fusion du lot 2. La règle de proximité (un nom qui prolonge l'autre, sans tenir compte des accents ni de la casse ; une distance d'édition ?) reste à fixer avec les développeurs.
+- **Comment ils se combinent** :
+  - Chacun affiche le nombre de plats concernés, parmi ceux que laissent la recherche et les autres filtres.
+  - Un seul filtre de nettoyage à la fois, combiné avec la recherche et les autres filtres. La ligne de résultat le rappelle : « 2 plats sur 15 · Sans ingrédient », puis « Tout afficher ».
+- **Rien à nettoyer** : quand un filtre ne trouve rien, un état vide le dit (« Tous vos plats ont au moins une catégorie. ») et propose « Voir tous les plats ».
+
+#### Clavier
+
+Le tableau suit le motif « grid » de l'ARIA APG : un seul arrêt de tabulation pour tout le tableau, puis les flèches à l'intérieur.
+
+| Touche | Effet |
+| --- | --- |
+| Tab | Entre dans le tableau sur la dernière cellule active (la première au départ), puis en sort vers la barre d'actions. En édition : enregistre et passe à la cellule modifiable suivante de la ligne. |
+| Flèches | Déplacent la cellule active, en-têtes compris. |
+| Début, Fin | Première ou dernière cellule de la ligne ; avec Ctrl (⌘ sur Mac), du tableau. |
+| Page préc., Page suiv. | Dix lignes plus haut ou plus bas. |
+| Entrée, F2 | Ouvre l'édition de la cellule, ou le panneau pour Ingrédients. Sur un en-tête : trie. En édition : enregistre. |
+| Une lettre | Sur Nom ou Recette, commence l'édition en remplaçant le contenu. |
+| Échap | En édition : annule et rend la valeur d'avant. Sinon, s'il y a une sélection : la vide. |
+| Espace | Sur une case : coche ou décoche la ligne. Ailleurs, avec Maj : coche la ligne de la cellule active. |
+| Ctrl + A (⌘ + A) | Coche tout le résultat filtré. |
+| Suppr, Retour arrière | Sur Recette : retire le lien, avec le message « Annuler ». Ne supprime jamais un plat. |
+
+Pour les lecteurs d'écran :
+
+- le tableau a le rôle `grid`, avec `aria-multiselectable` ;
+- `aria-rowcount` donne le nombre total de lignes, même quand on défile ;
+- chaque ligne porte `aria-selected`, et Repas et Dernier portent `aria-readonly` ;
+- la colonne triée porte `aria-sort` ;
+- le nombre de plats sélectionnés est annoncé (`aria-live="polite"`) ;
+- sous une cellule, le choix du type est une `listbox` et celui des catégories un groupe de boutons à bascule.
+
+#### Ajouts au design system
+
+- **Composants** :
+  - la bascule `.viewswitch` ;
+  - le tableau `.dtable` et ses cellules `.dcell` (états `is-hover`, `is-active`, `is-edit`, `is-error`) ;
+  - la case `.dcheck`, le choix sous une cellule `.dpop` et la bulle d'erreur `.dcell__error` ;
+  - la barre d'actions `.bulkbar`, la rangée de filtres `.cleanrow` et le compteur `.chip__count` ;
+  - le panneau latéral `.sheet--side`, et `kbd` pour les touches.
+- **Icônes** : `List`, `Table2`, `ArrowUpDown`, `ExternalLink`, `Merge`, `CircleAlert`, `BrushCleaning`, `PanelRightOpen`.
+- **Aucun nouveau jeton.** Ligne survolée en `muted`, ligne cochée en `accent`, groupe de noms proches en `warning-soft`. Contraste du texte secondaire sur `accent` : 5,6 en clair, 5,8 en sombre.
+
+À valider :
+
+1. **Une bascule Liste / Tableau**, mémorisée sur l'appareil, plutôt qu'un écran à part.
+2. **L'utilisation en deux colonnes triables**, Repas et Dernier, avec la date prévue quand le plat n'a pas encore été servi.
+3. **Des lignes de 44 px, sans pagination.** À 1024 px, les catégories en pictogrammes et « Lien » à la place du site.
+4. **Ouvrir l'édition comme dans un tableur** (double clic, Entrée, ou taper une lettre), plutôt qu'au premier clic.
+5. **Les catégories enregistrées à la fermeture** du choix, avec Échap pour annuler.
+6. **Les ingrédients dans un panneau à droite** (le formulaire actuel, tel quel) plutôt que dans la boîte centrée.
+7. **La sélection garde ses plats après une action en lot**, pour enchaîner.
+8. **Les filtres de nettoyage dans une troisième rangée** du mode Tableau, un seul à la fois, avec leur nombre.
+9. **« Plat » en gris** dans la colonne Type.
 
 ## Catégories
 
@@ -490,6 +625,12 @@ Le compteur de conflits est global : il est maquetté sur les écrans Plats, Lis
 | `.hmeal`, `.slotpick` | Lignes propres à l'application ; créneaux en `ToggleGroup` à choix unique |
 | `.conflict`, `.version` | `Card` |
 | `.ingredient` | Ligne propre à l'application ; glissement avec `dnd-kit` (tri vertical, capteurs pointeur et clavier) |
+| `.viewswitch` | `ToggleGroup` à choix unique, dessiné en segments |
+| `.dtable`, `.dcell` | `Table` de shadcn/ui pour le dessin ; la navigation au clavier (motif « grid ») et l'édition dans la cellule sont propres à l'application |
+| `.dcheck` | `Checkbox`, avec l'état `indeterminate` en en-tête |
+| `.dpop` | `Popover` ancré à la cellule, avec une `listbox` (type) ou des `Toggle` (catégories) |
+| `.bulkbar` | Barre propre à l'application (`role="toolbar"`), menus en `DropdownMenu` |
+| `.sheet--side` | `Sheet` `side="right"` |
 | `.tabbar`, `.sidebar`, `.fab` | Composants propres à l'application |
 
 ## États
@@ -733,5 +874,7 @@ Chacune a une proposition par défaut, celle que suivent les maquettes.
 - Bloc `@theme` compilé avec Tailwind 4.3 (ticket #3).
 
 Ticket #52 : écrans touchés (semaine, ajout à un repas, historique, liste de courses) mesurés de la même façon sur 34 combinaisons aux deux largeurs, sans écart.
+
+Ticket #102 : `tableau.html` (16 écrans), `plats.html` et `plat.html` mesurés de la même façon à 375, 1024 et 1280 px, dans les deux thèmes, sur 174 combinaisons, sans écart. Rendu vérifié dans Chromium à 1024 et 1280 px. Le clavier est décrit, pas simulé : la maquette fige survol, focus et édition.
 
 Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.

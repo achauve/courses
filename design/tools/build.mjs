@@ -104,6 +104,20 @@ const DISHES = [
   { name: "Tarte aux pommes", cats: ["four"], ingredients: [], pending: true },
 ];
 const dishNamed = (name) => DISHES.find((d) => d.name === name);
+// Type de plat (ticket #93) et lien de recette (ticket #92) : montrés dans le mode Tableau
+// seulement (ticket #102), les autres maquettes seront mises à niveau dans un autre ticket.
+// Un plat sans type indiqué ici est un « Plat », le type par défaut. Liens fictifs (.example).
+const COURSES = { entree: "Entrée", plat: "Plat", dessert: "Dessert" };
+const COURSE_OF = { "Bûche glacée": "dessert", "Huîtres": "entree", "Salade de lentilles": "entree", "Soupe de potimarron": "entree", "Tarte aux pommes": "dessert" };
+const courseOf = (d) => COURSE_OF[d.name] ?? "plat";
+const RECIPE_OF = {
+  "Bœuf bourguignon": "https://cuisine.example/boeuf-bourguignon",
+  "Chapon rôti aux marrons": "https://carnet.example/chapon-marrons",
+  "Gratin dauphinois": "https://cuisine.example/gratin-dauphinois",
+  "Quiche lorraine": "https://recettes.example/quiche",
+  "Soupe de potimarron": "https://carnet.example/potimarron",
+  "Tarte aux pommes": "https://recettes.example/tarte-pommes",
+};
 const GRATIN = dishNamed("Gratin dauphinois");
 const GRATIN_COPY = dishNamed("Gratin dauphinois de mamie");
 // Exemple de recherche filtrée : « po » dans la catégorie Au four.
@@ -562,12 +576,22 @@ const dishList = ({ vues, dishes }) => `          <ul class="dishlist"${only(vue
 ${dishes.map(dishRow).join("\n")}
           </ul>`;
 
+// Bascule Liste / Tableau (ticket #102) : à partir de 1024 px seulement, dans l'en-tête comme
+// les autres actions de l'ordinateur. Dans l'application, deux boutons aria-pressed (même
+// adresse /plats, choix mémorisé sur l'appareil) ; ici deux liens entre les deux maquettes.
+const viewSwitch = (mode) => `<div class="viewswitch" role="group" aria-label="Affichage des plats">
+              <a class="viewswitch__item" href="plats.html"${mode === "liste" ? ' aria-current="true"' : ""}>${icon("list")}Liste</a>
+              <a class="viewswitch__item" href="tableau.html"${mode === "tableau" ? ' aria-current="true"' : ""}>${icon("table-2")}Tableau</a>
+            </div>`;
+const platsActions = (mode) => `            ${viewSwitch(mode)}
+            <a class="btn btn--outline" href="categories.html">${icon("tags")}Catégories</a>
+            <a class="btn btn--primary" href="plat.html?vue=nouveau">${icon("plus")}Nouveau plat</a>`;
+
 const platsMain = () => `${topbar({
   title: "Plats",
   sub: [`<span${only("liste filtre aucun conflit")}>${DISHES.length} plats</span>`, `<span${only("liste filtre aucun conflit")}>${Object.keys(CATS).length} catégories</span>`, `<span${only("vide")}>Aucun plat pour l'instant</span>`],
-  actionsComment: "catégories et création",
-  actions: `            <a class="btn btn--outline" href="categories.html">${icon("tags")}Catégories</a>
-            <a class="btn btn--primary" href="plat.html?vue=nouveau">${icon("plus")}Nouveau plat</a>`,
+  actionsComment: "affichage (liste ou tableau), catégories et création",
+  actions: platsActions("liste"),
   conflicts: [["liste filtre aucun conflit", CONFLICT_COUNT]],
 })}
 
@@ -628,9 +652,8 @@ ${toast({ vues: "conflit", text: "Votre modification de «&nbsp;Gratin dauphinoi
 const platsMainBehind = () => `${topbar({
   title: "Plats",
   sub: [`<span>${DISHES.length} plats</span>`, `<span>${Object.keys(CATS).length} catégories</span>`],
-  actionsComment: "catégories et création",
-  actions: `            <a class="btn btn--outline" href="categories.html">${icon("tags")}Catégories</a>
-            <a class="btn btn--primary" href="plat.html?vue=nouveau">${icon("plus")}Nouveau plat</a>`,
+  actionsComment: "affichage (liste ou tableau), catégories et création",
+  actions: platsActions("liste"),
 })}
 
         <main class="content">
@@ -1677,6 +1700,367 @@ versions et les choix possibles. Rien n'est écrasé ni supprimé sans ce choix.
 ${toast({ vues: "resolu", text: "«&nbsp;Gratin dauphinois&nbsp;» gardé, le doublon est supprimé.", action: "Annuler" })}`,
   });
 
+/* ------------------------------------------------ Plats : mode Tableau (#102) */
+
+// Utilisation de chaque plat : ses repas passés (historique) et prévus (semaine affichée).
+const MONTH_NUM = { novembre: 11, décembre: 12 };
+const USAGE = Object.fromEntries(DISHES.map((d) => [d.name, { count: 0, last: null, lastKey: 0, next: null }]));
+for (const week of HISTORY) {
+  for (const day of week.days) {
+    for (const names of Object.values(day.meals)) {
+      for (const name of names) {
+        const u = typeof name === "string" ? USAGE[name] : undefined;
+        if (!u) continue; // texte libre, ou plat supprimé depuis (« Tajine d'agneau »)
+        u.count += 1;
+        const key = MONTH_NUM[day.month] * 100 + day.num;
+        if (key > u.lastKey) {
+          u.lastKey = key;
+          u.last = `${day.num} ${MONTH_SHORT[day.month]}`;
+        }
+      }
+    }
+  }
+}
+for (const day of DAYS) {
+  for (const items of Object.values(day.meals)) {
+    for (const item of items) {
+      const u = item.name ? USAGE[item.name] : undefined;
+      if (!u) continue;
+      u.count += 1;
+      u.next ??= `${day.num} déc.`;
+    }
+  }
+}
+
+// Noms proches : l'un prolonge l'autre (« Gratin dauphinois » / « … de mamie »). La règle
+// exacte (casse, accents, distance d'édition) reste à fixer avec les développeurs.
+const norm = (name) => name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const NEAR = new Set(
+  DISHES.flatMap((a) => DISHES.filter((b) => a !== b && norm(b.name).startsWith(`${norm(a.name)} `)).flatMap((b) => [a.name, b.name])),
+);
+
+// Filtres de nettoyage, propres au mode Tableau. Un seul à la fois ; ils s'ajoutent à la recherche
+// et aux autres filtres. Le nombre est celui des plats concernés parmi ceux affichés.
+const CLEAN = [
+  ["sans-categorie", "Sans catégorie", (d) => d.cats.length === 0],
+  ["sans-ingredient", "Sans ingrédient", (d) => d.ingredients.length === 0],
+  ["jamais", "Jamais planifié", (d) => USAGE[d.name].count === 0],
+  ["proches", "Noms proches", (d) => NEAR.has(d.name)],
+];
+const cleanDishes = (key) => DISHES.filter(CLEAN.find(([k]) => k === key)[2]);
+
+const TCOLS = ["nom", "type", "categories", "ingredients", "recette", "repas", "dernier"];
+const THEAD = { nom: "Nom", type: "Type", categories: "Catégories", ingredients: "Ingrédients", recette: "Recette", repas: "Repas", dernier: "Dernier" };
+const READONLY = ["repas", "dernier"];
+const SORTS = {
+  nom: (a, b) => a.name.localeCompare(b.name, "fr"),
+  repas: (a, b) => USAGE[b.name].count - USAGE[a.name].count || a.name.localeCompare(b.name, "fr"),
+};
+
+const muted = (text) => `<span class="dcell__muted">${text}</span>`;
+// Étiquette du tableau : le nom reste lu par les lecteurs d'écran quand il est masqué (1024 px).
+const dtag = (key) => {
+  const c = CATS[key];
+  return `<span class="tag tag--${c.hue}" title="${c.label}">${icon(c.icon)}<span class="tag__label">${c.label}</span></span>`;
+};
+const conflictMark = (mention) => `<span class="dflag" title="Conflit · ${mention}">${icon("copy")}<span class="sr-only">Conflit · ${mention}</span></span>`;
+const recipeHost = (url) => new URL(url).host;
+const recipeLink = (url) => `<span class="dlink" title="${url}">${icon("external-link")}<span class="dlink__host">${recipeHost(url)}</span><span class="dlink__short" aria-hidden="true">Lien</span></span>`;
+const cellError = (id, text) => `<p class="dcell__error" id="${id}" role="alert">${icon("circle-alert")}${text}</p>`;
+
+// Contenu d'une cellule au repos.
+const cellRest = (d, col, st) => {
+  const cats = st.cats ?? d.cats;
+  const u = USAGE[d.name];
+  const url = RECIPE_OF[d.name];
+  switch (col) {
+    case "nom":
+      return `<span class="dcell__text" title="${d.name}">${d.name}</span>${d.pending ? pendingMark : ""}${d.conflict ? conflictMark(d.conflict) : ""}`;
+    case "type": {
+      const k = courseOf(d);
+      return `<span class="dcell__text${k === "plat" ? " dcell__text--default" : ""}">${COURSES[k]}</span>`;
+    }
+    case "categories":
+      return cats.length ? `<span class="dtags">${cats.map(dtag).join("")}</span>` : muted("Aucune");
+    case "ingredients":
+      return `${d.ingredients.length ? `<span class="dcell__num">${d.ingredients.length}</span>` : muted("Aucun")}${icon("panel-right-open", " dcell__open")}`;
+    case "recette":
+      if (url) return recipeLink(url);
+      return st.cell?.state === "hover" ? `<span class="dcell__add">${icon("plus")}Ajouter un lien</span>` : `<span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span>`;
+    case "repas":
+      return u.count ? `<span class="dcell__num">${u.count}</span>` : muted("0");
+    default:
+      if (u.last) return u.last;
+      return u.next ? `<span class="dnext">${icon("calendar-days")}<span class="sr-only">Prévu le </span>${u.next}</span>` : muted("Jamais");
+  }
+};
+
+// Contenu d'une cellule en cours d'édition (texte, choix unique, pastilles à bascule).
+const cellEdit = (d, col, st, id) => {
+  const c = st.cell;
+  const error = c.state === "error";
+  const errId = `${id}-erreur`;
+  const invalid = error ? ` aria-invalid="true" aria-describedby="${errId}"` : "";
+  if (col === "nom") {
+    return `<input class="dcell__input" type="text" value="${c.value}" placeholder="Nom du plat" aria-label="Nom" autocomplete="off"${invalid}>${error ? cellError(errId, c.error) : ""}`;
+  }
+  if (col === "recette") {
+    return `<input class="dcell__input" type="url" value="${c.value}" placeholder="https://…" aria-label="Lien de la recette" autocomplete="off" inputmode="url"${invalid}>${error ? cellError(errId, c.error) : ""}`;
+  }
+  if (col === "type") {
+    const current = courseOf(d);
+    return `${cellRest(d, col, st)}${icon("chevron-down", " dcell__caret")}
+                  <div class="dpop" role="listbox" aria-label="Type de ${d.name}" aria-activedescendant="${id}-${current}">
+                    ${Object.entries(COURSES).map(([k, label]) => `<div class="menu__item${k === current ? " is-focus" : ""}" id="${id}-${k}" role="option" aria-selected="${k === current}">${label}${k === current ? icon("check", " menu__check") : ""}</div>`).join("\n                    ")}
+                  </div>`;
+  }
+  // Catégories : pastilles à bascule, enregistrées à la fermeture.
+  const cats = st.cats ?? d.cats;
+  return `${cellRest(d, col, st)}
+                  <div class="dpop dpop--cats" role="group" aria-label="Catégories de ${d.name}">
+                    <div class="chips">
+                      ${Object.keys(CATS).map((key) => catChip(key, cats.includes(key))).join("\n                      ")}
+                    </div>
+                    <p class="dpop__keys"><kbd>Espace</kbd> coche ou décoche · <kbd>Entrée</kbd> enregistre · <kbd>Échap</kbd> annule</p>
+                  </div>`;
+};
+
+// st : selected (ligne cochée), hover (ligne survolée), cats (catégories après une action en lot),
+// cell : { col, state: hover | active | edit | error, value, error } — une cellule au plus par ligne.
+const tableRow = (d, st, index, prefix) => {
+  const id = `${prefix}-${index}`;
+  const cls = ["drow", st.selected && "is-selected", st.hover && "is-hover", d.conflict && "drow--conflict"].filter(Boolean).join(" ");
+  const cells = TCOLS.map((col) => {
+    const c = st.cell?.col === col ? st.cell : null;
+    const editing = c && (c.state === "edit" || c.state === "error");
+    const classes = ["dcell", `dcell--${col}`, c && `is-${c.state}`].filter(Boolean).join(" ");
+    const tag = col === "nom" ? 'th scope="row"' : "td";
+    const attrs = `${READONLY.includes(col) ? ' aria-readonly="true"' : ""} tabindex="${c?.state === "active" ? 0 : -1}"`;
+    const body = editing ? cellEdit(d, col, st, `${id}-${col}`) : cellRest(d, col, st);
+    return `<${tag} class="${classes}"${attrs}>${body}</${tag.split(" ")[0]}>`;
+  });
+  return `<tr class="${cls}" aria-selected="${Boolean(st.selected)}">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="${Boolean(st.selected)}" aria-label="Sélectionner ${d.name}" tabindex="-1"><span class="dcheck__box">${icon("check")}</span></button></td>
+                ${cells.join("\n                ")}
+              </tr>`;
+};
+
+const headCheck = (state, count) => `<button class="dcheck" type="button" role="checkbox" aria-checked="${state}" aria-label="Sélectionner les ${count} plats affichés" tabindex="-1"><span class="dcheck__box">${icon(state === "mixed" ? "minus" : "check")}</span></button>`;
+
+const tableHead = (sort, check, count) => {
+  const [key, dir] = sort ?? [];
+  return `<tr>
+                <th class="dth dth--check" scope="col">${headCheck(check, count)}</th>
+                ${TCOLS.map((col) => {
+                  const sorted = col === key;
+                  const aria = sort ? (sorted ? ` aria-sort="${dir === "asc" ? "ascending" : "descending"}"` : "") : "";
+                  const mark = sorted ? icon(dir === "asc" ? "arrow-up" : "arrow-down", " dth__sort") : icon("arrow-up-down", " dth__sort dth__sort--idle");
+                  // Noms proches : les groupes imposent l'ordre, les en-têtes ne trient plus.
+                  return `<th class="dth dth--${col}" scope="col"${aria}>${sort ? `<button class="dth__btn" type="button" tabindex="-1">${THEAD[col]}${mark}</button>` : `<span class="dth__btn">${THEAD[col]}</span>`}</th>`;
+                }).join("\n                ")}
+              </tr>`;
+};
+
+/*
+ * Un tableau pour plusieurs vues : chaque ligne n'est écrite qu'une fois par état distinct, et
+ * porte data-vue-only quand son état change d'une vue à l'autre. stateOf(d, vue) → st (tableRow).
+ * groups : [titre, plats][] pour les noms proches (une ligne d'intitulé par groupe).
+ */
+const dishTable = ({ vues, prefix, dishes, groups, sort = ["nom", "asc"], stateOf = () => ({}), checkOf = () => "false" }) => {
+  const variants = (render) => {
+    const byKey = new Map();
+    for (const vue of vues) {
+      const html = render(vue);
+      byKey.set(html, [...(byKey.get(html) ?? []), vue]);
+    }
+    return [...byKey].map(([html, list]) => (byKey.size === 1 ? html : html.replace(/^<tr/, `<tr${only(list.join(" "))}`)));
+  };
+  const rows = (list, offset) => list.flatMap((d, i) => variants((vue) => tableRow(d, stateOf(d, vue), offset + i, prefix)));
+  const count = groups ? groups.reduce((n, [, list]) => n + list.length, 0) : dishes.length;
+  const body = groups
+    ? groups.flatMap(([title, list], g) => [`<tr class="dgroup"><th colspan="8" scope="rowgroup">${icon("copy")}${title}</th></tr>`, ...rows(list, g * 100)])
+    : rows([...dishes].sort(SORTS[sort[0]]), 0);
+  return `          <table class="dtable" role="grid" aria-label="Plats" aria-multiselectable="true" aria-rowcount="${count + 1}"${only(vues.join(" "))}>
+            <colgroup>
+              <col class="dcol--check">${TCOLS.map((col) => `<col class="dcol--${col}">`).join("")}
+            </colgroup>
+            <thead>
+${variants((vue) => tableHead(groups ? null : sort, checkOf(vue), count)).map((tr) => `              ${tr}`).join("\n")}
+            </thead>
+            <tbody>
+${body.map((tr) => `              ${tr}`).join("\n")}
+            </tbody>
+          </table>`;
+};
+
+const TABLE_VUES = [
+  ["repos", "Au repos"],
+  ["tri", "Tri par repas"],
+  ["nom", "Nom en cours"],
+  ["erreur-nom", "Nom vide"],
+  ["type", "Type"],
+  ["categories", "Catégories"],
+  ["recette", "Recette"],
+  ["erreur-lien", "Lien refusé"],
+  ["panneau", "Ingrédients"],
+  ["selection", "Sélection"],
+  ["menu", "Ajouter une catégorie"],
+  ["annuler", "Annuler"],
+  ["nettoyage", "Sans ingrédient"],
+  ["suppression", "Supprimer"],
+  ["proches", "Noms proches"],
+  ["rien", "Rien à nettoyer"],
+];
+// Vues qui montrent tous les plats, triés par nom.
+const FULL_VUES = ["repos", "nom", "erreur-nom", "type", "categories", "recette", "erreur-lien", "panneau", "selection", "menu", "annuler"];
+const BULK_VUES = ["selection", "menu", "annuler"];
+// Sélection d'exemple : trois plats froids, auxquels on ajoute « Rapide » en lot.
+const SELECTED = ["Bûche glacée", "Huîtres", "Salade verte"];
+const NO_INGREDIENT = cleanDishes("sans-ingredient");
+
+const fullState = (d, vue) => {
+  const st = {};
+  const at = (name, col, state, extra = {}) => {
+    if (d.name === name) st.cell = { col, state, ...extra };
+  };
+  if (BULK_VUES.includes(vue) && SELECTED.includes(d.name)) st.selected = true;
+  if (vue === "annuler" && SELECTED.includes(d.name)) st.cats = ["rapide", ...d.cats];
+  if (vue === "repos") {
+    if (d.name === "Croque-monsieur") st.hover = true;
+    at("Croque-monsieur", "recette", "hover");
+    at("Huîtres", "type", "active");
+  }
+  if (vue === "nom") at("Omelette aux champignons", "nom", "edit", { value: "Omelette aux cèpes" });
+  if (vue === "erreur-nom") at("Quiche lorraine", "nom", "error", { value: "", error: "Donnez un nom au plat." });
+  if (vue === "type") at("Huîtres", "type", "edit");
+  if (vue === "categories") at("Pâtes au pesto", "categories", "edit");
+  if (vue === "recette") at("Poulet rôti", "recette", "edit", { value: "https://carnet.example/poulet-roti" });
+  if (vue === "erreur-lien") at("Tarte aux pommes", "recette", "error", { value: "ftp://recettes.example/tarte.pdf", error: "Seules les adresses web en http:// ou https:// sont acceptées." });
+  if (vue === "panneau") at("Gratin dauphinois", "ingredients", "active");
+  return st;
+};
+
+const tableToolbar = ({ vues, id, clean = null, counts = {} }) => `          <div class="toolbar toolbar--table"${only(vues)}>
+            <div class="toolbar__row">
+              ${searchField({ id, label: "Rechercher un plat", pad: 14 })}
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories">${icon("tags")}</a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              ${filterChips("tous", 14)}
+            </div>
+            <div class="chips toolbar__line lg-only" role="group" aria-label="Filtrer par type">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              ${Object.values(COURSES).map((label) => `<button class="chip" type="button" aria-pressed="false">${label}s</button>`).join("\n              ")}
+            </div>
+            <div class="cleanrow lg-only" role="group" aria-labelledby="${id}-nettoyer">
+              <span class="cleanrow__label" id="${id}-nettoyer">${icon("brush-cleaning")}À nettoyer</span>
+              ${CLEAN.map(([key, label]) => {
+                const n = counts[key] ?? cleanDishes(key).length;
+                return `<button class="chip chip--clean" type="button" aria-pressed="${key === clean}">${label}<span class="chip__count">${n}<span class="sr-only"> ${n > 1 ? "plats" : "plat"}</span></span></button>`;
+              }).join("\n              ")}
+            </div>
+          </div>`;
+
+const resultLine = (vues, n, label) => `          <p class="resultline lg-only" role="status"${only(vues)}>${n} plats sur ${DISHES.length} · ${label} <button class="btn btn--link" type="button">Tout afficher</button></p>`;
+
+// Ajouter une catégorie à la sélection : celles que portent déjà tous les plats choisis sont grisées.
+const bulkCatMenu = (names) => {
+  const picked = names.map(dishNamed);
+  return `
+                <div class="menu bulkmenu" role="menu" aria-label="Ajouter une catégorie">
+                  ${Object.entries(CATS).map(([key, c]) => {
+                    const n = picked.filter((d) => d.cats.includes(key)).length;
+                    const all = n === picked.length;
+                    return `<button class="menu__item" type="button" role="menuitem"${all ? ' aria-disabled="true"' : ""}>${icon(c.icon)}${c.label}${n ? `<span class="menu__note">${all ? `Déjà sur les ${n}` : `Déjà sur ${n}`}</span>` : ""}</button>`;
+                  }).join("\n                  ")}
+                </div>`;
+};
+
+const bulkBar = ({ vues, count, menuVues }) => `          <div class="bulkbar lg-only" role="toolbar" aria-label="Actions sur les ${count} plats sélectionnés"${only(vues)}>
+            <button class="iconbtn" type="button" aria-label="Vider la sélection">${icon("x")}</button>
+            <p class="bulkbar__count" aria-live="polite">${count} plats sélectionnés</p>
+            <div class="bulkbar__actions">
+              <div class="bulkbar__anchor">
+${menuVues ? `                <button class="btn btn--outline" type="button" aria-haspopup="menu"${only(vues.split(" ").filter((v) => v !== menuVues).join(" "))}>Ajouter une catégorie</button>
+                <button class="btn btn--outline" type="button" aria-haspopup="menu" aria-expanded="true"${only(menuVues)}>Ajouter une catégorie</button>
+                <div${only(menuVues)}>${bulkCatMenu(SELECTED)}</div>` : `                <button class="btn btn--outline" type="button" aria-haspopup="menu">Ajouter une catégorie</button>`}
+              </div>
+              <button class="btn btn--outline" type="button" aria-haspopup="menu">Retirer une catégorie</button>
+              <button class="btn btn--outline" type="button" aria-haspopup="menu">Définir le type</button>
+              <!-- Place réservée à « Fusionner » (lot 2, hors de ce ticket) : à ne pas développer. -->
+              <span class="bulkbar__slot" aria-hidden="true" title="Lot 2 : pas dans ce ticket">${icon("merge")}Fusionner</span>
+              <button class="btn btn--ghost-danger" type="button">${icon("trash-2")}Supprimer</button>
+            </div>
+          </div>`;
+
+const tableauMain = () => `${topbar({
+  title: "Plats",
+  sub: [`<span>${DISHES.length} plats</span>`, `<span>${Object.keys(CATS).length} catégories</span>`],
+  actionsComment: "affichage (liste ou tableau), catégories et création",
+  actions: platsActions("tableau"),
+  conflicts: [[null, CONFLICT_COUNT]],
+})}
+
+        <main class="content">
+${tableToolbar({ vues: [...FULL_VUES, "tri"].join(" "), id: "recherche" })}
+${tableToolbar({ vues: "nettoyage suppression", id: "recherche-nettoyage", clean: "sans-ingredient" })}
+${tableToolbar({ vues: "proches", id: "recherche-proches", clean: "proches" })}
+${tableToolbar({ vues: "rien", id: "recherche-rien", clean: "sans-categorie", counts: { "sans-categorie": 0 } })}
+
+          <!-- Sous 1024 px : pas de bascule, la liste habituelle -->
+${dishList({ dishes: DISHES }).replace('class="dishlist"', 'class="dishlist sm-only"')}
+
+          <!-- Tous les plats, triés par nom : repos, édition dans la cellule, panneau, sélection -->
+${dishTable({ vues: FULL_VUES, prefix: "t", dishes: DISHES, stateOf: fullState, checkOf: (vue) => (BULK_VUES.includes(vue) ? "mixed" : "false") })}
+
+          <!-- Tri par nombre de repas, du plus servi au moins servi -->
+${dishTable({ vues: ["tri"], prefix: "tri", dishes: DISHES, sort: ["repas", "desc"] })}
+
+          <!-- Filtre de nettoyage « Sans ingrédient » : tout le résultat est coché -->
+${resultLine("nettoyage suppression", NO_INGREDIENT.length, "Sans ingrédient")}
+${dishTable({ vues: ["nettoyage", "suppression"], prefix: "net", dishes: NO_INGREDIENT, stateOf: () => ({ selected: true }), checkOf: () => "true" })}
+
+          <!-- Noms proches : regroupés, pour repérer les doublons (la fusion viendra au lot 2) -->
+${resultLine("proches", cleanDishes("proches").length, "Noms proches")}
+${dishTable({ vues: ["proches"], prefix: "pro", groups: [["Noms proches de «&nbsp;Gratin dauphinois&nbsp;»", cleanDishes("proches")]] })}
+
+          <!-- Filtre de nettoyage sans résultat -->
+          <div class="empty dempty lg-only"${only("rien")}>
+            <span class="empty__mark">${icon("brush-cleaning")}</span>
+            <h2 class="empty__title">Rien à nettoyer</h2>
+            <p class="empty__text">Tous vos plats ont au moins une catégorie.</p>
+            <button class="btn btn--outline" type="button">Voir tous les plats</button>
+          </div>
+
+          <!-- Dès qu'une ligne est cochée : collée en bas de l'écran pendant le défilement -->
+${bulkBar({ vues: BULK_VUES.join(" "), count: SELECTED.length, menuVues: "menu" })}
+${bulkBar({ vues: "nettoyage suppression", count: NO_INGREDIENT.length })}
+        </main>
+
+        <!-- Mobile : création à portée de pouce -->
+        <a class="btn btn--primary fab" href="plat.html?vue=nouveau">${icon("plus")}Nouveau plat</a>`;
+
+const tableau = () =>
+  htmlPage({
+    title: "Plats — Tableau",
+    comment: `
+Mode Tableau de l'écran Plats (ticket #102), à partir de 1024 px : un plat par
+ligne, édition dans la cellule, sélection multiple et actions en lot, filtres
+de nettoyage. Sous 1024 px, la bascule disparaît et la liste habituelle
+s'affiche. Les états de survol et de focus sont figés pour la revue.
+
+  ?vue=${TABLE_VUES.map(([k]) => k).join("|")}
+  ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
+    vues: TABLE_VUES,
+    body: `${shell({ page: "plats", behind: "panneau suppression", fab: true, conflicts: [[null, CONFLICT_COUNT]], main: tableauMain() }).replace('<div class="main main--fab">', '<div class="main main--fab main--table">')}
+
+${dishForm({ vues: "panneau", id: "panneau", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true }).replace('class="sheet sheet--full"', 'class="sheet sheet--full sheet--side"')}
+
+${confirmDialog({ vues: "suppression", id: "suppression", title: `Supprimer ${NO_INGREDIENT.length} plats&nbsp;?`, text: `${NO_INGREDIENT.map((d) => `«&nbsp;${d.name}&nbsp;»`).join(" et ")} ne sont prévus dans aucun repas. Les repas déjà passés gardent leur nom dans l'historique.`, confirm: `Supprimer les ${NO_INGREDIENT.length} plats` }).replace('class="scrim scrim--top"', 'class="scrim scrim--top lg-only"').replace('class="dialog"', 'class="dialog lg-only"')}
+
+${toast({ vues: "annuler", text: `«&nbsp;Rapide&nbsp;» ajoutée à ${SELECTED.length} plats.`, action: "Annuler" }).replace('class="toast"', 'class="toast toast--bulk"')}`,
+  });
+
 /* ------------------------------------------------------------------- Planche */
 
 const frame = (kind, caption, src, label) => {
@@ -1691,6 +2075,7 @@ ${frames.map((f) => frame(...f)).join("\n")}
     </div>`;
 const phone = (caption, src, label) => ["phone", caption, src, label];
 const desktop = (caption, src, label) => ["desktop", caption, src, label];
+const laptop = (caption, src, label) => ["laptop", caption, src, label];
 
 const BOARD = [
   {
@@ -1750,6 +2135,29 @@ const BOARD = [
       ],
       [desktop("Liste — desktop", "plats.html?theme=light", "Plats, desktop, thème clair")],
       [desktop("Recherche et filtre — desktop, sombre", "plats.html?theme=dark&vue=filtre", "Plats, desktop, recherche et filtre, thème sombre")],
+    ],
+  },
+  {
+    id: "tableau",
+    title: "Plats — mode Tableau (ordinateur, ticket #102)",
+    text: "Pour tenir le carnet comme une base de données : un plat par ligne, modifié dans sa cellule, plusieurs plats modifiés d'un coup, et des filtres pour repérer ce qui est à nettoyer. La bascule Liste / Tableau n'existe qu'à partir de 1024&nbsp;px ; en dessous, la liste habituelle s'affiche. Comportement au clavier et choix de densité : voir design/README.md.",
+    rows: [
+      [desktop("Au repos : ligne survolée, cellule active au clavier", "tableau.html?theme=light&vue=repos", "Plats en tableau, au repos, thème clair")],
+      [desktop("Au repos — sombre", "tableau.html?theme=dark&vue=repos", "Plats en tableau, au repos, thème sombre")],
+      [desktop("Nom en cours d'édition", "tableau.html?theme=light&vue=nom", "Plats en tableau, nom en cours d'édition")],
+      [desktop("Nom vide refusé — sombre", "tableau.html?theme=dark&vue=erreur-nom", "Plats en tableau, nom vide refusé, thème sombre")],
+      [desktop("Type : choix unique", "tableau.html?theme=light&vue=type", "Plats en tableau, choix du type")],
+      [desktop("Catégories : pastilles à bascule — sombre", "tableau.html?theme=dark&vue=categories", "Plats en tableau, choix des catégories, thème sombre")],
+      [desktop("Lien de recette en cours d'édition", "tableau.html?theme=light&vue=recette", "Plats en tableau, lien de recette en cours d'édition")],
+      [desktop("Ingrédients : le formulaire sur le côté", "tableau.html?theme=light&vue=panneau", "Plats en tableau, formulaire ouvert sur le côté")],
+      [desktop("Sélection et barre d'actions", "tableau.html?theme=light&vue=selection", "Plats en tableau, sélection de trois plats")],
+      [desktop("Ajouter une catégorie à la sélection — sombre", "tableau.html?theme=dark&vue=menu", "Plats en tableau, menu Ajouter une catégorie, thème sombre")],
+      [desktop("Après l'action : « Annuler »", "tableau.html?theme=light&vue=annuler", "Plats en tableau, message Annuler")],
+      [desktop("Nettoyage « Sans ingrédient », tout coché — sombre", "tableau.html?theme=dark&vue=nettoyage", "Plats en tableau, filtre Sans ingrédient, thème sombre")],
+      [desktop("Supprimer plusieurs plats", "tableau.html?theme=light&vue=suppression", "Plats en tableau, confirmation de suppression")],
+      [desktop("Noms proches", "tableau.html?theme=light&vue=proches", "Plats en tableau, noms proches")],
+      [desktop("Rien à nettoyer — sombre", "tableau.html?theme=dark&vue=rien", "Plats en tableau, rien à nettoyer, thème sombre")],
+      [laptop("À 1024 px : pictogrammes des catégories, « Lien » au lieu de l'adresse", "tableau.html?theme=light&vue=selection", "Plats en tableau, 1024 pixels")],
     ],
   },
   {
@@ -1973,18 +2381,20 @@ const board = () => `<!doctype html>
       iframe { display: block; border: 0; background: var(--background); }
       .phone iframe { width: 375px; height: 760px; border-radius: 1.75rem; box-shadow: 0 0 0 8px var(--foreground), var(--elevation-md); margin: 8px; }
       .desktop iframe { width: 1280px; height: 880px; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--input), var(--elevation-md); margin: 1px; }
+      .laptop iframe { width: 1024px; height: 768px; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--input), var(--elevation-md); margin: 1px; }
     </style>
   </head>
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13 et #27. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52 et #102. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
     <div class="links">
       <a href="#semaine">Vue semaine</a>
       <a href="#plats">Plats</a>
+      <a href="#tableau">Plats en tableau</a>
       <a href="#plat">Formulaire de plat</a>
       <a href="#conflit">Conflit</a>
       <a href="#categories">Catégories</a>
@@ -2011,6 +2421,7 @@ write("fondations.html", buildFondations());
 write("semaine.html", semaine());
 write("plats.html", plats());
 write("plat.html", plat());
+write("tableau.html", tableau());
 write("categories.html", categories());
 write("ajout-plat.html", ajoutPlat());
 write("connexion.html", connexion());

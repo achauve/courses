@@ -38,18 +38,20 @@
       iframe { display: block; border: 0; background: var(--background); }
       .phone iframe { width: 375px; height: 760px; border-radius: 1.75rem; box-shadow: 0 0 0 8px var(--foreground), var(--elevation-md); margin: 8px; }
       .desktop iframe { width: 1280px; height: 880px; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--input), var(--elevation-md); margin: 1px; }
+      .laptop iframe { width: 1024px; height: 768px; border-radius: 0.75rem; box-shadow: 0 0 0 1px var(--input), var(--elevation-md); margin: 1px; }
     </style>
   </head>
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13 et #27. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52 et #102. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
     <div class="links">
       <a href="#semaine">Vue semaine</a>
       <a href="#plats">Plats</a>
+      <a href="#tableau">Plats en tableau</a>
       <a href="#plat">Formulaire de plat</a>
       <a href="#conflit">Conflit</a>
       <a href="#categories">Catégories</a>
@@ -168,6 +170,105 @@
       <figure class="desktop">
         <figcaption>Recherche et filtre — desktop, sombre <a href="plats.html?theme=dark&amp;vue=filtre">Ouvrir</a></figcaption>
         <iframe src="plats.html?theme=dark&amp;vue=filtre" title="Plats, desktop, recherche et filtre, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="tableau">Plats — mode Tableau (ordinateur, ticket #102)</h2>
+    <p>Pour tenir le carnet comme une base de données : un plat par ligne, modifié dans sa cellule, plusieurs plats modifiés d'un coup, et des filtres pour repérer ce qui est à nettoyer. La bascule Liste / Tableau n'existe qu'à partir de 1024&nbsp;px ; en dessous, la liste habituelle s'affiche. Comportement au clavier et choix de densité : voir design/README.md.</p>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Au repos : ligne survolée, cellule active au clavier <a href="tableau.html?theme=light&amp;vue=repos">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=repos" title="Plats en tableau, au repos, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Au repos — sombre <a href="tableau.html?theme=dark&amp;vue=repos">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=dark&amp;vue=repos" title="Plats en tableau, au repos, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Nom en cours d'édition <a href="tableau.html?theme=light&amp;vue=nom">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=nom" title="Plats en tableau, nom en cours d'édition" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Nom vide refusé — sombre <a href="tableau.html?theme=dark&amp;vue=erreur-nom">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=dark&amp;vue=erreur-nom" title="Plats en tableau, nom vide refusé, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Type : choix unique <a href="tableau.html?theme=light&amp;vue=type">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=type" title="Plats en tableau, choix du type" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Catégories : pastilles à bascule — sombre <a href="tableau.html?theme=dark&amp;vue=categories">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=dark&amp;vue=categories" title="Plats en tableau, choix des catégories, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Lien de recette en cours d'édition <a href="tableau.html?theme=light&amp;vue=recette">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=recette" title="Plats en tableau, lien de recette en cours d'édition" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Ingrédients : le formulaire sur le côté <a href="tableau.html?theme=light&amp;vue=panneau">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=panneau" title="Plats en tableau, formulaire ouvert sur le côté" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Sélection et barre d'actions <a href="tableau.html?theme=light&amp;vue=selection">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=selection" title="Plats en tableau, sélection de trois plats" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Ajouter une catégorie à la sélection — sombre <a href="tableau.html?theme=dark&amp;vue=menu">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=dark&amp;vue=menu" title="Plats en tableau, menu Ajouter une catégorie, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Après l'action : « Annuler » <a href="tableau.html?theme=light&amp;vue=annuler">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=annuler" title="Plats en tableau, message Annuler" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Nettoyage « Sans ingrédient », tout coché — sombre <a href="tableau.html?theme=dark&amp;vue=nettoyage">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=dark&amp;vue=nettoyage" title="Plats en tableau, filtre Sans ingrédient, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Supprimer plusieurs plats <a href="tableau.html?theme=light&amp;vue=suppression">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=suppression" title="Plats en tableau, confirmation de suppression" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Noms proches <a href="tableau.html?theme=light&amp;vue=proches">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=proches" title="Plats en tableau, noms proches" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Rien à nettoyer — sombre <a href="tableau.html?theme=dark&amp;vue=rien">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=dark&amp;vue=rien" title="Plats en tableau, rien à nettoyer, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="laptop">
+        <figcaption>À 1024 px : pictogrammes des catégories, « Lien » au lieu de l'adresse <a href="tableau.html?theme=light&amp;vue=selection">Ouvrir</a></figcaption>
+        <iframe src="tableau.html?theme=light&amp;vue=selection" title="Plats en tableau, 1024 pixels" loading="lazy"></iframe>
       </figure>
     </div>
 

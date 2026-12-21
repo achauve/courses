@@ -78,8 +78,12 @@
             <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
             <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
           </div>
-          <!-- Desktop : catégories et création -->
+          <!-- Desktop : affichage (liste ou tableau), catégories et création -->
           <div class="topbar__actions">
+            <div class="viewswitch" role="group" aria-label="Affichage des plats">
+              <a class="viewswitch__item" href="plats.html" aria-current="true"><span class="icon icon-list" aria-hidden="true"></span>Liste</a>
+              <a class="viewswitch__item" href="tableau.html"><span class="icon icon-table-2" aria-hidden="true"></span>Tableau</a>
+            </div>
             <a class="btn btn--outline" href="categories.html"><span class="icon icon-tags" aria-hidden="true"></span>Catégories</a>
             <a class="btn btn--primary" href="plat.html?vue=nouveau"><span class="icon icon-plus" aria-hidden="true"></span>Nouveau plat</a>
           </div>

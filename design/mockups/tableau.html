@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="repos" data-vues="repos:Au repos|tri:Tri par repas|nom:Nom en cours|erreur-nom:Nom vide|type:Type|categories:Catégories|recette:Recette|erreur-lien:Lien refusé|panneau:Ingrédients|selection:Sélection|menu:Ajouter une catégorie|annuler:Annuler|nettoyage:Sans ingrédient|suppression:Supprimer|proches:Noms proches|rien:Rien à nettoyer">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Plats — Tableau — maquette</title>
+    <!--
+      Mode Tableau de l'écran Plats (ticket #102), à partir de 1024 px : un plat par
+      ligne, édition dans la cellule, sélection multiple et actions en lot, filtres
+      de nettoyage. Sous 1024 px, la bascule disparaît et la liste habituelle
+      s'affiche. Les états de survol et de focus sont figés pour la revue.
+
+        ?vue=repos|tri|nom|erreur-nom|type|categories|recette|erreur-lien|panneau|selection|menu|annuler|nettoyage|suppression|proches|rien
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]):not([data-vue="tri"]) [data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau selection menu annuler tri"],
+      html:not([data-vue="nettoyage"]):not([data-vue="suppression"]) [data-vue-only="nettoyage suppression"],
+      html:not([data-vue="proches"]) [data-vue-only="proches"],
+      html:not([data-vue="rien"]) [data-vue-only="rien"],
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau selection menu annuler"],
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]) [data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau"],
+      html:not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="selection menu annuler"],
+      html:not([data-vue="selection"]):not([data-vue="menu"]) [data-vue-only="selection menu"],
+      html:not([data-vue="annuler"]) [data-vue-only="annuler"],
+      html:not([data-vue="repos"]) [data-vue-only="repos"],
+      html:not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="nom erreur-nom type categories recette erreur-lien panneau selection menu annuler"],
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="repos nom erreur-nom type categories recette erreur-lien selection menu annuler"],
+      html:not([data-vue="panneau"]) [data-vue-only="panneau"],
+      html:not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]) [data-vue-only="nom erreur-nom categories recette erreur-lien panneau"],
+      html:not([data-vue="type"]) [data-vue-only="type"],
+      html:not([data-vue="repos"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="repos erreur-nom type categories recette erreur-lien panneau selection menu annuler"],
+      html:not([data-vue="nom"]) [data-vue-only="nom"],
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="repos nom erreur-nom type recette erreur-lien panneau selection menu annuler"],
+      html:not([data-vue="categories"]) [data-vue-only="categories"],
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="repos nom erreur-nom type categories erreur-lien panneau selection menu annuler"],
+      html:not([data-vue="recette"]) [data-vue-only="recette"],
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="erreur-lien"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="repos nom type categories recette erreur-lien panneau selection menu annuler"],
+      html:not([data-vue="erreur-nom"]) [data-vue-only="erreur-nom"],
+      html:not([data-vue="repos"]):not([data-vue="nom"]):not([data-vue="erreur-nom"]):not([data-vue="type"]):not([data-vue="categories"]):not([data-vue="recette"]):not([data-vue="panneau"]):not([data-vue="selection"]):not([data-vue="menu"]):not([data-vue="annuler"]) [data-vue-only="repos nom erreur-nom type categories recette panneau selection menu annuler"],
+      html:not([data-vue="erreur-lien"]) [data-vue-only="erreur-lien"],
+      html:not([data-vue="tri"]) [data-vue-only="tri"],
+      html:not([data-vue="selection"]):not([data-vue="annuler"]) [data-vue-only="selection annuler"],
+      html:not([data-vue="menu"]) [data-vue-only="menu"],
+      html:not([data-vue="suppression"]) [data-vue-only="suppression"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app" data-inert-vues="panneau suppression">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html" aria-current="page"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="courses.html"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="historique.html"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <a class="syncrow syncrow--warning" href="conflits.html"><span class="icon icon-copy" aria-hidden="true"></span><span><strong>3 conflits à trier</strong>Rien n'a été écrasé</span></a>
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main main--fab main--table">
+        <header class="topbar">
+          <div>
+            <h1 class="page-title">Plats</h1>
+            <p class="page-sub">
+              <span>15 plats</span>
+              <span>5 catégories</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <a class="iconbtn iconbtn--warning iconbtn--count" href="conflits.html" aria-label="3 conflits à trier"><span class="icon icon-copy" aria-hidden="true"></span><span class="count" aria-hidden="true">3</span></a>
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : affichage (liste ou tableau), catégories et création -->
+          <div class="topbar__actions">
+            <div class="viewswitch" role="group" aria-label="Affichage des plats">
+              <a class="viewswitch__item" href="plats.html"><span class="icon icon-list" aria-hidden="true"></span>Liste</a>
+              <a class="viewswitch__item" href="tableau.html" aria-current="true"><span class="icon icon-table-2" aria-hidden="true"></span>Tableau</a>
+            </div>
+            <a class="btn btn--outline" href="categories.html"><span class="icon icon-tags" aria-hidden="true"></span>Catégories</a>
+            <a class="btn btn--primary" href="plat.html?vue=nouveau"><span class="icon icon-plus" aria-hidden="true"></span>Nouveau plat</a>
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content">
+          <div class="toolbar toolbar--table" data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau selection menu annuler tri">
+            <div class="toolbar__row">
+              <div class="search">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche" type="search" value="" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-flame" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+            <div class="chips toolbar__line lg-only" role="group" aria-label="Filtrer par type">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false">Entrées</button>
+              <button class="chip" type="button" aria-pressed="false">Plats</button>
+              <button class="chip" type="button" aria-pressed="false">Desserts</button>
+            </div>
+            <div class="cleanrow lg-only" role="group" aria-labelledby="recherche-nettoyer">
+              <span class="cleanrow__label" id="recherche-nettoyer"><span class="icon icon-brush-cleaning" aria-hidden="true"></span>À nettoyer</span>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Sans catégorie<span class="chip__count">1<span class="sr-only"> plat</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Sans ingrédient<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Jamais planifié<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Noms proches<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+            </div>
+          </div>
+          <div class="toolbar toolbar--table" data-vue-only="nettoyage suppression">
+            <div class="toolbar__row">
+              <div class="search">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche-nettoyage" type="search" value="" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-flame" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+            <div class="chips toolbar__line lg-only" role="group" aria-label="Filtrer par type">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false">Entrées</button>
+              <button class="chip" type="button" aria-pressed="false">Plats</button>
+              <button class="chip" type="button" aria-pressed="false">Desserts</button>
+            </div>
+            <div class="cleanrow lg-only" role="group" aria-labelledby="recherche-nettoyage-nettoyer">
+              <span class="cleanrow__label" id="recherche-nettoyage-nettoyer"><span class="icon icon-brush-cleaning" aria-hidden="true"></span>À nettoyer</span>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Sans catégorie<span class="chip__count">1<span class="sr-only"> plat</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="true">Sans ingrédient<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Jamais planifié<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Noms proches<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+            </div>
+          </div>
+          <div class="toolbar toolbar--table" data-vue-only="proches">
+            <div class="toolbar__row">
+              <div class="search">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche-proches" type="search" value="" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-flame" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+            <div class="chips toolbar__line lg-only" role="group" aria-label="Filtrer par type">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false">Entrées</button>
+              <button class="chip" type="button" aria-pressed="false">Plats</button>
+              <button class="chip" type="button" aria-pressed="false">Desserts</button>
+            </div>
+            <div class="cleanrow lg-only" role="group" aria-labelledby="recherche-proches-nettoyer">
+              <span class="cleanrow__label" id="recherche-proches-nettoyer"><span class="icon icon-brush-cleaning" aria-hidden="true"></span>À nettoyer</span>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Sans catégorie<span class="chip__count">1<span class="sr-only"> plat</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Sans ingrédient<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Jamais planifié<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="true">Noms proches<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+            </div>
+          </div>
+          <div class="toolbar toolbar--table" data-vue-only="rien">
+            <div class="toolbar__row">
+              <div class="search">
+                <span class="icon icon-search" aria-hidden="true"></span>
+                <input class="input" id="recherche-rien" type="search" value="" placeholder="Rechercher un plat" aria-label="Rechercher un plat" autocomplete="off" enterkeyhint="search">
+              </div>
+              <a class="iconbtn toolbar__manage" href="categories.html" aria-label="Gérer les catégories"><span class="icon icon-tags" aria-hidden="true"></span></a>
+            </div>
+            <div class="chips chips--scroll" role="group" aria-label="Filtrer par catégorie">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-flame" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+            </div>
+            <div class="chips toolbar__line lg-only" role="group" aria-label="Filtrer par type">
+              <button class="chip" type="button" aria-pressed="true">Tous</button>
+              <button class="chip" type="button" aria-pressed="false">Entrées</button>
+              <button class="chip" type="button" aria-pressed="false">Plats</button>
+              <button class="chip" type="button" aria-pressed="false">Desserts</button>
+            </div>
+            <div class="cleanrow lg-only" role="group" aria-labelledby="recherche-rien-nettoyer">
+              <span class="cleanrow__label" id="recherche-rien-nettoyer"><span class="icon icon-brush-cleaning" aria-hidden="true"></span>À nettoyer</span>
+              <button class="chip chip--clean" type="button" aria-pressed="true">Sans catégorie<span class="chip__count">0<span class="sr-only"> plat</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Sans ingrédient<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Jamais planifié<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+              <button class="chip chip--clean" type="button" aria-pressed="false">Noms proches<span class="chip__count">2<span class="sr-only"> plats</span></span></button>
+            </div>
+          </div>
+
+          <!-- Sous 1024 px : pas de bascule, la liste habituelle -->
+          <ul class="dishlist sm-only">
+            <li class="dishlist__cols" aria-hidden="true"><span>Plat</span><span>Catégories</span><span>Ingrédients</span></li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Bœuf bourguignon</span>
+                  <span class="dishrow__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span></span>
+                  <span class="dishrow__count">9 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Bûche glacée</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">1 ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Chapon rôti aux marrons</span>
+                  <span class="dishrow__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Croque-monsieur</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Gratin dauphinois</span>
+                  <span class="dishrow__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow dishrow--conflict" href="plat.html?vue=conflit">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Gratin dauphinois de mamie<span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span></span>
+                  <span class="dishrow__tags"></span>
+                  <span class="dishrow__count">Aucun ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Huîtres</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Omelette aux champignons</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Pâtes au pesto</span>
+                  <span class="dishrow__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Poulet rôti</span>
+                  <span class="dishrow__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  <span class="dishrow__count">5 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Quiche lorraine</span>
+                  <span class="dishrow__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Salade de lentilles</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">6 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Salade verte</span>
+                  <span class="dishrow__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  <span class="dishrow__count">2 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Soupe de potimarron</span>
+                  <span class="dishrow__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="dishrow__count">4 ingrédients</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+            <li>
+              <a class="dishrow" href="plat.html">
+                <span class="dishrow__main">
+                  <span class="dishrow__name">Tarte aux pommes<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                  <span class="dishrow__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  <span class="dishrow__count">Aucun ingrédient</span>
+                </span>
+                <span class="icon icon-chevron-right" aria-hidden="true"></span>
+              </a>
+            </li>
+          </ul>
+
+          <!-- Tous les plats, triés par nom : repos, édition dans la cellule, panneau, sélection -->
+          <table class="dtable" role="grid" aria-label="Plats" aria-multiselectable="true" aria-rowcount="16" data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau selection menu annuler">
+            <colgroup>
+              <col class="dcol--check"><col class="dcol--nom"><col class="dcol--type"><col class="dcol--categories"><col class="dcol--ingredients"><col class="dcol--recette"><col class="dcol--repas"><col class="dcol--dernier">
+            </colgroup>
+            <thead>
+              <tr data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau">
+                <th class="dth dth--check" scope="col"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner les 15 plats affichés" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></th>
+                <th class="dth dth--nom" scope="col" aria-sort="ascending"><button class="dth__btn" type="button" tabindex="-1">Nom<span class="icon icon-arrow-up dth__sort" aria-hidden="true"></span></button></th>
+                <th class="dth dth--type" scope="col"><button class="dth__btn" type="button" tabindex="-1">Type<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--categories" scope="col"><button class="dth__btn" type="button" tabindex="-1">Catégories<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--ingredients" scope="col"><button class="dth__btn" type="button" tabindex="-1">Ingrédients<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--recette" scope="col"><button class="dth__btn" type="button" tabindex="-1">Recette<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--repas" scope="col"><button class="dth__btn" type="button" tabindex="-1">Repas<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--dernier" scope="col"><button class="dth__btn" type="button" tabindex="-1">Dernier<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+              </tr>
+              <tr data-vue-only="selection menu annuler">
+                <th class="dth dth--check" scope="col"><button class="dcheck" type="button" role="checkbox" aria-checked="mixed" aria-label="Sélectionner les 15 plats affichés" tabindex="-1"><span class="dcheck__box"><span class="icon icon-minus" aria-hidden="true"></span></span></button></th>
+                <th class="dth dth--nom" scope="col" aria-sort="ascending"><button class="dth__btn" type="button" tabindex="-1">Nom<span class="icon icon-arrow-up dth__sort" aria-hidden="true"></span></button></th>
+                <th class="dth dth--type" scope="col"><button class="dth__btn" type="button" tabindex="-1">Type<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--categories" scope="col"><button class="dth__btn" type="button" tabindex="-1">Catégories<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--ingredients" scope="col"><button class="dth__btn" type="button" tabindex="-1">Ingrédients<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--recette" scope="col"><button class="dth__btn" type="button" tabindex="-1">Recette<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--repas" scope="col"><button class="dth__btn" type="button" tabindex="-1">Repas<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--dernier" scope="col"><button class="dth__btn" type="button" tabindex="-1">Dernier<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Bœuf bourguignon" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Bœuf bourguignon">Bœuf bourguignon</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--plum" title="Mijoté"><span class="icon icon-soup" aria-hidden="true"></span><span class="tag__label">Mijoté</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">9</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://cuisine.example/boeuf-bourguignon"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">cuisine.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">2</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">12 déc.</td>
+              </tr>
+              <tr data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Bûche glacée" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Bûche glacée">Bûche glacée</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">1</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="selection menu" class="drow is-selected" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Bûche glacée" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Bûche glacée">Bûche glacée</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">1</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="annuler" class="drow is-selected" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Bûche glacée" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Bûche glacée">Bûche glacée</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">1</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Chapon rôti aux marrons" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Chapon rôti aux marrons">Chapon rôti aux marrons</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://carnet.example/chapon-marrons"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">carnet.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="repos" class="drow is-hover" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Croque-monsieur" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Croque-monsieur">Croque-monsieur</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette is-hover" tabindex="-1"><span class="dcell__add"><span class="icon icon-plus" aria-hidden="true"></span>Ajouter un lien</span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr data-vue-only="nom erreur-nom type categories recette erreur-lien panneau selection menu annuler" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Croque-monsieur" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Croque-monsieur">Croque-monsieur</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr data-vue-only="repos nom erreur-nom type categories recette erreur-lien selection menu annuler" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Gratin dauphinois" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois">Gratin dauphinois</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://cuisine.example/gratin-dauphinois"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">cuisine.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr data-vue-only="panneau" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Gratin dauphinois" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois">Gratin dauphinois</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients is-active" tabindex="0"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://cuisine.example/gratin-dauphinois"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">cuisine.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr class="drow drow--conflict" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Gratin dauphinois de mamie" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois de mamie">Gratin dauphinois de mamie</span><span class="dflag" title="Conflit · Alex, 18/12 à 19:42"><span class="icon icon-copy" aria-hidden="true"></span><span class="sr-only">Conflit · Alex, 18/12 à 19:42</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dcell__muted">Aucune</span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+              <tr data-vue-only="repos" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Huîtres" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Huîtres">Huîtres</span></th>
+                <td class="dcell dcell--type is-active" tabindex="0"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="nom erreur-nom categories recette erreur-lien panneau" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Huîtres" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Huîtres">Huîtres</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="type" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Huîtres" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Huîtres">Huîtres</span></th>
+                <td class="dcell dcell--type is-edit" tabindex="-1"><span class="dcell__text">Entrée</span><span class="icon icon-chevron-down dcell__caret" aria-hidden="true"></span>
+                  <div class="dpop" role="listbox" aria-label="Type de Huîtres" aria-activedescendant="t-6-type-entree">
+                    <div class="menu__item is-focus" id="t-6-type-entree" role="option" aria-selected="true">Entrée<span class="icon icon-check menu__check" aria-hidden="true"></span></div>
+                    <div class="menu__item" id="t-6-type-plat" role="option" aria-selected="false">Plat</div>
+                    <div class="menu__item" id="t-6-type-dessert" role="option" aria-selected="false">Dessert</div>
+                  </div></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="selection menu" class="drow is-selected" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Huîtres" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Huîtres">Huîtres</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="annuler" class="drow is-selected" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Huîtres" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Huîtres">Huîtres</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr data-vue-only="repos erreur-nom type categories recette erreur-lien panneau selection menu annuler" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Omelette aux champignons" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Omelette aux champignons">Omelette aux champignons</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">16 déc.</td>
+              </tr>
+              <tr data-vue-only="nom" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Omelette aux champignons" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom is-edit" tabindex="-1"><input class="dcell__input" type="text" value="Omelette aux cèpes" placeholder="Nom du plat" aria-label="Nom" autocomplete="off"></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">16 déc.</td>
+              </tr>
+              <tr data-vue-only="repos nom erreur-nom type recette erreur-lien panneau selection menu annuler" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Pâtes au pesto" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Pâtes au pesto">Pâtes au pesto</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">4</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">15 déc.</td>
+              </tr>
+              <tr data-vue-only="categories" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Pâtes au pesto" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Pâtes au pesto">Pâtes au pesto</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories is-edit" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span>
+                  <div class="dpop dpop--cats" role="group" aria-label="Catégories de Pâtes au pesto">
+                    <div class="chips">
+                      <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Rapide</button>
+                      <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+                      <button class="chip" type="button" aria-pressed="false"><span class="icon icon-flame" aria-hidden="true"></span>Au four</button>
+                      <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+                      <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Végé</button>
+                    </div>
+                    <p class="dpop__keys"><kbd>Espace</kbd> coche ou décoche · <kbd>Entrée</kbd> enregistre · <kbd>Échap</kbd> annule</p>
+                  </div></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">4</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">15 déc.</td>
+              </tr>
+              <tr data-vue-only="repos nom erreur-nom type categories erreur-lien panneau selection menu annuler" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Poulet rôti" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Poulet rôti">Poulet rôti</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">5</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">4</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr data-vue-only="recette" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Poulet rôti" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Poulet rôti">Poulet rôti</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">5</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette is-edit" tabindex="-1"><input class="dcell__input" type="url" value="https://carnet.example/poulet-roti" placeholder="https://…" aria-label="Lien de la recette" autocomplete="off" inputmode="url"></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">4</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr data-vue-only="repos nom type categories recette erreur-lien panneau selection menu annuler" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Quiche lorraine" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Quiche lorraine">Quiche lorraine</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://recettes.example/quiche"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">recettes.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">18 déc.</td>
+              </tr>
+              <tr data-vue-only="erreur-nom" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Quiche lorraine" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom is-error" tabindex="-1"><input class="dcell__input" type="text" value="" placeholder="Nom du plat" aria-label="Nom" autocomplete="off" aria-invalid="true" aria-describedby="t-10-nom-erreur"><p class="dcell__error" id="t-10-nom-erreur" role="alert"><span class="icon icon-circle-alert" aria-hidden="true"></span>Donnez un nom au plat.</p></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://recettes.example/quiche"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">recettes.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">18 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Salade de lentilles" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Salade de lentilles">Salade de lentilles</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">15 déc.</td>
+              </tr>
+              <tr data-vue-only="repos nom erreur-nom type categories recette erreur-lien panneau" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Salade verte" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Salade verte">Salade verte</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">2</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">6</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">18 déc.</td>
+              </tr>
+              <tr data-vue-only="selection menu" class="drow is-selected" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Salade verte" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Salade verte">Salade verte</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">2</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">6</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">18 déc.</td>
+              </tr>
+              <tr data-vue-only="annuler" class="drow is-selected" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Salade verte" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Salade verte">Salade verte</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">2</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">6</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">18 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Soupe de potimarron" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Soupe de potimarron">Soupe de potimarron</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--plum" title="Mijoté"><span class="icon icon-soup" aria-hidden="true"></span><span class="tag__label">Mijoté</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://carnet.example/potimarron"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">carnet.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">14 déc.</td>
+              </tr>
+              <tr data-vue-only="repos nom erreur-nom type categories recette panneau selection menu annuler" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Tarte aux pommes" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Tarte aux pommes">Tarte aux pommes</span><span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://recettes.example/tarte-pommes"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">recettes.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+              <tr data-vue-only="erreur-lien" class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Tarte aux pommes" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Tarte aux pommes">Tarte aux pommes</span><span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette is-error" tabindex="-1"><input class="dcell__input" type="url" value="ftp://recettes.example/tarte.pdf" placeholder="https://…" aria-label="Lien de la recette" autocomplete="off" inputmode="url" aria-invalid="true" aria-describedby="t-14-recette-erreur"><p class="dcell__error" id="t-14-recette-erreur" role="alert"><span class="icon icon-circle-alert" aria-hidden="true"></span>Seules les adresses web en http:// ou https:// sont acceptées.</p></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- Tri par nombre de repas, du plus servi au moins servi -->
+          <table class="dtable" role="grid" aria-label="Plats" aria-multiselectable="true" aria-rowcount="16" data-vue-only="tri">
+            <colgroup>
+              <col class="dcol--check"><col class="dcol--nom"><col class="dcol--type"><col class="dcol--categories"><col class="dcol--ingredients"><col class="dcol--recette"><col class="dcol--repas"><col class="dcol--dernier">
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="dth dth--check" scope="col"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner les 15 plats affichés" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></th>
+                <th class="dth dth--nom" scope="col"><button class="dth__btn" type="button" tabindex="-1">Nom<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--type" scope="col"><button class="dth__btn" type="button" tabindex="-1">Type<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--categories" scope="col"><button class="dth__btn" type="button" tabindex="-1">Catégories<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--ingredients" scope="col"><button class="dth__btn" type="button" tabindex="-1">Ingrédients<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--recette" scope="col"><button class="dth__btn" type="button" tabindex="-1">Recette<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--repas" scope="col" aria-sort="descending"><button class="dth__btn" type="button" tabindex="-1">Repas<span class="icon icon-arrow-down dth__sort" aria-hidden="true"></span></button></th>
+                <th class="dth dth--dernier" scope="col"><button class="dth__btn" type="button" tabindex="-1">Dernier<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Salade verte" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Salade verte">Salade verte</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">2</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">6</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">18 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Pâtes au pesto" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Pâtes au pesto">Pâtes au pesto</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">4</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">15 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Poulet rôti" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Poulet rôti">Poulet rôti</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">5</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">4</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Croque-monsieur" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Croque-monsieur">Croque-monsieur</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Gratin dauphinois" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois">Gratin dauphinois</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://cuisine.example/gratin-dauphinois"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">cuisine.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Omelette aux champignons" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Omelette aux champignons">Omelette aux champignons</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--honey" title="Rapide"><span class="icon icon-zap" aria-hidden="true"></span><span class="tag__label">Rapide</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">16 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Quiche lorraine" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Quiche lorraine">Quiche lorraine</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://recettes.example/quiche"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">recettes.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">18 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Salade de lentilles" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Salade de lentilles">Salade de lentilles</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">15 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Soupe de potimarron" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Soupe de potimarron">Soupe de potimarron</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--plum" title="Mijoté"><span class="icon icon-soup" aria-hidden="true"></span><span class="tag__label">Mijoté</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://carnet.example/potimarron"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">carnet.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">14 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Bœuf bourguignon" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Bœuf bourguignon">Bœuf bourguignon</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--plum" title="Mijoté"><span class="icon icon-soup" aria-hidden="true"></span><span class="tag__label">Mijoté</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">9</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://cuisine.example/boeuf-bourguignon"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">cuisine.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">2</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">12 déc.</td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Bûche glacée" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Bûche glacée">Bûche glacée</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">1</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Chapon rôti aux marrons" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Chapon rôti aux marrons">Chapon rôti aux marrons</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://carnet.example/chapon-marrons"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">carnet.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Huîtres" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Huîtres">Huîtres</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Entrée</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sky" title="Froid"><span class="icon icon-snowflake" aria-hidden="true"></span><span class="tag__label">Froid</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">4</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">1</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dnext"><span class="icon icon-calendar-days" aria-hidden="true"></span><span class="sr-only">Prévu le </span>24 déc.</span></td>
+              </tr>
+              <tr class="drow drow--conflict" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Gratin dauphinois de mamie" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois de mamie">Gratin dauphinois de mamie</span><span class="dflag" title="Conflit · Alex, 18/12 à 19:42"><span class="icon icon-copy" aria-hidden="true"></span><span class="sr-only">Conflit · Alex, 18/12 à 19:42</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dcell__muted">Aucune</span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Tarte aux pommes" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Tarte aux pommes">Tarte aux pommes</span><span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://recettes.example/tarte-pommes"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">recettes.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- Filtre de nettoyage « Sans ingrédient » : tout le résultat est coché -->
+          <p class="resultline lg-only" role="status" data-vue-only="nettoyage suppression">2 plats sur 15 · Sans ingrédient <button class="btn btn--link" type="button">Tout afficher</button></p>
+          <table class="dtable" role="grid" aria-label="Plats" aria-multiselectable="true" aria-rowcount="3" data-vue-only="nettoyage suppression">
+            <colgroup>
+              <col class="dcol--check"><col class="dcol--nom"><col class="dcol--type"><col class="dcol--categories"><col class="dcol--ingredients"><col class="dcol--recette"><col class="dcol--repas"><col class="dcol--dernier">
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="dth dth--check" scope="col"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner les 2 plats affichés" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></th>
+                <th class="dth dth--nom" scope="col" aria-sort="ascending"><button class="dth__btn" type="button" tabindex="-1">Nom<span class="icon icon-arrow-up dth__sort" aria-hidden="true"></span></button></th>
+                <th class="dth dth--type" scope="col"><button class="dth__btn" type="button" tabindex="-1">Type<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--categories" scope="col"><button class="dth__btn" type="button" tabindex="-1">Catégories<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--ingredients" scope="col"><button class="dth__btn" type="button" tabindex="-1">Ingrédients<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--recette" scope="col"><button class="dth__btn" type="button" tabindex="-1">Recette<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--repas" scope="col"><button class="dth__btn" type="button" tabindex="-1">Repas<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+                <th class="dth dth--dernier" scope="col"><button class="dth__btn" type="button" tabindex="-1">Dernier<span class="icon icon-arrow-up-down dth__sort dth__sort--idle" aria-hidden="true"></span></button></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="drow is-selected drow--conflict" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Gratin dauphinois de mamie" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois de mamie">Gratin dauphinois de mamie</span><span class="dflag" title="Conflit · Alex, 18/12 à 19:42"><span class="icon icon-copy" aria-hidden="true"></span><span class="sr-only">Conflit · Alex, 18/12 à 19:42</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dcell__muted">Aucune</span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+              <tr class="drow is-selected" aria-selected="true">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="true" aria-label="Sélectionner Tarte aux pommes" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Tarte aux pommes">Tarte aux pommes</span><span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text">Dessert</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://recettes.example/tarte-pommes"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">recettes.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- Noms proches : regroupés, pour repérer les doublons (la fusion viendra au lot 2) -->
+          <p class="resultline lg-only" role="status" data-vue-only="proches">2 plats sur 15 · Noms proches <button class="btn btn--link" type="button">Tout afficher</button></p>
+          <table class="dtable" role="grid" aria-label="Plats" aria-multiselectable="true" aria-rowcount="3" data-vue-only="proches">
+            <colgroup>
+              <col class="dcol--check"><col class="dcol--nom"><col class="dcol--type"><col class="dcol--categories"><col class="dcol--ingredients"><col class="dcol--recette"><col class="dcol--repas"><col class="dcol--dernier">
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="dth dth--check" scope="col"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner les 2 plats affichés" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></th>
+                <th class="dth dth--nom" scope="col"><span class="dth__btn">Nom</span></th>
+                <th class="dth dth--type" scope="col"><span class="dth__btn">Type</span></th>
+                <th class="dth dth--categories" scope="col"><span class="dth__btn">Catégories</span></th>
+                <th class="dth dth--ingredients" scope="col"><span class="dth__btn">Ingrédients</span></th>
+                <th class="dth dth--recette" scope="col"><span class="dth__btn">Recette</span></th>
+                <th class="dth dth--repas" scope="col"><span class="dth__btn">Repas</span></th>
+                <th class="dth dth--dernier" scope="col"><span class="dth__btn">Dernier</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="dgroup"><th colspan="8" scope="rowgroup"><span class="icon icon-copy" aria-hidden="true"></span>Noms proches de «&nbsp;Gratin dauphinois&nbsp;»</th></tr>
+              <tr class="drow" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Gratin dauphinois" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois">Gratin dauphinois</span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dtags"><span class="tag tag--sage" title="Au four"><span class="icon icon-flame" aria-hidden="true"></span><span class="tag__label">Au four</span></span><span class="tag tag--sand" title="Végé"><span class="icon icon-leaf" aria-hidden="true"></span><span class="tag__label">Végé</span></span></span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__num">6</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dlink" title="https://cuisine.example/gratin-dauphinois"><span class="icon icon-external-link" aria-hidden="true"></span><span class="dlink__host">cuisine.example</span><span class="dlink__short" aria-hidden="true">Lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__num">3</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1">17 déc.</td>
+              </tr>
+              <tr class="drow drow--conflict" aria-selected="false">
+                <td class="dcell dcell--check" tabindex="-1"><button class="dcheck" type="button" role="checkbox" aria-checked="false" aria-label="Sélectionner Gratin dauphinois de mamie" tabindex="-1"><span class="dcheck__box"><span class="icon icon-check" aria-hidden="true"></span></span></button></td>
+                <th scope="row" class="dcell dcell--nom" tabindex="-1"><span class="dcell__text" title="Gratin dauphinois de mamie">Gratin dauphinois de mamie</span><span class="dflag" title="Conflit · Alex, 18/12 à 19:42"><span class="icon icon-copy" aria-hidden="true"></span><span class="sr-only">Conflit · Alex, 18/12 à 19:42</span></span></th>
+                <td class="dcell dcell--type" tabindex="-1"><span class="dcell__text dcell__text--default">Plat</span></td>
+                <td class="dcell dcell--categories" tabindex="-1"><span class="dcell__muted">Aucune</span></td>
+                <td class="dcell dcell--ingredients" tabindex="-1"><span class="dcell__muted">Aucun</span><span class="icon icon-panel-right-open dcell__open" aria-hidden="true"></span></td>
+                <td class="dcell dcell--recette" tabindex="-1"><span class="dcell__muted"><span aria-hidden="true">—</span><span class="sr-only">Aucun lien</span></span></td>
+                <td class="dcell dcell--repas" aria-readonly="true" tabindex="-1"><span class="dcell__muted">0</span></td>
+                <td class="dcell dcell--dernier" aria-readonly="true" tabindex="-1"><span class="dcell__muted">Jamais</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- Filtre de nettoyage sans résultat -->
+          <div class="empty dempty lg-only" data-vue-only="rien">
+            <span class="empty__mark"><span class="icon icon-brush-cleaning" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Rien à nettoyer</h2>
+            <p class="empty__text">Tous vos plats ont au moins une catégorie.</p>
+            <button class="btn btn--outline" type="button">Voir tous les plats</button>
+          </div>
+
+          <!-- Dès qu'une ligne est cochée : collée en bas de l'écran pendant le défilement -->
+          <div class="bulkbar lg-only" role="toolbar" aria-label="Actions sur les 3 plats sélectionnés" data-vue-only="selection menu annuler">
+            <button class="iconbtn" type="button" aria-label="Vider la sélection"><span class="icon icon-x" aria-hidden="true"></span></button>
+            <p class="bulkbar__count" aria-live="polite">3 plats sélectionnés</p>
+            <div class="bulkbar__actions">
+              <div class="bulkbar__anchor">
+                <button class="btn btn--outline" type="button" aria-haspopup="menu" data-vue-only="selection annuler">Ajouter une catégorie</button>
+                <button class="btn btn--outline" type="button" aria-haspopup="menu" aria-expanded="true" data-vue-only="menu">Ajouter une catégorie</button>
+                <div data-vue-only="menu">
+                <div class="menu bulkmenu" role="menu" aria-label="Ajouter une catégorie">
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+                  <button class="menu__item" type="button" role="menuitem" aria-disabled="true"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid<span class="menu__note">Déjà sur les 3</span></button>
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-flame" aria-hidden="true"></span>Au four</button>
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+                </div></div>
+              </div>
+              <button class="btn btn--outline" type="button" aria-haspopup="menu">Retirer une catégorie</button>
+              <button class="btn btn--outline" type="button" aria-haspopup="menu">Définir le type</button>
+              <!-- Place réservée à « Fusionner » (lot 2, hors de ce ticket) : à ne pas développer. -->
+              <span class="bulkbar__slot" aria-hidden="true" title="Lot 2 : pas dans ce ticket"><span class="icon icon-merge" aria-hidden="true"></span>Fusionner</span>
+              <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer</button>
+            </div>
+          </div>
+          <div class="bulkbar lg-only" role="toolbar" aria-label="Actions sur les 2 plats sélectionnés" data-vue-only="nettoyage suppression">
+            <button class="iconbtn" type="button" aria-label="Vider la sélection"><span class="icon icon-x" aria-hidden="true"></span></button>
+            <p class="bulkbar__count" aria-live="polite">2 plats sélectionnés</p>
+            <div class="bulkbar__actions">
+              <div class="bulkbar__anchor">
+                <button class="btn btn--outline" type="button" aria-haspopup="menu">Ajouter une catégorie</button>
+              </div>
+              <button class="btn btn--outline" type="button" aria-haspopup="menu">Retirer une catégorie</button>
+              <button class="btn btn--outline" type="button" aria-haspopup="menu">Définir le type</button>
+              <!-- Place réservée à « Fusionner » (lot 2, hors de ce ticket) : à ne pas développer. -->
+              <span class="bulkbar__slot" aria-hidden="true" title="Lot 2 : pas dans ce ticket"><span class="icon icon-merge" aria-hidden="true"></span>Fusionner</span>
+              <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer</button>
+            </div>
+          </div>
+        </main>
+
+        <!-- Mobile : création à portée de pouce -->
+        <a class="btn btn--primary fab" href="plat.html?vue=nouveau"><span class="icon icon-plus" aria-hidden="true"></span>Nouveau plat</a>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html" aria-current="page"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="courses.html"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="historique.html"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="scrim" data-vue-only="panneau"></div>
+    <section class="sheet sheet--full sheet--side" role="dialog" aria-modal="true" aria-labelledby="panneau-titre" data-vue-only="panneau">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="panneau-titre">Modifier le plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <form class="form" id="panneau-form">
+          <div class="field">
+            <label class="label" for="panneau-nom">Nom</label>
+            <input class="input" id="panneau-nom" type="text" value="Gratin dauphinois" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="panneau-cats">
+            <span class="label" id="panneau-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="panneau-ingredients">
+            <span class="label" id="panneau-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes de terre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes de terre" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes de terre : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes de terre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Crème fraîche"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Crème fraîche" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Crème fraîche : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Crème fraîche"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Lait" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Lait : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Ail"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Ail" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Ail : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Ail"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Noix de muscade"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Noix de muscade" aria-label="Ingrédient 5" autocomplete="off">
+                <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin de Noix de muscade : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Noix de muscade"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Beurre"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Beurre" aria-label="Ingrédient 6" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Beurre : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <span class="icon icon-plus" aria-hidden="true"></span>
+                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              </li>
+            </ul>
+          </div>
+
+          <div class="dangerzone">
+            <button class="btn btn--ghost-danger" type="button"><span class="icon icon-trash-2" aria-hidden="true"></span>Supprimer ce plat</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="panneau-form">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim scrim--top lg-only" data-vue-only="suppression"></div>
+    <div class="dialog lg-only" role="alertdialog" aria-modal="true" aria-labelledby="suppression-titre" aria-describedby="suppression-texte" data-vue-only="suppression">
+      <h2 class="dialog__title" id="suppression-titre">Supprimer 2 plats&nbsp;?</h2>
+      <p class="dialog__text" id="suppression-texte">«&nbsp;Gratin dauphinois de mamie&nbsp;» et «&nbsp;Tarte aux pommes&nbsp;» ne sont prévus dans aucun repas. Les repas déjà passés gardent leur nom dans l'historique.</p>
+      <div class="dialog__actions">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--destructive" type="button">Supprimer les 2 plats</button>
+      </div>
+    </div>
+
+    <div class="toast toast--bulk" role="status" data-vue-only="annuler">
+      <span class="toast__text">«&nbsp;Rapide&nbsp;» ajoutée à 3 plats.</span>
+      <button class="toast__action" type="button">Annuler</button>
+    </div>
+  </body>
+</html>
