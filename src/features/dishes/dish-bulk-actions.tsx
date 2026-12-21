@@ -143,7 +143,12 @@ export function DishBulkActions({
         destructive
       />
 
-      <UndoToast notice={notice} onDismiss={dismissNotice} />
+      <UndoToast
+        notice={notice}
+        onDismiss={dismissNotice}
+        // Above the bar while it is there: two lines, then one from 1280 px.
+        className={dishes.length > 0 ? "lg:bottom-36 xl:bottom-24" : undefined}
+      />
     </>
   );
 }
