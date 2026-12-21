@@ -1,14 +1,18 @@
 "use client";
 
 import { cn } from "cn";
+import { ShoppingBasket } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 
+import { SHOPPING_PATH } from "@/components/app-shell/navigation";
 import { PageHeader } from "@/components/app-shell/page-header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { BUTTON_OUTLINE } from "@/components/ui/styles";
 import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
 import { DishDetail } from "@/features/dishes/dish-detail";
 import { DishFormPanel } from "@/features/dishes/dish-form-panel";
+import { ToBuyBadge } from "@/features/shopping/to-buy-badge";
 import { useLocalStore, useMeals } from "@/lib/local-db/hooks";
 import {
   countPlannedMeals,
@@ -116,7 +120,23 @@ function Week({ today }: { today: CivilDate }) {
 
   return (
     <>
-      <PageHeader title="Cette semaine" description={description} />
+      <PageHeader
+        title="Cette semaine"
+        description={description}
+        actions={
+          <Link
+            href={SHOPPING_PATH}
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              BUTTON_OUTLINE,
+            )}
+          >
+            <ShoppingBasket aria-hidden="true" />
+            Liste de courses
+            <ToBuyBadge />
+          </Link>
+        }
+      />
 
       {days ? (
         <>

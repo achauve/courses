@@ -3,7 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { isActivePath, NAVIGATION_LABEL, navigationItems } from "./navigation";
+import { ToBuyBadge, ToBuySpoken } from "@/features/shopping/to-buy-badge";
+
+import {
+  isActivePath,
+  NAVIGATION_LABEL,
+  navigationItems,
+  SHOPPING_PATH,
+} from "./navigation";
 
 /** Main navigation on mobile: four tabs fixed at the bottom of the screen. */
 export function TabBar() {
@@ -21,10 +28,17 @@ export function TabBar() {
           aria-current={isActivePath(pathname, href) ? "page" : undefined}
           className="group flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
         >
-          <span className="grid h-7.5 w-14 place-items-center rounded-full transition-colors duration-200 ease-standard group-hover:bg-muted group-aria-[current=page]:bg-accent group-aria-[current=page]:text-primary">
+          <span className="relative grid h-7.5 w-14 place-items-center rounded-full transition-colors duration-200 ease-standard group-hover:bg-muted group-aria-[current=page]:bg-accent group-aria-[current=page]:text-primary">
             <Icon aria-hidden="true" className="size-5" />
+            {href === SHOPPING_PATH ? (
+              <ToBuyBadge
+                spoken={false}
+                className="absolute -top-1 left-8 shadow-[0_0_0_2px_var(--color-card)]"
+              />
+            ) : null}
           </span>
           {label}
+          {href === SHOPPING_PATH ? <ToBuySpoken /> : null}
         </Link>
       ))}
     </nav>
