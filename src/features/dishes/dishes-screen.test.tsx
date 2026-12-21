@@ -103,8 +103,8 @@ describe("the list of dishes", () => {
 
     const lines = await rows();
     expect(lines).toHaveLength(10);
-    expect(lines[0]).toBe("Curry de lentillesNormal4 ingrédients");
-    expect(lines[1]).toBe("Gratin dauphinoisLong4 ingrédients");
+    expect(lines[0]).toBe("Curry de lentillesMijoté4 ingrédients");
+    expect(lines[1]).toBe("Gratin dauphinoisAu four4 ingrédients");
     expect(lines[7]).toBe("Salade niçoiseRapideFroid5 ingrédients");
     expect(lines[9]).toMatch(/^Taboulé/);
     expect(screen.getByText("10 plats")).toBeInTheDocument();
@@ -255,7 +255,7 @@ describe("a dish in reading", () => {
     });
     expect(
       within(detail).getByRole("group", { name: "Catégories" }),
-    ).toHaveTextContent("Long");
+    ).toHaveTextContent("Au four");
     const ingredients = within(
       within(detail).getByRole("list", { name: "Ingrédients" }),
     ).getAllByRole("listitem");
@@ -341,13 +341,12 @@ describe("the form of a dish", () => {
       }),
     ).toBeInTheDocument();
 
-    await user.click(within(form).getByRole("button", { name: "Long" }));
-    await user.click(within(form).getByRole("button", { name: "Normal" }));
-    await user.click(within(form).getByRole("button", { name: "Normal" }));
-    expect(within(form).getByRole("button", { name: "Long" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await user.click(within(form).getByRole("button", { name: "Mijoté" }));
+    await user.click(within(form).getByRole("button", { name: "Au four" }));
+    await user.click(within(form).getByRole("button", { name: "Au four" }));
+    expect(
+      within(form).getByRole("button", { name: "Mijoté" }),
+    ).toHaveAttribute("aria-pressed", "true");
     // A text left in the adding line is saved too.
     await user.type(draft, "Semoule");
     await save(user);
@@ -356,7 +355,7 @@ describe("the form of a dish", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     await waitFor(async () =>
-      expect((await rows())[10]).toBe("Tajine d’agneauLong4 ingrédients"),
+      expect((await rows())[10]).toBe("Tajine d’agneauMijoté4 ingrédients"),
     );
     expect(screen.getByText("11 plats")).toBeInTheDocument();
 
@@ -415,7 +414,7 @@ describe("the form of a dish", () => {
     );
     const { categories: stored } = await readDataset(db);
     expect(stored.filter((category) => category.label === "Végé")).toEqual([
-      expect.objectContaining({ color: "sage", icon: null }),
+      expect.objectContaining({ color: "sand", icon: null }),
     ]);
   });
 
@@ -507,7 +506,7 @@ describe("the form of a dish", () => {
     await user.click(screen.getByRole("menuitem", { name: "Descendre" }));
     expect(labels()).toEqual(["Ail", "Pommes de terre", "Crème entière"]);
 
-    await user.click(within(form).getByRole("button", { name: "Normal" }));
+    await user.click(within(form).getByRole("button", { name: "Mijoté" }));
     const name = within(form).getByRole("textbox", { name: "Nom" });
     await user.clear(name);
     await user.type(name, "Gratin de mamie");
@@ -517,7 +516,9 @@ describe("the form of a dish", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     await waitFor(async () =>
-      expect((await rows())[1]).toBe("Gratin de mamieNormalLong3 ingrédients"),
+      expect((await rows())[1]).toBe(
+        "Gratin de mamieAu fourMijoté3 ingrédients",
+      ),
     );
     await user.click(await row(/^Gratin de mamie/));
     const detail = await screen.findByRole("dialog", {

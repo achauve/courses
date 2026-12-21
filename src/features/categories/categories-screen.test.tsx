@@ -73,7 +73,7 @@ describe("the categories screen", () => {
       return n === 0 ? "Aucun plat" : n === 1 ? "1 plat" : `${n} plats`;
     };
     expect(rows()).toEqual(
-      ["Rapide", "Normal", "Long", "Froid"].map(
+      ["Rapide", "Froid", "Au four", "Mijoté"].map(
         (label) => `${label}${count(label)}`,
       ),
     );
@@ -108,57 +108,57 @@ describe("the categories screen", () => {
     expect(field).toHaveValue("");
     expect(field).toHaveFocus();
     expect(await liveCategories()).toContainEqual(
-      expect.objectContaining({ label: "Végé", color: "sage", icon: null }),
+      expect.objectContaining({ label: "Végé", color: "sand", icon: null }),
     );
   });
 
   it("changes the name, the hue and the pictogram in place", async () => {
     const data = demo();
     const user = await renderScreen(data);
-    const edit = screen.getByRole("button", { name: "Modifier Normal" });
+    const edit = screen.getByRole("button", { name: "Modifier Au four" });
 
     await user.click(edit);
     const form = screen.getByRole("form", {
-      name: "Modifier la catégorie Normal",
+      name: "Modifier la catégorie Au four",
     });
     const name = within(form).getByRole("textbox", { name: "Nom" });
     expect(name).toHaveFocus();
     await user.clear(name);
-    await user.type(name, "Long");
+    await user.type(name, "Mijoté");
     await user.click(within(form).getByRole("button", { name: "Enregistrer" }));
     expect(within(form).getByRole("alert")).toHaveTextContent(
       "Cette catégorie existe déjà.",
     );
 
     await user.clear(name);
-    await user.type(name, "Mijoté");
+    await user.type(name, "Gratins");
     const colors = within(form).getByRole("radiogroup", { name: "Couleur" });
-    expect(within(colors).getByRole("radio", { name: "Sable" })).toBeChecked();
+    expect(within(colors).getByRole("radio", { name: "Sauge" })).toBeChecked();
     await user.click(within(colors).getByRole("radio", { name: "Prune" }));
     // The keyboard walks the pictograms with the arrows.
     const icons = within(form).getByRole("radiogroup", {
       name: "Pictogramme",
     });
-    within(icons).getByRole("radio", { name: "Horloge" }).focus();
+    within(icons).getByRole("radio", { name: "Flamme" }).focus();
     await user.keyboard("{ArrowRight}");
-    expect(within(icons).getByRole("radio", { name: "Sablier" })).toBeChecked();
-    expect(within(icons).getByRole("radio", { name: "Sablier" })).toHaveFocus();
+    expect(within(icons).getByRole("radio", { name: "Étoile" })).toBeChecked();
+    expect(within(icons).getByRole("radio", { name: "Étoile" })).toHaveFocus();
     expect(
-      within(form).getByText("Mijoté", { selector: "span" }),
+      within(form).getByText("Gratins", { selector: "span" }),
     ).toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Enregistrer" }));
 
     const button = await screen.findByRole("button", {
-      name: "Modifier Mijoté",
+      name: "Modifier Gratins",
     });
     await waitFor(() => expect(button).toHaveFocus());
     expect(
       (await liveCategories()).find(
-        (category) => category.id === categoryIdOf(data, "Normal"),
+        (category) => category.id === categoryIdOf(data, "Au four"),
       ),
-    ).toMatchObject({ label: "Mijoté", color: "plum", icon: "hourglass" });
+    ).toMatchObject({ label: "Gratins", color: "plum", icon: "star" });
     // The dishes carry it under its new name: the link does not change.
-    expect(rows()[1]).toBe(`Mijoté${carriers(data, "Normal")} plats`);
+    expect(rows()[2]).toBe(`Gratins${carriers(data, "Au four")} plats`);
   });
 
   it("takes the pictogram away, and gives up a change with Escape", async () => {
@@ -241,6 +241,6 @@ describe("the categories screen", () => {
       ),
     );
     expect(rows()[0]).toMatch(/^Rapide/);
-    expect(rows()[2]).toMatch(/^Normal/);
+    expect(rows()[2]).toMatch(/^Froid/);
   });
 });

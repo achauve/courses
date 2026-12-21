@@ -1,5 +1,6 @@
 /**
- * Demonstration data: three stores, ten dishes with their categories and
+ * Demonstration data: three stores, ten dishes with their categories (the
+ * two of the starting set, and two the household created) and
  * ingredients, one week of meals and a few shopping list states. The same
  * dataset seeds the local database (Dexie) and Postgres.
  *
@@ -14,10 +15,28 @@ import {
   type MealSlot,
 } from "./ids";
 import { INITIAL_CATEGORIES } from "./initial-data";
-import { newRowDefaults, type Dataset } from "./schema";
+import {
+  newRowDefaults,
+  type CategoryColor,
+  type CategoryIcon,
+  type Dataset,
+} from "./schema";
 
 type StoreKey = "supermarche" | "marche" | "boulangerie";
-type CategoryKey = "rapide" | "normal" | "long" | "froid";
+type InitialKey = "rapide" | "froid";
+/** Categories the demo household created: the starting set has two only. */
+type OwnKey = "four" | "mijote";
+type CategoryKey = InitialKey | OwnKey;
+
+const OWN_CATEGORIES: {
+  key: OwnKey;
+  label: string;
+  color: CategoryColor;
+  icon: CategoryIcon;
+}[] = [
+  { key: "four", label: "Au four", color: "sage", icon: "flame" },
+  { key: "mijote", label: "Mijoté", color: "plum", icon: "soup" },
+];
 
 const STORES: { key: StoreKey; label: string }[] = [
   { key: "supermarche", label: "Supermarché" },
@@ -37,7 +56,7 @@ const DISHES: DemoDish[] = [
   {
     key: "gratin-dauphinois",
     name: "Gratin dauphinois",
-    categories: ["long"],
+    categories: ["four"],
     ingredients: [
       ["Pommes de terre", "marche"],
       ["Crème fraîche", "supermarche"],
@@ -71,7 +90,7 @@ const DISHES: DemoDish[] = [
   {
     key: "poulet-roti",
     name: "Poulet rôti et légumes",
-    categories: ["long"],
+    categories: ["four"],
     ingredients: [
       ["Poulet fermier", "marche"],
       ["Carottes", "marche"],
@@ -82,7 +101,7 @@ const DISHES: DemoDish[] = [
   {
     key: "soupe-potiron",
     name: "Soupe de potiron",
-    categories: ["normal"],
+    categories: ["mijote"],
     ingredients: [
       ["Potiron", "marche"],
       ["Oignons", "marche"],
@@ -92,7 +111,7 @@ const DISHES: DemoDish[] = [
   {
     key: "quiche-lorraine",
     name: "Quiche lorraine",
-    categories: ["normal"],
+    categories: ["four"],
     ingredients: [
       ["Pâte brisée", "supermarche"],
       ["Lardons", "supermarche"],
@@ -103,7 +122,7 @@ const DISHES: DemoDish[] = [
   {
     key: "ratatouille",
     name: "Ratatouille",
-    categories: ["long"],
+    categories: ["mijote"],
     ingredients: [
       ["Aubergines", "marche"],
       ["Courgettes", "marche"],
@@ -137,7 +156,7 @@ const DISHES: DemoDish[] = [
   {
     key: "curry-lentilles",
     name: "Curry de lentilles",
-    categories: ["normal"],
+    categories: ["mijote"],
     ingredients: [
       ["Lentilles corail", "supermarche"],
       ["Lait de coco", "supermarche"],
@@ -180,7 +199,8 @@ const dishId = (key: string) => demoId("dish", key);
 const ingredientId = (dishKey: string, index: number) =>
   demoId("dish-ingredient", `${dishKey}/${index}`);
 const categoryId = (key: CategoryKey) =>
-  INITIAL_CATEGORIES.find((category) => category.key === key)!.id;
+  INITIAL_CATEGORIES.find((category) => category.key === key)?.id ??
+  demoId("category", key);
 
 /** Builds the demo dataset for the week that starts at `startDate`. */
 export function buildDemoData(startDate: CivilDate): Dataset {
@@ -196,7 +216,10 @@ export function buildDemoData(startDate: CivilDate): Dataset {
   const nicoiseTomatoes = ingredientId("salade-nicoise", 0);
 
   return {
-    categories: INITIAL_CATEGORIES.map(({ id, label, color, icon }) => ({
+    categories: [
+      ...INITIAL_CATEGORIES,
+      ...OWN_CATEGORIES.map((own) => ({ ...own, id: categoryId(own.key) })),
+    ].map(({ id, label, color, icon }) => ({
       ...defaults,
       id,
       label,

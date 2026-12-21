@@ -9,7 +9,7 @@
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 
 import { pickCategoryColor } from "@/lib/model/categories";
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import type { Category, CategoryColor, Rows } from "@/lib/model/schema";
 import { dexieStores, type TableName } from "@/lib/model/tables";
 
@@ -89,8 +89,10 @@ export function createLocalDb(
   db.version(4)
     .stores({})
     .upgrade(async (transaction) => {
+      // Every category of the starting set of the time, Normal and Long
+      // included: they were all initial when this version came out.
       const initial = new Map(
-        INITIAL_CATEGORIES.map((category) => [category.id, category]),
+        EVERY_INITIAL_CATEGORY.map((category) => [category.id, category]),
       );
       const categories = transaction.table<Category>("categories");
       const styled = new Map<string, Pick<Category, "color" | "icon">>();

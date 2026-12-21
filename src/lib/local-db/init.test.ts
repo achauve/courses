@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import {
+  INITIAL_CATEGORIES,
+  RETIRED_INITIAL_CATEGORIES,
+} from "@/lib/model/initial-data";
+import { newRowDefaults } from "@/lib/model/schema";
 import { ROW_SCHEMAS } from "@/lib/model/schema";
 
 import { createLocalDb, type LocalDb } from "./db";
@@ -34,8 +38,6 @@ describe("first launch", () => {
 
     expect(categories.map((category) => category.label).sort()).toEqual([
       "Froid",
-      "Long",
-      "Normal",
       "Rapide",
     ]);
     expect(categories.map((category) => category.id).sort()).toEqual(
@@ -56,11 +58,11 @@ describe("next launches", () => {
   it("does not add the categories twice", async () => {
     await db.categories.count();
     await reopen();
-    expect(await db.categories.count()).toBe(4);
+    expect(await db.categories.count()).toBe(2);
   });
 
   it("leaves alone what the household renamed or deleted", async () => {
-    const [quick, , , cold] = INITIAL_CATEGORIES;
+    const [quick, cold] = INITIAL_CATEGORIES;
     const store = createLocalStore(db);
     await store.categories.rename(quick.id, "Express");
     await store.categories.remove(cold.id);
@@ -69,7 +71,32 @@ describe("next launches", () => {
 
     expect((await db.categories.get(quick.id))?.label).toBe("Express");
     expect((await db.categories.get(cold.id))?.deletedAt).not.toBeNull();
-    expect(await db.categories.count()).toBe(4);
+    expect(await db.categories.count()).toBe(2);
+  });
+
+  it("leaves Normal and Long to the server, on a device that had them", async () => {
+    // Received before they left the starting set: the household may have
+    // made them its own, and only the server knows (migration 0007).
+    await db.categories.bulkAdd(
+      RETIRED_INITIAL_CATEGORIES.map(({ id, label, color, icon }) => ({
+        ...newRowDefaults(),
+        id,
+        label,
+        color,
+        icon,
+        serverVersion: 3,
+      })),
+    );
+
+    await reopen();
+
+    expect(
+      (await db.categories.toArray())
+        .filter((row) => row.deletedAt === null)
+        .map((row) => row.label)
+        .sort(),
+    ).toEqual(["Froid", "Long", "Normal", "Rapide"]);
+    expect(await countPendingMutations(db)).toBe(0);
   });
 });
 

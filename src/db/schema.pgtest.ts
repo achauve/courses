@@ -2,7 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
 import { dishCategoryId, mealDishId, newId } from "@/lib/model/ids";
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import {
+  INITIAL_CATEGORIES,
+  RETIRED_INITIAL_CATEGORIES,
+} from "@/lib/model/initial-data";
 import {
   TABLES,
   TABLE_NAMES,
@@ -71,7 +74,8 @@ describe("migrations", () => {
 
   it("create the initial categories with their deterministic identifiers", async () => {
     const { rows } = await query(
-      "select id, label, color, icon from categories order by id",
+      `select id, label, color, icon from categories
+       where deleted_at is null order by id`,
     );
     expect(rows).toEqual(
       INITIAL_CATEGORIES.map(({ id, label, color, icon }) => ({
@@ -80,6 +84,13 @@ describe("migrations", () => {
         color,
         icon,
       })).sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    // Normal and Long, of the first starting set, are there deleted.
+    const { rows: retired } = await query(
+      "select id from categories where deleted_at is not null order by id",
+    );
+    expect(retired.map((row) => row.id)).toEqual(
+      RETIRED_INITIAL_CATEGORIES.map(({ id }) => id).sort(),
     );
   });
 });
@@ -157,9 +168,10 @@ describe("demo data", () => {
   it("is inserted once, whatever the number of runs", async () => {
     const data = buildDemoData(START);
     const first = await seed(database.client, data);
-    // The initial categories already exist: the demo reuses them.
+    // The initial categories already exist: the demo reuses them, and adds
+    // the two of its household.
     expect(first).toEqual({
-      categories: 0,
+      categories: 2,
       dishes: 10,
       stores: 3,
       dishCategories: data.dishCategories.length,

@@ -2,7 +2,7 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import { ROW_SCHEMAS } from "@/lib/model/schema";
 import { buildShoppingList } from "@/lib/model/shopping-list";
 import {
@@ -135,13 +135,14 @@ describe("hue and pictogram of the categories (version 4)", () => {
     });
     const veggie = "00000000-0000-4000-8000-0000000000a1";
     const gone = "00000000-0000-4000-8000-0000000000a2";
-    await v3
-      .table("categories")
-      .bulkAdd([
-        unstyled(gone, "Ancienne", "2026-12-01T08:00:00.000Z"),
-        unstyled(veggie, "Végé", null),
-        ...INITIAL_CATEGORIES.map(({ id, label }) => unstyled(id, label, null)),
-      ]);
+    await v3.table("categories").bulkAdd([
+      unstyled(gone, "Ancienne", "2026-12-01T08:00:00.000Z"),
+      unstyled(veggie, "Végé", null),
+      // The four of the starting set at the time.
+      ...EVERY_INITIAL_CATEGORY.map(({ id, label }) =>
+        unstyled(id, label, null),
+      ),
+    ]);
     await v3.table(MUTATIONS_STORE).add({
       id: "00000000-0000-4000-8000-000000000001",
       batchId: "00000000-0000-4000-8000-000000000002",

@@ -11,7 +11,7 @@ describe("pickCategoryColor", () => {
   it("takes a hue the initial categories leave free", () => {
     const initial = INITIAL_CATEGORIES.map((category) => category.color);
     expect(pickCategoryColor(initial)).toBe("sage");
-    expect(pickCategoryColor([...initial, "sage"])).toBe("plum");
+    expect(pickCategoryColor([...initial, "sage"])).toBe("sand");
   });
 
   it("then the least used one, the first of the palette among equals", () => {

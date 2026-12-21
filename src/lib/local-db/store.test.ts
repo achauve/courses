@@ -125,7 +125,7 @@ describe("atomicity of a write and its mutation", () => {
     // A session that touches every kind of row.
     const vegetarian = await store.categories.create({ label: "Végétarien" });
     await store.categories.rename(INITIAL_CATEGORIES[0].id, "Express");
-    await store.categories.remove(INITIAL_CATEGORIES[3].id);
+    await store.categories.remove(INITIAL_CATEGORIES[1].id);
     const grocer = await store.stores.create({ label: "Épicerie" });
     await store.stores.move(bakery.id, 0);
     await store.stores.remove(market.id);
@@ -141,7 +141,7 @@ describe("atomicity of a write and its mutation", () => {
     });
     const soup = await store.dishes.save({
       name: "Soupe de courge",
-      categoryIds: [INITIAL_CATEGORIES[1].id],
+      categoryIds: [INITIAL_CATEGORIES[0].id],
       ingredients: [{ label: "Courge", defaultStoreId: null }],
     });
     await store.meals.addDishes(MONDAY_DINNER, [soup, gratin.id]);
@@ -340,7 +340,7 @@ describe("deterministic identifiers", () => {
   });
 
   it("links a dish and a category under the identifier of the pair", async () => {
-    const [quick, , long] = INITIAL_CATEGORIES;
+    const [quick, cold] = INITIAL_CATEGORIES;
     const dish = await store.dishes.save({
       name: "Dahl",
       categoryIds: [quick.id, quick.id],
@@ -353,12 +353,12 @@ describe("deterministic identifiers", () => {
         categoryIds,
         ingredients: [],
       });
-    await save([long.id]);
-    await save([quick.id, long.id]);
+    await save([cold.id]);
+    await save([quick.id, cold.id]);
 
     const links = await db.dishCategories.toArray();
     expect(links.map((link) => link.id).sort()).toEqual(
-      [dishCategoryId(dish, quick.id), dishCategoryId(dish, long.id)].sort(),
+      [dishCategoryId(dish, quick.id), dishCategoryId(dish, cold.id)].sort(),
     );
     expect(links.every((link) => link.deletedAt === null)).toBe(true);
     expect(
@@ -536,13 +536,13 @@ describe("categories", () => {
     const veggie = await store.categories.create({ label: "Végé" });
     const guests = await store.categories.create({ label: "Invités" });
 
-    // The initial categories leave sage, then plum.
+    // The initial categories leave sage, then sand.
     expect(await db.categories.get(veggie)).toMatchObject({
       color: "sage",
       icon: null,
     });
     expect(await db.categories.get(guests)).toMatchObject({
-      color: "plum",
+      color: "sand",
       icon: null,
     });
   });

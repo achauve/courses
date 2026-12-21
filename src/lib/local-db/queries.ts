@@ -14,7 +14,7 @@ import {
   type CivilDate,
 } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
-import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import { normalizeLabel, searchKey } from "@/lib/model/labels";
 import type {
   Category,
@@ -156,12 +156,13 @@ const collator = new Intl.Collator("fr", {
 const byLabel = (a: { label: string }, b: { label: string }) =>
   collator.compare(a.label, b.label);
 const INITIAL_RANK = new Map(
-  INITIAL_CATEGORIES.map((category, index) => [category.id, index]),
+  EVERY_INITIAL_CATEGORY.map((category, index) => [category.id, index]),
 );
 /**
  * Display order of categories, as in the mockups: the ones the household
- * started with in their own order (Rapide, Normal, Long, Froid), even once
- * renamed, then the others by label.
+ * started with in their own order (Rapide, Froid, and between them Normal
+ * and Long for a household that kept them), even once renamed, then the
+ * others by label.
  */
 const byCategoryOrder = (
   a: { id: string; label: string },

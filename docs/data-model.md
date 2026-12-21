@@ -27,7 +27,7 @@ Les lignes portent les mêmes noms de propriétés en camelCase dans la base loc
 
 | Table (Postgres) | Champs métier | Identifiant |
 |---|---|---|
-| `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`) | Aléatoire ; déterministe pour le jeu initial (Rapide, Normal, Long, Froid). |
+| `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`) | Aléatoire ; déterministe pour le jeu initial (Rapide, Froid ; Normal et Long jusqu'au ticket #81). |
 | `dishes` | `name` | Aléatoire. |
 | `stores` | `label`, `position` (ordre d'affichage) | Aléatoire. |
 | `dish_categories` | `dish_id`, `category_id` | Déterministe : plat + catégorie. |
@@ -117,7 +117,7 @@ Chaque hook renvoie `undefined` tant que la première lecture n'a pas répondu, 
 |---|---|---|
 | `useDishes({ search?, categoryId? })` | `{ dishes, total }` : plats triés par nom, chacun avec `categories`, `ingredients` (dans l'ordre, avec `defaultStore`) et `pending` | Liste des plats, choix d'un plat pour un repas. Recherche par nom sans accents ni casse, filtre par catégorie, combinables ; `total` donne « 3 plats sur 15 ». Changer le filtre ne relit pas la base : pas d'état de chargement entre deux frappes. |
 | `useDish(id)` | Le plat, ou `null` s'il n'existe pas ou a été supprimé | Fiche et formulaire d'un plat. |
-| `useCategories()` | Catégories dans l'ordre d'affichage des maquettes : les quatre du jeu initial dans leur ordre (Rapide, Normal, Long, Froid), même renommées, puis les autres par libellé ; avec `color`, `icon` et `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). Les catégories d'un plat (`useDishes`, `useDish`) portent aussi `color` et `icon`, dans le même ordre. |
+| `useCategories()` | Catégories dans l'ordre d'affichage des maquettes : celles du jeu initial dans leur ordre (Rapide, Froid, et entre elles Normal et Long pour un foyer qui les a gardées), même renommées, puis les autres par libellé ; avec `color`, `icon` et `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). Les catégories d'un plat (`useDishes`, `useDish`) portent aussi `color` et `icon`, dans le même ordre. |
 | `useStores()` | Magasins dans l'ordre d'affichage | Choix du magasin d'un ingrédient, gestion des magasins. |
 | `useStoreUses()` | `{ byStore, none }` : le nombre d'ingrédients des plats par magasin, et ceux sans magasin ou dont le magasin est supprimé | Gestion des magasins, confirmation de suppression. |
 | `useMeals(from, length = 7)` | Un élément par jour de la fenêtre, avec ou sans repas : `{ date, lunch, dinner, items }`. `lunch` et `dinner` sont les plats de chaque créneau dans l'ordre d'ajout. `items.lunch` et `items.dinner` sont tout le repas, plats et entrées libres mêlés, dans l'ordre d'ajout : `{ kind: "dish", dish, mealDish, pending }` ou `{ kind: "note", note, pending }`. | Vue semaine ; historique avec une fenêtre passée. `countPlannedMeals(days)` donne le nombre de repas prévus ; un repas qui n'a qu'une entrée libre compte. |
@@ -164,8 +164,9 @@ Règles communes aux écritures :
 
 ### Contenu de départ
 
-- **Catégories initiales** (Rapide, Normal, Long, Froid) : ajoutées à l'ouverture de la base si l'appareil ne les a jamais eues, avant toute lecture. Elles ne passent pas par la file : le serveur a les mêmes, sous les mêmes identifiants (migration `0002`). Renommées ou supprimées, elles ne reviennent pas.
-- **Données de démonstration** : en développement seulement (`pnpm dev`), une base sans aucun plat reçoit les données de `buildDemoData`, avec des repas à partir du jour même, sans passer par la file. Pour repartir de zéro, effacer la base « courses » dans les outils du navigateur (Application → IndexedDB). Le build de production et les tests n'en chargent pas.
+- **Catégories initiales** (Rapide, Froid ; `INITIAL_CATEGORIES`, `src/lib/model/initial-data.ts`) : ajoutées à l'ouverture de la base si l'appareil ne les a jamais eues, avant toute lecture, et de nouveau après une déconnexion (`purgeDevice`). Elles ne passent pas par la file : le serveur a les mêmes, sous les mêmes identifiants (migration `0002`). Renommées ou supprimées, elles ne reviennent pas.
+- **Normal et Long, retirées du jeu initial** (ticket #81, `RETIRED_INITIAL_CATEGORIES`) : la migration `0007` les supprime logiquement des bases qui les avaient, comme une suppression faite dans l'application. Le déclencheur leur donne une nouvelle version, donc chaque appareil les perd au pull suivant. Le journal enregistre la suppression, au nom de l'identifiant nul (aucun membre, aucun appareil) : un appareil qui modifie l'une d'elles sans avoir vu la suppression la garde vivante, avec une mention de conflit, comme après toute suppression concurrente. La migration laisse intacte, sans rien écrire, une catégorie que le foyer a faite sienne : déjà supprimée, autre libellé, teinte ou pictogramme qu'au départ, mention de conflit ou copie en conflit vivante, ou portée par un plat vivant. L'appareil ne les retire jamais de lui-même : seul le serveur sait si le foyer les a gardées. Recréer plus tard une catégorie « Normal » donne une catégorie ordinaire, avec un nouvel identifiant.
+- **Données de démonstration** : en développement seulement (`pnpm dev`), une base sans aucun plat reçoit les données de `buildDemoData`, avec des repas à partir du jour même, sans passer par la file. Elles ajoutent aux deux catégories de départ deux catégories créées par le foyer de démonstration, « Au four » et « Mijoté ». Pour repartir de zéro, effacer la base « courses » dans les outils du navigateur (Application → IndexedDB). Le build de production et les tests n'en chargent pas.
 
 ### Dans les tests
 

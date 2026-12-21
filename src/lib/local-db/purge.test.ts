@@ -75,6 +75,10 @@ describe("purgeDevice", () => {
       ...Object.fromEntries(TABLE_NAMES.map((table) => [table, 0])),
       categories: INITIAL_CATEGORIES.length,
     });
+    // Rapide and Froid only: Normal and Long left the starting set.
+    expect(
+      (await db.categories.toArray()).map((row) => row.label).sort(),
+    ).toEqual(["Froid", "Rapide"]);
     expect(await listPendingMutations(db)).toEqual([]);
     expect(await readCursor(db)).toBe(0);
     expect(await readAccount(db)).toBeNull();
