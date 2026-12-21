@@ -177,6 +177,55 @@ Règles communes aux lectures :
 - **`pending`** (plats, plats d'un repas) est vrai tant qu'une modification du plat, de ses catégories ou de ses ingrédients attend d'être envoyée : c'est la petite flèche « en attente d'envoi » des maquettes.
 - Les dates sont des dates civiles `"AAAA-MM-JJ"` ; `toCivilDate(new Date())` donne aujourd'hui.
 
+### Filtres de nettoyage du mode Tableau
+
+Les quatre filtres « À nettoyer » du mode Tableau (ticket #108) se calculent sur l'appareil, à partir de ce que lit `useDishes` : aucune table, aucune colonne, aucun changement de protocole. `applyCleanupFilter` (`src/features/dishes/cleanup-filters.ts`) prend les plats que laissent la recherche et les autres filtres. Il rend le nombre de plats que garde chaque filtre, puis le résultat du filtre choisi :
+
+- « Sans catégorie » : aucune catégorie ;
+- « Sans ingrédient » : aucun ingrédient ;
+- « Jamais planifié » : aucun repas, ni passé ni prévu, d'après le nombre de la colonne Repas du tableau ;
+- « Noms proches » : les plats dont le nom ressemble à celui d'un autre, par groupes.
+
+L'écran Plats (`dishes-screen.tsx`) les montre en mode Tableau seulement, dans la rangée « À nettoyer ». Revenir à la liste, « Tout afficher » et « Voir tous les plats » retirent le filtre actif. Avec « Noms proches », le tableau montre les groupes dans leur ordre, chacun sous son intitulé, et ses en-têtes ne trient pas (`groups` de `DishTable`).
+
+#### Noms proches
+
+But : retrouver les doublons d'un carnet saisi à la main et importé d'anciennes notes, sans noyer le foyer dans de faux rapprochements. La règle est dans `src/features/dishes/similar-names.ts` ; chaque cas a son test, avec des noms de démonstration.
+
+**Les mots d'un nom.** On compare des mots, pas des caractères.
+
+- Le nom est mis en minuscules, les ligatures écrites en toutes lettres (« œ » devient « oe »).
+- Tout ce qui n'est ni une lettre ni un chiffre compte pour un espace : tirets, apostrophes, ponctuation.
+- Les petits mots sont retirés : à, au, aux, avec, de, d', des, du, en, et, l', la, le, les, un, une. Ainsi « Gratin de courgettes » est « Gratin courgettes ». « Sans » reste : « Gâteau sans gluten » n'est pas « Gâteau ». Un nom fait seulement de petits mots les garde.
+
+**Deux mots sont le même mot :**
+
+- s'ils sont égaux sans les accents (« Creme brulee », « Crème brûlée ») ;
+- si l'un est le pluriel de l'autre, en « s » ou en « x », avec les mêmes accents (« Lasagne », « Lasagnes » ; « Chou », « Choux ») ;
+- pour deux mots de 7 lettres au moins, s'il n'y a qu'une lettre ajoutée, retirée ou changée (« Tartiflete », « Tartiflette »).
+
+Ces trois cas ne se cumulent pas dans un même mot : sinon « Pâté », sans son accent, deviendrait le singulier de « Pâtes ». Sous 7 lettres, une lettre d'écart change souvent de plat (« Moules », « Poules » ; « Riz », « Ris ») ; on n'en tient donc pas compte.
+
+**Deux noms sont proches :**
+
+- avec les mêmes mots, dans le même ordre ;
+- avec les mêmes mots dans un autre ordre, s'il y en a deux au moins (« Curry de poulet », « Poulet au curry ») ;
+- quand l'un prolonge l'autre : il commence par tous ses mots, dans l'ordre, et le plus court en a deux au moins (« Gratin dauphinois de mamie » prolonge « Gratin dauphinois »). Un mot ajouté au début ou au milieu ne suffit pas.
+
+Un nom d'un seul mot n'est jamais rapproché par prolongement : « Chili con carne » n'est pas un second « Chili », ni « Salade niçoise » une seconde « Salade ». Il reste proche du même mot (« Salade », « Salades »). Mesuré sur le carnet du foyer : les noms d'un mot donnaient 37 des 43 prolongements, dont 3 doublons seulement. Sans eux, le filtre rassemble 12 plats au lieu de 67, en 5 groupes.
+
+**Les familles.** Un nom que plus de 3 autres prolongent est une famille, pas un doublon. Par exemple, « Tarte aux pommes » devant « Tarte aux pommes fine », « Tarte aux pommes de mamie » et deux autres tartes. Ses prolongements ne sont pas rapprochés de lui : sinon un seul plat « Tarte aux pommes » ferait remonter toutes les tartes aux pommes. Les autres règles s'appliquent toujours : « Tarte aux pommes fine » et « Tartes aux pommes fines » restent proches.
+
+**Les groupes.** Deux plats sont dans le même groupe si une chaîne de noms proches les relie. Un plat est dans un groupe au plus ; un plat sans nom proche n'est dans aucun. Les groupes se calculent parmi les plats que laissent la recherche et les autres filtres : un plat qui n'est pas affiché ne rapproche rien.
+
+L'ordre est stable :
+
+- les groupes suivent la place de leur premier plat dans le tableau, trié par nom ;
+- dans un groupe, les plats gardent cet ordre ;
+- l'intitulé du groupe est le nom de son premier plat : « Noms proches de « Gratin dauphinois » ».
+
+**Coût.** Toutes les paires de plats sont comparées. Sur un Mac, pour un carnet fictif, `applyCleanupFilter` met environ 1,5 ms pour 200 plats et 9 ms pour 500 : la frappe dans la recherche ne ralentit pas.
+
 ### Écritures
 
 `useLocalStore()` renvoie le store. Chaque fonction est **un geste** : elle valide, écrit toutes les lignes concernées et met leurs mutations en file dans une seule transaction, puis rend la main. Si une valeur est refusée (libellé vide ou de plus de 120 caractères, identifiant inconnu), la fonction rejette (`ZodError`, `RowNotFoundError`) et **rien** n'est écrit : valider le formulaire avant avec les schémas `…FieldsSchema` de `src/lib/model/schema.ts`.

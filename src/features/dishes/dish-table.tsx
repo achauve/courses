@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   CalendarDays,
+  Copy,
   ExternalLink,
   PanelRightOpen,
   Plus,
@@ -49,6 +50,7 @@ import {
   type DishCellEditorKind,
   type EditEnd,
 } from "./dish-cell-editors";
+import { similarGroupTitle } from "./cleanup-filters";
 import { mealDayLabel } from "./dish-text";
 import {
   nextSort,
@@ -58,6 +60,7 @@ import {
   type DishSortKey,
 } from "./dish-table-sort";
 import { moveInGrid, type GridCell } from "./grid-keys";
+import type { SimilarNameGroup } from "./similar-names";
 
 /** What a cell shows of its dish. */
 export interface DishCellContext {
@@ -312,6 +315,11 @@ type DishTableProps = {
   /** Opens the form of the dish, in the panel on the right. */
   onOpen: (dish: DishView) => void;
   columns?: readonly DishTableColumn[];
+  /**
+   * « Noms proches » (ticket #108): the dishes in these groups, each under
+   * its title, in this order and without sort. `dishes` is then not read.
+   */
+  groups?: readonly SimilarNameGroup<DishView>[];
 };
 
 /** The cell being edited, and the letter that opened it, if any. */
@@ -350,6 +358,7 @@ export function DishTable({
   showPending,
   onOpen,
   columns = DISH_TABLE_COLUMNS,
+  groups,
 }: DishTableProps) {
   const store = useLocalStore();
   const tableRef = useRef<HTMLTableElement>(null);
@@ -362,11 +371,13 @@ export function DishTable({
   const noticeCount = useRef(0);
 
   const rows = useMemo(() => {
+    // « Noms proches »: the groups in their order, never sorted.
+    if (groups !== undefined) return groups.flatMap((group) => group.dishes);
     if (held === null) return sortDishes(dishes, uses, sort);
     const live = new Map(dishes.map((dish) => [dish.id, dish]));
     const placed = dishes.map((dish) => (dish.id === held.id ? held : dish));
     return sortDishes(placed, uses, sort).map((dish) => live.get(dish.id)!);
-  }, [dishes, uses, sort, held]);
+  }, [dishes, uses, sort, held, groups]);
 
   // The active cell follows its dish when the order changes; a dish filtered
   // out leaves it on the row where it was.
@@ -560,13 +571,35 @@ export function DishTable({
     [onCellPointerDown, onCellClick, onCellDoubleClick, commit, endEdit],
   );
 
+  /** A dish at `row` of the grid; `ariaRowIndex` counts the group titles. */
+  const renderRow = (dish: DishView, row: number, ariaRowIndex = row + 1) => {
+    const editingHere = editing?.dishId === dish.id ? editing : undefined;
+    return (
+      <DishTableRow
+        key={dish.id}
+        dish={dish}
+        row={row}
+        ariaRowIndex={ariaRowIndex}
+        use={uses.get(dish.id) ?? NO_MEAL_USE}
+        today={today}
+        pending={showPending && dish.pending}
+        columns={columns}
+        categories={categories}
+        activeColumn={activeRow === row ? activeColumn : null}
+        editingColumn={editingHere?.column ?? null}
+        typed={editingHere?.typed}
+        handlers={handlers}
+      />
+    );
+  };
+
   return (
     <>
       <table
         ref={tableRef}
         role="grid"
         aria-label="Plats"
-        aria-rowcount={rows.length + 1}
+        aria-rowcount={rows.length + 1 + (groups?.length ?? 0)}
         onFocus={onFocus}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
@@ -602,6 +635,9 @@ export function DishTable({
                   className={cn(
                     "sticky top-0 z-10 h-11 border-b border-border bg-muted p-0 text-left text-[0.8125rem] font-semibold text-muted-foreground outline-none first:rounded-tl-xl last:rounded-tr-xl focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
                     sorted && "text-foreground",
+                    // Without a sort button, the header keeps its margin.
+                    sortKey === undefined && "px-2",
+                    sortKey === undefined && column.numeric && "text-right",
                   )}
                 >
                   {sortKey === undefined ? (
@@ -635,28 +671,41 @@ export function DishTable({
             })}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((dish, index) => {
-            const editingHere =
-              editing?.dishId === dish.id ? editing : undefined;
+        {groups === undefined ? (
+          <tbody>{rows.map((dish, index) => renderRow(dish, index + 1))}</tbody>
+        ) : (
+          groups.map((group, index) => {
+            // Rows of the dishes before this group, and before its title the
+            // titles of the groups before (the header row is the first).
+            const before = groups
+              .slice(0, index)
+              .reduce((count, other) => count + other.dishes.length, 0);
             return (
-              <DishTableRow
-                key={dish.id}
-                dish={dish}
-                row={index + 1}
-                use={uses.get(dish.id) ?? NO_MEAL_USE}
-                today={today}
-                pending={showPending && dish.pending}
-                columns={columns}
-                categories={categories}
-                activeColumn={activeRow === index + 1 ? activeColumn : null}
-                editingColumn={editingHere?.column ?? null}
-                typed={editingHere?.typed}
-                handlers={handlers}
-              />
+              <tbody key={group.dishes[0]?.id ?? index}>
+                <tr role="row" aria-rowindex={before + index + 2}>
+                  <th
+                    role="rowheader"
+                    scope="rowgroup"
+                    colSpan={columns.length}
+                    className={cn(
+                      "h-9 border-b border-border bg-warning-soft px-3 text-left text-[0.8125rem] font-semibold text-warning",
+                      index > 0 && "border-t",
+                    )}
+                  >
+                    <Copy
+                      aria-hidden="true"
+                      className="mr-1.5 inline size-4 align-[-0.1875rem]"
+                    />
+                    {similarGroupTitle(group)}
+                  </th>
+                </tr>
+                {group.dishes.map((dish, rank) =>
+                  renderRow(dish, before + rank + 1, before + rank + index + 3),
+                )}
+              </tbody>
             );
-          })}
-        </tbody>
+          })
+        )}
       </table>
       <UndoToast notice={notice} onDismiss={dismissNotice} keepFocus />
     </>
@@ -673,6 +722,8 @@ type DishTableRowProps = {
   dish: DishView;
   /** Its place in the grid, the header row being 0. */
   row: number;
+  /** Its place among all the rows, from 1: the titles of groups count. */
+  ariaRowIndex: number;
   use: MealUse;
   today: CivilDate;
   pending: boolean;
@@ -699,6 +750,7 @@ type DishTableRowProps = {
 const DishTableRow = memo(function DishTableRow({
   dish,
   row,
+  ariaRowIndex,
   use,
   today,
   pending,
@@ -713,7 +765,7 @@ const DishTableRow = memo(function DishTableRow({
   return (
     <tr
       role="row"
-      aria-rowindex={row + 1}
+      aria-rowindex={ariaRowIndex}
       className="group/row [&:hover>*]:bg-muted [&:last-child>*]:border-b-0"
     >
       {columns.map((column, index) => {
