@@ -233,12 +233,23 @@ describe("the categories screen", () => {
     expect(
       within(icons).getByRole("radio", { name: "Aucun pictogramme" }),
     ).toHaveAttribute("tabindex", "0");
+    // The arrows walk on from there, without choosing « none » first.
+    within(icons).getByRole("radio", { name: "Aucun pictogramme" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(icons).getByRole("radio", { name: "Éclair" })).toBeChecked();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Modifier Mijoté" }));
+    const reopened = screen.getByRole("form", {
+      name: "Modifier la catégorie Mijoté",
+    });
 
     // Renaming it writes the name only: the pictogram stays for the others.
-    const name = within(form).getByRole("textbox", { name: "Nom" });
+    const name = within(reopened).getByRole("textbox", { name: "Nom" });
     await user.clear(name);
     await user.type(name, "Mijotés");
-    await user.click(within(form).getByRole("button", { name: "Enregistrer" }));
+    await user.click(
+      within(reopened).getByRole("button", { name: "Enregistrer" }),
+    );
     await waitFor(async () =>
       expect((await liveCategories()).find((c) => c.id === id)).toMatchObject({
         label: "Mijotés",

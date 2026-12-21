@@ -10,6 +10,8 @@ import {
   typeCode,
   withDatabase,
 } from "./auth";
+import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
+
 import { readLocalDb } from "./local-db";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -23,7 +25,7 @@ test.describe.configure({ mode: "serial" });
 const indicator = (page: import("@playwright/test").Page) =>
   page.getByRole("status").and(page.locator("[data-sync-status]")).first();
 
-const pull = { schemaVersion: 3, cursor: 0 };
+const pull = { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 };
 
 test.beforeEach(async ({}, testInfo) => {
   await resetSignIn(memberOf(testInfo).id);

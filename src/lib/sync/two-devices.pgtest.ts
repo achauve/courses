@@ -22,6 +22,7 @@ import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
 import { createSyncRoutes } from "@/server/sync/http";
+import { readRow } from "@/server/sync/testing";
 
 import { createSyncEngine, type SyncEngine } from "./engine";
 import { SYNC_PATHS } from "./protocol";
@@ -193,6 +194,54 @@ describe("two devices of the household", () => {
     expect(selectShoppingList(await readSnapshot(b.db), WEEK).lines).toEqual(
       selectShoppingList(await readSnapshot(a.db), WEEK).lines,
     );
+  });
+
+  it("tell a device of the previous version to update, then send what it kept once updated", async () => {
+    const vegetables = await a.store.categories.create({
+      label: "Légumes",
+      color: "sage",
+      icon: "carrot",
+    });
+    await a.sync();
+    // B runs the previous version (protocol 3): same local database, same
+    // queue, only the version it announces differs.
+    const routes = createSyncRoutes(
+      async () => ({ client: database.client, release: () => {} }),
+      async () => b.session,
+    );
+    const previous = createSyncEngine({
+      db: b.db,
+      fetch: (input, init) => {
+        const path = String(input);
+        const body = { ...JSON.parse(String(init?.body)), schemaVersion: 3 };
+        return routes[path === SYNC_PATHS.push ? "push" : "pull"](
+          new Request(`http://localhost:3000${path}`, {
+            ...init,
+            body: JSON.stringify(body),
+          }),
+        );
+      },
+    });
+    const soup = await newDish(b, "Soupe de légumes");
+    const queued = await countPendingMutations(b.db);
+
+    await previous.sync();
+
+    expect(previous.getState()).toMatchObject({
+      status: "error",
+      failure: "outdated",
+    });
+    expect(await countPendingMutations(b.db)).toBe(queued);
+    expect(await readRow(database, "dishes", soup)).toBeUndefined();
+
+    // Updated: the same database syncs, its queue goes first.
+    await b.sync();
+    expect(await readRow(database, "dishes", soup)).toMatchObject({
+      name: "Soupe de légumes",
+    });
+    expect(await b.db.categories.get(vegetables)).toMatchObject({
+      icon: "carrot",
+    });
   });
 
   it("see the vegetable pictogram chosen on the other device", async () => {

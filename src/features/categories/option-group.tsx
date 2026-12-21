@@ -43,7 +43,18 @@ export function OptionGroup<T extends string>({
     : options[0]?.value;
 
   function move(event: KeyboardEvent<HTMLDivElement>) {
-    const index = options.findIndex((option) => option.value === value);
+    // From the option that has the focus: with none chosen, the arrows start
+    // from the one Tab entered on.
+    const radios = [
+      ...(group.current?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []),
+    ];
+    const focused = radios.findIndex(
+      (radio) => radio === document.activeElement,
+    );
+    const index =
+      focused >= 0
+        ? focused
+        : options.findIndex((option) => option.value === value);
     const last = options.length - 1;
     let next: number;
     switch (event.key) {

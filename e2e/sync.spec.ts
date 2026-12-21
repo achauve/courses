@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
+
 /**
  * These tests run on the production build: without a session, the guard of
  * the sync routes refuses everything, whatever the request claims. This is a
@@ -10,12 +12,12 @@ import { expect, test } from "@playwright/test";
 const requests = [
   {
     path: "/api/sync/pull",
-    body: { schemaVersion: 3, cursor: 0 },
+    body: { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 },
   },
   {
     path: "/api/sync/push",
     body: {
-      schemaVersion: 3,
+      schemaVersion: SYNC_SCHEMA_VERSION,
       deviceId: "7b0a5a5e-6f3c-4a43-9a53-0e0d5b0c3a11",
       mutations: [
         {
@@ -95,14 +97,14 @@ test("the service worker never answers for the sync routes", async ({
   const response = page.waitForResponse((candidate) =>
     candidate.url().endsWith("/api/sync/pull"),
   );
-  const status = await page.evaluate(async () => {
+  const status = await page.evaluate(async (schemaVersion) => {
     const answer = await fetch("/api/sync/pull", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ schemaVersion: 3, cursor: 0 }),
+      body: JSON.stringify({ schemaVersion, cursor: 0 }),
     });
     return answer.status;
-  });
+  }, SYNC_SCHEMA_VERSION);
   expect(status).toBe(401);
   expect((await response).fromServiceWorker()).toBe(false);
 
