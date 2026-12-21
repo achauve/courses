@@ -75,9 +75,11 @@ test("the counter leads to the conflicts, and goes once they are sorted", async 
   // The list follows the database: once the choice is written, one dish of
   // that name, without its copy in conflict. Roles leave out the screens
   // kept hidden by the navigation.
-  const dish = (name: RegExp) => page.getByRole("button", { name });
-  await expect(dish(/^Gratin dauphinois/)).toHaveCount(0);
-  await expect(dish(/^Gratin de mamie/)).toHaveCount(1);
-  await expect(dish(/^Gratin de mamie/)).not.toContainText("Conflit");
+  // A line of the list opens the form of its dish: « Modifier <plat> ».
+  const dish = (name: string) =>
+    page.getByRole("button", { name: `Modifier ${name}`, exact: true });
+  await expect(dish("Gratin dauphinois")).toHaveCount(0);
+  await expect(dish("Gratin de mamie")).toHaveCount(1);
+  await expect(dish("Gratin de mamie")).not.toContainText("Conflit");
   await expect(counter(page)).toHaveCount(0);
 });

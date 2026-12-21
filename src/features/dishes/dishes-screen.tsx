@@ -15,7 +15,6 @@ import {
 import { useCategories, useDishes } from "@/lib/local-db/hooks";
 import { useSyncStatus } from "@/lib/sync-status";
 
-import { DishDetail } from "./dish-detail";
 import { CategoryFilter, DishSearchField } from "./dish-filters";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
@@ -28,15 +27,16 @@ import {
 
 const CATEGORIES_PATH = "/plats/categories";
 
-/** The panel opened over the list. */
-type Panel =
-  | { kind: "detail"; dishId: string }
-  /** `dishId: null` creates a dish, named `name` when it comes from a search. */
-  | { kind: "form"; dishId: string | null; name?: string };
+/**
+ * The form opened over the list. `dishId: null` creates a dish, named `name`
+ * when it comes from a search.
+ */
+type Panel = { dishId: string | null; name?: string };
 
 /**
  * The dishes of the household: the list with its search and its category
- * filter, and over it the panel of a dish, in reading then in a form.
+ * filter, and over it the form of a dish. A dish opens straight in its form
+ * here; the other screens show it in reading first (`DishDetail`).
  */
 export function DishesScreen() {
   const [search, setSearch] = useState("");
@@ -58,8 +58,7 @@ export function DishesScreen() {
     setSearch("");
     setCategoryId(null);
   };
-  const newDish = (name?: string) =>
-    setPanel({ kind: "form", dishId: null, name });
+  const newDish = (name?: string) => setPanel({ dishId: null, name });
   const closePanel = () => setPanel(null);
 
   let description: ReactNode;
@@ -148,7 +147,7 @@ export function DishesScreen() {
             <DishList
               dishes={list.dishes}
               showPending={syncStatus !== "synced"}
-              onOpen={(dish) => setPanel({ kind: "detail", dishId: dish.id })}
+              onOpen={(dish) => setPanel({ dishId: dish.id })}
             />
           ) : query !== "" ? (
             <EmptyState
@@ -213,21 +212,14 @@ export function DishesScreen() {
         </>
       ) : null}
 
-      {panel?.kind === "detail" ? (
-        <DishDetail
-          dishId={panel.dishId}
-          onClose={closePanel}
-          onEdit={(dishId) => setPanel({ kind: "form", dishId })}
-          onOpenDish={(dishId) => setPanel({ kind: "detail", dishId })}
-        />
-      ) : null}
-      {panel?.kind === "form" ? (
+      {panel ? (
         <DishFormPanel
           key={panel.dishId ?? "new"}
           dishId={panel.dishId}
           initialName={panel.name}
           onClose={closePanel}
-          onOpenDish={(dishId) => setPanel({ kind: "detail", dishId })}
+          // The original of a conflict copy opens in its form too.
+          onOpenDish={(dishId) => setPanel({ dishId })}
         />
       ) : null}
     </>

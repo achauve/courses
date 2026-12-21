@@ -57,18 +57,23 @@ async function rows(): Promise<string[]> {
     .map((row) => row.textContent ?? "");
 }
 
-const row = (name: RegExp) => screen.findByRole("button", { name });
+/** The line of a dish: its gesture opens the form of the dish. */
+const row = (dish: string) =>
+  screen.findByRole("button", { name: `Modifier ${dish}` });
 
 async function openForm(
   user: ReturnType<typeof userEvent.setup>,
-  name: RegExp,
+  dish: string,
 ) {
-  await user.click(await row(name));
-  await user.click(
-    await screen.findByRole("button", { name: "Modifier le plat" }),
-  );
+  await user.click(await row(dish));
   return screen.findByRole("dialog", { name: "Modifier le plat" });
 }
+
+/** The ingredients of a form, with their store, in order. */
+const ingredientStores = (form: HTMLElement) =>
+  within(form)
+    .getAllByRole("button", { name: /^Magasin de / })
+    .map((button) => button.getAttribute("aria-label"));
 
 const save = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole("button", { name: "Enregistrer" }));
@@ -204,21 +209,34 @@ describe("the list of dishes", () => {
     );
     expect(lines[3]).toMatch(/^Omelette/);
 
-    await user.click(await row(/^Tian de pommes de terre/));
-    const detail = await screen.findByRole("dialog", {
-      name: "Tian de pommes de terre",
+    // The line says it is in conflict, and so does its form.
+    const copy = await row("Tian de pommes de terre");
+    expect(copy).toHaveAccessibleDescription(
+      `${flag} Le nom seul, sans ses ingrédients`,
+    );
+    await user.click(copy);
+    const form = await screen.findByRole("dialog", {
+      name: "Modifier le plat",
     });
-    expect(within(detail).getByText(flag)).toBeInTheDocument();
-    expect(within(detail).getByRole("note")).toHaveTextContent(
+    expect(within(form).getByRole("textbox", { name: "Nom" })).toHaveValue(
+      "Tian de pommes de terre",
+    );
+    expect(within(form).getByText(flag)).toBeInTheDocument();
+    expect(within(form).getByRole("note")).toHaveTextContent(
       "Version conservée à part.",
     );
 
+    // The other version opens in its form as well.
     await user.click(
-      within(detail).getByRole("button", { name: "Voir l’autre version" }),
+      within(form).getByRole("button", { name: "Voir l’autre version" }),
     );
-    expect(
-      await screen.findByRole("dialog", { name: "Gratin dauphinois" }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole("dialog", { name: "Modifier le plat" }),
+        ).getByRole("textbox", { name: "Nom" }),
+      ).toHaveValue("Gratin dauphinois"),
+    );
   });
 
   it("flags a dish kept in spite of a deletion, with the author's name", async () => {
@@ -244,32 +262,56 @@ describe("the list of dishes", () => {
   });
 });
 
-describe("a dish in reading", () => {
-  it("shows its categories and its ingredients with their store", async () => {
+describe("a dish opened from the list", () => {
+  it("opens straight in its form, and closes back to the list as it was", async () => {
     const user = await renderScreen(demo());
+    await user.type(
+      await screen.findByRole("searchbox", { name: "Rechercher un plat" }),
+      "poulet",
+    );
+    await user.click(screen.getByRole("button", { name: "Au four" }));
 
-    await user.click(await row(/^Poulet rôti et légumes/));
+    const line = await row("Poulet rôti et légumes");
+    expect(line).toHaveAccessibleDescription("Au four 4 ingrédients");
+    await user.click(line);
 
-    const detail = await screen.findByRole("dialog", {
-      name: "Poulet rôti et légumes",
+    const form = await screen.findByRole("dialog", {
+      name: "Modifier le plat",
     });
+    expect(within(form).getByRole("textbox", { name: "Nom" })).toHaveValue(
+      "Poulet rôti et légumes",
+    );
     expect(
-      within(detail).getByRole("group", { name: "Catégories" }),
-    ).toHaveTextContent("Au four");
-    const ingredients = within(
-      within(detail).getByRole("list", { name: "Ingrédients" }),
-    ).getAllByRole("listitem");
-    expect(ingredients.map((item) => item.textContent)).toEqual([
-      "Poulet fermierMarché",
-      "CarottesMarché",
-      "Pommes de terreMarché",
-      "Thym",
+      within(form).getByRole("button", { name: "Au four" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(ingredientStores(form)).toEqual([
+      "Magasin de Poulet fermier : Marché",
+      "Magasin de Carottes : Marché",
+      "Magasin de Pommes de terre : Marché",
+      "Magasin de Thym : aucun",
     ]);
-    expect(within(detail).queryByRole("textbox")).not.toBeInTheDocument();
 
-    await user.click(within(detail).getByRole("button", { name: "Fermer" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Fermer sans enregistrer" }),
+    );
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    // The search and the filter are as they were, and so is the focus.
+    expect(
+      screen.getByRole("searchbox", { name: "Rechercher un plat" }),
+    ).toHaveValue("poulet");
+    expect(screen.getByRole("button", { name: "Au four" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(await rows()).toEqual([
+      "Poulet rôti et légumesAu four4 ingrédients",
+    ]);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Modifier Poulet rôti et légumes" }),
+      ).toHaveFocus(),
     );
   });
 });
@@ -359,25 +401,17 @@ describe("the form of a dish", () => {
     );
     expect(screen.getByText("11 plats")).toBeInTheDocument();
 
-    await user.click(await row(/^Tajine d’agneau/));
-    const detail = await screen.findByRole("dialog", {
-      name: "Tajine d’agneau",
-    });
-    expect(
-      within(detail)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
-      "AgneauMarché",
-      "Abricots secsMarché",
-      "Ras el-hanoutÉpicerie",
-      "SemouleÉpicerie",
+    expect(ingredientStores(await openForm(user, "Tajine d’agneau"))).toEqual([
+      "Magasin de Agneau : Marché",
+      "Magasin de Abricots secs : Marché",
+      "Magasin de Ras el-hanout : Épicerie",
+      "Magasin de Semoule : Épicerie",
     ]);
   });
 
   it("creates a category on the fly, checked for the dish", async () => {
     const user = await renderScreen(demo());
-    const form = await openForm(user, /^Taboulé/);
+    const form = await openForm(user, "Taboulé");
     const categories = within(form).getByRole("group", { name: "Catégories" });
 
     await user.click(
@@ -420,7 +454,7 @@ describe("the form of a dish", () => {
 
   it("gives up a new category with Escape, the form staying open", async () => {
     const user = await renderScreen(demo());
-    const form = await openForm(user, /^Taboulé/);
+    const form = await openForm(user, "Taboulé");
 
     await user.click(
       within(form).getByRole("button", { name: "Nouvelle catégorie" }),
@@ -461,7 +495,7 @@ describe("the form of a dish", () => {
 
   it("changes a dish: labels, deletion and order of the lines", async () => {
     const user = await renderScreen(demo());
-    const form = await openForm(user, /^Gratin dauphinois/);
+    const form = await openForm(user, "Gratin dauphinois");
     const labels = () =>
       within(form)
         .getAllByRole("textbox", { name: /^Ingrédient \d+$/ })
@@ -520,24 +554,16 @@ describe("the form of a dish", () => {
         "Gratin de mamieAu fourMijoté3 ingrédients",
       ),
     );
-    await user.click(await row(/^Gratin de mamie/));
-    const detail = await screen.findByRole("dialog", {
-      name: "Gratin de mamie",
-    });
-    expect(
-      within(detail)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
-      "AilMarché",
-      "Pommes de terreMarché",
-      "Crème entièreSupermarché",
+    expect(ingredientStores(await openForm(user, "Gratin de mamie"))).toEqual([
+      "Magasin de Ail : Marché",
+      "Magasin de Pommes de terre : Marché",
+      "Magasin de Crème entière : Supermarché",
     ]);
   });
 
   it("chooses a store with the keyboard, and an existing one rather than a twin", async () => {
     const user = await renderScreen(demo());
-    const form = await openForm(user, /^Gratin dauphinois/);
+    const form = await openForm(user, "Gratin dauphinois");
 
     // The focus starts on the store of the line; arrows move among the stores.
     await user.click(
@@ -577,7 +603,7 @@ describe("the form of a dish", () => {
 
   it("closes the menu of a handle alone with Escape", async () => {
     const user = await renderScreen(demo());
-    const form = await openForm(user, /^Gratin dauphinois/);
+    const form = await openForm(user, "Gratin dauphinois");
 
     await user.click(
       within(form).getByRole("button", { name: "Déplacer Lait" }),
@@ -594,7 +620,7 @@ describe("the form of a dish", () => {
 
   it("asks before leaving with unsaved changes", async () => {
     const user = await renderScreen(demo());
-    const form = await openForm(user, /^Ratatouille/);
+    const form = await openForm(user, "Ratatouille");
     const name = within(form).getByRole("textbox", { name: "Nom" });
     await user.type(name, " niçoise");
 
@@ -625,12 +651,12 @@ describe("the form of a dish", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     expect((await rows())[6]).toMatch(/^Ratatouille/);
-    expect(await row(/^Ratatouille/)).not.toHaveTextContent("niçoise");
+    expect(await row("Ratatouille")).not.toHaveTextContent("niçoise");
   });
 
   it("closes at once when nothing has changed", async () => {
     const user = await renderScreen(demo());
-    const form = await openForm(user, /^Ratatouille/);
+    const form = await openForm(user, "Ratatouille");
 
     await user.click(within(form).getByRole("button", { name: "Annuler" }));
 
@@ -643,7 +669,7 @@ describe("the form of a dish", () => {
   it("deletes a dish after saying which coming meals lose it", async () => {
     const data = demo();
     const user = await renderScreen(data);
-    const form = await openForm(user, /^Gratin dauphinois/);
+    const form = await openForm(user, "Gratin dauphinois");
 
     await user.click(
       within(form).getByRole("button", { name: "Supprimer ce plat" }),
@@ -675,7 +701,7 @@ describe("the form of a dish", () => {
     );
     await waitFor(async () => expect(await rows()).toHaveLength(9));
     expect(
-      screen.queryByRole("button", { name: /^Gratin dauphinois/ }),
+      screen.queryByRole("button", { name: "Modifier Gratin dauphinois" }),
     ).toBeNull();
     // The dish leaves tonight's dinner as well.
     const gratin = dishIdOf(data, "Gratin dauphinois");
@@ -691,7 +717,7 @@ describe("the form of a dish", () => {
     const data = demo();
     data.mealDishes = [];
     const user = await renderScreen(data);
-    const form = await openForm(user, /^Taboulé/);
+    const form = await openForm(user, "Taboulé");
 
     await user.click(
       within(form).getByRole("button", { name: "Supprimer ce plat" }),
