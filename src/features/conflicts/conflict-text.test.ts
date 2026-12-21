@@ -30,6 +30,7 @@ describe("describeConflict", () => {
       ...newRowDefaults(),
       id: newId(),
       name: "Tajine",
+      recipeUrl: null,
       conflictKind: "delete",
       conflictBy: BY,
       conflictAt: AT,
@@ -124,5 +125,60 @@ describe("describeConflict", () => {
       href: "/courses/magasins",
       label: "Voir les magasins",
     });
+  });
+
+  it("tells two versions of a dish apart by the site of their recipe", () => {
+    const original: Rows["dishes"] = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Tajine",
+      recipeUrl: "https://recettes.example.test/tajine",
+    };
+    const copy: Rows["dishes"] = {
+      ...original,
+      id: newId(),
+      recipeUrl: "https://autres.example.test/tajine?page=2",
+      conflictOf: original.id,
+      conflictKind: "edit",
+      conflictBy: BY,
+      conflictAt: AT,
+    };
+    const viewOf = (row: Rows["dishes"]) =>
+      describeConflict(
+        {
+          table: "dishes",
+          kind: "edit",
+          row,
+          original,
+          by: BY,
+          byName: "Alex",
+          at: AT,
+        } as Conflict,
+        snapshotOf({ dishes: [original, row] }),
+        TODAY,
+      );
+
+    const view = viewOf(copy);
+    expect(view.versions[0].meta).toBe(
+      "Recette sur recettes.example.test · Aucun ingrédient · aucun repas à venir",
+    );
+    expect(view.versions[1].meta).toBe(
+      "Recette sur autres.example.test · Le nom et le lien seuls : ingrédients et repas restent sur l’autre version",
+    );
+    expect(view.versions[1].action?.label).toBe("Garder cette version");
+    expect(viewOf({ ...copy, recipeUrl: null }).versions[1].meta).toMatch(
+      /^Sans lien de recette · /,
+    );
+
+    // The same link: nothing about it, as before.
+    const renamed = viewOf({
+      ...copy,
+      name: "Tajine aux olives",
+      recipeUrl: original.recipeUrl,
+    });
+    expect(renamed.versions[1].meta).toBe(
+      "Le nom seul : ingrédients et repas restent sur l’autre version",
+    );
+    expect(renamed.versions[1].action?.label).toBe("Garder ce nom");
   });
 });

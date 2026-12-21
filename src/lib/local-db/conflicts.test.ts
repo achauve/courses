@@ -36,14 +36,24 @@ const keptAgainstDeletion = (at: string) => ({
 
 describe("conflicts to sort", () => {
   it("are none in a database without a mention", async () => {
-    await db.dishes.add({ ...newRowDefaults(), id: newId(), name: "Gratin" });
+    await db.dishes.add({
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Gratin",
+      recipeUrl: null,
+    });
 
     expect(await countConflicts(db)).toBe(0);
     expect(await listConflicts(db)).toEqual([]);
   });
 
   it("are the copies and the rows kept against a deletion, in every table, most recent first", async () => {
-    const dish = { ...newRowDefaults(), id: newId(), name: "Gratin" };
+    const dish = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Gratin",
+      recipeUrl: null,
+    };
     const copy = {
       ...dish,
       id: newId(),
@@ -84,7 +94,12 @@ describe("conflicts to sort", () => {
   });
 
   it("name their author once a pull has told who they are", async () => {
-    const dish = { ...newRowDefaults(), id: newId(), name: "Gratin" };
+    const dish = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Gratin",
+      recipeUrl: null,
+    };
     await db.dishes.bulkAdd([
       dish,
       {
@@ -104,7 +119,12 @@ describe("conflicts to sort", () => {
   });
 
   it("no longer count a row once it is sorted", async () => {
-    const dish = { ...newRowDefaults(), id: newId(), name: "Gratin" };
+    const dish = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Gratin",
+      recipeUrl: null,
+    };
     const copy = {
       ...dish,
       id: newId(),
@@ -137,6 +157,7 @@ describe("conflicts to sort", () => {
       ...newRowDefaults(),
       id: newId(),
       name: "Orpheline",
+      recipeUrl: null,
       ...copyOf(newId(), "2026-12-19T18:42:00.000Z"),
     };
     await db.dishes.add(copy);

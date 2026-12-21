@@ -148,6 +148,15 @@ async function dishJourney(page: Page) {
   ).toBeVisible();
   await form.getByRole("button", { name: "Froid", exact: true }).click();
   await form.getByRole("button", { name: "Rapide", exact: true }).click();
+  // The link of its recipe: only a web address.
+  const recipe = form.getByRole("textbox", { name: "Lien de la recette" });
+  await recipe.fill("javascript:alert(1)");
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(form.getByRole("alert")).toHaveText(
+    "Seules les adresses web en http:// ou https:// sont acceptées.",
+  );
+  await expect(recipe).toBeFocused();
+  await recipe.fill("www.example.test/salade");
   await saveForm(page, form);
 
   await expect(dishRows(page)).toHaveText([
@@ -254,6 +263,19 @@ async function dishJourney(page: Page) {
     /^Gratin de mamie/,
     /^Salade verte/,
   ]);
+  // The link too, completed with https, and ready to open.
+  form = await openEditForm(page, "Salade verte");
+  await expect(
+    form.getByRole("textbox", { name: "Lien de la recette" }),
+  ).toHaveValue("https://www.example.test/salade");
+  const open = form.getByRole("link", {
+    name: "Ouvrir la recette, dans un nouvel onglet",
+  });
+  await expect(open).toHaveAttribute("href", "https://www.example.test/salade");
+  await expect(open).toHaveAttribute("target", "_blank");
+  await expect(open).toHaveAttribute("rel", "noopener noreferrer");
+  await form.getByRole("button", { name: "Fermer sans enregistrer" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Delete it, after a confirmation.
   form = await openEditForm(page, "Gratin de mamie");
@@ -286,6 +308,36 @@ test("the same journey works without network", async ({ page, context }) => {
   await expect(
     page.locator("[data-pending-changes]").first(),
   ).not.toHaveAttribute("data-pending-changes", "0");
+});
+
+test("the link of a recipe opens in a new tab, out of the application", async ({
+  page,
+  context,
+}) => {
+  // No real address: the page of the recipe is played by the test.
+  await context.route("https://recettes.example.test/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Tajine</title>" }),
+  );
+  await page.goto("/plats");
+  const form = await openNewDishForm(page, "Ajouter un premier plat");
+  await form.getByRole("textbox", { name: "Nom" }).fill("Tajine");
+  await form
+    .getByRole("textbox", { name: "Lien de la recette" })
+    .fill("https://recettes.example.test/tajine");
+  await saveForm(page, form);
+
+  const edit = await openEditForm(page, "Tajine");
+  const popup = page.waitForEvent("popup");
+  await edit
+    .getByRole("link", { name: "Ouvrir la recette, dans un nouvel onglet" })
+    .click();
+  const recipe = await popup;
+  await recipe.waitForLoadState();
+  expect(recipe.url()).toBe("https://recettes.example.test/tajine");
+  // noopener: the recipe cannot reach the application.
+  expect(await recipe.evaluate(() => window.opener)).toBeNull();
+  // The application stays where it was.
+  await expect(edit).toBeVisible();
 });
 
 test("the form requires a name and keeps what was typed", async ({ page }) => {

@@ -311,6 +311,39 @@ describe("WeekScreen", () => {
     expect(screen.getByRole("textbox", { name: "Nom" })).toHaveValue("Taboulé");
   });
 
+  it("opens the recipe of the dish from its sheet, in a new tab", async () => {
+    const data = buildDemoData(TODAY);
+    const link = "https://recettes.example.test/taboule";
+    data.dishes = data.dishes.map((dish) =>
+      dish.name === "Taboulé" ? { ...dish, recipeUrl: link } : dish,
+    );
+    const user = await renderScreen(data);
+
+    await user.click(screen.getByRole("button", { name: /Taboulé/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Taboulé" });
+    const recipe = within(sheet).getByRole("link", {
+      name: "Voir la recette, dans un nouvel onglet",
+    });
+    expect(recipe).toHaveAttribute("href", link);
+    expect(recipe).toHaveAttribute("target", "_blank");
+    expect(recipe).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("shows no recipe link for a dish without one, nor for an address it cannot open", async () => {
+    const data = buildDemoData(TODAY);
+    // Not an address the device writes; a link it would not follow.
+    data.dishes = data.dishes.map((dish) =>
+      dish.name === "Taboulé"
+        ? { ...dish, recipeUrl: "javascript:alert(1)" }
+        : dish,
+    );
+    const user = await renderScreen(data);
+
+    await user.click(screen.getByRole("button", { name: /Taboulé/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Taboulé" });
+    expect(within(sheet).queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("moves to the next day past midnight", async () => {
     vi.setSystemTime(new Date(2026, 11, 19, 23, 59));
     await renderScreen(buildDemoData(TODAY));

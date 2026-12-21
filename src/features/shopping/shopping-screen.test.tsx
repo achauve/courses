@@ -232,7 +232,12 @@ describe("ShoppingScreen", () => {
 
   it("lists a planned dish without ingredient under its name, to check and move", async () => {
     const data = buildDemoData(TODAY);
-    const lasagna = { ...newRowDefaults(), id: newId(), name: "Lasagnes" };
+    const lasagna = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Lasagnes",
+      recipeUrl: null,
+    };
     const planned = mealDishId(TODAY, "dinner", lasagna.id);
     const user = await renderScreen({
       ...data,

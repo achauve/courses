@@ -27,6 +27,11 @@ export interface ColumnDef {
   indexed?: boolean;
   /** Defaults to "duplicate". */
   conflict?: ConflictPolicy;
+  /**
+   * Added after devices were in use: a creation sent by a device older than
+   * the column leaves it out, and it is then null. Nullable columns only.
+   */
+  addedLater?: true;
 }
 
 export interface TableDef {
@@ -79,6 +84,8 @@ export const TABLES = {
     sqlName: "dishes",
     columns: {
       name: { type: "text", nullable: false },
+      /** An http(s) address of a recipe (ticket #92). */
+      recipeUrl: { type: "text", nullable: true, addedLater: true },
     },
   },
   stores: {

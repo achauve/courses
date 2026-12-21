@@ -30,6 +30,7 @@ import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 import { CategoryMark } from "@/features/categories/category-tag";
 
 import { ConflictFlag, ConflictNote } from "./dish-badges";
+import { RecipeLink } from "./recipe-link";
 import {
   commitDraft,
   draftStoreId,
@@ -80,6 +81,9 @@ type DishFormProps = {
  * Nothing is written before "Enregistrer", and leaving with changes asks
  * first. Mount it when the panel opens: it reads `dish` once.
  */
+const LINK =
+  "min-h-11 px-1 text-sm font-semibold text-primary underline underline-offset-3";
+
 export function DishForm({
   dish,
   initialName,
@@ -117,6 +121,10 @@ export function DishForm({
   const draftRef = useRef<HTMLInputElement>(null);
   const nameId = useId();
   const nameErrorId = useId();
+  const recipeUrlRef = useRef<HTMLInputElement>(null);
+  const recipeUrlId = useId();
+  const recipeUrlHintId = useId();
+  const recipeUrlErrorId = useId();
   const categoriesHintId = useId();
   const ingredientsHintId = useId();
 
@@ -137,6 +145,10 @@ export function DishForm({
     setErrors(found);
     if (found.name) {
       nameRef.current?.focus();
+      return;
+    }
+    if (found.recipeUrl) {
+      recipeUrlRef.current?.focus();
       return;
     }
     setSaving(true);
@@ -241,7 +253,9 @@ export function DishForm({
                 onChange={(event) => {
                   const name = event.target.value;
                   update((current) => ({ ...current, name }));
-                  if (errors.name) setErrors({});
+                  if (errors.name || errors.save) {
+                    setErrors(({ recipeUrl }) => ({ recipeUrl }));
+                  }
                 }}
                 onKeyDown={(event) => {
                   // Enter goes on to the ingredients; saving is explicit.
@@ -267,6 +281,65 @@ export function DishForm({
                 >
                   <CircleAlert aria-hidden="true" className="size-4" />
                   {errors.name}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <label htmlFor={recipeUrlId} className="text-sm font-semibold">
+                  Lien de la recette
+                </label>
+                <RecipeLink url={values.savedRecipeUrl} className={LINK}>
+                  Ouvrir la recette
+                </RecipeLink>
+              </div>
+              <Input
+                ref={recipeUrlRef}
+                id={recipeUrlId}
+                type="url"
+                inputMode="url"
+                value={values.recipeUrl}
+                onChange={(event) => {
+                  const recipeUrl = event.target.value;
+                  update((current) => ({ ...current, recipeUrl }));
+                  if (errors.recipeUrl || errors.save) {
+                    setErrors(({ name }) => ({ name }));
+                  }
+                }}
+                onKeyDown={(event) => {
+                  // As from the name: Enter goes on, saving is explicit.
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+                    return;
+                  }
+                  event.preventDefault();
+                  draftRef.current?.focus();
+                }}
+                placeholder="https://"
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
+                aria-invalid={errors.recipeUrl ? true : undefined}
+                aria-describedby={
+                  errors.recipeUrl
+                    ? `${recipeUrlErrorId} ${recipeUrlHintId}`
+                    : recipeUrlHintId
+                }
+                className={FIELD}
+              />
+              <p id={recipeUrlHintId} className="text-sm text-muted-foreground">
+                Facultatif. L’adresse de la page où se trouve la recette.
+              </p>
+              {errors.recipeUrl ? (
+                <p
+                  id={recipeUrlErrorId}
+                  role="alert"
+                  className="flex items-center gap-1.5 text-sm text-destructive"
+                >
+                  <CircleAlert aria-hidden="true" className="size-4" />
+                  {errors.recipeUrl}
                 </p>
               ) : null}
             </div>

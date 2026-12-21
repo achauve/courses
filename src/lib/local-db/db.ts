@@ -146,5 +146,33 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Version 7: the link of a dish to its recipe (ticket #92, no index). The
+  // previous version dropped it from what the server sent: its dishes get it
+  // as none, and so do its creations still queued, then the next pulls read
+  // everything again from the beginning (as for version 6) to find the links
+  // it missed. Until then a dish shows no link, and saving it unchanged sends
+  // none: nothing is erased on the server.
+  db.version(7)
+    .stores({})
+    .upgrade(async (transaction) => {
+      await transaction
+        .table<Rows["dishes"]>("dishes")
+        .toCollection()
+        .modify((row) => {
+          row.recipeUrl ??= null;
+        });
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (mutation.table === "dishes" && mutation.type === "create") {
+            mutation.fields = { recipeUrl: null, ...mutation.fields };
+          }
+        });
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

@@ -165,7 +165,12 @@ describe("Sidebar", () => {
       conflictBy: newId(),
       conflictAt: "2026-12-20T10:00:00.000Z",
     };
-    await db.dishes.add({ ...flagged, id: newId(), name: "Gratin" });
+    await db.dishes.add({
+      ...flagged,
+      id: newId(),
+      name: "Gratin",
+      recipeUrl: null,
+    });
     expect(await screen.findByText("1 conflit à trier")).toBeInTheDocument();
 
     await db.stores.add({

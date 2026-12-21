@@ -493,6 +493,96 @@ describe("the form of a dish", () => {
     expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("saves the link of the recipe, completed with https, and opens it from the form", async () => {
+    const data = demo();
+    const user = await renderScreen(data);
+    let form = await openForm(user, "Gratin dauphinois");
+    // No link yet: nothing to open.
+    expect(
+      within(form).queryByRole("link", { name: /Ouvrir la recette/ }),
+    ).not.toBeInTheDocument();
+
+    const field = within(form).getByRole("textbox", {
+      name: "Lien de la recette",
+    });
+    expect(field).toHaveAttribute("type", "url");
+    expect(field).toHaveAccessibleDescription(
+      "Facultatif. L’adresse de la page où se trouve la recette.",
+    );
+    await user.type(field, "www.example.test/gratin");
+    await save(user);
+
+    const dishId = dishIdOf(data, "Gratin dauphinois");
+    await waitFor(async () =>
+      expect((await db.dishes.get(dishId))?.recipeUrl).toBe(
+        "https://www.example.test/gratin",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    form = await openForm(user, "Gratin dauphinois");
+    expect(
+      within(form).getByRole("textbox", { name: "Lien de la recette" }),
+    ).toHaveValue("https://www.example.test/gratin");
+    const open = within(form).getByRole("link", {
+      name: "Ouvrir la recette, dans un nouvel onglet",
+    });
+    expect(open).toHaveAttribute("href", "https://www.example.test/gratin");
+    expect(open).toHaveAttribute("target", "_blank");
+    expect(open).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("refuses an address that is not http or https, and saves nothing", async () => {
+    const data = demo();
+    const user = await renderScreen(data);
+    const form = await openForm(user, "Gratin dauphinois");
+    const field = within(form).getByRole("textbox", {
+      name: "Lien de la recette",
+    });
+
+    await user.type(field, "javascript:alert(1)");
+    await save(user);
+
+    const message =
+      "Seules les adresses web en http:// ou https:// sont acceptées.";
+    expect(await within(form).findByRole("alert")).toHaveTextContent(message);
+    expect(field).toBeInvalid();
+    expect(field).toHaveAccessibleDescription(
+      `${message} Facultatif. L’adresse de la page où se trouve la recette.`,
+    );
+    expect(field).toHaveFocus();
+    expect(
+      (await db.dishes.get(dishIdOf(data, "Gratin dauphinois")))?.recipeUrl,
+    ).toBeNull();
+    expect(await db.mutations.count()).toBe(0);
+
+    await user.clear(field);
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("removes the link when its field is emptied", async () => {
+    const data = demo();
+    const dishId = dishIdOf(data, "Gratin dauphinois");
+    data.dishes = data.dishes.map((dish) =>
+      dish.id === dishId
+        ? { ...dish, recipeUrl: "https://recettes.example.test/gratin" }
+        : dish,
+    );
+    const user = await renderScreen(data);
+    const form = await openForm(user, "Gratin dauphinois");
+
+    await user.clear(
+      within(form).getByRole("textbox", { name: "Lien de la recette" }),
+    );
+    await save(user);
+
+    await waitFor(async () =>
+      expect((await db.dishes.get(dishId))?.recipeUrl).toBeNull(),
+    );
+  });
+
   it("changes a dish: labels, deletion and order of the lines", async () => {
     const user = await renderScreen(demo());
     const form = await openForm(user, "Gratin dauphinois");

@@ -419,7 +419,7 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
     }
     if (used) report.dishesCreated += 1;
     else report.listedDishesCreated += 1;
-    dishes.push({ ...newRowDefaults(), id: dish.id, name });
+    dishes.push({ ...newRowDefaults(), id: dish.id, name, recipeUrl: null });
   }
 
   // The categories of the listed dishes.

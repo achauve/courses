@@ -161,16 +161,23 @@ function validate(table: TableName, candidate: Fields): ServerRow {
   return { ...candidate, ...parsed.data } as ServerRow;
 }
 
-/** A creation carries every business field of the row, and nothing else. */
-function checkCreatedFields(mutation: PushedMutation): void {
-  const expected = Object.keys(businessColumns(mutation.table));
-  const received = Object.keys(mutation.fields);
-  if (
-    received.length !== expected.length ||
-    !expected.every((name) => received.includes(name))
-  ) {
-    throw new Rejection("invalid_fields");
+/**
+ * A creation carries every business field of the row, and nothing else. A
+ * device older than a column `addedLater` leaves that one out: it is null.
+ * Returns the fields, completed.
+ */
+function createdFields(mutation: PushedMutation): Fields {
+  const columns = businessColumns(mutation.table);
+  const fields: Fields = { ...mutation.fields };
+  for (const name of Object.keys(fields)) {
+    if (!Object.hasOwn(columns, name)) throw new Rejection("invalid_fields");
   }
+  for (const [name, column] of Object.entries(columns)) {
+    if (Object.hasOwn(fields, name)) continue;
+    if (column.addedLater !== true) throw new Rejection("invalid_fields");
+    fields[name] = null;
+  }
+  return fields;
 }
 
 /**
@@ -293,8 +300,7 @@ async function applyCreation(
   context: Context,
   mutation: PushedMutation,
 ): Promise<Outcome> {
-  checkCreatedFields(mutation);
-  const fields = { ...mutation.fields };
+  const fields = createdFields(mutation);
   const timeColumn = GESTURE_TIME_COLUMN[mutation.table];
   if (timeColumn !== undefined && typeof fields[timeColumn] === "string") {
     fields[timeColumn] = clamp(context, fields[timeColumn]);
@@ -327,9 +333,10 @@ async function applyChange(
 ): Promise<Outcome> {
   const { db, deviceId, session } = context;
   const { table } = mutation;
+  // A column a creation left out is no wish: the row keeps its value.
   const wanted: Fields = { ...mutation.fields };
   if (mutation.type === "create") {
-    checkCreatedFields(mutation);
+    createdFields(mutation);
     // Creating something is wanting it to exist.
     if (current.deletedAt !== null) wanted.deletedAt = null;
   } else {

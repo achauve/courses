@@ -230,6 +230,7 @@ export function buildDemoData(startDate: CivilDate): Dataset {
       ...defaults,
       id: dishId(dish.key),
       name: dish.name,
+      recipeUrl: null,
     })),
     stores: STORES.map((store, index) => ({
       ...defaults,

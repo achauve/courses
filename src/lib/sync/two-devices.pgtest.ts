@@ -12,6 +12,7 @@ import { openTestDatabase, type TestDatabase } from "@/db/testing";
 import { countConflicts, listConflicts } from "@/lib/local-db/conflicts";
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
+import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import { readSnapshot, selectShoppingList } from "@/lib/local-db/queries";
 import { resolveConflict, type ResolutionChoice } from "@/lib/local-db/resolve";
@@ -194,6 +195,77 @@ describe("two devices of the household", () => {
     expect(selectShoppingList(await readSnapshot(b.db), WEEK).lines).toEqual(
       selectShoppingList(await readSnapshot(a.db), WEEK).lines,
     );
+  });
+
+  it("share the link of a recipe, which a rename on the other side keeps", async () => {
+    const link = "https://recettes.example.test/tajine";
+    const dishId = await a.store.dishes.save({
+      name: "Tajine",
+      recipeUrl: link,
+      categoryIds: [],
+      ingredients: [],
+    });
+    await converge();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({ recipeUrl: link });
+
+    // As the form saves it: the link left alone is not sent again.
+    await b.store.dishes.save({
+      id: dishId,
+      name: "Tajine aux olives",
+      recipeUrl: link,
+      categoryIds: [],
+      ingredients: [],
+    });
+    expect((await b.db.mutations.toArray()).map((m) => m.fields)).toEqual([
+      { name: "Tajine aux olives" },
+    ]);
+    await converge();
+
+    expect(await a.db.dishes.get(dishId)).toMatchObject({
+      name: "Tajine aux olives",
+      recipeUrl: link,
+    });
+    expect(await countConflicts(a.db)).toBe(0);
+  });
+
+  it("keep the link through a device that ran the previous version, which gets it back", async () => {
+    const link = "https://recettes.example.test/curry";
+    const dishId = await a.store.dishes.save({
+      name: "Curry",
+      recipeUrl: link,
+      categoryIds: [],
+      ingredients: [],
+    });
+    await converge();
+
+    // Bob's device on the previous version: the link dropped from what it
+    // received, and a rename that says nothing of it.
+    await b.db.dishes.update(dishId, { recipeUrl: null });
+    await b.store.dishes.save({
+      id: dishId,
+      name: "Curry vert",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await converge();
+    expect(await a.db.dishes.get(dishId)).toMatchObject({
+      name: "Curry vert",
+      recipeUrl: link,
+    });
+    expect(await countConflicts(a.db)).toBe(0);
+    expect(await countConflicts(b.db)).toBe(0);
+
+    // Updated, version 7 of its database gives its dishes no link. Its
+    // cursor is past the dish (the previous version, protocol 4 like this
+    // one, kept syncing): pulling from it alone would never bring the link.
+    await b.db.dishes.update(dishId, { recipeUrl: null });
+    await b.sync();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({ recipeUrl: null });
+    // So the upgrade asks for a reading of the server again, which does.
+    await b.db.meta.put({ key: REREAD_FROM, value: 0 });
+    await b.sync();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({ recipeUrl: link });
+    expect(await b.rows()).toEqual(await a.rows());
   });
 
   it("tell a device of the previous version to update, then send what it kept once updated", async () => {
@@ -448,7 +520,12 @@ describe("two devices of the household", () => {
   it("drop a change the server refuses, and take its state instead", async () => {
     // A row this device has and the server has never heard of.
     const ghost = newId();
-    await a.db.dishes.add({ ...newRowDefaults(), id: ghost, name: "Fantôme" });
+    await a.db.dishes.add({
+      ...newRowDefaults(),
+      id: ghost,
+      name: "Fantôme",
+      recipeUrl: null,
+    });
     await a.store.dishes.save({
       id: ghost,
       name: "Fantôme renommé",

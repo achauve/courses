@@ -365,6 +365,24 @@ const COPY_META: Partial<Record<TableName, string>> = {
   stores: "Le nom seul : les ingrédients restent sur l’autre version",
 };
 
+/**
+ * The link of a dish version, when the two versions differ on it: without
+ * it, two versions that differ only by their link would read the same.
+ * Only the site is shown; the address itself is not opened from here.
+ */
+function recipeNote(dish: Rows["dishes"]): string {
+  if (dish.recipeUrl === null) return "Sans lien de recette";
+  try {
+    return `Recette sur ${new URL(dish.recipeUrl).hostname}`;
+  } catch {
+    return "Lien de recette illisible";
+  }
+}
+
+function withNote(meta: string | null, note: string): string {
+  return meta === null ? note : `${note} · ${meta}`;
+}
+
 /** What deleting the row takes with it. */
 function removalMeta(lookup: Lookup, table: TableName, row: AnyRow) {
   if (table === "dishes") {
@@ -509,6 +527,18 @@ export function describeConflict(
   }
 
   const inPlace = valueOf(lookup, table, original);
+  let inPlaceMeta = metaOf(lookup, table, original);
+  let asideMeta = aside.meta;
+  if (
+    table === "dishes" &&
+    (row as Rows["dishes"]).recipeUrl !== (original as Rows["dishes"]).recipeUrl
+  ) {
+    inPlaceMeta = withNote(inPlaceMeta, recipeNote(original as Rows["dishes"]));
+    asideMeta = withNote(
+      "Le nom et le lien seuls : ingrédients et repas restent sur l’autre version",
+      recipeNote(row as Rows["dishes"]),
+    );
+  }
   return {
     ...base,
     title: inPlace.value,
@@ -519,14 +549,17 @@ export function describeConflict(
       {
         label: "Version en place",
         ...inPlace,
-        meta: metaOf(lookup, table, original),
+        meta: inPlaceMeta,
         action: offer("keepCurrent", "Garder cette version"),
       },
       {
         ...aside,
+        meta: asideMeta,
         action: offer(
           "keepOther",
-          table === "dishes" ? "Garder ce nom" : "Garder cette version",
+          table === "dishes" && asideMeta === aside.meta
+            ? "Garder ce nom"
+            : "Garder cette version",
         ),
       },
     ],

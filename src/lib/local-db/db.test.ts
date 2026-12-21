@@ -262,6 +262,92 @@ describe("state of the dishes without ingredient in the list (version 6)", () =>
   });
 });
 
+describe("the link of a dish to its recipe (version 7)", () => {
+  /** A version 6 database, as the previous version of the application left it. */
+  function openVersion6(name: string): Dexie {
+    const v6 = new Dexie(name);
+    v6.version(1).stores(firstStores());
+    v6.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v6.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v6.version(4).stores({});
+    v6.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v6.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    return v6;
+  }
+
+  const queued = (
+    type: "create" | "update",
+    rowId: string,
+    fields: Record<string, unknown>,
+  ) => ({
+    id: crypto.randomUUID(),
+    batchId: crypto.randomUUID(),
+    table: "dishes",
+    rowId,
+    type,
+    fields,
+    baseVersion: type === "create" ? 0 : 3,
+    knownVersion: 3,
+    actedAt: "2026-12-19T18:42:00.000Z",
+  });
+
+  it("gives none to the dishes and creations of before, and reads the server again", async () => {
+    const name = db.name;
+    const v6 = openVersion6(name);
+    // The previous version dropped the link from what the server sent.
+    const synced = "00000000-0000-4000-8000-0000000000d1";
+    const created = "00000000-0000-4000-8000-0000000000d2";
+    await v6.table("dishes").add({
+      id: synced,
+      name: "Tajine",
+      createdAt: "2026-12-01T08:00:00.000Z",
+      updatedAt: "2026-12-01T08:00:00.000Z",
+      serverVersion: 3,
+      deletedAt: null,
+      conflictOf: null,
+      conflictKind: null,
+      conflictBy: null,
+      conflictAt: null,
+    });
+    await v6
+      .table(MUTATIONS_STORE)
+      .bulkAdd([
+        queued("update", synced, { name: "Tajine aux olives" }),
+        queued("create", created, { name: "Curry" }),
+      ]);
+    await v6.table(META_STORE).put({ key: "cursor", value: 3 });
+    v6.close();
+
+    const dish = await db.dishes.get(synced);
+    expect(dish?.recipeUrl).toBeNull();
+    expect(ROW_SCHEMAS.dishes.safeParse(dish).success).toBe(true);
+    // The change of before sends no link: the server keeps the one it has.
+    expect(await db.mutations.toArray()).toMatchObject([
+      { type: "update", fields: { name: "Tajine aux olives" } },
+      { type: "create", fields: { name: "Curry", recipeUrl: null } },
+    ]);
+    const [update] = await db.mutations.toArray();
+    expect(update.fields).not.toHaveProperty("recipeUrl");
+    // The links missed come back with a reading of the server from the
+    // start; the cursor keeps saying what the device knew.
+    expect(await readPullFrom(db)).toBe(0);
+    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
+  });
+
+  it("reads nothing again on a device that never synced", async () => {
+    const v6 = openVersion6(db.name);
+    await v6.table("dishes").count();
+    v6.close();
+
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+  });
+});
+
 describe("local database content", () => {
   it("stores the demo data and reads it back valid and unchanged", async () => {
     const data = buildDemoData(START);

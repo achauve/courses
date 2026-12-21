@@ -36,6 +36,7 @@ function serverDish(id: string, name: string, serverVersion: number): Dish {
     ...newRowDefaults(),
     id,
     name,
+    recipeUrl: null,
     serverVersion,
     createdAt: NOW,
     updatedAt: NOW,

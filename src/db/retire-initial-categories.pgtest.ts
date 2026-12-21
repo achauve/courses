@@ -48,7 +48,7 @@ let database: TestDatabase;
 
 /**
  * A database of before: every migration but `RETIRING`. Those that come
- * after it only add tables, which the sync routes of today read.
+ * after it only add tables and columns, which the sync routes of today read.
  */
 async function migrateBeforeRetiring(): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "migrations-"));
