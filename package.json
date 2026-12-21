@@ -20,7 +20,8 @@
     "test:db": "vitest run --config vitest.pg.config.mts",
     "test:e2e": "playwright test",
     "db:migrate": "tsx --env-file-if-exists=.env.local src/db/cli/migrate.ts",
-    "db:seed": "tsx --env-file-if-exists=.env.local src/db/cli/seed.ts"
+    "db:seed": "tsx --env-file-if-exists=.env.local src/db/cli/seed.ts",
+    "db:import-menus": "tsx --env-file-if-exists=.env.local src/db/cli/import-menus.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

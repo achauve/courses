@@ -66,7 +66,10 @@ export function DishList({ dishes, showPending, onOpen }: DishListProps) {
                 <CategoryTags categories={dish.categories} />
               </span>
               <span className="text-sm text-muted-foreground">
-                {ingredientCountLabel(dish.ingredients.length)}
+                {dish.conflictKind === "edit" && dish.ingredients.length === 0
+                  ? // A copy holds the dish alone: its lines stay on the other.
+                    "Le nom seul, sans ses ingrédients"
+                  : ingredientCountLabel(dish.ingredients.length)}
               </span>
             </span>
             <ChevronRight

@@ -12,6 +12,8 @@ const screens = [
 const subScreens = [
   { path: "/plats/categories", heading: "Catégories" },
   { path: "/courses/magasins", heading: "Magasins" },
+  // Reached from the counter of conflicts, shown only when there are some.
+  { path: "/conflits", heading: "Conflits à trier" },
 ];
 
 async function expectScreen(

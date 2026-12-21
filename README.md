@@ -34,21 +34,22 @@ La page d'accueil est alors servie sur <http://localhost:3000>.
 
 ## Scripts
 
-| Commande            | Rôle                                                                  |
-| ------------------- | --------------------------------------------------------------------- |
-| `pnpm dev`          | Lance le serveur de développement.                                    |
-| `pnpm build`        | Construit l'application pour la production, puis son service worker.  |
-| `pnpm start`        | Sert l'application construite.                                        |
-| `pnpm lint`         | Analyse le code avec ESLint.                                          |
-| `pnpm typecheck`    | Génère les types de routes Next.js puis vérifie les types TypeScript. |
-| `pnpm format`       | Formate le code avec Prettier.                                        |
-| `pnpm format:check` | Vérifie le formatage sans modifier les fichiers.                      |
-| `pnpm test`         | Lance les tests unitaires (Vitest) une fois.                          |
-| `pnpm test:watch`   | Lance les tests unitaires en mode surveillance.                       |
-| `pnpm test:e2e`     | Construit l'application puis lance les tests de bout en bout.         |
-| `pnpm test:db`      | Lance les tests qui ont besoin de Postgres (voir ci-dessous).         |
-| `pnpm db:migrate`   | Applique les migrations en attente à la base Postgres.                |
-| `pnpm db:seed`      | Insère les données de démonstration dans la base Postgres.            |
+| Commande                         | Rôle                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                       | Lance le serveur de développement.                                                                               |
+| `pnpm build`                     | Construit l'application pour la production, puis son service worker.                                             |
+| `pnpm start`                     | Sert l'application construite.                                                                                   |
+| `pnpm lint`                      | Analyse le code avec ESLint.                                                                                     |
+| `pnpm typecheck`                 | Génère les types de routes Next.js puis vérifie les types TypeScript.                                            |
+| `pnpm format`                    | Formate le code avec Prettier.                                                                                   |
+| `pnpm format:check`              | Vérifie le formatage sans modifier les fichiers.                                                                 |
+| `pnpm test`                      | Lance les tests unitaires (Vitest) une fois.                                                                     |
+| `pnpm test:watch`                | Lance les tests unitaires en mode surveillance.                                                                  |
+| `pnpm test:e2e`                  | Construit l'application puis lance les tests de bout en bout.                                                    |
+| `pnpm test:db`                   | Lance les tests qui ont besoin de Postgres (voir ci-dessous).                                                    |
+| `pnpm db:migrate`                | Applique les migrations en attente à la base Postgres.                                                           |
+| `pnpm db:seed`                   | Insère les données de démonstration dans la base Postgres.                                                       |
+| `pnpm db:import-menus <fichier>` | Importe des repas passés comme historique (`--dry-run` : compte rendu sans écriture, voir `docs/data-model.md`). |
 
 ### Tests de bout en bout
 
