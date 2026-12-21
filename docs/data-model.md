@@ -217,9 +217,28 @@ pnpm db:seed
 ```
 
 ```bash
+pnpm db:import-menus <fichier.json> --dry-run
+```
+
+```bash
 pnpm test:db
 ```
 
-Les trois lisent `DATABASE_URL` (voir le README). `pnpm test:db` travaille dans un schéma temporaire qu'il supprime ensuite : il ne touche pas aux données de développement.
+Toutes lisent `DATABASE_URL` (voir le README). `pnpm test:db` travaille dans un schéma temporaire qu'il supprime ensuite : il ne touche pas aux données de développement.
+
+### Import de menus
+
+`pnpm db:import-menus <fichier.json>` (`src/db/import-menus.ts`) écrit dans Postgres des repas tenus hors de l'application, comme historique. Les appareils les reçoivent par un pull ordinaire : rien ne passe par la file d'un appareil. Le fichier donne une liste `meals` de repas : `date`, `slot` (`lunch` ou `dinner`) et `entries` dans l'ordre, chacune `{ "kind": "dish", "name": … }` ou `{ "kind": "note", "label": … }` ; les autres clés sont ignorées.
+
+- **Repas passés seulement** : un repas daté d'aujourd'hui ou après est refusé (il nourrirait la liste de courses).
+- **Plats** : le plat que l'import a déjà créé (même identifiant, même renommé) tant qu'il vit ; sinon un plat vivant de même nom (`normalizeLabel`, le plus ancien, jamais une copie en conflit), sinon le plat importé supprimé depuis, s'il existe (rien ne le ramène), sinon un nouveau plat sans ingrédient ni catégorie, d'identifiant `deterministicId("import-menus", "dish", normalizeLabel(nom))`. Un plat n'est créé que si un repas importé s'en sert.
+- **Entrées** : un plat de repas a l'identifiant habituel `mealDishId(date, slot, plat)`, un texte libre `deterministicId("import-menus", "meal-note", date, slot, rang)`, le rang comptant toutes les entrées du repas à partir de 0. Leur heure de création est celle de l'import plus le rang en millisecondes : l'ordre du fichier est celui de l'écran.
+- **Repas écrit dans l'application** : un repas qui a, dans la base, une entrée que l'import n'écrirait pas, même retirée depuis, est laissé tel quel et signalé. Ainsi un repas vidé par la famille n'est jamais rempli de nouveau, même si le plat qu'il portait a été renommé.
+- **Relancer** n'écrit rien de plus : une ligne que l'import écrirait et qui existe déjà, même supprimée ou modifiée depuis, n'est ni recréée ni écrasée.
+- **Tout ou rien** : le fichier (libellés de 1 à 120 caractères sans caractère de contrôle, pas de repas ni de plat en double dans un repas) et chaque ligne (`ROW_SCHEMAS`) sont vérifiés avant la première écriture, dans une seule transaction, qui prend le verrou consultatif des pushes (voir [sync.md](sync.md)) : les versions restent dans l'ordre des validations, et aucun appareil ne saute une ligne.
+- **Journal** : l'import n'écrit rien dans `sync_journal`, qui ne garde que les mutations des appareils. Un appareil qui modifie ou supprime ensuite une ligne importée le fait sans conflit : il la connaît à la version reçue.
+- **À blanc** (`--dry-run`) : même compte rendu (plats créés et réutilisés, plats de repas et textes libres insérés, entrées déjà présentes, repas laissés de côté), dans une transaction en lecture seule : aucune écriture, aucune version consommée.
+
+Mieux vaut lancer l'import quand les appareils sont synchronisés : un repas rempli hors ligne sur un appareil, et pas encore envoyé, n'est pas vu par l'import et recevra les deux.
 
 Une migration fusionnée n'est jamais modifiée : on en ajoute une nouvelle. Ajouter une table synchronisée demande trois gestes, vérifiés par les tests : la déclarer dans le catalogue, écrire son schéma de validation, écrire la migration (`select add_sync_columns('…')` ajoute les colonnes de synchro) et, si la base locale change, une nouvelle version Dexie (`db.version(n)` dans `src/lib/local-db/db.ts`, sans modifier les versions déjà publiées).

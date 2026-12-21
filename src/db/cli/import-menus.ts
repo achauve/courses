@@ -1,0 +1,60 @@
+/**
+ * `pnpm db:import-menus <file> [--dry-run]`: imports past menus into the
+ * database at DATABASE_URL (see src/db/import-menus.ts). With --dry-run,
+ * gives the same report and writes nothing.
+ */
+import { readFile } from "node:fs/promises";
+
+import { connect } from "../connection";
+import { importMenus, InvalidMenusFileError } from "../import-menus";
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const dryRun = args.includes("--dry-run");
+  const files = args.filter((arg) => arg !== "--dry-run");
+  if (files.length !== 1 || files[0]!.startsWith("-")) {
+    console.error("Usage: pnpm db:import-menus <file.json> [--dry-run]");
+    process.exitCode = 2;
+    return;
+  }
+  let input: unknown;
+  try {
+    input = JSON.parse(await readFile(files[0]!, "utf8"));
+  } catch (error) {
+    console.error(`Cannot read ${files[0]} as JSON: ${String(error)}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const client = await connect();
+  try {
+    const report = await importMenus(client, input, { dryRun });
+    console.log(dryRun ? "Dry run: nothing written." : "Import done.");
+    console.log(`Meals in the file: ${report.meals}`);
+    console.log(`Dishes created: ${report.dishesCreated}`);
+    console.log(`Dishes reused: ${report.dishesReused}`);
+    console.log(`Dishes of meals inserted: ${report.mealDishesInserted}`);
+    console.log(`Free texts inserted: ${report.mealNotesInserted}`);
+    console.log(`Entries already there: ${report.entriesAlreadyThere}`);
+    console.log(
+      `Meals left as they are (written in the app): ${report.skippedMeals.length}`,
+    );
+    for (const { date, slot } of report.skippedMeals) {
+      console.log(`  ${date} ${slot}`);
+    }
+  } catch (error) {
+    if (error instanceof InvalidMenusFileError) {
+      console.error(`${error.message}\nNothing was written.`);
+      process.exitCode = 1;
+      return;
+    }
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});
