@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { CookingPot, Plus, Search, Tags } from "lucide-react";
+import { CookingPot, List, Plus, Search, Table2, Tags } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
@@ -12,13 +12,23 @@ import {
   BUTTON_PRIMARY,
   ICON_BUTTON,
 } from "@/components/ui/styles";
-import { useCategories, useDishes } from "@/lib/local-db/hooks";
+import {
+  useCategories,
+  useDeviceSetting,
+  useDishes,
+  useMealUses,
+} from "@/lib/local-db/hooks";
 import type { Course } from "@/lib/model/courses";
 import { useSyncStatus } from "@/lib/sync-status";
+import { useIsDesktop } from "@/lib/use-media-query";
+
+import { useToday } from "@/features/week/use-today";
 
 import { CategoryFilter, CourseFilter, DishSearchField } from "./dish-filters";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
+import { DishTable } from "./dish-table";
+import { DEFAULT_SORT, type DishSort } from "./dish-table-sort";
 import {
   capitalize,
   noDishTitle,
@@ -28,6 +38,13 @@ import {
 } from "./dish-text";
 
 const CATEGORIES_PATH = "/plats/categories";
+
+/**
+ * Setting of this device (`useDeviceSetting`): « table » for the table, the
+ * list otherwise. Never synced, and wiped with the device.
+ */
+export const DISHES_VIEW_SETTING = "dishesView";
+type DishesView = "list" | "table";
 
 /**
  * The form opened over the list. `dishId: null` creates a dish, named `name`
@@ -45,6 +62,25 @@ export function DishesScreen() {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [course, setCourse] = useState<Course | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [sort, setSort] = useState<DishSort>(DEFAULT_SORT);
+
+  const isDesktop = useIsDesktop();
+  const [storedView, storeView] = useDeviceSetting(DISHES_VIEW_SETTING);
+  // The choice made here holds even if it could not be stored.
+  const [chosenView, setChosenView] = useState<DishesView | null>(null);
+  const view: DishesView =
+    chosenView ?? (storedView === "table" ? "table" : "list");
+  // Below 1024 px, the list whatever the choice.
+  const tableMode = isDesktop && view === "table";
+  const chooseView = (next: DishesView) => {
+    setChosenView(next);
+    storeView(next === "table" ? "table" : null).catch((error: unknown) =>
+      console.error(error),
+    );
+  };
+
+  const today = useToday();
+  const uses = useMealUses(tableMode ? today : null);
 
   const categories = useCategories();
   // A category deleted meanwhile (here or on another device) filters nothing.
@@ -52,7 +88,10 @@ export function DishesScreen() {
   const list = useDishes({ search, categoryId: category?.id, course });
   const syncStatus = useSyncStatus();
 
-  const loaded = list !== undefined && categories !== undefined;
+  // The choice of the device is known before anything shows: no list for an
+  // instant where the table was chosen.
+  const loaded =
+    list !== undefined && categories !== undefined && storedView !== undefined;
   const isEmpty = loaded && list.total === 0;
   const query = search.trim();
   const narrowed = query !== "" || category !== null || course !== null;
@@ -87,6 +126,9 @@ export function DishesScreen() {
         description={description}
         actions={
           <>
+            {isDesktop ? (
+              <ViewSwitch view={view} onChange={chooseView} />
+            ) : null}
             <Link
               href={CATEGORIES_PATH}
               className={cn(
@@ -104,6 +146,9 @@ export function DishesScreen() {
           </>
         }
       />
+
+      {/* The table takes the whole width of the screen (`.main--table`). */}
+      {tableMode ? <span hidden data-wide /> : null}
 
       {loaded && !isEmpty ? (
         <>
@@ -152,7 +197,19 @@ export function DishesScreen() {
             </p>
           ) : null}
 
-          {list.dishes.length > 0 ? (
+          {list.dishes.length > 0 && tableMode ? (
+            uses !== undefined && today !== null ? (
+              <DishTable
+                dishes={list.dishes}
+                uses={uses}
+                today={today}
+                sort={sort}
+                onSortChange={setSort}
+                showPending={syncStatus !== "synced"}
+                onOpen={(dish) => setPanel({ dishId: dish.id })}
+              />
+            ) : null
+          ) : list.dishes.length > 0 ? (
             <DishList
               dishes={list.dishes}
               showPending={syncStatus !== "synced"}
@@ -229,6 +286,8 @@ export function DishesScreen() {
           dishId={panel.dishId}
           initialName={panel.name}
           onClose={closePanel}
+          // From the table, on the right: the table stays in sight.
+          side={tableMode}
           // The original of a conflict copy opens in its form too.
           onOpenDish={(dishId) => setPanel({ dishId })}
         />
@@ -253,6 +312,44 @@ function EmptyState({ icon, title, text, children }: EmptyStateProps) {
       <h2 className="font-display text-xl/7 font-semibold">{title}</h2>
       <p className="max-w-88 text-sm text-muted-foreground">{text}</p>
       <div className="mt-3">{children}</div>
+    </div>
+  );
+}
+
+type ViewSwitchProps = {
+  view: DishesView;
+  onChange: (view: DishesView) => void;
+};
+
+const VIEW_CHOICE =
+  "inline-flex min-h-11 items-center gap-1.5 rounded-[calc(var(--radius)-3px)] px-3.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground [&_svg]:size-4";
+
+/** Liste or Tableau (`.viewswitch`), from 1024 px only. */
+function ViewSwitch({ view, onChange }: ViewSwitchProps) {
+  return (
+    <div
+      role="group"
+      aria-label="Affichage des plats"
+      className="mr-2 inline-flex rounded-lg border border-input bg-card p-0.5"
+    >
+      <button
+        type="button"
+        aria-pressed={view === "list"}
+        onClick={() => onChange("list")}
+        className={VIEW_CHOICE}
+      >
+        <List aria-hidden="true" />
+        Liste
+      </button>
+      <button
+        type="button"
+        aria-pressed={view === "table"}
+        onClick={() => onChange("table")}
+        className={VIEW_CHOICE}
+      >
+        <Table2 aria-hidden="true" />
+        Tableau
+      </button>
     </div>
   );
 }

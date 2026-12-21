@@ -20,19 +20,44 @@ interface ConflictRow {
  * Mention of a row in conflict (a dish, a category): "Conflit · Camille,
  * 18/12 à 19:42". Nothing for a row without conflict.
  */
-export function ConflictFlag({ row }: { row: ConflictRow }) {
+export function ConflictFlag({
+  row,
+  compact = false,
+}: {
+  row: ConflictRow;
+  /** The pictogram alone, its text on hover and for screen readers. */
+  compact?: boolean;
+}) {
   if (row.conflictKind === null || row.conflictAt === null) return null;
-  return <ConflictFlagLabel row={row} />;
+  return <ConflictFlagLabel row={row} compact={compact} />;
 }
 
 // Apart, so that only the rows in conflict read the names of the members.
-function ConflictFlagLabel({ row }: { row: ConflictRow }) {
+function ConflictFlagLabel({
+  row,
+  compact,
+}: {
+  row: ConflictRow;
+  compact: boolean;
+}) {
   const names = useMemberNames();
   const author = row.conflictBy === null ? undefined : names?.[row.conflictBy];
+  const label = conflictLabel(row, { author });
+  if (compact) {
+    return (
+      <span
+        title={label ?? undefined}
+        className="inline-flex flex-none text-warning"
+      >
+        <Copy aria-hidden="true" className="size-4" />
+        <span className="sr-only">{label}</span>
+      </span>
+    );
+  }
   return (
     <span className="inline-flex h-6 items-center gap-1 rounded-full border border-warning/35 bg-warning-soft pr-2 pl-1.5 text-xs/none font-semibold whitespace-nowrap text-warning">
       <Copy aria-hidden="true" className="size-3.5" />
-      {conflictLabel(row, { author })}
+      {label}
     </span>
   );
 }

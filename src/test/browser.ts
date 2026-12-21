@@ -57,3 +57,23 @@ export function restoreBrowser() {
   Reflect.deleteProperty(navigator, "maxTouchPoints");
   Reflect.deleteProperty(navigator, "standalone");
 }
+
+/**
+ * Makes jsdom as wide as `width` for the media queries in `min-width` of the
+ * screens (`useIsDesktop`). jsdom alone is 1024 px wide: a computer screen.
+ * Undo with `vi.unstubAllGlobals()`.
+ */
+export function stubScreenWidth(width: number) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => {
+      const min = /^\(min-width: (\d+)px\)$/.exec(query);
+      return {
+        media: query,
+        matches: min !== null && width >= Number(min[1]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+    }),
+  );
+}

@@ -58,6 +58,7 @@ import {
   selectDish,
   selectDishes,
   selectLastMealDates,
+  selectMealUses,
   selectMeals,
   selectNoteUses,
   selectShoppingList,
@@ -70,6 +71,7 @@ import {
   type DishFilter,
   type DishList,
   type DishView,
+  type MealUse,
   type NoteUse,
   type ShoppingListView,
   type Snapshot,
@@ -230,6 +232,24 @@ export function useLastMealDates(
     [today],
   );
   return useSnapshotQuery(select);
+}
+
+/**
+ * The use of each dish in the meals, past and planned, by dish (`MealUse`).
+ * A dish in no meal is absent. Nothing is read while `today` is `null`.
+ */
+export function useMealUses(
+  today: CivilDate | null,
+): Map<string, MealUse> | undefined {
+  const db = useLocalDb();
+  const query = useCallback(
+    () =>
+      today === null
+        ? Promise.resolve(null)
+        : readSnapshot(db).then((snapshot) => selectMealUses(snapshot, today)),
+    [db, today],
+  );
+  return useLiveQuery(query) ?? undefined;
 }
 
 /**
@@ -419,7 +439,7 @@ export function useHistory(
   return useSnapshotQuery(select);
 }
 
-export { countPlannedMeals } from "./queries";
+export { countPlannedMeals, NO_MEAL_USE } from "./queries";
 export type { History, HistoryWeek } from "./history";
 export type {
   CategoryView,
@@ -431,6 +451,7 @@ export type {
   MealEntry,
   MealItem,
   MealNoteEntry,
+  MealUse,
   NoteUse,
   ShoppingLineView,
   ShoppingListView,

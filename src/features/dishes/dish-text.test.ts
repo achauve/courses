@@ -7,6 +7,7 @@ import {
   deletionConsequence,
   dishCountLabel,
   ingredientCountLabel,
+  mealDayLabel,
   resultCountLabel,
 } from "./dish-text";
 
@@ -89,5 +90,15 @@ describe("deleting a dish planned in coming meals", () => {
     expect(deletionConsequence([])).toBe(
       "Ce plat n’est prévu dans aucun repas à venir. Les repas déjà passés gardent sa trace dans l’historique.",
     );
+  });
+});
+
+describe("day of a meal in the table", () => {
+  it("gives the day and the month, and the year once it is far", () => {
+    expect(mealDayLabel("2026-12-12", "2026-12-21")).toBe("12 déc.");
+    expect(mealDayLabel("2027-01-02", "2026-12-21")).toBe("2 janv.");
+    expect(mealDayLabel("2026-07-01", "2026-12-21")).toBe("1 juil.");
+    expect(mealDayLabel("2025-12-12", "2026-12-21")).toBe("12 déc. 2025");
+    expect(mealDayLabel("2023-05-14", "2026-12-21")).toBe("14 mai 2023");
   });
 });

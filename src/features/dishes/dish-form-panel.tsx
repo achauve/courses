@@ -16,6 +16,8 @@ export type DishFormPanelProps = {
   onSaved?: (dishId: string) => void;
   subtitle?: string;
   submitLabel?: string;
+  /** From 1024 px, on the right of the screen: from the table of dishes. */
+  side?: boolean;
 };
 
 /** Opens the form once the dish to change has been read. */
@@ -27,6 +29,7 @@ export function DishFormPanel({
   onSaved = onClose,
   subtitle,
   submitLabel,
+  side,
 }: DishFormPanelProps) {
   const dish = useDish(dishId);
   // The form reads the dish once: later changes of the database (the save
@@ -52,6 +55,7 @@ export function DishFormPanel({
       onOpenDish={onOpenDish}
       subtitle={subtitle}
       submitLabel={submitLabel}
+      side={side}
     />
   );
 }

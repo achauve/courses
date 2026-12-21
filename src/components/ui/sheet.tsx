@@ -17,11 +17,17 @@ function Sheet(props: DialogPrimitive.Root.Props) {
 
 type SheetContentProps = DialogPrimitive.Popup.Props & {
   variant?: "bottom" | "full";
+  /**
+   * From 1024 px, on the right on the whole height (`.sheet--side`), so that
+   * what it was opened from stays in sight: the table of dishes.
+   */
+  side?: boolean;
 };
 
 function SheetContent({
   className,
   variant = "bottom",
+  side = false,
   ...props
 }: SheetContentProps) {
   return (
@@ -40,7 +46,9 @@ function SheetContent({
           variant === "full"
             ? "top-0 pt-[env(safe-area-inset-top)]"
             : "max-h-[calc(100dvh-2.5rem)] rounded-t-[1.25rem] data-open:slide-in-from-bottom-4",
-          "lg:inset-auto lg:top-1/2 lg:left-1/2 lg:max-h-[min(46rem,calc(100dvh-4rem))] lg:w-[min(36rem,calc(100vw-4rem))] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-xl lg:p-0",
+          side
+            ? "lg:inset-y-0 lg:right-0 lg:left-auto lg:w-[min(34rem,calc(100vw-4rem))] lg:rounded-l-xl lg:p-0 lg:data-open:slide-in-from-right-4"
+            : "lg:inset-auto lg:top-1/2 lg:left-1/2 lg:max-h-[min(46rem,calc(100dvh-4rem))] lg:w-[min(36rem,calc(100vw-4rem))] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-xl lg:p-0",
           className,
         )}
         {...props}

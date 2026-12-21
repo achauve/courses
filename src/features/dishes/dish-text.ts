@@ -1,6 +1,7 @@
 /** Wording of the dishes screens, kept apart from the components. */
 import type { ConflictKind, UpcomingMeal } from "@/lib/local-db/hooks";
 import { COURSE_FILTER_LABELS, type Course } from "@/lib/model/courses";
+import type { CivilDate } from "@/lib/model/dates";
 
 export function ingredientCountLabel(count: number): string {
   if (count === 0) return "Aucun ingrédient";
@@ -129,4 +130,31 @@ export function noDishTitle(
   ]
     .filter((part) => part !== null)
     .join(" ");
+}
+
+const dayMonth = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const dayMonthYear = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Beyond about six months from today, a day and a month are ambiguous. */
+const YEAR_SHOWN_AFTER_DAYS = 182;
+
+/**
+ * « 12 déc. », a day of a meal in the table; « 12 déc. 2024 » when it is
+ * more than six months away from `today`.
+ */
+export function mealDayLabel(date: CivilDate, today: CivilDate): string {
+  const day = new Date(`${date}T12:00:00Z`);
+  const distance = Math.abs(day.getTime() - Date.parse(`${today}T12:00:00Z`));
+  return (
+    distance > YEAR_SHOWN_AFTER_DAYS * DAY_MS ? dayMonthYear : dayMonth
+  ).format(day);
 }

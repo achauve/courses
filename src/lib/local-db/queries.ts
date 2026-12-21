@@ -206,7 +206,7 @@ export function readSnapshot(db: LocalDb): Promise<Snapshot> {
  * copied from. A copy whose original is not in the list is sorted as a row
  * of its own.
  */
-function withCopiesAfterOriginals<
+export function withCopiesAfterOriginals<
   Row extends { id: string; conflictOf: string | null },
 >(rows: Row[], compare: (a: Row, b: Row) => number): Row[] {
   const ids = new Set(rows.map((row) => row.id));
@@ -340,6 +340,58 @@ export function selectLastMealDates(
     if (known === undefined || row.date > known) last.set(row.dishId, row.date);
   }
   return last;
+}
+
+/** How much a dish is used in meals: « Repas » and « Dernier » of the table. */
+export interface MealUse {
+  /** Number of meals where the dish is, past and planned. */
+  count: number;
+  /** The last day before `today` it was in a meal; null if never. */
+  lastDate: CivilDate | null;
+  /** The first day from `today` on it is planned; null if not planned. */
+  nextDate: CivilDate | null;
+}
+
+/** The use of a dish in no meal at all: « Jamais ». */
+export const NO_MEAL_USE: MealUse = {
+  count: 0,
+  lastDate: null,
+  nextDate: null,
+};
+
+/**
+ * The use of each dish in the meals, past and planned, however long ago or
+ * far ahead. A meal counts once even if the dish appears twice in it (a
+ * conflict copy of its line). Today's meals are planned ones, as for
+ * `isUpcoming`. Dishes in no live meal are absent: read them as
+ * `NO_MEAL_USE`.
+ */
+export function selectMealUses(
+  snapshot: Snapshot,
+  today: CivilDate,
+): Map<string, MealUse> {
+  const uses = new Map<string, MealUse>();
+  const meals = new Set<string>();
+  for (const row of snapshot.mealDishes) {
+    if (!isLive(row)) continue;
+    const meal = `${row.dishId} ${row.date} ${row.slot}`;
+    if (meals.has(meal)) continue;
+    meals.add(meal);
+    let use = uses.get(row.dishId);
+    if (use === undefined) {
+      use = { count: 0, lastDate: null, nextDate: null };
+      uses.set(row.dishId, use);
+    }
+    use.count += 1;
+    if (row.date < today) {
+      if (use.lastDate === null || row.date > use.lastDate) {
+        use.lastDate = row.date;
+      }
+    } else if (use.nextDate === null || row.date < use.nextDate) {
+      use.nextDate = row.date;
+    }
+  }
+  return uses;
 }
 
 /** A free text already written in a meal, past or to come. */
