@@ -344,5 +344,7 @@ export function buildDemoData(startDate: CivilDate): Dataset {
     ],
     // Every demo dish has ingredients: no line of a dish of its own.
     shoppingDishes: [],
+    // No default store: the household chooses it (ticket #101).
+    householdSettings: [],
   };
 }

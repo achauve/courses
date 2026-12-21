@@ -188,3 +188,71 @@ test("a dish without ingredient is on the list under its name while it is planne
     page.getByRole("checkbox", { name: /^Tajine de poulet/ }),
   ).toHaveCount(0);
 });
+
+test("a dish without ingredient goes to the default store, unless put elsewhere by hand, without network", async ({
+  page,
+  context,
+}) => {
+  const tomorrow = addDays(today, 1);
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.reload();
+
+  await page
+    .getByRole("button", { name: addDishLabel(tomorrow, "lunch") })
+    .click();
+  const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
+  await picker
+    .getByRole("searchbox", { name: "Rechercher un plat" })
+    .fill("tajine de poulet");
+  await picker
+    .getByRole("button", { name: /^Créer le plat « Tajine de poulet »/ })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Nouveau plat" })
+    .getByRole("button", { name: "Créer et ajouter" })
+    .click();
+  // Added to the meal once the picker says so (#98).
+  await expect(
+    picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
+  ).toContainText("Déjà au déjeuner");
+  await picker.getByRole("button", { name: "Fermer" }).click();
+
+  // The default store, chosen once for the household.
+  await page.goto("/courses/magasins");
+  const choice = page.getByRole("radiogroup", { name: "Magasin par défaut" });
+  await choice.getByRole("radio", { name: "Marché", exact: true }).click();
+  await expect(
+    choice.getByRole("radio", { name: "Marché", exact: true }),
+  ).toBeChecked();
+
+  await page.goto("/courses");
+  const toBuy = (store: string) =>
+    page.getByRole("list", { name: `À acheter · ${store}` });
+  await expect(
+    toBuy("Marché").getByRole("checkbox", { name: /^Tajine de poulet/ }),
+  ).toBeVisible();
+
+  // Put in « Sans magasin » by hand: it stays there, whatever the default.
+  await page
+    .getByRole("region", { name: /^Marché/ })
+    .getByRole("button", { name: "Options pour Tajine de poulet" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Tajine de poulet" })
+    .getByRole("radio", { name: "Sans magasin" })
+    .click();
+  const aside = toBuy("Sans magasin").getByRole("checkbox", {
+    name: /^Tajine de poulet/,
+  });
+  await expect(aside).toContainText("Déplacé depuis Marché");
+
+  await page.goto("/courses/magasins");
+  await choice.getByRole("radio", { name: "Supermarché" }).click();
+  await expect(
+    choice.getByRole("radio", { name: "Supermarché" }),
+  ).toBeChecked();
+  await page.goto("/courses");
+  await expect(aside).toContainText("Déplacé depuis Supermarché");
+});

@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import { buildDemoData } from "@/lib/model/demo-data";
 import {
   dishCategoryId,
+  householdSettingsId,
   mealDishId,
   plannedShoppingItemId,
   shoppingDishId,
@@ -721,8 +722,71 @@ describe("shopping list", () => {
       await store.shopping.moveToStore({ sources: [source] }, null);
       expect(
         await db.shoppingDishes.get(shoppingDishId(planned)),
-      ).toMatchObject({ storeId: null });
+      ).toMatchObject({ storeId: null, storeOverridden: false });
     });
+
+    it("tells « Sans magasin » chosen by hand from the default store, its usual one", async () => {
+      const { planned, source } = await planLasagna();
+      const market = await store.stores.create({ label: "Marché" });
+      await store.stores.setDefault(market);
+
+      // Already where it goes: nothing to remember.
+      await store.shopping.moveToStore({ sources: [source] }, market);
+      expect(await db.shoppingDishes.count()).toBe(0);
+
+      await store.shopping.moveToStore({ sources: [source] }, null);
+      const row = await db.shoppingDishes.get(shoppingDishId(planned));
+      expect(row).toMatchObject({ storeId: null, storeOverridden: true });
+      expect(ROW_SCHEMAS.shoppingDishes.parse(row)).toEqual(row);
+
+      // Back to the default store: it follows that store again.
+      await store.shopping.moveToStore({ sources: [source] }, market);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ storeId: null, storeOverridden: false });
+
+      // A deleted default store is none: « Sans magasin » is the usual one.
+      await store.stores.remove(market);
+      await store.shopping.moveToStore({ sources: [source] }, null);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ storeId: null, storeOverridden: false });
+    });
+  });
+});
+
+describe("the default store (ticket #101)", () => {
+  const settingsId = householdSettingsId();
+
+  it("is chosen, changed and taken back in the one row of the settings", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    const grocer = await store.stores.create({ label: "Primeur" });
+    const before = await countPendingMutations(db);
+
+    // Taking back a choice never made writes nothing.
+    await store.stores.setDefault(null);
+    expect(await db.householdSettings.count()).toBe(0);
+
+    await store.stores.setDefault(market);
+    const row = await db.householdSettings.get(settingsId);
+    expect(row).toMatchObject({
+      defaultStoreId: market,
+      defaultStoreChosenAt: NOW,
+    });
+    expect(ROW_SCHEMAS.householdSettings.parse(row)).toEqual(row);
+
+    await store.stores.setDefault(market);
+    await store.stores.setDefault(grocer);
+    await store.stores.setDefault(null);
+    expect(await db.householdSettings.toArray()).toEqual([
+      expect.objectContaining({ id: settingsId, defaultStoreId: null }),
+    ]);
+    const queued = (await mutations()).slice(before);
+    expect(queued.map((m) => [m.type, m.fields.defaultStoreId])).toEqual([
+      ["create", market],
+      ["update", grocer],
+      ["update", null],
+    ]);
   });
 });
 

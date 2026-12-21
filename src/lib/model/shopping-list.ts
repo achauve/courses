@@ -63,12 +63,33 @@ export type ShoppingListInput = Pick<
 > &
   // Optional: a caller that knows nothing of the dishes without ingredient
   // gets them with no state.
-  Partial<Pick<Dataset, "shoppingDishes">>;
+  Partial<Pick<Dataset, "shoppingDishes">> & {
+    /**
+     * Where the dishes without ingredient go when not moved (ticket #101):
+     * the default store of the household, if it is still there; none by
+     * default.
+     */
+    defaultStoreId?: string | null;
+  };
+
+/**
+ * Store of a planned dish without ingredient: where it was moved, or else
+ * the default store (ticket #101). A line put in « Sans magasin » by hand
+ * stays there. A line moved by a device of before has its store and not the
+ * mark: its store is enough.
+ */
+export function dishLineStore(
+  state: Pick<ShoppingDish, "storeId" | "storeOverridden"> | undefined,
+  defaultStoreId: string | null,
+): string | null {
+  if (state?.storeId != null) return state.storeId;
+  return state?.storeOverridden === true ? null : defaultStoreId;
+}
 
 /**
  * Builds the shopping list of the window of `length` days starting at `from`.
- * A planned dish without any live ingredient is a line of its own name, with
- * no store unless moved. Identical labels in the same store are merged into
+ * A planned dish without any live ingredient is a line of its own name, in
+ * the default store unless moved (`dishLineStore`). Identical labels in the same store are merged into
  * one line that lists the dishes concerned, whatever they come from. Deleted
  * rows and conflict copies of ingredients are left out (ADR 0001, § 9).
  */
@@ -144,7 +165,7 @@ export function buildShoppingList(
       // Nothing to buy for it but the dish itself.
       const itemId = shoppingDishId(mealDish.id);
       const state = dishStates.get(itemId);
-      const storeId = state?.storeId ?? null;
+      const storeId = dishLineStore(state, data.defaultStoreId ?? null);
       addSource(mergeKey(dishName, storeId), dishName, storeId, null, {
         kind: "dish",
         itemId,

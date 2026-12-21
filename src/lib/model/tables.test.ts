@@ -120,7 +120,7 @@ describe("conflict policy", () => {
     expect(conflictPolicy("mealDishes", "deletedAt")).toBe("duplicate");
   });
 
-  it("makes the checked state in the shopping list the only exception", () => {
+  it("makes the checked state in the shopping list and the default store the only exceptions", () => {
     const exceptions = TABLE_NAMES.flatMap((table) =>
       Object.keys(allColumns(table))
         .filter(
@@ -133,6 +133,8 @@ describe("conflict policy", () => {
       "shoppingItems.checkedAt",
       "shoppingDishes.checked",
       "shoppingDishes.checkedAt",
+      "householdSettings.defaultStoreId",
+      "householdSettings.defaultStoreChosenAt",
     ]);
   });
 });
@@ -149,6 +151,7 @@ describe("Dexie stores", () => {
       shoppingItems: "id, mealDishId",
       mealNotes: "id, date",
       shoppingDishes: "id, mealDishId",
+      householdSettings: "id",
     });
   });
 });

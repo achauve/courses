@@ -158,8 +158,9 @@ export function ItemSheet({
           </div>
           {manual ? null : (
             <p className="mt-2 text-sm text-muted-foreground">
-              Le déplacement vaut pour cette liste seulement. Pour changer le
-              magasin habituel, modifiez l’ingrédient dans le plat.
+              {line.sources.every((source) => source.kind === "dish")
+                ? "Le déplacement vaut pour cette liste seulement. Le magasin habituel d’un plat sans ingrédient est le magasin par défaut, choisi dans l’écran Magasins."
+                : "Le déplacement vaut pour cette liste seulement. Pour changer le magasin habituel, modifiez l’ingrédient dans le plat."}
             </p>
           )}
 

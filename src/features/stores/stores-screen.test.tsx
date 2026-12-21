@@ -204,6 +204,73 @@ describe("StoresScreen", () => {
     expect(dishes.every((dish) => dish.deletedAt === null)).toBe(true);
   });
 
+  it("chooses, changes and takes back the default store, marked on its row", async () => {
+    const user = await renderScreen();
+    const choice = screen.getByRole("radiogroup", {
+      name: "Magasin par défaut",
+    });
+    expect(choice).toHaveAccessibleDescription(
+      /Les plats sans ingrédient se rangent dans ce magasin/,
+    );
+    expect(
+      within(choice).getByRole("radio", { name: "Aucun : « Sans magasin »" }),
+    ).toBeChecked();
+    expect(within(list()).queryByText("Par défaut")).toBeNull();
+
+    await user.click(within(choice).getByRole("radio", { name: "Marché" }));
+    await waitFor(() =>
+      expect(
+        within(choice).getByRole("radio", { name: "Marché" }),
+      ).toBeChecked(),
+    );
+    const marked = () =>
+      rows().filter((row) => within(row).queryByText("Par défaut") !== null);
+    expect(marked()).toHaveLength(1);
+    expect(marked()[0]).toHaveTextContent(/^Marché/);
+    const market = (await liveStores()).find((s) => s.label === "Marché")!;
+    expect((await readDataset(db)).householdSettings).toEqual([
+      expect.objectContaining({ defaultStoreId: market.id }),
+    ]);
+
+    await user.click(
+      within(choice).getByRole("radio", { name: "Supermarché" }),
+    );
+    await waitFor(() => expect(marked()[0]).toHaveTextContent(/^Supermarché/));
+    expect(marked()).toHaveLength(1);
+
+    await user.click(
+      within(choice).getByRole("radio", { name: "Aucun : « Sans magasin »" }),
+    );
+    await waitFor(() => expect(marked()).toHaveLength(0));
+    expect((await readDataset(db)).householdSettings).toEqual([
+      expect.objectContaining({ defaultStoreId: null }),
+    ]);
+  });
+
+  it("has no default store any more once that store is deleted", async () => {
+    const user = await renderScreen();
+    const choice = screen.getByRole("radiogroup", {
+      name: "Magasin par défaut",
+    });
+    await user.click(within(choice).getByRole("radio", { name: "Marché" }));
+    await waitFor(() =>
+      expect(within(list()).getByText("Par défaut")).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Supprimer Marché" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
+
+    await waitFor(() =>
+      expect(
+        within(choice).getByRole("radio", {
+          name: "Aucun : « Sans magasin »",
+        }),
+      ).toBeChecked(),
+    );
+    expect(within(list()).queryByText("Par défaut")).toBeNull();
+  });
+
   it("invites to create the first store when there is none", async () => {
     const data = demo();
     const user = await renderScreen({

@@ -22,6 +22,8 @@ import type {
 import { conflictKey, resolutionChoices } from "@/lib/local-db/hooks";
 import { COURSE_LABELS } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
+import { householdSettingsId } from "@/lib/model/ids";
+import { dishLineStore } from "@/lib/model/shopping-list";
 import type { Rows } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
 
@@ -154,6 +156,17 @@ const WORDS: Record<TableName, Words> = {
     keep: "Garder dans la liste",
     remove: "Retirer de la liste",
     removed: "retiré de la liste",
+  },
+  // Never in conflict: its columns follow the last gesture, and it is never
+  // deleted (ticket #101).
+  householdSettings: {
+    kind: "Magasins",
+    this: "ce réglage",
+    the: "le réglage",
+    plural: "réglages",
+    keep: "Garder le réglage",
+    remove: "Retirer le réglage",
+    removed: "retiré",
   },
 };
 
@@ -291,6 +304,8 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
         look: "plain" as const,
       };
     }
+    case "householdSettings":
+      return { value: "Magasin par défaut", look: "plain" as const };
   }
 }
 
@@ -350,11 +365,20 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
     }
     case "shoppingDishes": {
       const item = row as Rows["shoppingDishes"];
-      const store = lookup.get("stores", item.storeId);
+      const store = lookup.get(
+        "stores",
+        dishLineStore(
+          item,
+          lookup.get("householdSettings", householdSettingsId())
+            ?.defaultStoreId ?? null,
+        ),
+      );
       return `${store?.deletedAt === null ? store.label : "Sans magasin"} · ${
         item.checked ? "pris" : "à acheter"
       }`;
     }
+    case "householdSettings":
+      return null;
   }
 }
 

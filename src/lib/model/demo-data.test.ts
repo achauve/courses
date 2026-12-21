@@ -8,8 +8,11 @@ import { TABLES, TABLE_NAMES, type ColumnDef, type TableName } from "./tables";
 const START = "2026-12-21";
 const data = buildDemoData(START);
 
-/** Every demo dish has ingredients: no dish of its own in the list. */
-const EMPTY_TABLES: TableName[] = ["shoppingDishes"];
+/**
+ * Every demo dish has ingredients: no dish of its own in the list. No default
+ * store either: the household chooses it.
+ */
+const EMPTY_TABLES: TableName[] = ["shoppingDishes", "householdSettings"];
 
 describe("demo data", () => {
   it.each(TABLE_NAMES)(

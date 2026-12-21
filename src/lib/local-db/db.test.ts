@@ -2,6 +2,7 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
+import { shoppingDishId } from "@/lib/model/ids";
 import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import { ROW_SCHEMAS } from "@/lib/model/schema";
 import { buildShoppingList } from "@/lib/model/shopping-list";
@@ -410,6 +411,82 @@ describe("the course of a dish (version 8)", () => {
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
   });
 });
+
+describe("the default store (version 9)", () => {
+  it("adds the settings, leaves the dish lines of before not moved by hand, and reads the server again", async () => {
+    const v8 = new Dexie(db.name);
+    v8.version(1).stores(firstStores());
+    v8.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v8.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v8.version(4).stores({});
+    v8.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v8.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    v8.version(7).stores({});
+    v8.version(8).stores({});
+    const mealDish = "00000000-0000-4000-8000-0000000000f1";
+    const other = "00000000-0000-4000-8000-0000000000f2";
+    const store = "00000000-0000-4000-8000-0000000000f3";
+    const moved = {
+      ...synced3,
+      id: shoppingDishId(mealDish),
+      mealDishId: mealDish,
+      storeId: store,
+      checked: false,
+      checkedAt: null,
+    };
+    await v8.table("shoppingDishes").add(moved);
+    const queued = (
+      type: "create" | "update",
+      rowId: string,
+      fields: Record<string, unknown>,
+    ) => ({
+      id: crypto.randomUUID(),
+      batchId: crypto.randomUUID(),
+      table: "shoppingDishes",
+      rowId,
+      type,
+      fields,
+      baseVersion: type === "create" ? 0 : 3,
+      knownVersion: 3,
+      actedAt: "2026-12-19T18:42:00.000Z",
+    });
+    await v8.table(MUTATIONS_STORE).bulkAdd([
+      queued("update", moved.id, { checked: true, checkedAt: NOW }),
+      queued("create", shoppingDishId(other), {
+        mealDishId: other,
+        storeId: null,
+        checked: true,
+        checkedAt: NOW,
+      }),
+    ]);
+    await v8.table(META_STORE).put({ key: "cursor", value: 3 });
+    v8.close();
+
+    const row = await db.shoppingDishes.get(moved.id);
+    // Moved by the version of before: its store keeps it there.
+    expect(row).toMatchObject({ storeId: store, storeOverridden: false });
+    expect(ROW_SCHEMAS.shoppingDishes.safeParse(row).success).toBe(true);
+    expect(await db.householdSettings.count()).toBe(0);
+    const [update, create] = await db.mutations.toArray();
+    expect(update.fields).toEqual({ checked: true, checkedAt: NOW });
+    expect(create.fields).toEqual({
+      mealDishId: other,
+      storeId: null,
+      storeOverridden: false,
+      checked: true,
+      checkedAt: NOW,
+    });
+    expect(await readPullFrom(db)).toBe(0);
+    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
+  });
+});
+
+const NOW = "2026-12-20T10:00:00.000Z";
 
 /** A dish row as the server sent it, before the columns added later. */
 const synced3 = {

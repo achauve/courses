@@ -316,6 +316,38 @@ describe("two devices of the household", () => {
     });
   });
 
+  it("share the default store, one only after two choices made offline", async () => {
+    const market = await a.store.stores.create({ label: "Marché" });
+    const grocer = await a.store.stores.create({ label: "Primeur" });
+    await converge();
+
+    await a.store.stores.setDefault(market);
+    await converge();
+    expect(await b.db.householdSettings.toArray()).toEqual([
+      expect.objectContaining({ defaultStoreId: market }),
+    ]);
+
+    // Both choose offline; B's choice is the later one, and A syncs last.
+    a.time = "2026-12-18T11:00:00.000Z";
+    await a.store.stores.setDefault(null);
+    b.time = "2026-12-18T11:05:00.000Z";
+    await b.store.stores.setDefault(grocer);
+    await b.sync();
+    await a.sync();
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await device.db.householdSettings.toArray()).toEqual([
+        expect.objectContaining({ defaultStoreId: grocer, conflictOf: null }),
+      ]);
+      expect(
+        (await device.db.stores.toArray()).filter(
+          (store) => store.conflictOf !== null,
+        ),
+      ).toEqual([]);
+    }
+  });
+
   it("see the vegetable pictogram chosen on the other device", async () => {
     const vegetables = await a.store.categories.create({
       label: "Légumes",

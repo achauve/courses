@@ -54,6 +54,11 @@ export function shoppingDishId(mealDishId: string): string {
   return deterministicId("shopping-dish", mealDishId);
 }
 
+/** The one row of the settings of the household (ticket #101). */
+export function householdSettingsId(): string {
+  return deterministicId("household-settings");
+}
+
 /** A category of the initial set, created identically everywhere. */
 export function initialCategoryId(key: string): string {
   return deterministicId("initial-category", key);
