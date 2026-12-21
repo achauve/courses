@@ -72,7 +72,7 @@ export function conflictLabel(
 }
 
 /** "au déjeuner de dimanche 20" */
-function mealPhrase({ date, slot }: UpcomingMeal): string {
+export function mealPhrase({ date, slot }: UpcomingMeal): string {
   const [year, month, day] = date.split("-").map(Number);
   const weekday = new Intl.DateTimeFormat("fr-FR", { weekday: "long" }).format(
     new Date(year, month - 1, day),

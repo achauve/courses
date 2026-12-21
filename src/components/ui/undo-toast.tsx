@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 
 /** A message to show; a new `id` shows it again, even with the same text. */
@@ -22,6 +23,8 @@ type UndoToastProps = {
    * cell of a table): the message is still announced.
    */
   keepFocus?: boolean;
+  /** Where it sits instead, above a bar at the bottom (`.toast--bulk`). */
+  className?: string;
 };
 
 /**
@@ -36,12 +39,16 @@ export function UndoToast({
   onDismiss,
   duration = 8000,
   keepFocus = false,
+  className,
 }: UndoToastProps) {
   return (
     // The live region stays in the page, so that a new message is announced.
     <div
       aria-live="polite"
-      className="pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-35 lg:right-6 lg:bottom-6 lg:left-auto lg:w-96"
+      className={cn(
+        "pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-35 lg:right-6 lg:bottom-6 lg:left-auto lg:w-96",
+        className,
+      )}
     >
       {notice ? (
         <Toast

@@ -26,6 +26,7 @@ import {
   useDeviceSetting,
   useDishes,
   useMealUses,
+  type DishView,
 } from "@/lib/local-db/hooks";
 import type { Course } from "@/lib/model/courses";
 import { useSyncStatus } from "@/lib/sync-status";
@@ -45,6 +46,8 @@ import {
   CourseFilter,
   DishSearchField,
 } from "./dish-filters";
+import { selectedCountLabel } from "./bulk-text";
+import { DishBulkActions } from "./dish-bulk-actions";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
 import { DISH_TABLE_COLUMNS, DishTable } from "./dish-table";
@@ -58,6 +61,7 @@ import {
 } from "./dish-text";
 
 const CATEGORIES_PATH = "/plats/categories";
+const NO_DISHES: DishView[] = [];
 
 /** The columns of the table without their sort, for « Noms proches ». */
 const UNSORTED_COLUMNS = DISH_TABLE_COLUMNS.map((column) => ({
@@ -129,7 +133,28 @@ export function DishesScreen() {
     [tableMode, list, uses, cleanup],
   );
   const activeCleanup = cleaning === null ? null : cleanup;
-  const shown = cleaning?.dishes ?? list?.dishes ?? [];
+  const shown = cleaning?.dishes ?? list?.dishes ?? NO_DISHES;
+
+  // The dishes checked for a bulk action, in table mode only. Only shown
+  // dishes stay checked: one deleted, or hidden by the search or a filter,
+  // leaves the selection, so that an action never reaches a dish out of
+  // sight. A change of sort keeps it.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const selected = useMemo(
+    () =>
+      cleaning === null ? [] : shown.filter((dish) => selectedIds.has(dish.id)),
+    [cleaning, shown, selectedIds],
+  );
+  // While the dishes load again, the selection waits for them.
+  if (
+    (cleaning !== null || !tableMode) &&
+    selected.length !== selectedIds.size
+  ) {
+    setSelectedIds(new Set(selected.map((dish) => dish.id)));
+  }
+  const clearSelection = () => setSelectedIds(new Set());
 
   // The choice of the device is known before anything shows: no list for an
   // instant where the table was chosen.
@@ -265,6 +290,7 @@ export function DishesScreen() {
                 // « Noms proches » keeps its groups, in their order: no sort.
                 groups={cleaning?.groups ?? undefined}
                 columns={cleaning?.groups ? UNSORTED_COLUMNS : undefined}
+                selection={{ selected: selectedIds, onChange: setSelectedIds }}
               />
             ) : null
           ) : activeCleanup !== null && list.dishes.length > 0 ? (
@@ -349,6 +375,20 @@ export function DishesScreen() {
             <Plus aria-hidden="true" />
             Nouveau plat
           </Button>
+        </>
+      ) : null}
+
+      {tableMode && today !== null && categories !== undefined ? (
+        <>
+          <DishBulkActions
+            dishes={selected}
+            categories={categories}
+            today={today}
+            onClear={clearSelection}
+          />
+          <p aria-live="polite" className="sr-only">
+            {selected.length > 0 ? selectedCountLabel(selected.length) : ""}
+          </p>
         </>
       ) : null}
 
