@@ -63,13 +63,21 @@ test("the counter leads to the conflicts, and goes once they are sorted", async 
   await page.keyboard.press("Escape");
 
   await expect(page.getByRole("status").getByText(/gardé/)).toHaveCount(0);
+  // The choice is written: the card does not come back, even for an instant.
+  await expect(card).toHaveCount(0);
+  await expect(counter(page)).toHaveCount(0);
 
   await page
     .getByRole("navigation", { name: "Navigation principale" })
     .getByRole("link", { name: "Plats", exact: true })
     .click();
   await expect(page).toHaveURL("/plats");
-  await expect(page.getByText("Gratin de mamie")).toBeVisible();
-  await expect(page.getByText("Gratin dauphinois")).toHaveCount(0);
+  // The list follows the database: once the choice is written, one dish of
+  // that name, without its copy in conflict. Roles leave out the screens
+  // kept hidden by the navigation.
+  const dish = (name: RegExp) => page.getByRole("button", { name });
+  await expect(dish(/^Gratin dauphinois/)).toHaveCount(0);
+  await expect(dish(/^Gratin de mamie/)).toHaveCount(1);
+  await expect(dish(/^Gratin de mamie/)).not.toContainText("Conflit");
   await expect(counter(page)).toHaveCount(0);
 });
