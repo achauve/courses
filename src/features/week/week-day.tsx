@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { Plus } from "lucide-react";
 
 import { ICON_BUTTON } from "@/components/ui/styles";
-import { CategoryTags } from "@/features/categories/category-tag";
+import { DishTags, hasDishTags } from "@/features/dishes/dish-tags";
 import { PendingMark } from "@/features/dishes/dish-badges";
 import type {
   DayMeals,
@@ -218,9 +218,9 @@ function DishRow({
           </span>
         ) : null}
       </span>
-      {dish.categories.length > 0 ? (
+      {hasDishTags(dish) ? (
         <span className="flex flex-auto items-baseline justify-end gap-1 before:mr-1 before:min-w-3 before:flex-[1_1_0.75rem] before:border-b-2 before:border-dotted before:border-muted-foreground/40 before:content-[''] @max-[18rem]:flex-wrap @max-[18rem]:justify-start @max-[18rem]:before:hidden">
-          <CategoryTags categories={dish.categories} />
+          <DishTags dish={dish} />
         </span>
       ) : null}
     </button>

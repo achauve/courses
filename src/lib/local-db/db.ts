@@ -9,6 +9,7 @@
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 
 import { pickCategoryColor } from "@/lib/model/categories";
+import { DEFAULT_COURSE } from "@/lib/model/courses";
 import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import type { Category, CategoryColor, Rows } from "@/lib/model/schema";
 import { dexieStores, type TableName } from "@/lib/model/tables";
@@ -167,6 +168,32 @@ export function createLocalDb(
         .modify((mutation) => {
           if (mutation.table === "dishes" && mutation.type === "create") {
             mutation.fields = { recipeUrl: null, ...mutation.fields };
+          }
+        });
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
+  // Version 8: the course of a dish (ticket #93, no index). The same as
+  // version 7: the dishes and the creations of before are mains until the
+  // reading of the server again gives them the course they have there.
+  // Saving a dish unchanged sends no course: none is reset on the server.
+  db.version(8)
+    .stores({})
+    .upgrade(async (transaction) => {
+      await transaction
+        .table<Rows["dishes"]>("dishes")
+        .toCollection()
+        .modify((row) => {
+          row.course ??= DEFAULT_COURSE;
+        });
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (mutation.table === "dishes" && mutation.type === "create") {
+            mutation.fields = { course: DEFAULT_COURSE, ...mutation.fields };
           }
         });
       const meta = transaction.table<MetaEntry, string>(META_STORE);

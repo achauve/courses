@@ -9,6 +9,7 @@
  * stay as they are, and the reads leave them out.
  */
 import { pickCategoryColor } from "@/lib/model/categories";
+import { DEFAULT_COURSE, type Course } from "@/lib/model/courses";
 import { toCivilDate, type CivilDate } from "@/lib/model/dates";
 import {
   dishCategoryId,
@@ -59,6 +60,9 @@ export interface DishInput {
    * removes it. Left out, a change keeps the link the dish has.
    */
   recipeUrl?: string | null;
+  /** Starter, main or dessert. Left out, a new dish is a main and a change
+   * keeps the course the dish has. */
+  course?: Course;
   categoryIds: string[];
   /** Every line of the dish, in display order. */
   ingredients: DishIngredientInput[];
@@ -301,6 +305,7 @@ export function createLocalStore(
             await tx.create("dishes", id, {
               name: input.name,
               recipeUrl: input.recipeUrl ?? null,
+              course: input.course ?? DEFAULT_COURSE,
             });
           } else {
             await tx.update("dishes", id, {
@@ -308,6 +313,7 @@ export function createLocalStore(
               ...(input.recipeUrl === undefined
                 ? {}
                 : { recipeUrl: input.recipeUrl }),
+              ...(input.course === undefined ? {} : { course: input.course }),
             });
           }
 

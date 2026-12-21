@@ -15,7 +15,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { BUTTON_PRIMARY } from "@/components/ui/styles";
-import { CategoryTags } from "@/features/categories/category-tag";
+import { DishTags, hasDishTags } from "@/features/dishes/dish-tags";
 import { mealTitle, SLOTS } from "@/features/week/week-text";
 import {
   useLocalStore,
@@ -236,9 +236,9 @@ function ItemRow({
     >
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="font-medium">{dish.name}</span>
-        {dish.categories.length > 0 ? (
+        {hasDishTags(dish) ? (
           <span className="flex flex-wrap gap-1">
-            <CategoryTags categories={dish.categories} />
+            <DishTags dish={dish} />
           </span>
         ) : null}
       </span>

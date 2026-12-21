@@ -20,6 +20,7 @@ import type {
   ResolutionChoice,
 } from "@/lib/local-db/hooks";
 import { conflictKey, resolutionChoices } from "@/lib/local-db/hooks";
+import { COURSE_LABELS } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
 import type { Rows } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
@@ -379,6 +380,23 @@ function recipeNote(dish: Rows["dishes"]): string {
   }
 }
 
+/**
+ * What tells two versions of a dish apart besides their name: their course
+ * and their link, when they differ on it. Null when they differ on neither.
+ */
+function dishNotes(
+  original: Rows["dishes"],
+  copy: Rows["dishes"],
+): { inPlace: string; aside: string } | null {
+  const notes = (dish: Rows["dishes"]) => [
+    ...(original.course === copy.course ? [] : [COURSE_LABELS[dish.course]]),
+    ...(original.recipeUrl === copy.recipeUrl ? [] : [recipeNote(dish)]),
+  ];
+  const inPlace = notes(original);
+  if (inPlace.length === 0) return null;
+  return { inPlace: inPlace.join(" · "), aside: notes(copy).join(" · ") };
+}
+
 function withNote(meta: string | null, note: string): string {
   return meta === null ? note : `${note} · ${meta}`;
 }
@@ -529,15 +547,15 @@ export function describeConflict(
   const inPlace = valueOf(lookup, table, original);
   let inPlaceMeta = metaOf(lookup, table, original);
   let asideMeta = aside.meta;
-  if (
-    table === "dishes" &&
-    (row as Rows["dishes"]).recipeUrl !== (original as Rows["dishes"]).recipeUrl
-  ) {
-    inPlaceMeta = withNote(inPlaceMeta, recipeNote(original as Rows["dishes"]));
-    asideMeta = withNote(
-      "Le nom et le lien seuls : ingrédients et repas restent sur l’autre version",
-      recipeNote(row as Rows["dishes"]),
-    );
+  if (table === "dishes") {
+    const notes = dishNotes(original as Rows["dishes"], row as Rows["dishes"]);
+    if (notes !== null) {
+      inPlaceMeta = withNote(inPlaceMeta, notes.inPlace);
+      asideMeta = withNote(
+        "Le nom, le type et le lien seuls : ingrédients et repas restent sur l’autre version",
+        notes.aside,
+      );
+    }
   }
   return {
     ...base,

@@ -13,13 +13,15 @@ import {
   ICON_BUTTON,
 } from "@/components/ui/styles";
 import { useCategories, useDishes } from "@/lib/local-db/hooks";
+import type { Course } from "@/lib/model/courses";
 import { useSyncStatus } from "@/lib/sync-status";
 
-import { CategoryFilter, DishSearchField } from "./dish-filters";
+import { CategoryFilter, CourseFilter, DishSearchField } from "./dish-filters";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
 import {
   capitalize,
+  noDishTitle,
   categoryCountLabel,
   dishCountLabel,
   resultCountLabel,
@@ -41,22 +43,24 @@ type Panel = { dishId: string | null; name?: string };
 export function DishesScreen() {
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [course, setCourse] = useState<Course | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
 
   const categories = useCategories();
   // A category deleted meanwhile (here or on another device) filters nothing.
   const category = categories?.find((item) => item.id === categoryId) ?? null;
-  const list = useDishes({ search, categoryId: category?.id });
+  const list = useDishes({ search, categoryId: category?.id, course });
   const syncStatus = useSyncStatus();
 
   const loaded = list !== undefined && categories !== undefined;
   const isEmpty = loaded && list.total === 0;
   const query = search.trim();
-  const narrowed = query !== "" || category !== null;
+  const narrowed = query !== "" || category !== null || course !== null;
 
   const showAll = () => {
     setSearch("");
     setCategoryId(null);
+    setCourse(null);
   };
   const newDish = (name?: string) => setPanel({ dishId: null, name });
   const closePanel = () => setPanel(null);
@@ -125,6 +129,11 @@ export function DishesScreen() {
               onChange={setCategoryId}
               className="lg:mx-0 lg:flex-wrap lg:gap-y-0 lg:overflow-visible lg:px-0"
             />
+            <CourseFilter
+              value={course}
+              onChange={setCourse}
+              className="lg:mx-0 lg:flex-none lg:px-0"
+            />
           </div>
 
           {narrowed && list.dishes.length > 0 ? (
@@ -152,11 +161,7 @@ export function DishesScreen() {
           ) : query !== "" ? (
             <EmptyState
               icon={<Search aria-hidden="true" />}
-              title={
-                category
-                  ? `Aucun plat nommé « ${query} » dans « ${category.label} »`
-                  : `Aucun plat nommé « ${query} »`
-              }
+              title={noDishTitle(query, category, course)}
               text="Vérifiez l’orthographe, ou ajoutez-le à vos plats."
             >
               <Button
@@ -170,8 +175,14 @@ export function DishesScreen() {
           ) : (
             <EmptyState
               icon={<Search aria-hidden="true" />}
-              title={`Aucun plat dans « ${category?.label} »`}
-              text="Les plats rangés dans cette catégorie s’afficheront ici."
+              title={noDishTitle("", category, course)}
+              text={
+                category === null
+                  ? "Les plats de ce type s’afficheront ici."
+                  : course === null
+                    ? "Les plats rangés dans cette catégorie s’afficheront ici."
+                    : "Les plats de ce type rangés dans cette catégorie s’afficheront ici."
+              }
             >
               <Button
                 variant="outline"

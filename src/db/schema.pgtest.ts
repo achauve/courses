@@ -172,7 +172,7 @@ describe("demo data", () => {
     // the two of its household.
     expect(first).toEqual({
       categories: 2,
-      dishes: 10,
+      dishes: 11,
       stores: 3,
       dishCategories: data.dishCategories.length,
       dishIngredients: data.dishIngredients.length,

@@ -60,7 +60,14 @@ describe("demo data", () => {
       "Marché",
       "Boulangerie",
     ]);
-    expect(data.dishes).toHaveLength(10);
+    expect(data.dishes).toHaveLength(11);
+    // Two starters and a dessert, among mains.
+    const ofCourse = (course: string) =>
+      data.dishes
+        .filter((dish) => dish.course === course)
+        .map((dish) => dish.name);
+    expect(ofCourse("starter")).toEqual(["Soupe de potiron", "Taboulé"]);
+    expect(ofCourse("dessert")).toEqual(["Mousse au chocolat"]);
     expect(data.categories.map((category) => category.label)).toEqual([
       "Rapide",
       "Froid",

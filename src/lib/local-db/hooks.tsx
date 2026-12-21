@@ -163,14 +163,14 @@ export function useStoreUses(): StoreUses | undefined {
  */
 export function useDishes(filter: DishFilter = {}): DishList | undefined {
   const all = useSnapshotQuery(selectDishes);
-  const { search, categoryId } = filter;
+  const { search, categoryId, course } = filter;
   return useMemo(
     () =>
       all && {
-        dishes: filterDishes(all, { search, categoryId }),
+        dishes: filterDishes(all, { search, categoryId, course }),
         total: all.length,
       },
-    [all, search, categoryId],
+    [all, search, categoryId, course],
   );
 }
 
