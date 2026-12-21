@@ -76,6 +76,8 @@ type DishFormProps = {
   subtitle?: string;
   /** Text of the save button, « Enregistrer » by default. */
   submitLabel?: string;
+  /** From 1024 px, on the right of the screen rather than in its middle. */
+  side?: boolean;
 };
 
 /**
@@ -106,6 +108,7 @@ export function DishForm({
   onOpenDish,
   subtitle,
   submitLabel = "Enregistrer",
+  side = false,
 }: DishFormProps) {
   const localStore = useLocalStore();
   const loadedCategories = useCategories();
@@ -233,7 +236,11 @@ export function DishForm({
         leave(onClose);
       }}
     >
-      <SheetContent variant="full" initialFocus={dish ? undefined : nameRef}>
+      <SheetContent
+        variant="full"
+        side={side}
+        initialFocus={dish ? undefined : nameRef}
+      >
         <SheetHeader closeLabel="Fermer sans enregistrer">
           <SheetTitle>{dish ? "Modifier le plat" : "Nouveau plat"}</SheetTitle>
           {subtitle ? <SheetDescription>{subtitle}</SheetDescription> : null}

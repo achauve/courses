@@ -18,6 +18,7 @@ import {
   selectDish,
   selectDishes,
   selectLastMealDates,
+  selectMealUses,
   selectMeals,
   selectNoteUses,
   selectShoppingList,
@@ -508,6 +509,76 @@ describe("last meal of each dish", () => {
     expect(selectLastMealDates(await readSnapshot(db), START).has(quiche)).toBe(
       false,
     );
+  });
+});
+
+describe("use of each dish in the meals", () => {
+  it("counts the meals past and planned, with the last and the next day", async () => {
+    const uses = selectMealUses(await readSnapshot(db), START);
+
+    // Three days ago, and planned in two days.
+    expect(uses.get(dishNamed("Quiche lorraine").id)).toEqual({
+      count: 2,
+      lastDate: "2026-12-18",
+      nextDate: "2026-12-23",
+    });
+    // Today's lunch is planned, not past.
+    expect(uses.get(dishNamed("Salade niçoise").id)).toEqual({
+      count: 1,
+      lastDate: null,
+      nextDate: START,
+    });
+    // In no meal at all: absent, read as « Jamais ».
+    expect(uses.has(dishNamed("Mousse au chocolat").id)).toBe(false);
+  });
+
+  it("keeps the latest past day and the nearest planned one, however far", async () => {
+    const taboule = dishNamed("Taboulé").id;
+    await store.meals.addDishes({ date: "2023-05-14", slot: "lunch" }, [
+      taboule,
+    ]);
+    await store.meals.addDishes({ date: "2026-11-02", slot: "dinner" }, [
+      taboule,
+    ]);
+    await store.meals.addDishes({ date: "2027-06-01", slot: "dinner" }, [
+      taboule,
+    ]);
+
+    expect(selectMealUses(await readSnapshot(db), START).get(taboule)).toEqual({
+      count: 4,
+      lastDate: "2026-11-02",
+      nextDate: "2026-12-23",
+    });
+  });
+
+  it("forgets a meal the dish was taken out of", async () => {
+    const quiche = dishNamed("Quiche lorraine").id;
+    await store.meals.removeDish(
+      { date: "2026-12-18", slot: "dinner" },
+      quiche,
+    );
+
+    expect(selectMealUses(await readSnapshot(db), START).get(quiche)).toEqual({
+      count: 1,
+      lastDate: null,
+      nextDate: "2026-12-23",
+    });
+  });
+
+  it("counts a meal once when the dish is in it twice", async () => {
+    const quiche = dishNamed("Quiche lorraine");
+    const line = data.mealDishes.find(
+      (row) => row.dishId === quiche.id && row.date === "2026-12-18",
+    )!;
+    // A copy of the line set aside by a conflict, in the same meal.
+    await seedLocalDb(db, {
+      ...data,
+      mealDishes: [...data.mealDishes, { ...line, id: newId() }],
+    });
+
+    expect(
+      selectMealUses(await readSnapshot(db), START).get(quiche.id)?.count,
+    ).toBe(2);
   });
 });
 
