@@ -148,6 +148,11 @@ async function dishJourney(page: Page) {
   ).toBeVisible();
   await form.getByRole("button", { name: "Froid", exact: true }).click();
   await form.getByRole("button", { name: "Rapide", exact: true }).click();
+  // A main by default; this one is a starter.
+  const course = form.getByRole("group", { name: "Type" });
+  await expect(course.getByRole("radio", { name: "Plat" })).toBeChecked();
+  await course.getByText("Entrée", { exact: true }).click();
+  await expect(course.getByRole("radio", { name: "Entrée" })).toBeChecked();
   // The link of its recipe: only a web address.
   const recipe = form.getByRole("textbox", { name: "Lien de la recette" });
   await recipe.fill("javascript:alert(1)");
@@ -186,6 +191,21 @@ async function dishJourney(page: Page) {
   await expect(
     filter.getByRole("button", { name: "Au four", exact: true }),
   ).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Tout afficher" }).click();
+  await expect(dishRows(page)).toHaveCount(2);
+
+  // And by course: the starter says so, the main does not.
+  await expect(dishRows(page)).toHaveText([
+    /^Gratin dauphinois(?:Modification en attente d’envoi)?Au four/,
+    /^Salade verte(?:Modification en attente d’envoi)?EntréeRapideFroid/,
+  ]);
+  const courses = page.getByRole("group", { name: "Filtrer par type" });
+  await courses.getByRole("button", { name: "Entrées", exact: true }).click();
+  await expect(dishRows(page)).toHaveText([/^Salade verte/]);
+  await courses.getByRole("button", { name: "Desserts", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Aucun plat parmi les desserts" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Tout afficher" }).click();
   await expect(dishRows(page)).toHaveCount(2);
 
@@ -356,7 +376,9 @@ test("the form requires a name and keeps what was typed", async ({ page }) => {
   // The picker is ready once the focus is on the store of the line.
   await expect(page.getByRole("radio", { name: "Sans magasin" })).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Sans magasin" })).toHaveCount(
+    0,
+  );
   await expect(form).toBeVisible();
   // …or the move of a line started with the keyboard.
   const handle = form.getByRole("button", { name: "Déplacer Potiron" });

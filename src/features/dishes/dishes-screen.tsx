@@ -107,7 +107,7 @@ export function DishesScreen() {
 
       {loaded && !isEmpty ? (
         <>
-          <div className="mt-3 flex flex-col gap-1 lg:mt-5 lg:flex-row lg:items-start lg:gap-4">
+          <div className="mt-3 flex flex-col gap-1 lg:mt-5 lg:flex-row lg:flex-wrap lg:items-start lg:gap-x-4 lg:gap-y-1">
             <div className="flex items-center gap-1 lg:flex-[0_0_20rem]">
               <DishSearchField
                 value={search}
@@ -132,7 +132,7 @@ export function DishesScreen() {
             <CourseFilter
               value={course}
               onChange={setCourse}
-              className="lg:mx-0 lg:flex-none lg:px-0"
+              className="lg:mx-0 lg:basis-full lg:px-0"
             />
           </div>
 

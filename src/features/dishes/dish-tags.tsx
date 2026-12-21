@@ -11,6 +11,9 @@ export function CourseTag({ course }: { course: Course }) {
   if (!showsCourse(course)) return null;
   return (
     <span className="inline-flex h-6 items-center rounded-full border border-current/22 px-2 text-xs/none font-semibold whitespace-nowrap text-muted-foreground">
+      {/* Of the height of a category's pictogram, which gives a tag its
+          baseline: so the tags line up where they align on it (Semaine). */}
+      <span aria-hidden="true" className="h-3.5 w-0 flex-none" />
       {COURSE_LABELS[course]}
     </span>
   );
