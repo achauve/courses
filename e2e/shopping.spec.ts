@@ -153,7 +153,7 @@ test("a dish without ingredient is on the list under its name while it is planne
     .click();
   await page
     .getByRole("dialog", { name: "Tajine de poulet" })
-    .getByRole("radio", { name: "Marché" })
+    .getByRole("radio", { name: "Marché", exact: true })
     .click();
   const moved = taken("Marché").getByRole("checkbox", {
     name: /^Tajine de poulet/,

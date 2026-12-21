@@ -13,7 +13,7 @@ import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import type { Category, CategoryColor, Rows } from "@/lib/model/schema";
 import { dexieStores, type TableName } from "@/lib/model/tables";
 
-import { CURSOR, type MetaEntry } from "./meta";
+import { REREAD_FROM, type MetaEntry } from "./meta";
 import type { Mutation } from "./mutations";
 
 export const LOCAL_DB_NAME = "courses";
@@ -134,13 +134,17 @@ export function createLocalDb(
   db.version(5).stores(tablesOf(["mealNotes"], ", conflictKind"));
   // Version 6: the state of a planned dish without ingredient in the
   // shopping list (ticket #91). The previous version left the rows of this
-  // table out of its pulls, and its cursor went past them: the next pull
-  // starts again from the beginning, to receive them. Nothing is lost: every
-  // row comes back at its version, and the pending mutations are replayed.
+  // table out of its pulls, and its cursor went past them: the next pulls
+  // read everything again from the beginning, to receive them. Nothing is
+  // lost: every row comes back at its version, and the pending mutations
+  // are replayed. A device that never pulled has nothing to read again.
   db.version(6)
     .stores(tablesOf(["shoppingDishes"], ", conflictKind"))
-    .upgrade((transaction) =>
-      transaction.table<MetaEntry, string>(META_STORE).delete(CURSOR),
-    );
+    .upgrade(async (transaction) => {
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

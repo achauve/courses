@@ -14,6 +14,7 @@ import {
 } from "@/lib/model/tables";
 
 import { FIRST_TABLES, META_STORE, MUTATIONS_STORE, type LocalDb } from "./db";
+import { REREAD_FROM, readPullFrom } from "./meta";
 import { seedLocalDb } from "./seed";
 import { createTestDb } from "./testing";
 
@@ -242,12 +243,22 @@ describe("state of the dishes without ingredient in the list (version 6)", () =>
     );
   });
 
-  it("starts the pulls again from the beginning, to receive the rows the previous version left out", async () => {
+  it("reads everything again from the beginning, to receive the rows the previous version left out", async () => {
     const v5 = await openVersion5(db.name);
     await v5.table(META_STORE).put({ key: "cursor", value: 42 });
     v5.close();
 
-    expect(await db.meta.get("cursor")).toBeUndefined();
+    // The cursor stays: it is what the gestures say the device knows.
+    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 42 });
+    expect(await readPullFrom(db)).toBe(0);
+  });
+
+  it("has nothing to read again on a device that never pulled", async () => {
+    const v5 = await openVersion5(db.name);
+    v5.close();
+
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+    expect(await readPullFrom(db)).toBe(0);
   });
 });
 

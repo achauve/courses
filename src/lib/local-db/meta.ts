@@ -11,8 +11,12 @@ export interface MetaEntry {
   value: unknown;
 }
 
-/** Key of the cursor in the meta store. */
-export const CURSOR = "cursor";
+const CURSOR = "cursor";
+/**
+ * Where a pull that reads everything again has got to (see `readPullFrom`).
+ * Absent outside such a reading.
+ */
+export const REREAD_FROM = "rereadFrom";
 const DEVICE_ID = "deviceId";
 const MEMBERS = "members";
 
@@ -23,6 +27,31 @@ const MEMBERS = "members";
 export async function readCursor(db: LocalDb): Promise<number> {
   const entry = await db.meta.get(CURSOR);
   return typeof entry?.value === "number" ? entry.value : 0;
+}
+
+/**
+ * Where the next pull starts: the cursor, or, while the device reads again
+ * what an older version of the application left out of its pulls, how far
+ * that reading has got. The cursor itself does not go back meanwhile: it is
+ * what the gestures say the device knows (`knownVersion`).
+ */
+export async function readPullFrom(db: LocalDb): Promise<number> {
+  const entry = await db.meta.get(REREAD_FROM);
+  return typeof entry?.value === "number" ? entry.value : readCursor(db);
+}
+
+/**
+ * Notes how far a reading again has got after a page of `cursor`; it ends
+ * with the last page.
+ */
+export async function advanceRereading(
+  db: LocalDb,
+  cursor: number,
+  hasMore: boolean,
+): Promise<void> {
+  if ((await db.meta.get(REREAD_FROM)) === undefined) return;
+  if (hasMore) await db.meta.put({ key: REREAD_FROM, value: cursor });
+  else await db.meta.delete(REREAD_FROM);
 }
 
 /** Moves the cursor forward. It never goes back. */

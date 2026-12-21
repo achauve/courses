@@ -25,9 +25,9 @@ export const SYNC_SCHEMA_VERSION = 3;
  *
  * Version 3 without `shoppingDishes` (before ticket #91) is still accepted:
  * it drops their rows from a pull the same way, but only shows the list
- * without its dishes to plan, and the device starts its pulls again from the
- * beginning once it gets the code that knows the table (local database,
- * version 6). Nothing it sends changes.
+ * without its dishes to plan, and the device reads everything again from
+ * the beginning once it gets the code that knows the table (local database,
+ * version 6, `readPullFrom`). Nothing it sends changes.
  */
 export const MIN_CLIENT_SCHEMA_VERSION = 3;
 
