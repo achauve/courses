@@ -197,6 +197,8 @@ Si une variable manque ou est mal formée, le journal de build la nomme (jamais 
 
 Fait **par vous**, **depuis votre machine**, dans le dossier du projet. L'import écrit dans la base de production : une première passe **à blanc** montre ce qui serait fait, sans rien écrire.
 
+La commande lit un fichier JSON qui donne la liste des **repas** passés (date, midi ou soir, plats et textes libres) et, facultativement, une liste de **plats** à avoir dans le catalogue avec leurs catégories de départ, **Rapide** et **Froid** (format et règles : [`data-model.md`](data-model.md), « Import de menus »). Un fichier sans liste de plats s'importe comme avant.
+
 Prérequis : le dépôt cloné, Node 26 et pnpm (`fnm use` puis `pnpm install`), et le fichier d'historique **hors de git** (il n'est jamais commité).
 
 **Récupérer l'adresse de la base sans l'écrire nulle part :**
@@ -205,18 +207,40 @@ Prérequis : le dépôt cloné, Node 26 et pnpm (`fnm use` puis `pnpm install`),
 2. Dans la console de Neon : le bouton **Connect**. **Désactivez** « Connection pooling » (vous voulez l'adresse **directe**, sans `-pooler` dans le nom d'hôte).
 3. Cliquez **Copy snippet** ou copiez la chaîne de connexion : elle est maintenant dans le presse-papiers. **Ne la collez nulle part.** (Vercel ne peut pas la montrer : ses variables sont en lecture seule.)
 
-**Passe à blanc.** Dans le terminal (bash, zsh, ou fish 3.4 et plus), à la racine du projet ; l'adresse est lue dans le presse-papiers, elle n'est ni tapée ni gardée dans l'historique du terminal :
+**Passe à blanc.** Dans le terminal (bash, zsh, ou fish 3.4 et plus), à la racine du projet ; l'adresse est lue dans le presse-papiers, elle n'est ni tapée ni gardée dans l'historique du terminal.
+
+Dans les commandes qui suivent, `historique-menus.json` est un **nom d'exemple** : remplacez-le, tel quel et sans rien ajouter autour, par le chemin du fichier d'historique (entre guillemets droits s'il contient des espaces). Ne tapez pas de chevrons `<` `>` : les terminaux les prennent pour des redirections, la commande ne tourne pas et crée un fichier parasite.
 
 ```bash
-env DATABASE_URL_UNPOOLED="$(pbpaste)" pnpm db:import-menus <fichier.json> --dry-run
+env DATABASE_URL_UNPOOLED="$(pbpaste)" pnpm db:import-menus historique-menus.json --dry-run
 ```
 
-Lisez le compte rendu (plats créés ou réutilisés, repas, entrées déjà présentes, repas laissés de côté). Il doit correspondre à ce que vous attendez. Si le fichier est refusé, rien n'a été écrit.
+Lisez le compte rendu : il doit correspondre à ce que vous attendez. Si le fichier est refusé, la commande l'explique, termine par `Nothing was written.` et rien n'a été écrit.
 
-**Import réel**, avec le même presse-papiers :
+**Le compte rendu.** Il commence par `Dry run: nothing written.` (passe à blanc) ou `Import done.` (import réel), puis une ligne par nombre, dans cet ordre :
+
+| Ligne                                                                | Ce qu'elle compte                                                                                                                               |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Meals in the file`                                                  | Les repas du fichier qui ont au moins une entrée.                                                                                               |
+| `Dishes created for a meal`                                          | Les plats créés parce qu'un repas du fichier s'en sert.                                                                                         |
+| `Dishes created from the list, without meal`                         | Les plats créés parce que la liste de plats les nomme, sans qu'aucun repas s'en serve.                                                          |
+| `Dishes reused`                                                      | Les plats des repas ou de la liste qui existaient déjà (même nom, ou importés auparavant).                                                      |
+| `Dishes of meals inserted`                                           | Les plats de repas écrits.                                                                                                                      |
+| `Free texts inserted`                                                | Les textes libres de repas écrits.                                                                                                              |
+| `Entries already there`                                              | Les entrées déjà en base, même supprimées depuis : elles ne sont jamais réécrites.                                                              |
+| `Meals left as they are (written in the app)`                        | Les repas où l'application a déjà écrit : laissés tels quels. Chacun est listé dessous, avec sa date et son moment : `lunch` (midi) ou `dinner` (soir). |
+| `Category links inserted`                                            | Les liens plat → catégorie (Rapide, Froid) écrits.                                                                                              |
+| `Category links already there`                                       | Les liens déjà en base, même retirés depuis : jamais réécrits.                                                                                  |
+| `Dishes of the list left as they are (classified in the app)`        | Les plats de la liste que la famille a déjà classés dans l'application : laissés tels quels. Leurs noms sont listés dessous.                    |
+| `Dishes of the list deleted in the app (not recreated, not classified)` | Les plats de la liste supprimés dans l'application : ni recréés ni classés. Leurs noms sont listés dessous.                                  |
+| `Categories deleted in the app (no link written)`                    | Les catégories de départ supprimées dans l'application : aucun lien n'est écrit vers elles. Leurs noms sont listés dessous.                     |
+
+Les trois dernières lignes et celle des repas laissés de côté sont suivies de la liste des éléments concernés, un par ligne. Sur une base qui a déjà reçu le fichier, un nouveau passage n'écrit rien : les lignes « created » et « inserted » sont à 0, et les lignes « reused » et « already there » comptent ce qui existait.
+
+**Import réel**, avec le même presse-papiers (et le même nom d'exemple à remplacer) :
 
 ```bash
-env DATABASE_URL_UNPOOLED="$(pbpaste)" pnpm db:import-menus <fichier.json>
+env DATABASE_URL_UNPOOLED="$(pbpaste)" pnpm db:import-menus historique-menus.json
 ```
 
 Puis **videz le presse-papiers** :
@@ -225,7 +249,7 @@ Puis **videz le presse-papiers** :
 pbcopy < /dev/null
 ```
 
-L'import peut être relancé sans danger : ce qui est déjà là est reconnu (« Entries already there »). Les appareils reçoivent l'historique à leur prochaine synchronisation, rien d'autre à faire. Le détail du fichier et des règles est dans [`data-model.md`](data-model.md).
+L'import peut être relancé sans danger : ce qui est déjà là est reconnu (« Entries already there », « Category links already there », « Dishes reused ») et n'est ni recréé ni écrasé. Les appareils reçoivent l'historique à leur prochaine synchronisation, rien d'autre à faire. Le détail du fichier et des règles est dans [`data-model.md`](data-model.md).
 
 > La commande lit `DATABASE_URL_UNPOOLED` dans l'environnement avant le fichier `.env.local` de développement : même si ce fichier existe, la base visée est bien celle que vous avez copiée, et seulement pour cette commande.
 
@@ -253,6 +277,8 @@ Le statut n'est « réussi » que si le job s'est terminé **en succès** : un j
    - l'attribution automatique des domaines de production est **activée** : **Settings → Environments → Production**. Un Instant Rollback la désactive (voir « Revenir en arrière ») : si vous en avez fait un, rétablissez-la d'abord.
 4. **Créer les contrôles dans Vercel.** **Settings → Build and Deployment → Deployment Checks → Add Checks**, fournisseur **GitHub**, puis cherchez et choisissez les **deux** statuts du tableau, avec leur nom **exact**. Le nom contient celui du **projet Vercel** : il doit s'appeler `courses` (**Settings → General**), sinon les statuts ne correspondront pas, prévenez l'équipe. S'ils n'apparaissent pas dans la liste, ne créez rien et prévenez l'équipe : ne vous contentez pas du nom des jobs `Quality checks` et `E2E tests`, qui ne sont pas ces statuts.
 5. **Essayer.** Au prochain merge sur `main`, le déploiement est construit, puis reste **retenu** (« Staged » dans la liste des déploiements, d'après la documentation de Vercel) le temps de la CI, et passe à **Current** quand les deux statuts sont réussis. Si la CI échoue, il reste retenu.
+
+   **Constaté** au premier merge fait avec ces contrôles : la version est restée retenue environ 5 min 30 s, le temps de la CI, puis est passée en ligne environ une seconde après l'écriture des statuts.
 
 **Une version reste retenue : comment la débloquer.** La documentation de Vercel ne donne aucun délai d'attente : une version retenue le reste tant que les statuts n'arrivent pas.
 
@@ -312,12 +338,10 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
 4. Que la **connexion à Neon** fonctionne telle quelle (TLS, pooler, réveil de la base) depuis les fonctions de Vercel, et que `pnpm db:migrate` joint la base **depuis l'environnement de build** de Vercel.
 5. Que le **verrou consultatif et les transactions** de la synchronisation se comportent derrière le pooler de Neon. L'analyse du code dit que oui (voir ci-dessous), mais seul un essai à deux appareils le prouve : c'est le contrôle de synchronisation de l'étape 7.
 6. Que **Resend** délivre : réception, délai, indésirables. Le domaine d'envoi est la partie la plus sujette aux surprises (DNS).
-7. Les **Deployment Checks** (étape 9), qui ne se constatent que dans votre compte :
-   - que la liste de Vercel propose les deux statuts une fois écrits (elle était vide pour les contrôles `Quality checks` et `E2E tests` : la documentation n'explique pas pourquoi) ;
-   - que Vercel retient bien la version en l'absence de statut, et la libère dès que les deux sont réussis ;
+7. Les **Deployment Checks** (étape 9). Constaté sur le premier merge fait avec les deux contrôles créés : Vercel a retenu la version le temps de la CI, puis l'a mise en ligne environ une seconde après les statuts. Restent à constater, car cela ne se voit que dans votre compte et que cela n'est pas arrivé :
    - que **Force Promote** libère une version retenue, et qu'une relance de la CI (« Re-run all jobs ») met à jour la décision de Vercel ;
-   - que les Deployment Checks existent sur votre offre Vercel.
-   Côté dépôt, le script qui écrit les statuts est testé avec un `gh` factice (succès, échec, annulation, saut, résultat vide ou inconnu), mais l'exécution du workflow lui-même ne se constate que sur un push de `main`.
+   - que Vercel retient bien une version quand aucun statut n'est écrit (cas d'un commit dont la CI a été remplacée avant de démarrer).
+   Côté dépôt, le script qui écrit les statuts est testé avec un `gh` factice (succès, échec, annulation, saut, résultat vide ou inconnu).
 8. Que le **modèle de l'offre gratuite** de Neon et de Vercel (limites, mise en veille) convient à l'usage du foyer : à regarder dans les pages de tarifs et de limites.
 
 ## Pour l'équipe : ce qui change dans le travail courant
