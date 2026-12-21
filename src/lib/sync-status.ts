@@ -1,5 +1,10 @@
-import { useConflictCount, usePendingChangeCount } from "@/lib/local-db/hooks";
-import { usePendingResolutionCount } from "@/lib/pending-resolutions";
+import { useEffect } from "react";
+
+import { useConflictKeys, usePendingChangeCount } from "@/lib/local-db/hooks";
+import {
+  settleResolutions,
+  usePendingResolutions,
+} from "@/lib/pending-resolutions";
 import type { SyncFailure, SyncStatus } from "@/lib/sync/engine";
 import { useSyncEngineState } from "@/lib/sync/hooks";
 
@@ -30,11 +35,14 @@ export function useSyncStatus(): SyncStatus {
 export function useSyncState(): SyncState {
   const { status, failure } = useSyncEngineState();
   const pendingCount = usePendingChangeCount() ?? 0;
-  // A conflict whose choice waits for its « Annuler » to go is no longer
-  // counted: on screen, it is already sorted.
-  const conflictCount = Math.max(
-    0,
-    (useConflictCount() ?? 0) - usePendingResolutionCount(),
-  );
+  // A conflict whose choice is made is no longer counted: on screen, it is
+  // already sorted, while its write waits for « Annuler » to go and until
+  // the database shows it.
+  const keys = useConflictKeys();
+  const pending = usePendingResolutions();
+  useEffect(() => {
+    if (keys !== undefined) settleResolutions(keys);
+  }, [keys]);
+  const conflictCount = (keys ?? []).filter((key) => !pending.has(key)).length;
   return { status, failure, pendingCount, conflictCount };
 }

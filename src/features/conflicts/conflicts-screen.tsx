@@ -14,7 +14,11 @@ import {
   type ResolutionChoice,
 } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
-import { holdResolution, releaseResolution } from "@/lib/pending-resolutions";
+import {
+  holdResolution,
+  releaseResolution,
+  usePendingResolutions,
+} from "@/lib/pending-resolutions";
 
 import { ConflictCard, conflictTitleId } from "./conflict-card";
 import { describeConflict, type ConflictView } from "./conflict-text";
@@ -51,29 +55,33 @@ function ConflictsOf({ today }: { today: CivilDate }) {
   // The choice waiting for its « Annuler » to go. A mention once removed
   // cannot be put back (only the server flags a row): the write waits.
   const held = useRef<Held | null>(null);
-  const [heldKey, setHeldKey] = useState<string | null>(null);
+  // Made, written or not yet: the cards these choices sorted out.
+  const pending = usePendingResolutions();
 
   const commit = useCallback(async () => {
     const current = held.current;
     if (current === null) return;
     held.current = null;
-    setHeldKey(null);
+    // The card stays hidden until the database no longer has the conflict
+    // (see pending-resolutions): showing it again as the write starts would
+    // bring it back for an instant.
     try {
-      await resolve(
+      const written = await resolve(
         { table: current.view.table, rowId: current.view.rowId },
         current.choice,
         { today },
       );
+      // Sorted meanwhile (the card is gone), or the choice no longer
+      // applies (the card comes back with the choices left).
+      if (!written) releaseResolution(current.view.key);
     } catch (error) {
       console.error("Could not sort the conflict out", error);
+      releaseResolution(current.view.key);
       noticeCount.current += 1;
       setNotice({
         id: noticeCount.current,
         message: "Le choix n’a pas pu être enregistré. Réessayez.",
       });
-    } finally {
-      // Once written, the counter of the shell counts it no more.
-      releaseResolution(current.view.key);
     }
   }, [resolve, today]);
 
@@ -95,7 +103,6 @@ function ConflictsOf({ today }: { today: CivilDate }) {
     // The previous choice no longer waits: its message is replaced.
     void commit();
     held.current = { view, choice };
-    setHeldKey(view.key);
     holdResolution(view.key);
     noticeCount.current += 1;
     setNotice({
@@ -103,7 +110,6 @@ function ConflictsOf({ today }: { today: CivilDate }) {
       message: view.done[choice] ?? "Conflit trié.",
       onUndo: () => {
         held.current = null;
-        setHeldKey(null);
         releaseResolution(view.key);
         // Back to the card whose choice was undone.
         setTimeout(
@@ -121,7 +127,7 @@ function ConflictsOf({ today }: { today: CivilDate }) {
 
   const views = board?.conflicts
     .map((conflict) => describeConflict(conflict, board.snapshot, today))
-    .filter((view) => view.key !== heldKey);
+    .filter((view) => !pending.has(view.key));
 
   const description =
     views === undefined

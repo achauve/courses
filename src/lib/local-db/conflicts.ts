@@ -52,6 +52,24 @@ function flaggedRows(db: LocalDb, table: TableName) {
     .filter((row) => row.deletedAt === null);
 }
 
+/** Identifies a conflict: the table and the row that carries the mention. */
+export const conflictKey = (table: TableName, rowId: string) =>
+  `${table}:${rowId}`;
+
+/** The keys of the conflicts left to sort, all tables together. */
+export async function listConflictKeys(db: LocalDb): Promise<string[]> {
+  const ids = await db.transaction("r", db.tables, () =>
+    Promise.all(
+      TABLE_NAMES.map(async (table) =>
+        (await flaggedRows(db, table).primaryKeys()).map((id) =>
+          conflictKey(table, id),
+        ),
+      ),
+    ),
+  );
+  return ids.flat();
+}
+
 /** Number of conflicts left to sort, all tables together. */
 export async function countConflicts(db: LocalDb): Promise<number> {
   const counts = await db.transaction("r", db.tables, () =>
