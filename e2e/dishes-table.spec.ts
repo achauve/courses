@@ -71,7 +71,7 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
     .getByRole("row")
     .filter({ hasText: "Gratin dauphinois" })
     .getByRole("gridcell")
-    .nth(2);
+    .nth(3);
   await expect(ingredients).toBeFocused();
   await page.keyboard.press("Enter");
 
@@ -225,7 +225,7 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await expect(renamed).toContainText("Modification en attente d’envoi");
   const course = row("Quiche lorraine aux poireaux")
     .getByRole("gridcell")
-    .first();
+    .nth(1);
   await expect(course).toBeFocused();
 
   // The type, in its list.
@@ -251,7 +251,7 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   // A link added by typing on the empty cell of the recipe.
   const recipe = row("Quiche lorraine aux poireaux")
     .getByRole("gridcell")
-    .nth(3);
+    .nth(4);
   await recipe.click();
   await page.keyboard.type("cuisine.example/quiche");
   await page.keyboard.press("Enter");
@@ -265,11 +265,11 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await page.reload();
   await expect(renamed).toBeVisible();
   await expect(
-    row("Quiche lorraine aux poireaux").getByRole("gridcell").first(),
+    row("Quiche lorraine aux poireaux").getByRole("gridcell").nth(1),
   ).toHaveText("Entrée");
   await row("Quiche lorraine aux poireaux")
     .getByRole("gridcell")
-    .nth(2)
+    .nth(3)
     .click();
   const form = page.getByRole("dialog", { name: "Modifier le plat" });
   await expect(form.getByRole("textbox", { name: "Nom" })).toHaveValue(
@@ -278,4 +278,79 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await expect(
     form.getByRole("textbox", { name: "Lien de la recette" }),
   ).toHaveValue("https://cuisine.example/quiche");
+});
+
+test("dishes checked in the table change and go together, then come back with « Annuler », without network", async ({
+  page,
+  context,
+}) => {
+  test.skip(page.viewportSize()!.width < 1024, "From 1024 px only");
+
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, data);
+  await context.setOffline(true);
+  await page.goto("/plats");
+  await page
+    .getByRole("group", { name: "Affichage des plats" })
+    .getByRole("button", { name: "Tableau" })
+    .click();
+  await expect(names(page)).toHaveCount(data.dishes.length);
+
+  const box = (dish: string) =>
+    grid(page).getByRole("checkbox", { name: `Sélectionner ${dish}` });
+  const row = (dish: string) =>
+    grid(page)
+      .getByRole("row")
+      .filter({
+        // Its name, then « en attente d’envoi » while offline.
+        has: page.getByRole("rowheader", { name: new RegExp(`^${dish}`) }),
+      });
+  const bar = page.getByRole("group", { name: /^Actions sur/ });
+  const toast = page.getByRole("status").filter({ hasText: "Annuler" });
+
+  // Three dishes in a row, with Shift.
+  await box("Mousse au chocolat").click();
+  await box("Pâtes à la carbonara").click({ modifiers: ["Shift"] });
+  await expect(bar).toHaveAccessibleName(
+    "Actions sur les 3 plats sélectionnés",
+  );
+  await expect(row("Omelette aux champignons")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+
+  // A category for the three, at once; then back.
+  await bar.getByRole("button", { name: "Ajouter une catégorie" }).click();
+  const menu = page.getByRole("menu", { name: "Ajouter une catégorie" });
+  await expect(menu.getByRole("menuitem", { name: /^Rapide/ })).toContainText(
+    "Déjà sur 2",
+  );
+  await menu.getByRole("menuitem", { name: /^Au four/ }).click();
+  await expect(toast).toContainText("« Au four » ajoutée à 3 plats.");
+  await expect(row("Mousse au chocolat")).toContainText("Au four");
+  await expect(bar).toHaveAccessibleName(
+    "Actions sur les 3 plats sélectionnés",
+  );
+  await toast.getByRole("button", { name: "Annuler" }).click();
+  await expect(row("Mousse au chocolat")).not.toContainText("Au four");
+
+  // Deleted together, after the question, then back with their meals.
+  await bar.getByRole("button", { name: "Supprimer" }).click();
+  const dialog = page.getByRole("alertdialog", {
+    name: "Supprimer 3 plats ?",
+  });
+  await expect(dialog).toContainText(
+    "seront retirés des repas à venir où ils sont prévus",
+  );
+  await dialog.getByRole("button", { name: "Supprimer les 3 plats" }).click();
+  await expect(toast).toContainText("3 plats supprimés.");
+  await expect(names(page)).toHaveCount(data.dishes.length - 3);
+  await expect(bar).toBeHidden();
+  await toast.getByRole("button", { name: "Annuler" }).click();
+  await expect(names(page)).toHaveCount(data.dishes.length);
+
+  // Still on the device after a reload: written to the local database.
+  await page.reload();
+  await expect(names(page)).toHaveCount(data.dishes.length);
+  await expect(row("Mousse au chocolat")).not.toContainText("Au four");
 });
