@@ -55,17 +55,15 @@ async function renderScreen(status: SyncStatus = "synced") {
 const dishId = (name: string) =>
   data.dishes.find((dish) => dish.name === name)!.id;
 
-const COLUMNS = ["Nom", "Type", "Catégories", "Ingrédients", "Recette"];
+// The check boxes first (ticket #107).
+const COLUMNS = ["", "Nom", "Type", "Catégories", "Ingrédients", "Recette"];
 
 /** The cell of a dish under a column, by the name of the column. */
 function cell(dish: string, column: string) {
   const row = screen
     .getByRole("rowheader", { name: new RegExp(`^${dish}`) })
     .closest("tr")!;
-  const cells = [
-    within(row).getByRole("rowheader"),
-    ...within(row).getAllByRole("gridcell"),
-  ];
+  const cells = [...row.children] as HTMLElement[];
   return cells[COLUMNS.indexOf(column)]!;
 }
 
