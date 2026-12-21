@@ -196,8 +196,15 @@ export async function removeDishes(
 /**
  * Puts back what a bulk action changed, in one gesture. A value changed
  * since, here or on the other device, stays as it is: only the values still
- * as the action left them go back. Nothing is written on a dish deleted
- * since by someone else: that would bring it back as a conflict.
+ * as the action left them go back. Nothing is written on a dish, or a link
+ * to a category, deleted since by someone else: that would bring it back as
+ * a conflict. The meals a deletion took a dish out of come back only with
+ * the dish, when this undo brings it back: a dish someone else brought back
+ * meanwhile keeps the meals they chose.
+ *
+ * Values alone cannot tell a row left as the action made it from one
+ * changed since and changed back (a link taken off by the form, then put
+ * again): such a row is undone too.
  */
 export async function undoBulk(
   tx: WriteContext,
@@ -208,6 +215,7 @@ export async function undoBulk(
     ...changes.filter((change) => change.table === "dishes"),
     ...changes.filter((change) => change.table !== "dishes"),
   ];
+  const restored = new Set<string>();
   for (const { table, id, dishId, before, after } of ordered) {
     const row = await tx.get(table, id);
     if (row === undefined) continue;
@@ -215,9 +223,19 @@ export async function undoBulk(
     if (after.deleted !== undefined && before.deleted !== undefined) {
       const deleted = !isLive(row);
       if (deleted !== after.deleted) continue;
+      if (table === "mealDishes" && !before.deleted && !restored.has(dishId)) {
+        continue;
+      }
       if (table !== "dishes" && !(await dishIsLive(tx, dishId))) continue;
+      if (
+        "categoryId" in row &&
+        !(await isLiveRow(tx, "categories", row.categoryId))
+      ) {
+        continue;
+      }
       if (before.deleted) await tx.remove(table, id);
       else await tx.update(table, id, { deletedAt: null });
+      if (table === "dishes" && !before.deleted) restored.add(id);
     }
 
     if (
@@ -231,6 +249,15 @@ export async function undoBulk(
       await tx.update("dishes", id, { course: before.course });
     }
   }
+}
+
+async function isLiveRow(
+  tx: WriteContext,
+  table: "categories",
+  id: string,
+): Promise<boolean> {
+  const row = await tx.get(table, id);
+  return row !== undefined && isLive(row);
 }
 
 async function dishIsLive(tx: WriteContext, dishId: string) {

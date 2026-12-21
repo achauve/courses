@@ -222,7 +222,9 @@ export function useUpcomingMeals(
 
 /**
  * The meals from `today` on where at least one of the dishes is planned, in
- * time order: the ones `dishes.removeMany` takes them out of.
+ * time order: the ones `dishes.removeMany` takes them out of. `dishIds`
+ * should keep its identity between renders (`useMemo`): a new array reads
+ * the snapshot again.
  */
 export function useUpcomingMealsOf(
   dishIds: readonly string[],

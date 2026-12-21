@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dishCategoryId, mealDishId } from "@/lib/model/ids";
 
 import type { LocalDb } from "./db";
+import { DeviceSignedOutError, markSignedOut } from "./meta";
 import { listPendingMutations } from "./mutations";
 import { createLocalStore, type LocalStore } from "./store";
 import { createTestDb } from "./testing";
@@ -195,6 +196,46 @@ describe("deleting several dishes", () => {
   });
 });
 
+describe("a dish given twice", () => {
+  it("is changed once, and counted once", async () => {
+    const { quick, gratin, salad } = await notebook();
+    await store.meals.addDishes({ date: TOMORROW, slot: "lunch" }, [salad]);
+    await sent();
+
+    const results = [
+      await store.dishes.addCategory([salad, salad], quick),
+      await store.dishes.removeCategory([gratin, gratin], quick),
+      await store.dishes.setCourse([salad, salad], "dessert"),
+      await store.dishes.removeMany([salad, salad], { today: TODAY }),
+    ];
+
+    expect(results.map((result) => result.count)).toEqual([1, 1, 1, 1]);
+    expect(results.map((result) => result.changes.length)).toEqual([
+      // The deletion: the dish and its upcoming meal.
+      1, 1, 1, 2,
+    ]);
+    // The link, its removal, the course, the dish and its upcoming meal.
+    expect(await mutations()).toHaveLength(5);
+  });
+});
+
+describe("a signed-out device", () => {
+  it("refuses a bulk action and its undo, writing nothing", async () => {
+    const { quick, salad } = await notebook();
+    const added = await store.dishes.addCategory([salad], quick);
+    await sent();
+    await markSignedOut(db, { revocationPending: false });
+
+    await expect(
+      store.dishes.addCategory([salad], quick),
+    ).rejects.toBeInstanceOf(DeviceSignedOutError);
+    await expect(store.dishes.undo(added.changes)).rejects.toBeInstanceOf(
+      DeviceSignedOutError,
+    );
+    expect(await mutations()).toEqual([]);
+  });
+});
+
 describe("all or nothing", () => {
   it("writes nothing when a dish is unknown", async () => {
     const { quick, salad } = await notebook();
@@ -325,6 +366,35 @@ describe("undoing a bulk action", () => {
 
     await store.dishes.undo([...added.changes, ...set.changes]);
 
+    expect(await mutations()).toEqual([]);
+  });
+
+  it("leaves a link off when its category was deleted since", async () => {
+    const { cold, salad } = await notebook();
+    const removed = await store.dishes.removeCategory([salad], cold);
+    await store.categories.remove(cold);
+    await sent();
+
+    await store.dishes.undo(removed.changes);
+
+    expect(await isLink(salad, cold)).toBe(false);
+    expect(await mutations()).toEqual([]);
+  });
+
+  it("leaves the meals of a dish someone else brought back meanwhile", async () => {
+    const { gratin } = await notebook();
+    await store.meals.addDishes({ date: TOMORROW, slot: "lunch" }, [gratin]);
+    const removed = await store.dishes.removeMany([gratin], { today: TODAY });
+    await sent();
+    // A sync brings the dish back, restored on the other device alone.
+    await db.dishes.update(gratin, { deletedAt: null });
+
+    await store.dishes.undo(removed.changes);
+
+    expect(
+      (await db.mealDishes.get(mealDishId(TOMORROW, "lunch", gratin)))
+        ?.deletedAt,
+    ).toBe(NOW);
     expect(await mutations()).toEqual([]);
   });
 

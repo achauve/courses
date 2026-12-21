@@ -56,6 +56,8 @@ class Device {
     now: () => new Date(this.time),
   });
   readonly engine: SyncEngine;
+  /** How many pushes still reach the server before the network goes. */
+  pushesBeforeFailure: number | null = null;
 
   constructor(readonly session: Session) {
     const routes = createSyncRoutes(
@@ -64,8 +66,14 @@ class Device {
     );
     this.engine = createSyncEngine({
       db: this.db,
-      fetch: (input, init) => {
+      fetch: async (input, init) => {
         const path = String(input);
+        if (path === SYNC_PATHS.push && this.pushesBeforeFailure !== null) {
+          if (this.pushesBeforeFailure === 0) {
+            throw new TypeError("Failed to fetch");
+          }
+          this.pushesBeforeFailure -= 1;
+        }
         return routes[path === SYNC_PATHS.push ? "push" : "pull"](
           new Request(`http://localhost:3000${path}`, init),
         );
@@ -949,5 +957,77 @@ describe("bulk actions of the table, on two devices (ticket #107)", () => {
     expect((await b.db.dishes.get(gratin))!.course).toBe("starter");
     expect((await b.db.dishes.get(salad))!.course).toBe("main");
     expect(await countConflicts(b.db)).toBe(0);
+  });
+  it("keep the queue of a large action when the network goes between two pushes", async () => {
+    const ids: string[] = [];
+    for (let index = 0; index < 250; index += 1) {
+      ids.push(await newDish(a, `Plat ${index + 1}`));
+    }
+    await converge();
+
+    await a.store.dishes.setCourse(ids, "dessert");
+    expect(await countPendingMutations(a.db)).toBe(250);
+    // The first push of 200 arrives, the second does not.
+    a.pushesBeforeFailure = 1;
+    await a.engine.sync();
+    expect(a.engine.getState().status).not.toBe("synced");
+    expect(await countPendingMutations(a.db)).toBe(50);
+
+    a.pushesBeforeFailure = null;
+    await converge();
+    expect(
+      (await b.db.dishes.toArray()).filter((dish) => dish.course === "dessert"),
+    ).toHaveLength(250);
+    expect(await countConflicts(b.db)).toBe(0);
+  });
+
+  it("flag only the dishes completed on the other side when a stale bulk deletion arrives", async () => {
+    const gratin = await newDish(a, "Gratin");
+    const salad = await newDish(a, "Salade");
+    const soup = await newDish(a, "Soupe");
+    await converge();
+
+    b.time = "2026-12-18T11:00:00.000Z";
+    await b.store.dishes.save({
+      id: salad,
+      name: "Salade",
+      categoryIds: [],
+      ingredients: [{ label: "Tomates", defaultStoreId: null }],
+    });
+    await b.sync();
+    a.time = "2026-12-18T12:00:00.000Z";
+    await a.store.dishes.removeMany([gratin, salad, soup], { today: WEEK });
+    await converge();
+
+    // The salad comes back flagged; the two others stay deleted.
+    expect(await listConflicts(a.db)).toMatchObject([
+      { table: "dishes", kind: "delete", row: { id: salad } },
+    ]);
+    expect((await a.db.dishes.get(gratin))!.deletedAt).not.toBeNull();
+    expect((await a.db.dishes.get(soup))!.deletedAt).not.toBeNull();
+  });
+
+  it("undo writes nothing on a dish the other device deleted meanwhile", async () => {
+    const quick = await a.store.categories.create({ label: "Rapide" });
+    const gratin = await newDish(a, "Gratin");
+    const salad = await newDish(a, "Salade");
+    await converge();
+
+    const added = await a.store.dishes.addCategory([gratin, salad], quick);
+    await converge();
+    b.time = "2026-12-18T11:00:00.000Z";
+    await b.store.dishes.remove(gratin, { today: WEEK });
+    await converge();
+
+    await a.store.dishes.undo(added.changes);
+    expect(await countPendingMutations(a.db)).toBe(1);
+    await converge();
+
+    expect((await b.db.dishes.get(gratin))!.deletedAt).not.toBeNull();
+    expect(await countConflicts(b.db)).toBe(0);
+    const links = (await b.db.dishCategories.toArray()).filter(
+      (link) => link.deletedAt === null,
+    );
+    expect(links.map((link) => link.dishId)).toEqual([gratin]);
   });
 });
