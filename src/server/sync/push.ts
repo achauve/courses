@@ -17,6 +17,8 @@ import type { ClientBase } from "pg";
 import { conflictCopyId } from "@/lib/model/ids";
 import {
   ROW_SCHEMAS,
+  isCategoryIcon,
+  type Category,
   newRowDefaults,
   type ConflictKind,
   type Dataset,
@@ -149,6 +151,12 @@ function validate(table: TableName, candidate: Fields): ServerRow {
   if (!parsed.success) {
     const path = parsed.error.issues[0]?.path.join(".") ?? "";
     throw new Rejection(`invalid_row:${path}`);
+  }
+  // A device holds the pictograms of later versions as they are; the server
+  // is the latest version, and writes only those it knows (ticket #95).
+  const icon = table === "categories" ? (parsed.data as Category).icon : null;
+  if (icon !== null && !isCategoryIcon(icon)) {
+    throw new Rejection("invalid_row:icon");
   }
   return { ...candidate, ...parsed.data } as ServerRow;
 }

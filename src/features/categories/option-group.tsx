@@ -36,6 +36,11 @@ export function OptionGroup<T extends string>({
 }: OptionGroupProps<T>) {
   const labelId = useId();
   const group = useRef<HTMLDivElement>(null);
+  // Tab enters the group on the chosen option, or on the first one when
+  // none is (a pictogram only a later version knows).
+  const entry = options.some((option) => option.value === value)
+    ? value
+    : options[0]?.value;
 
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const index = options.findIndex((option) => option.value === value);
@@ -87,7 +92,7 @@ export function OptionGroup<T extends string>({
               role="radio"
               aria-checked={checked}
               aria-label={option.label}
-              tabIndex={checked ? 0 : -1}
+              tabIndex={option.value === entry ? 0 : -1}
               onClick={() => onChange(option.value)}
               className={cn(OPTION, option.className)}
             >

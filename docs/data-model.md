@@ -27,7 +27,7 @@ Les lignes portent les mêmes noms de propriétés en camelCase dans la base loc
 
 | Table (Postgres) | Champs métier | Identifiant |
 |---|---|---|
-| `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`) | Aléatoire ; déterministe pour le jeu initial (Rapide, Froid ; Normal et Long jusqu'au ticket #81). |
+| `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`, `carrot` ; voir « Pictogrammes » plus bas) | Aléatoire ; déterministe pour le jeu initial (Rapide, Froid ; Normal et Long jusqu'au ticket #81). |
 | `dishes` | `name` | Aléatoire. |
 | `stores` | `label`, `position` (ordre d'affichage) | Aléatoire. |
 | `dish_categories` | `dish_id`, `category_id` | Déterministe : plat + catégorie. |
@@ -64,6 +64,10 @@ Un repas peut contenir, à côté de ses plats, des lignes de texte libre (« Re
 - **Règle de conflit ordinaire**, sans exception (voir [sync.md](sync.md#règle-de-conflit)). Ajouts concurrents au même créneau : deux lignes, sans mention. Texte corrigé des deux côtés : une copie en conflit, dans le même repas. Entrée retirée d'un côté et corrigée de l'autre : elle reste, avec la correction, marquée « supprimée par » l'auteur du retrait.
 - **Rien à exclure ailleurs.** `meal_dishes` garde sa clé étrangère obligatoire vers `dishes`. La liste de courses (`buildShoppingList`), les repas à venir d'un plat et sa suppression lisent `meal_dishes` seulement, et ignorent donc les entrées libres sans condition nouvelle. La bibliothèque de plats ne les voit pas.
 - **Coût** : la lecture d'un repas réunit deux tables. L'ordre d'ajout est celui des plats : heure de création sur le serveur, puis rang dans la file pour ce qui n'est pas encore envoyé.
+
+### Pictogrammes : une liste fermée côté serveur, tolérée côté appareil
+
+La liste des pictogrammes (`CATEGORY_ICONS`) est fermée sur le serveur : la contrainte `categories_icon_check` (dernière définition : migration `0009`, qui ajoute `carrot`, #95) et le contrôle du push (`invalid_row:icon`), puisque le serveur est toujours la version la plus récente. Sur l'appareil, une ligne de catégorie accepte un pictogramme qu'il ne connaît pas (`storedCategoryIconSchema`) : il le garde tel quel, l'affiche sans pictogramme, et ne l'écrase que si quelqu'un en choisit un autre (renommer la catégorie n'envoie que son nom). Ajouter un pictogramme ne demande donc plus de bloquer les appareils de la version 4 ou suivante. La version 3, qui refusait un pull entier pour un pictogramme inconnu, n'est plus acceptée (`docs/sync.md`, « Protocole »).
 
 ### Le menu de la semaine n'est pas une entité
 

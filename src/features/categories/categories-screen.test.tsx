@@ -183,6 +183,72 @@ describe("the categories screen", () => {
     expect((await liveCategories()).map((c) => c.label)).not.toContain("Glacé");
   });
 
+  it("gives a category the vegetable pictogram, shown on its tag", async () => {
+    const data = demo();
+    const user = await renderScreen(data);
+
+    await user.click(screen.getByRole("button", { name: "Modifier Mijoté" }));
+    const form = screen.getByRole("form", {
+      name: "Modifier la catégorie Mijoté",
+    });
+    await user.click(within(form).getByRole("radio", { name: "Carotte" }));
+    expect(within(form).getByRole("radio", { name: "Carotte" })).toBeChecked();
+    expect(
+      within(form)
+        .getByText("Mijoté", { selector: "span" })
+        .querySelector("svg.lucide-carrot"),
+    ).not.toBeNull();
+    await user.click(within(form).getByRole("button", { name: "Enregistrer" }));
+
+    await waitFor(async () =>
+      expect(
+        (await liveCategories()).find((c) => c.label === "Mijoté")?.icon,
+      ).toBe("carrot"),
+    );
+  });
+
+  it("shows a pictogram only a later version knows as none, and keeps it", async () => {
+    const data = demo();
+    const id = categoryIdOf(data, "Mijoté");
+    const user = await renderScreen({
+      ...data,
+      categories: data.categories.map((category) =>
+        category.id === id ? { ...category, icon: "eggplant" } : category,
+      ),
+    });
+
+    const row = screen
+      .getByRole("button", { name: "Modifier Mijoté" })
+      .closest("li")!;
+    expect(row.querySelector("svg.lucide-soup")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Modifier Mijoté" }));
+    const form = screen.getByRole("form", {
+      name: "Modifier la catégorie Mijoté",
+    });
+    const icons = within(form).getByRole("radiogroup", {
+      name: "Pictogramme",
+    });
+    expect(within(icons).queryByRole("radio", { checked: true })).toBeNull();
+    // The keyboard still enters the group, on its first choice.
+    expect(
+      within(icons).getByRole("radio", { name: "Aucun pictogramme" }),
+    ).toHaveAttribute("tabindex", "0");
+
+    // Renaming it writes the name only: the pictogram stays for the others.
+    const name = within(form).getByRole("textbox", { name: "Nom" });
+    await user.clear(name);
+    await user.type(name, "Mijotés");
+    await user.click(within(form).getByRole("button", { name: "Enregistrer" }));
+    await waitFor(async () =>
+      expect((await liveCategories()).find((c) => c.id === id)).toMatchObject({
+        label: "Mijotés",
+        icon: "eggplant",
+      }),
+    );
+    const mutations = await db.mutations.toArray();
+    expect(mutations.at(-1)?.fields).toEqual({ label: "Mijotés" });
+  });
+
   it("deletes a category after saying how many dishes lose it", async () => {
     const data = demo();
     const user = await renderScreen(data);

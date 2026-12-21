@@ -2,6 +2,8 @@ import { cn } from "cn";
 
 import type { Category } from "@/lib/local-db/hooks";
 
+import { isCategoryIcon } from "@/lib/model/schema";
+
 import {
   CATEGORY_ICON_COMPONENTS,
   HUE_TEXT,
@@ -16,7 +18,10 @@ type CategoryLook = Pick<Category, "label" | "color" | "icon">;
  * tag reads without the color.
  */
 export function CategoryTag({ category }: { category: CategoryLook }) {
-  const Icon = category.icon ? CATEGORY_ICON_COMPONENTS[category.icon] : null;
+  // None for a pictogram only a later version knows how to draw.
+  const Icon = isCategoryIcon(category.icon)
+    ? CATEGORY_ICON_COMPONENTS[category.icon]
+    : null;
   return (
     <span
       className={cn(
@@ -44,7 +49,10 @@ export function CategoryTags({ categories }: { categories: Category[] }) {
  * none.
  */
 export function CategoryMark({ category }: { category: CategoryLook }) {
-  const Icon = category.icon ? CATEGORY_ICON_COMPONENTS[category.icon] : null;
+  // None for a pictogram only a later version knows how to draw.
+  const Icon = isCategoryIcon(category.icon)
+    ? CATEGORY_ICON_COMPONENTS[category.icon]
+    : null;
   if (Icon) return <Icon aria-hidden="true" />;
   return (
     <span

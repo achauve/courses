@@ -234,6 +234,46 @@ describe("a sync", () => {
     expect(await listPendingMutations(db)).toEqual([]);
   });
 
+  it("keeps a pictogram only a later version knows, and keeps syncing", async () => {
+    const category = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "Aubergines",
+      color: "plum" as const,
+      icon: "eggplant",
+      serverVersion: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    server.onPull = ({ cursor }) =>
+      cursor === 0
+        ? {
+            rows: {
+              categories: [category],
+              dishes: [serverDish(newId(), "Moussaka", 2)],
+            },
+            cursor: 2,
+            hasMore: false,
+          }
+        : { rows: {}, cursor, hasMore: false };
+
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("synced");
+    expect(await db.categories.get(category.id)).toEqual(category);
+    expect(await db.dishes.count()).toBe(1);
+    expect(await readCursor(db)).toBe(2);
+
+    // Renamed here, it sends its name only.
+    await store.categories.rename(category.id, "Légumes du soleil");
+    expect((await listPendingMutations(db)).at(-1)?.fields).toEqual({
+      label: "Légumes du soleil",
+    });
+    expect(await db.categories.get(category.id)).toMatchObject({
+      icon: "eggplant",
+    });
+  });
+
   it("reads the changes page by page", async () => {
     const ids = [newId(), newId(), newId()];
     server.onPull = ({ cursor }) => ({

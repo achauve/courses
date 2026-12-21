@@ -17,7 +17,7 @@ import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
  * Version of the protocol and of the rows it carries. Raise it when a device
  * running the previous code could no longer sync correctly.
  */
-export const SYNC_SCHEMA_VERSION = 3;
+export const SYNC_SCHEMA_VERSION = 4;
 /**
  * Oldest version the server still accepts. Version 2 had no free text
  * entries in meals: it would drop the rows of `mealNotes` from a pull and
@@ -28,8 +28,14 @@ export const SYNC_SCHEMA_VERSION = 3;
  * without its dishes to plan, and the device reads everything again from
  * the beginning once it gets the code that knows the table (local database,
  * version 6, `readPullFrom`). Nothing it sends changes.
+ *
+ * Version 3 is no longer accepted since ticket #95: it refuses a whole pull
+ * that holds a category with a pictogram it does not know (« carrot »), and
+ * would stop receiving anything, with a plain sync error. It is told to
+ * update instead (`426`), and keeps its queue. Version 4 holds an unknown
+ * pictogram as it is: adding one no longer needs this.
  */
-export const MIN_CLIENT_SCHEMA_VERSION = 3;
+export const MIN_CLIENT_SCHEMA_VERSION = 4;
 
 export const SYNC_PATHS = {
   push: "/api/sync/push",

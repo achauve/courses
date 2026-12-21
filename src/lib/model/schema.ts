@@ -32,7 +32,10 @@ export const CATEGORY_COLORS = [
   "plum",
   "honey",
 ] as const;
-/** Pictograms a category may carry (Lucide icon names), or none. */
+/**
+ * Pictograms a category may be given (Lucide icon names), or none. A later
+ * version of the application may know more: see `storedCategoryIconSchema`.
+ */
 export const CATEGORY_ICONS = [
   "zap",
   "clock",
@@ -43,6 +46,7 @@ export const CATEGORY_ICONS = [
   "star",
   "users",
   "soup",
+  "carrot",
 ] as const;
 
 export const idSchema = z.uuid();
@@ -57,6 +61,19 @@ export const conflictKindSchema = z.enum(CONFLICT_KINDS);
 export const shoppingItemKindSchema = z.enum(SHOPPING_ITEM_KINDS);
 export const categoryColorSchema = z.enum(CATEGORY_COLORS);
 export const categoryIconSchema = z.enum(CATEGORY_ICONS);
+/**
+ * The pictogram of a category as a device holds it: one of `CATEGORY_ICONS`,
+ * or a name only a later version knows (ticket #95). Such a row is stored
+ * and synced as it is, shown without pictogram, and nothing writes over it
+ * unless someone chooses another one. Only the server keeps to the closed
+ * list (`isCategoryIcon`), since it is always the latest version.
+ */
+export const storedCategoryIconSchema = z.string().trim().min(1).max(40);
+
+/** True for a pictogram this version knows how to draw. */
+export function isCategoryIcon(value: unknown): value is CategoryIcon {
+  return (CATEGORY_ICONS as readonly unknown[]).includes(value);
+}
 
 /**
  * Columns shared by every synchronised row, as seen on a device.
@@ -144,7 +161,7 @@ function checkDeterministicId(
 export const categoryFieldsSchema = z.object({
   label: labelSchema,
   color: categoryColorSchema,
-  icon: categoryIconSchema.nullable(),
+  icon: storedCategoryIconSchema.nullable(),
 });
 
 export const categorySchema = z

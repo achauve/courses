@@ -195,6 +195,24 @@ describe("two devices of the household", () => {
     );
   });
 
+  it("see the vegetable pictogram chosen on the other device", async () => {
+    const vegetables = await a.store.categories.create({
+      label: "Légumes",
+      color: "sage",
+      icon: "carrot",
+    });
+    await converge();
+    expect(await b.db.categories.get(vegetables)).toMatchObject({
+      icon: "carrot",
+    });
+
+    await b.store.categories.update(vegetables, { icon: "leaf" });
+    await converge();
+    expect(await a.db.categories.get(vegetables)).toMatchObject({
+      icon: "leaf",
+    });
+  });
+
   it("keep both names of a dish renamed on each side, the second as a flagged copy", async () => {
     const dish = await newDish(a, "Gratin");
     await converge();
