@@ -34,6 +34,12 @@ export const SYNC_SCHEMA_VERSION = 4;
  * would stop receiving anything, with a plain sync error. It is told to
  * update instead (`426`), and keeps its queue. Version 4 holds an unknown
  * pictogram as it is: adding one no longer needs this.
+ *
+ * Version 4 without the link of a dish to its recipe (before ticket #92) is
+ * still accepted: it drops the link from a pull, never sends it in a change,
+ * and its creations without it are filled by the server (`addedLater`). Once
+ * updated, version 7 of its local database reads everything again
+ * (`readPullFrom`) to find the links it missed.
  */
 export const MIN_CLIENT_SCHEMA_VERSION = 4;
 

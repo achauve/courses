@@ -11,7 +11,7 @@ const SCHEMES = new Set(["http:", "https:"]);
 
 /**
  * Written as `parseRecipeUrlInput` writes it: the scheme, `//`, then the
- * host. The check of migration 0008 says the same in Postgres.
+ * host. The check of migration 0010 says the same in Postgres.
  */
 const WRITTEN = /^https?:\/\/[^/?#\\]/i;
 /** Spaces and control characters, which `URL` would drop or encode. */
