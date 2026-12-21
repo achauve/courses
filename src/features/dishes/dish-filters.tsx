@@ -1,7 +1,8 @@
 "use client";
 
 import { cn } from "cn";
-import { Search, X } from "lucide-react";
+import { BrushCleaning, Search, X } from "lucide-react";
+import { useId } from "react";
 
 import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,12 @@ import {
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import { CategoryMark } from "@/features/categories/category-tag";
+
+import {
+  CLEANUP_FILTER_LABELS,
+  CLEANUP_FILTERS,
+  type CleanupFilter,
+} from "./cleanup-filters";
 
 /** Search of a dish by name, with its clear button. */
 export function DishSearchField({
@@ -126,6 +133,67 @@ export function CourseFilter({
           {COURSE_FILTER_LABELS[course]}
         </Chip>
       ))}
+    </div>
+  );
+}
+
+/**
+ * « À nettoyer », the third row of filters of the table mode: one cleanup
+ * filter at a time, each with the number of dishes it would keep. A second
+ * press takes the filter off.
+ */
+export function CleanupFilterRow({
+  counts,
+  value,
+  onChange,
+  className,
+}: {
+  counts: Record<CleanupFilter, number>;
+  value: CleanupFilter | null;
+  onChange: (filter: CleanupFilter | null) => void;
+  className?: string;
+}) {
+  const labelId = useId();
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className={cn(
+        "flex flex-wrap items-center gap-x-2 border-t border-dashed border-border pt-1",
+        className,
+      )}
+    >
+      <span
+        id={labelId}
+        className="mr-1 inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold text-muted-foreground"
+      >
+        <BrushCleaning aria-hidden="true" className="size-4" />À nettoyer
+      </span>
+      {CLEANUP_FILTERS.map((filter) => {
+        const pressed = filter === value;
+        const count = counts[filter];
+        return (
+          <Chip
+            key={filter}
+            pressed={pressed}
+            // « Sans catégorie : 2 plats », the count apart from the name.
+            aria-label={`${CLEANUP_FILTER_LABELS[filter]} : ${count} ${count === 1 ? "plat" : "plats"}`}
+            onClick={() => onChange(pressed ? null : filter)}
+          >
+            {CLEANUP_FILTER_LABELS[filter]}
+            <span
+              className={cn(
+                "min-w-5 rounded-full px-1.5 text-center text-xs/5 font-semibold",
+                pressed
+                  ? "bg-primary-foreground text-primary"
+                  : "bg-muted text-muted-foreground",
+              )}
+            >
+              {count}
+            </span>
+          </Chip>
+        );
+      })}
     </div>
   );
 }

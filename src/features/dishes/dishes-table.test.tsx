@@ -344,7 +344,7 @@ describe("the table with the keyboard", () => {
     await grid();
 
     // The last filter, then the table: on its first cell to start with.
-    screen.getByRole("button", { name: "Desserts" }).focus();
+    screen.getByRole("button", { name: /^Noms proches/ }).focus();
     await user.tab();
     expect(sortButton("Nom")).toHaveFocus();
     await user.keyboard("{ArrowDown}");
