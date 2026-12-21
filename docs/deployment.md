@@ -1,0 +1,291 @@
+# Déploiement en production : Vercel et Neon
+
+Ce guide est écrit pour Adrien. Il ne suppose aucune connaissance de Vercel, de Neon ni de Resend. Il suit l'ordre dans lequel il faut faire les choses, du premier compte à la première synchronisation sur deux appareils.
+
+Le dépôt est déjà prêt : rien à modifier dans le code. Il reste à créer, dans vos comptes, un projet Vercel, une base Neon, un domaine d'envoi chez Resend, et à renseigner les variables d'environnement. Personne d'autre que vous ne crée ni ne consulte quoi que ce soit dans ces comptes.
+
+> Les noms de boutons et de menus ci-dessous sont ceux de la documentation de Vercel, de Neon et de Resend lue en décembre 2026. Leurs interfaces évoluent : si un libellé diffère un peu, la page « Sources » en fin de guide renvoie à la documentation à jour.
+
+## Ce que fait l'hébergement, en deux mots
+
+```text
+merge d'une PR dans main
+  → Vercel construit l'application (pnpm build:vercel)
+      1. vérifie que les variables d'environnement de production sont toutes là
+      2. construit l'application et son service worker
+      3. applique les migrations de la base Neon
+  → si tout a réussi, Vercel met la nouvelle version en ligne
+  → si une étape échoue, rien ne change : la version précédente continue de servir
+```
+
+- **Un seul environnement : la production.** Seule la branche `main` est déployée. Une PR ouverte ne crée aucune version de test (`vercel.json`, réglage `git.deploymentEnabled`).
+- **Aucun jeton à stocker.** Le déploiement passe par l'intégration Git de Vercel, installée sur le dépôt : Vercel voit les merges sur `main` et construit. GitHub Actions ne déploie rien.
+- **Les migrations de la base se font pendant le déploiement**, avant que la nouvelle version ne reçoive du trafic, et seulement en production.
+
+## Ce que le dépôt configure déjà
+
+| Fichier                           | Rôle                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vercel.json`                     | Commande d'installation et de build (`pnpm build:vercel`), région des fonctions en Europe (`fra1`, Francfort), déploiement de `main` uniquement.                                      |
+| `scripts/vercel-build.ts`         | La commande de build : vérification des variables, build, migrations (production seulement).                                                                                           |
+| `package.json`                    | `engines.node` à `26.x` (version de Node que Vercel propose) et `packageManager` (version de pnpm).                                                                                    |
+| `src/db/pool.ts`, `connection.ts` | Connexion à Postgres adaptée à Neon : TLS, adresse avec pooler pour l'exécution, adresse directe pour les migrations et l'import.                                                      |
+| `next.config.ts`, `robots.ts`     | L'application demande aux moteurs de recherche de ne pas l'indexer.                                                                                                                    |
+
+La région est choisie pour être **voisine de la base** : Neon propose Francfort (`aws-eu-central-1`) et Londres en Europe ; Vercel appelle Francfort `fra1` (même région Amazon). Une requête de l'application à la base reste dans le même centre de données.
+
+## Ce qu'il vous faut avant de commencer
+
+- Votre compte Vercel (vous en avez déjà un) et l'accès à votre compte GitHub, propriétaire du dépôt.
+- Un **nom de domaine** que vous possédez et l'accès à l'endroit où sont gérés ses enregistrements DNS (le registraire, ou le service DNS qu'il propose). Dans ce guide : `example.test`, un nom fictif. **Remplacez-le partout par le vôtre.**
+- Un **gestionnaire de mots de passe** pour garder le secret de l'application (étape 5).
+- Une à deux heures, dont une partie à attendre que les enregistrements DNS se propagent (de quelques minutes à quelques heures).
+
+Les trois sous-domaines que vous allez choisir (à adapter) :
+
+| Usage                           | Exemple fictif                                         |
+| ------------------------------- | ------------------------------------------------------ |
+| L'application                   | `courses.example.test`                                 |
+| L'envoi des e-mails de connexion | `mail.example.test` (expéditeur `connexion@mail.example.test`) |
+
+Envoyer les e-mails depuis un sous-domaine dédié, plutôt que depuis le domaine principal, isole leur réputation d'expéditeur du reste de votre courrier (conseil de Resend).
+
+## Étape 1 : créer le projet Vercel depuis GitHub
+
+1. Sur vercel.com, tableau de bord : **Add New…** puis **Project**.
+2. Vercel demande d'accéder à GitHub. Installez l'application GitHub de Vercel sur votre compte en **ne lui donnant accès qu'au dépôt `courses`** (option « Only select repositories »).
+3. Dans la liste, **Import** le dépôt `courses`.
+4. Sur l'écran de configuration :
+   - **Framework Preset** : Next.js (détecté seul). Ne changez ni la commande de build, ni celle d'installation, ni le dossier de sortie : `vercel.json` les fournit.
+   - **Environment Variables** : ajoutez **une** variable, `ENABLE_EXPERIMENTAL_COREPACK` avec la valeur `1`. Elle indique à Vercel d'utiliser la version de pnpm du dépôt (12.30.1) plutôt que celle de son image de build. Cochez uniquement **Production**.
+5. Cliquez **Deploy**.
+
+**Ce premier déploiement va échouer, c'est normal et voulu** : les variables de production n'existent pas encore. Dans le journal de build (onglet **Deployments**, cliquer le déploiement), vous devez lire :
+
+```text
+The production environment is incomplete, nothing was built:
+  - AUTH_SECRET is missing
+  - …
+```
+
+Cet échec montre que le contrôle des variables fonctionne : la version précédente (ici, aucune) n'est pas remplacée par une version qui ne peut pas démarrer. Poursuivez avec la base.
+
+## Étape 2 : créer la base Neon, depuis Vercel
+
+Vercel propose Neon dans sa Marketplace : la base est créée et facturée depuis votre compte Vercel (l'offre gratuite suffit pour un foyer de deux personnes), et les adresses de connexion sont ajoutées toutes seules au projet.
+
+1. Dans votre projet Vercel : onglet **Storage**, puis **Create Database** (ou **Marketplace**) et choisissez **Neon**, **Install**.
+2. Choisissez **Create New Neon Account**, puis votre équipe Vercel.
+3. Écran **Configuration and Plan** :
+   - **Region** : **AWS Europe (Frankfurt) `aws-eu-central-1`** : c'est la région des fonctions de `vercel.json`. **Ne choisissez pas une région américaine** : chaque requête ferait un aller-retour transatlantique.
+   - **Auth** : **désactivez-le** (il est activé par défaut). L'application a sa propre connexion par e-mail ; le service d'authentification de Neon ne servirait à rien.
+   - **Realtime** : laissez désactivé.
+   - **Installation Plan** : l'offre gratuite.
+4. **Create**. Notez que la « base de données » de Vercel est un « projet » dans la console de Neon : c'est le même objet.
+5. À l'étape **Connect a Project** (ou plus tard : **Storage → votre base → Connect to Project**) :
+   - choisissez le projet Vercel de l'étape 1 ;
+   - **Environments : décochez Preview et Development, ne gardez que Production** ;
+   - **Create database branch for deployment** : ne cochez **rien** (pas de base de test par PR : nous n'avons pas d'environnement de test) ;
+   - laissez **Sensitive** activé (les adresses de connexion ne pourront plus être relues dans Vercel : c'est voulu) ;
+   - ne mettez pas de préfixe personnalisé (**Custom Prefix**) : l'application lit les variables sous leur nom par défaut.
+   - **Connect**.
+
+Neon ajoute alors plusieurs variables au projet, dont les deux que l'application utilise :
+
+| Variable                | Ce que c'est                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | Adresse **avec pooler** (le nom d'hôte contient `-pooler`). C'est celle de l'application, qui ouvre beaucoup de connexions courtes. |
+| `DATABASE_URL_UNPOOLED` | Adresse **directe**. Les migrations et l'import des menus en ont besoin : ils exigent une session continue.            |
+
+Les autres (`PGHOST`, `POSTGRES_URL`, `NEON_PROJECT_ID`…) sont ignorées par l'application.
+
+## Étape 3 : brancher le sous-domaine de l'application
+
+1. Projet Vercel : **Settings → Domains → Add Existing**.
+2. Saisissez `courses.example.test` (votre sous-domaine, pas le domaine nu).
+3. Vercel affiche l'enregistrement DNS à créer. Pour un sous-domaine, c'est en général un enregistrement **CNAME**. Chez votre registraire (ou service DNS), créez-le **exactement** comme Vercel l'indique.
+4. Revenez sur la page **Domains** : le domaine passe à « Valid Configuration » quand le DNS est propagé (minutes à heures). Le certificat HTTPS est délivré et renouvelé par Vercel, sans rien à faire.
+
+L'adresse en `….vercel.app` du projet reste joignable ; ne l'utilisez pas : l'adresse de l'application est celle de votre domaine (variable `APP_URL`, étape 5).
+
+## Étape 4 : Resend, pour envoyer les e-mails de connexion
+
+Le code de connexion et le lien partent par e-mail. En production, l'application les envoie avec [Resend](https://resend.com) (ticket #21).
+
+1. Créez un compte sur resend.com.
+2. **Domains → Add Domain** : saisissez le sous-domaine d'envoi `mail.example.test`. Choisissez la région d'envoi la plus proche de vos destinataires (une région d'Europe).
+3. Resend affiche des enregistrements DNS (des `TXT`, et un `MX`, pour SPF et DKIM). **Recopiez-les exactement** chez votre registraire. Si une valeur est un `CNAME`, désactivez toute fonction de « proxy » de votre service DNS pour cet enregistrement.
+4. Attendez que le domaine passe à **Verified** : souvent un quart d'heure, parfois jusqu'à 72 heures. Le bouton **Restart verification** relance le contrôle.
+5. **API Keys → Create API Key** : nom « courses production », permission **Sending access**, restreinte au domaine `mail.example.test`. Resend montre la clé **une seule fois** : copiez-la tout de suite, directement dans la variable Vercel de l'étape 5 (elle commence par `re_`). Ne la collez ni dans un fichier du dépôt, ni dans une conversation.
+
+## Étape 5 : les variables d'environnement de production
+
+Projet Vercel : **Settings → Environment Variables**. Pour **chaque** variable : **Environments → Production uniquement**.
+
+| Variable                      | D'où vient la valeur                                                                                  | Exemple fictif                                     | À savoir                                                                                                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | Ajoutée par Neon (étape 2). **Rien à saisir.**                                                        | `postgres://…-pooler….example.test/…`             |                                                                                                                                                               |
+| `DATABASE_URL_UNPOOLED`       | Ajoutée par Neon (étape 2). **Rien à saisir.**                                                        | `postgres://….example.test/…`                     | Obligatoire : sans elle, le déploiement échoue avant le build.                                                                                                |
+| `AUTH_MEMBER_1_EMAIL`         | L'adresse de la première personne du foyer.                                                           | `camille@example.test`                            | Les deux seules adresses qui peuvent se connecter.                                                                                                            |
+| `AUTH_MEMBER_1_NAME`          | Son prénom, tel qu'il s'affiche (mentions de conflit, etc.).                                          | `Camille`                                          | **Chacun garde son numéro pour toujours** : le numéro est l'identité du compte. Ne pas échanger les deux personnes.                                           |
+| `AUTH_MEMBER_2_EMAIL`         | L'adresse de la seconde personne.                                                                     | `alex@example.test`                               |                                                                                                                                                               |
+| `AUTH_MEMBER_2_NAME`          | Son prénom.                                                                                           | `Alex`                                             |                                                                                                                                                               |
+| `AUTH_SECRET`                 | **Vous le fabriquez** : dans un terminal, `openssl rand -base64 32`. Copiez le résultat dans Vercel **et** dans votre gestionnaire de mots de passe. | `(32 caractères au moins, au hasard)` | Type **Secret**. Ne le changez pas sans raison : cela invalide les codes en cours et les sessions ouvertes (les deux personnes devraient se reconnecter).       |
+| `AUTH_MAIL_FROM`              | L'expéditeur : un nom, puis une adresse **du domaine vérifié** à l'étape 4.                           | `Menus & courses <connexion@mail.example.test>`   | L'adresse doit être sur `mail.example.test`, sinon Resend refuse l'envoi.                                                                                      |
+| `RESEND_API_KEY`              | La clé créée à l'étape 4.                                                                             | `re_fake_key`                                      | Type **Secret**.                                                                                                                                              |
+| `APP_URL`                     | L'adresse de l'application, en `https`, **sans** barre oblique finale.                                | `https://courses.example.test`                    | Le lien de l'e-mail pointe dessus.                                                                                                                            |
+| `ENABLE_EXPERIMENTAL_COREPACK` | Déjà ajoutée à l'étape 1.                                                                            | `1`                                                |                                                                                                                                                               |
+| `AUTH_MAIL_TRANSPORT`         | **Ne pas la définir.** En production, la valeur par défaut est `resend`.                              | —                                                  | `capture` (écrire les e-mails dans un dossier) est refusé en production.                                                                                       |
+
+Saisissez les valeurs **directement dans l'interface de Vercel**. Aucune ne doit passer par un fichier du dépôt, une PR, un ticket ou une conversation : le dépôt ne contient que des exemples fictifs (`.env.example`).
+
+Une variable ajoutée ou modifiée **n'agit que sur les prochains déploiements** : après l'avoir changée, refaites un déploiement (étape 7).
+
+Si une variable manque ou est mal formée, le journal de build la nomme (jamais sa valeur) et **le déploiement échoue avant d'avoir rien construit** : la version en ligne n'est pas touchée.
+
+## Étape 6 : réglages de Vercel à contrôler
+
+**Settings** du projet, un coup d'œil à chaque point :
+
+- **Git → Production Branch** : `main`.
+- **Build and Deployment** : les commandes d'installation et de build doivent apparaître comme venant de `vercel.json` ; **Node.js Version** : `26.x`.
+- **Functions → Function Region** : Francfort (`fra1`, imposé par `vercel.json`). Sur l'offre gratuite, une seule région est permise : c'est bien le cas.
+- **Deployment Protection** : laissez les réglages par défaut. L'application a sa propre connexion ; la protection de Vercel ne concerne que les adresses de déploiement en `….vercel.app`.
+- **Skew Protection** : activée ou non, l'application fonctionne (son service worker en tient compte).
+- **Deployment Checks** *(recommandé, à vérifier selon votre offre)* : **Build and Deployment → Deployment Checks**, ajouter les contrôles **GitHub** `Quality checks` et `E2E tests`. Vercel retient alors la mise en ligne d'une version tant que la CI de ce commit n'est pas verte. Sans cela, un commit poussé directement sur `main` serait mis en ligne sans attendre la CI : le dépôt n'a pas de protection de branche (voir `docs/merge-process.md`). Les migrations, elles, ont déjà tourné au moment du build : voir « Revenir en arrière ».
+
+## Étape 7 : le premier déploiement et sa vérification
+
+1. **Deployments**, ouvrez le déploiement échoué de l'étape 1, menu **⋯ → Redeploy**. (Un merge sur `main` fait la même chose.)
+2. Ouvrez le journal de build. Les lignes à reconnaître, dans l'ordre :
+
+   ```text
+   Node v26.x.y, pnpm 12.30.1, environment: production
+   Production environment: complete.
+   …
+   Service worker: public/sw.js, N precached files (… KiB).
+   $ pnpm db:migrate
+   Applied 6 migration(s):
+     0001_initial_schema.sql
+     …
+   ```
+
+   - La ligne `pnpm 12.30.1` doit dire **12.30.1**. Une autre version signifie que `ENABLE_EXPERIMENTAL_COREPACK` n'a pas agi (voir « Quand un déploiement échoue »).
+   - Aux déploiements suivants : `Database is up to date.`
+   - Un message de pg sur « SSL modes » apparaît dans les journaux d'exécution : c'est un avertissement sans conséquence, la connexion est bien chiffrée et le certificat vérifié.
+
+3. Quand le déploiement est « Ready », vérifiez, dans cet ordre :
+
+   | Contrôle                                    | Comment                                                                                                                                  | Attendu                                                                                       |
+   | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+   | L'application s'ouvre                       | Ouvrir `https://courses.example.test` dans un navigateur.                                                                                | La page de connexion ou la Semaine, en HTTPS, sans alerte de certificat.                      |
+   | Pas d'indexation                            | Dans un terminal : `curl -sI https://courses.example.test` puis `curl -s https://courses.example.test/robots.txt`.                       | En-tête `x-robots-tag: noindex, nofollow, noarchive` ; `robots.txt` avec `Disallow: /`.      |
+   | Le service worker est servi                 | Ouvrir `https://courses.example.test/sw.js`.                                                                                             | Du code JavaScript (pas une page d'erreur 404).                                               |
+   | Connexion                                   | Saisir l'adresse d'un membre, **Recevoir mon code**.                                                                                     | L'e-mail arrive en moins d'une minute (regardez aussi les indésirables) ; le code ouvre l'application ; le lien aussi. |
+   | Adresse inconnue                            | Saisir une adresse qui n'est pas dans la liste.                                                                                          | L'application refuse l'adresse, aucun e-mail n'est envoyé.                                    |
+   | Synchronisation entre deux appareils        | Connecter l'ordinateur **et** l'iPhone. Ajouter un plat sur l'un.                                                                        | Il apparaît sur l'autre en une trentaine de secondes ; l'indicateur de synchronisation n'affiche pas d'erreur. |
+   | Installation sur l'iPhone                   | Dans Safari, ouvrir l'adresse, **Partager → Sur l'écran d'accueil**, puis ouvrir l'application depuis l'icône.                           | L'application s'ouvre en plein écran, sous son nom et son icône.                              |
+   | Hors ligne                                  | Une fois installée et ouverte une fois en ligne : activer le mode avion, rouvrir l'application.                                          | Les écrans s'ouvrent ; la modification faite hors ligne part à la reconnexion.                |
+
+## Étape 8 : importer l'historique des menus dans la base de production
+
+Fait **par vous**, **depuis votre machine**, dans le dossier du projet. L'import écrit dans la base de production : une première passe **à blanc** montre ce qui serait fait, sans rien écrire.
+
+Prérequis : le dépôt cloné, Node 26 et pnpm (`fnm use` puis `pnpm install`), et le fichier d'historique **hors de git** (il n'est jamais commité).
+
+**Récupérer l'adresse de la base sans l'écrire nulle part :**
+
+1. Dans Vercel : **Storage → votre base Neon → Open in Neon**.
+2. Dans la console de Neon : le bouton **Connect**. **Désactivez** « Connection pooling » (vous voulez l'adresse **directe**, sans `-pooler` dans le nom d'hôte).
+3. Cliquez **Copy snippet** ou copiez la chaîne de connexion : elle est maintenant dans le presse-papiers. **Ne la collez nulle part.** (Vercel ne peut pas la montrer : ses variables sont en lecture seule.)
+
+**Passe à blanc.** Dans le terminal (bash, zsh, ou fish 3.4 et plus), à la racine du projet ; l'adresse est lue dans le presse-papiers, elle n'est ni tapée ni gardée dans l'historique du terminal :
+
+```bash
+env DATABASE_URL_UNPOOLED="$(pbpaste)" pnpm db:import-menus <fichier.json> --dry-run
+```
+
+Lisez le compte rendu (plats créés ou réutilisés, repas, entrées déjà présentes, repas laissés de côté). Il doit correspondre à ce que vous attendez. Si le fichier est refusé, rien n'a été écrit.
+
+**Import réel**, avec le même presse-papiers :
+
+```bash
+env DATABASE_URL_UNPOOLED="$(pbpaste)" pnpm db:import-menus <fichier.json>
+```
+
+Puis **videz le presse-papiers** :
+
+```bash
+pbcopy < /dev/null
+```
+
+L'import peut être relancé sans danger : ce qui est déjà là est reconnu (« Entries already there »). Les appareils reçoivent l'historique à leur prochaine synchronisation, rien d'autre à faire. Le détail du fichier et des règles est dans [`data-model.md`](data-model.md).
+
+> La commande lit `DATABASE_URL_UNPOOLED` dans l'environnement avant le fichier `.env.local` de développement : même si ce fichier existe, la base visée est bien celle que vous avez copiée, et seulement pour cette commande.
+
+## Revenir en arrière
+
+**Revenir à la version précédente** : Vercel, **Deployments**, la version précédente en ligne, **⋯ → Instant Rollback**. Sur l'offre gratuite, seule la version immédiatement précédente est proposée. Après un retour arrière, Vercel **ne met plus en ligne automatiquement** les nouveaux merges : pour reprendre le cours normal, **promouvez** un déploiement (**⋯ → Promote to Production**) depuis la liste des déploiements.
+
+**Un retour arrière ne défait pas les migrations de la base.** Il remet en ligne l'ancien code face à une base déjà migrée. Cela fonctionne tant que chaque migration reste compatible avec la version précédente de l'application, ce qui est la règle de l'équipe : une migration **ajoute** (table, colonne facultative) ; ce qui supprime ou renomme se fait en **deux versions**, la seconde ne partant qu'une fois la première sûre. Une migration déjà fusionnée n'est jamais modifiée.
+
+**Si une migration échoue** : le déploiement échoue, la version en ligne ne change pas, et la migration qui a échoué est annulée en entier (chacune tourne dans une transaction). Les migrations précédentes du même déploiement, elles, restent appliquées. On corrige par une **nouvelle** migration, jamais en modifiant l'ancienne ; prévenez l'équipe en donnant le nom du fichier et le message.
+
+## Quand un déploiement échoue, quoi regarder
+
+Vercel, **Deployments**, le déploiement en échec, **Build Logs**. Le premier message en rouge donne la cause.
+
+| Ce qu'on lit                                                                      | Ce que ça veut dire                                                         | Quoi faire                                                                                                 |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `The production environment is incomplete` suivi de noms de variables             | Une variable manque ou est mal formée (jamais sa valeur dans le journal).   | Corriger dans **Settings → Environment Variables**, puis **Redeploy**.                                     |
+| `DATABASE_URL_UNPOOLED points at the pooled endpoint`                             | L'adresse directe a été remplacée par l'adresse avec pooler.                | Remettre l'adresse directe (sans `-pooler`) : reconnecter la base à Vercel ou recopier celle de Neon.      |
+| `Migration 000X_….sql failed`                                                       | Une migration a échoué ; elle a été annulée.                                | Voir « Revenir en arrière » ci-dessus ; prévenir l'équipe.                                                 |
+| Une version de pnpm autre que 12.30.1 en tête du journal                           | Vercel n'a pas pris la version de pnpm du dépôt.                            | Vérifier la variable `ENABLE_EXPERIMENTAL_COREPACK=1` (Production) ; sinon prévenir l'équipe.              |
+| Une erreur sur la version de Node                                                  | Vercel n'a pas pris la version de Node du dépôt.                            | **Settings → Build and Deployment → Node.js Version : 26.x** ; sinon prévenir l'équipe.                    |
+| Un échec de `next build` (erreur de code)                                          | Le code fusionné ne se construit pas.                                       | Prévenir l'équipe : le correctif passe par une PR. En attendant, la version précédente reste en ligne.     |
+
+Quand l'application **est en ligne mais se comporte mal** : **Logs** du projet (journaux d'exécution).
+
+- La connexion répond une erreur d'indisponibilité, et le journal dit `Sign-in is not configured:` suivi de **noms** de variables : une variable de connexion manque ou est invalide ; corriger puis **Redeploy**.
+- L'indicateur affiche « Synchronisation impossible » : regarder dans les journaux si la base répond. Sur l'offre gratuite, d'après la documentation de Neon, la base peut s'endormir après un moment d'inactivité ; la première requête qui la réveille prend alors quelques secondes de plus. Si l'indicateur reste en erreur, rouvrir l'application.
+- L'indicateur affiche « Reconnexion requise » : la session a expiré ou le secret a changé ; se reconnecter.
+
+## Ce qui protège cette application privée
+
+- **Connexion obligatoire** pour tout ce qui touche aux données : seules deux adresses déclarées en variables d'environnement peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
+- **Pas d'indexation** : `robots.txt` interdit tous les robots et chaque réponse porte `X-Robots-Tag: noindex, nofollow, noarchive`. Aucune page n'apparaît dans un moteur de recherche (contrôle à l'étape 7).
+- **Refus de démarrer sans configuration** : la configuration de connexion est contrôlée à chaque requête (les routes de connexion répondent alors une erreur d'indisponibilité, journal à l'appui) **et**, depuis ce guide, **au build** : un déploiement de production auquel il manque une variable échoue avant d'avoir rien construit. `AUTH_SECRET` et `APP_URL` sont obligatoires, le transport `capture` est refusé.
+- **Aucun secret dans le dépôt** : les valeurs vivent dans Vercel (type Secret pour le secret et la clé Resend), jamais dans git.
+- **Base chiffrée** : la connexion à Neon utilise TLS, certificat vérifié.
+- **Un seul environnement, pas de copie de la base** : pas de déploiement de test, donc pas de deuxième base à protéger.
+
+## Ce qui n'a pas pu être vérifié sans les comptes
+
+Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindre compte : build de production en local, migrations sur un Postgres de test (jusqu'à `Database is up to date.`), tests de la configuration, du service worker et des en-têtes. Ce qui suit ne peut se constater qu'au premier déploiement ; **le chef de projet et vous le contrôlez à l'étape 7** :
+
+1. Que Vercel prend bien la version de **pnpm 12.30.1** (variable `ENABLE_EXPERIMENTAL_COREPACK`) et celle de **Node 26** (`engines.node` à `26.x`).
+2. Que **`vercel.json`** est lu comme prévu : commande de build, région `fra1`, et **aucun déploiement des branches autres que `main`** (aucun déploiement de PR ne doit apparaître).
+3. Que **`public/sw.js`**, écrit après `next build` par la commande de build, **est bien servi** par Vercel (contrôle de l'étape 7).
+4. Que la **connexion à Neon** fonctionne telle quelle (TLS, pooler, réveil de la base) depuis les fonctions de Vercel, et que `pnpm db:migrate` joint la base **depuis l'environnement de build** de Vercel.
+5. Que le **verrou consultatif et les transactions** de la synchronisation se comportent derrière le pooler de Neon. L'analyse du code dit que oui (voir ci-dessous), mais seul un essai à deux appareils le prouve : c'est le contrôle de synchronisation de l'étape 7.
+6. Que **Resend** délivre : réception, délai, indésirables. Le domaine d'envoi est la partie la plus sujette aux surprises (DNS).
+7. Que les **Deployment Checks** GitHub existent sur votre offre Vercel.
+8. Que le **modèle de l'offre gratuite** de Neon et de Vercel (limites, mise en veille) convient à l'usage du foyer : à regarder dans les pages de tarifs et de limites.
+
+## Pour l'équipe : ce qui change dans le travail courant
+
+- **Deux adresses de base** : `DATABASE_URL` (exécution ; avec pooler en production) et `DATABASE_URL_UNPOOLED` (migrations et import, exigent une session continue). Partout ailleurs (poste de développement, CI), `DATABASE_URL` suffit et sert aux deux. `pnpm db:migrate` et `pnpm db:import-menus` **refusent** une adresse avec pooler.
+- **Ce qui fonctionne derrière le pooler de Neon** (PgBouncer en mode transaction, d'après la documentation de Neon) : le code du serveur n'utilise que des **verrous consultatifs de transaction** (`pg_advisory_xact_lock`, pris dans la synchronisation, l'import et la connexion), des transactions ouvertes et fermées sur **une même connexion** prise au pool, et aucune instruction de session (pas de `set`, pas de requête nommée, pas de `listen`). Ces usages sont ceux que le pooler permet. **Le verrou de session `pg_advisory_lock` des migrations, lui, ne tiendrait pas** : d'où l'adresse directe. À ne pas introduire dans le code serveur : `set`/`reset`, `listen`/`notify`, tables temporaires, `prepare`, verrou de session.
+- **Le build ne lit pas la base** (et la CI le garantit : le build y tourne sans `DATABASE_URL`). Une route qui interrogerait Postgres à la construction ferait échouer le build. Les routes de synchronisation sont dynamiques.
+- **Un nouvel écran** s'ajoute toujours à `SCREENS` de `scripts/build-service-worker.mjs` (voir `CLAUDE.md`).
+- **Postgres** : Neon crée par Vercel utilise Postgres 18, la CI Postgres 17.12. Les migrations sont du SQL standard ; passer la CI à 18 serait un ticket à part.
+- **Tester la commande de build en local** (sans compte, sans base distante) : `pnpm build:vercel` hors de Vercel ne fait que `pnpm build` ; avec `VERCEL_ENV=production` et des variables factices elle fait tout, migrations comprises, sur un Postgres local.
+
+## Sources
+
+Documentation consultée pour écrire ce guide et le paramétrage (décembre 2026) :
+
+- Vercel : [versions de Node prises en charge](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [gestionnaires de paquets](https://vercel.com/docs/package-managers), [Corepack et commande de build](https://vercel.com/docs/builds/configure-a-build), [`vercel.json`](https://vercel.com/docs/project-configuration/vercel-json), [configuration Git (`deploymentEnabled`)](https://vercel.com/docs/project-configuration/git-configuration), [régions des fonctions](https://vercel.com/docs/functions/configuring-functions/region) et [liste des régions](https://vercel.com/docs/regions), [Skew Protection](https://vercel.com/docs/skew-protection), [Deployment Checks](https://vercel.com/docs/deployments/deployment-checks), [Instant Rollback](https://vercel.com/docs/instant-rollback), [variables sensibles](https://vercel.com/docs/environment-variables/sensitive-environment-variables), [ajouter un domaine](https://vercel.com/docs/domains/working-with-domains/add-a-domain).
+- Neon : [pooling de connexions](https://neon.com/docs/connect/connection-pooling), [intégration gérée par Vercel et variables injectées](https://neon.com/docs/guides/vercel-managed-integration), [régions](https://neon.com/docs/introduction/regions), [pooling serverless](https://neon.com/docs/guides/serverless-connection-pooling).
+- Resend : [domaines](https://resend.com/docs/dashboard/domains/introduction), [ajouter et vérifier un domaine](https://resend.com/docs/add-a-domain), [clés d'API](https://resend.com/docs/dashboard/api-keys/introduction).
+- Next.js (documentation livrée avec la version installée) : `node_modules/next/dist/docs/app/guides/deploying-to-platforms.md`, `…/api-reference/config/next-config-js/deploymentId.md`, `…/api-reference/file-conventions/metadata/robots.md`.
