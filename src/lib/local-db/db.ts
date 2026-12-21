@@ -201,5 +201,36 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Version 9: the default store of the household (ticket #101), in a table
+  // of its own, and the lines of dishes without ingredient put in a store by
+  // hand. The previous version left the settings out of its pulls and the
+  // mark out of its rows: its lines and its creations still queued get it as
+  // not set (a line it moved has its store, which keeps it there), then the
+  // next pulls read everything again from the beginning (as for version 6).
+  db.version(9)
+    .stores(tablesOf(["householdSettings"], ", conflictKind"))
+    .upgrade(async (transaction) => {
+      await transaction
+        .table<Rows["shoppingDishes"]>("shoppingDishes")
+        .toCollection()
+        .modify((row) => {
+          row.storeOverridden ??= false;
+        });
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (
+            mutation.table === "shoppingDishes" &&
+            mutation.type === "create"
+          ) {
+            mutation.fields = { storeOverridden: false, ...mutation.fields };
+          }
+        });
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

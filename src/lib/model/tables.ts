@@ -33,7 +33,7 @@ export interface ColumnDef {
    * the column leaves it out, and the column then takes `value` (the default
    * of its migration, for a column that may not be null).
    */
-  addedLater?: { value: string | null };
+  addedLater?: { value: string | boolean | null };
 }
 
 export interface TableDef {
@@ -200,14 +200,50 @@ export const TABLES = {
         references: "mealDishes",
         indexed: true,
       },
-      /** The store it was moved to; null: no store, as a dish has none. */
+      /**
+       * The store it was moved to. Null: where the dish goes as usual, the
+       * default store of the household (ticket #101), unless
+       * `storeOverridden`.
+       */
       storeId: { type: "uuid", nullable: true, references: "stores" },
+      /**
+       * Put in a store by hand, « Sans magasin » included (ticket #101). A
+       * device of before leaves it out: a line it moved to a store has
+       * `storeId` only, which is enough to keep it there.
+       */
+      storeOverridden: {
+        type: "boolean",
+        nullable: false,
+        addedLater: { value: false },
+      },
       checked: {
         type: "boolean",
         nullable: false,
         conflict: "last-gesture-wins",
       },
       checkedAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+      },
+    },
+  },
+  // Ticket #101: what the household sets once for the whole application.
+  // One row, of a fixed identifier: two devices that choose at the same time
+  // write the same row, where the last gesture wins, without a copy. A table
+  // of its own: a device of before leaves it out, and changes it never.
+  householdSettings: {
+    sqlName: "household_settings",
+    columns: {
+      /** Where the planned dishes without ingredient go; null: no store. */
+      defaultStoreId: {
+        type: "uuid",
+        nullable: true,
+        references: "stores",
+        conflict: "last-gesture-wins",
+      },
+      /** When the default store was last chosen, on the device. */
+      defaultStoreChosenAt: {
         type: "timestamp",
         nullable: true,
         conflict: "last-gesture-wins",

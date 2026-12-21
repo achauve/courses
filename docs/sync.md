@@ -82,6 +82,8 @@ La version est lue avant le reste de la requête : un client trop ancien peut en
 
 Le lien de la recette d'un plat (#92) et son type (#93) ne changent pas la version. Un client de la version 4 qui ne le connaît pas encore continue de synchroniser sans rien abîmer : il ignore le champ à la réception, ne l'envoie jamais dans une modification, et sa création sans le champ est acceptée (colonne `addedLater`, voir [data-model.md](data-model.md)). Il perd seulement les liens et les types de son affichage (ses plats y sont tous des plats), et les retrouve après sa mise à jour : les versions 7 et 8 de sa base locale demandent la même relecture depuis le début que la version 6 (`rereadFrom`). Un client de la version 3 reçoit `426` avant tout pull : il n'a lu aucun lien, mais la relecture ne lui coûte qu'une lecture du serveur. Les tests : `src/server/sync/recipe-url.pgtest.ts`, `src/server/sync/dish-course.pgtest.ts` et `src/lib/sync/two-devices.pgtest.ts`.
 
+Le magasin par défaut (#101) ne change pas la version non plus. Un client qui ne le connaît pas retire de ses pulls la table `householdSettings` et la colonne `storeOverridden` de `shoppingDishes`, et continue de synchroniser ; il n'écrit jamais le réglage, et ses créations de `shoppingDishes` sans la colonne sont acceptées (`addedLater`, valeur `false`). Il range les plats sans ingrédient dans « Sans magasin » jusqu'à sa mise à jour ; la version 9 de sa base locale demande alors la relecture depuis le début (`rereadFrom`). Les tests : `src/server/sync/default-store.pgtest.ts` et `src/lib/sync/two-devices.pgtest.ts`.
+
 ## Côté serveur
 
 ### Un push
@@ -119,6 +121,8 @@ Pas de conflit : champs différents de la même ligne, même valeur des deux cô
 **Une copie par ligne et par session hors ligne.** Quand une mutation part dans une copie, les modifications suivantes de la même ligne la rejoignent : dans le même push, le serveur les y applique ; pour celles encore dans la file, l'appareil les redirige vers la copie en recevant la réponse (`applyPushResponse`). Une suppression, elle, vise toujours l'original.
 
 **Plats sans ingrédient dans la liste** (`shoppingDishes`) : la règle des articles planifiés. L'état coché suit le dernier geste ; une ligne d'état créée des deux côtés, l'un cochant et l'autre déplaçant sans se connaître, donne une copie à trier pour le magasin, comme pour un ingrédient (testé dans `conflicts.pgtest.ts` et `two-devices.pgtest.ts`).
+
+**Magasin par défaut** (`householdSettings`, #101) : une seule ligne, d'identifiant fixe, dont les deux colonnes suivent le dernier geste (`defaultStoreChosenAt`). Deux appareils qui choisissent hors ligne deux magasins différents, en créant chacun la ligne ou en la modifiant, aboutissent au choix le plus récent, sans copie ni mention, quel que soit l'ordre d'arrivée. Choisir un magasin qu'un autre appareil supprime ne le ranime pas : un magasin par défaut supprimé se lit comme aucun (testé dans `conflicts.pgtest.ts` et `two-devices.pgtest.ts`).
 
 **Entrées en texte libre d'un repas** (`mealNotes`) : la règle ordinaire, testée dans `conflicts.pgtest.ts`. Ajoutées hors ligne au même créneau, deux entrées sont deux lignes, sans mention, même de texte identique. Un texte corrigé des deux côtés donne une copie dans le même repas. Une entrée retirée d'un côté et corrigée de l'autre reste, avec la correction, marquée au nom de qui l'a retirée.
 

@@ -78,6 +78,7 @@ const MARKER_COLUMNS = [
 const GESTURE_TIME_COLUMN: Partial<Record<TableName, string>> = {
   shoppingItems: "checkedAt",
   shoppingDishes: "checkedAt",
+  householdSettings: "defaultStoreChosenAt",
 };
 
 export interface PushInput {

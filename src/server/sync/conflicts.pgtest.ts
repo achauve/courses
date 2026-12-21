@@ -16,6 +16,7 @@ import {
   at,
   dishCategory,
   fields,
+  householdSettings,
   mealDish,
   openSyncDatabase,
   plannedItem,
@@ -622,6 +623,100 @@ describe("checked state of a shopping item: the last gesture wins", () => {
     expect(await readRow(database, "shoppingItems", itemId)).toMatchObject({
       checked: true,
       checkedAt: at("15:00"),
+      ...NO_MENTION,
+    });
+  });
+});
+
+describe("default store of the household: the last gesture wins (ticket #101)", () => {
+  async function twoStores(): Promise<[string, string]> {
+    const market = newId();
+    const grocer = newId();
+    await a.apply(
+      a.create("stores", market, fields.store("Marché", 1)),
+      a.create("stores", grocer, fields.store("Primeur", 2)),
+    );
+    await bothSync();
+    return [market, grocer];
+  }
+
+  it("chosen for the first time on both sides: one default store, the latest, without copy", async () => {
+    const [market, grocer] = await twoStores();
+    // Both devices create the one row of the settings, offline.
+    const ofA = householdSettings(market, at("10:05"));
+    const ofB = householdSettings(grocer, at("10:00"));
+
+    await a.apply(a.create("householdSettings", ofA.id, ofA.fields));
+    const response = await b.push([
+      b.create("householdSettings", ofB.id, ofB.fields, { at: at("10:00") }),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    const rows = await rowsWhere(database, "householdSettings", "id", ofA.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      defaultStoreId: market,
+      defaultStoreChosenAt: at("10:05"),
+      ...NO_MENTION,
+    });
+    expect(
+      (
+        await database.client.query(
+          "select count(*)::int as n from household_settings",
+        )
+      ).rows[0].n,
+    ).toBe(1);
+  });
+
+  it("changed on both sides: the later gesture wins, whichever arrives first", async () => {
+    const [market, grocer] = await twoStores();
+    const first = householdSettings(market, at("09:00"));
+    await a.apply(a.create("householdSettings", first.id, first.fields));
+    await bothSync();
+
+    await b.apply(
+      b.update(
+        "householdSettings",
+        first.id,
+        { defaultStoreId: grocer, defaultStoreChosenAt: at("10:10") },
+        { at: at("10:10") },
+      ),
+    );
+    const response = await a.push([
+      a.update(
+        "householdSettings",
+        first.id,
+        { defaultStoreId: null, defaultStoreChosenAt: at("10:00") },
+        { at: at("10:00") },
+      ),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    expect(
+      await readRow(database, "householdSettings", first.id),
+    ).toMatchObject({
+      defaultStoreId: grocer,
+      defaultStoreChosenAt: at("10:10"),
+      ...NO_MENTION,
+    });
+  });
+
+  it("chosen while the other deletes that store: nothing is revived, no default store is read", async () => {
+    const [market] = await twoStores();
+    await a.apply(a.remove("stores", market, { at: at("10:00") }));
+    const choice = householdSettings(market, at("10:05"));
+
+    const response = await b.push([
+      b.create("householdSettings", choice.id, choice.fields, {
+        at: at("10:05"),
+      }),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    // The store stays deleted: the screens read a deleted default store as
+    // none, and the dishes go « Sans magasin ».
+    expect(await readRow(database, "stores", market)).toMatchObject({
+      deletedAt: at("10:00"),
       ...NO_MENTION,
     });
   });

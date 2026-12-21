@@ -7,7 +7,12 @@ import { LocalDbProvider } from "@/lib/local-db/hooks";
 import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { buildDemoData } from "@/lib/model/demo-data";
-import { mealDishId, newId, shoppingDishId } from "@/lib/model/ids";
+import {
+  householdSettingsId,
+  mealDishId,
+  newId,
+  shoppingDishId,
+} from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 
 import { ShoppingScreen } from "./shopping-screen";
@@ -298,6 +303,69 @@ describe("ShoppingScreen", () => {
     const market = data.stores.find((store) => store.label === "Marché")!;
     expect((await readDataset(db)).shoppingDishes).toEqual([
       expect.objectContaining({ storeId: market.id, checked: true }),
+    ]);
+  });
+
+  it("puts a dish without ingredient in the default store, and keeps it in « Sans magasin » when put there", async () => {
+    const data = buildDemoData(TODAY);
+    const market = data.stores.find((store) => store.label === "Marché")!;
+    const lasagna = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Lasagnes",
+      recipeUrl: null,
+      course: "main" as const,
+    };
+    const user = await renderScreen({
+      ...data,
+      dishes: [...data.dishes, lasagna],
+      mealDishes: [
+        ...data.mealDishes,
+        {
+          ...newRowDefaults(),
+          id: mealDishId(TODAY, "dinner", lasagna.id),
+          date: TODAY,
+          slot: "dinner",
+          dishId: lasagna.id,
+        },
+      ],
+      householdSettings: [
+        {
+          ...newRowDefaults(),
+          id: householdSettingsId(),
+          defaultStoreId: market.id,
+          defaultStoreChosenAt: "2026-12-18T09:00:00.000Z",
+        },
+      ],
+    });
+
+    const dish = line(toBuy("Marché"), "Lasagnes");
+    expect(dish).toHaveTextContent("Plat à prévoir · Dîner de samedi 19");
+    expect(dish).not.toHaveTextContent("Déplacé");
+
+    await user.click(
+      within(section("Marché")).getByRole("button", {
+        name: "Options pour Lasagnes",
+      }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Lasagnes" });
+    expect(
+      within(sheet).getByRole("radio", { name: /^Marché/ }),
+    ).toHaveTextContent("habituel");
+    expect(sheet).toHaveTextContent(
+      "Le magasin habituel d’un plat sans ingrédient est le magasin par défaut, choisi dans l’écran Magasins.",
+    );
+    await user.click(
+      within(sheet).getByRole("radio", { name: "Sans magasin" }),
+    );
+
+    await waitFor(() =>
+      expect(line(toBuy("Sans magasin"), "Lasagnes")).toHaveTextContent(
+        "Déplacé depuis Marché",
+      ),
+    );
+    expect((await readDataset(db)).shoppingDishes).toEqual([
+      expect.objectContaining({ storeId: null, storeOverridden: true }),
     ]);
   });
 

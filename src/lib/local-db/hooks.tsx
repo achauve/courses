@@ -61,6 +61,7 @@ import {
   selectMeals,
   selectNoteUses,
   selectShoppingList,
+  selectDefaultStoreId,
   selectStores,
   selectStoreUses,
   selectUpcomingMeals,
@@ -150,6 +151,11 @@ export function useCategories(): CategoryView[] | undefined {
 /** The stores, in display order. */
 export function useStores(): Store[] | undefined {
   return useSnapshotQuery(selectStores);
+}
+
+/** The default store of the household. See `selectDefaultStoreId`. */
+export function useDefaultStoreId(): string | null | undefined {
+  return useSnapshotQuery(selectDefaultStoreId);
 }
 
 /** The ingredients of the dishes counted by store. See `StoreUses`. */

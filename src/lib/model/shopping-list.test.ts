@@ -200,6 +200,7 @@ describe("buildShoppingList, dishes without ingredient", () => {
     id: shoppingDishId(mealDish.id),
     mealDishId: mealDish.id,
     storeId: null,
+    storeOverridden: false,
     checked: false,
     checkedAt: null,
     ...changes,
@@ -378,6 +379,94 @@ describe("buildShoppingList, dishes without ingredient", () => {
     expect(
       elsewhere.filter((line) => line.label.toLowerCase() === "lasagnes"),
     ).toHaveLength(2);
+  });
+
+  describe("with a default store (ticket #101)", () => {
+    const grocer = stores.get("Supermarché")!;
+    const manual = {
+      ...newRowDefaults(),
+      id: newId(),
+      kind: "manual" as const,
+      label: "Sel",
+      mealDishId: null,
+      dishIngredientId: null,
+      storeId: null,
+      storeOverridden: false,
+      checked: false,
+      checkedAt: null,
+    };
+
+    it("puts a dish that was not moved in the default store, checked or not", () => {
+      expect(
+        find(withLasagna({ defaultStoreId: market }), "Lasagnes", market),
+      ).toBeDefined();
+      const checked = withLasagna({
+        defaultStoreId: market,
+        shoppingDishes: [state(onTuesday, { checked: true })],
+      });
+      expect(find(checked, "Lasagnes", market)!.checked).toBe(true);
+      // Another default store: it follows.
+      expect(
+        find(withLasagna({ defaultStoreId: grocer }), "Lasagnes", grocer),
+      ).toBeDefined();
+    });
+
+    it("keeps an ingredient without store and an article without store out of it", () => {
+      const lines = withLasagna({
+        defaultStoreId: market,
+        dishIngredients: [
+          ...data.dishIngredients,
+          { ...ingredient, dishId: data.dishes[0]!.id },
+        ],
+        shoppingItems: [...data.shoppingItems, manual],
+      });
+      expect(find(lines, "Sel", null)).toBeDefined();
+      expect(find(lines, "Feuilles de lasagne", null)).toBeDefined();
+    });
+
+    it("leaves a dish moved by hand where it was put, « Sans magasin » included", () => {
+      const lines = withLasagna({
+        defaultStoreId: market,
+        mealDishes: [...data.mealDishes, onTuesday, onThursday],
+        shoppingDishes: [
+          state(onTuesday, { storeId: grocer, storeOverridden: true }),
+          state(onThursday, { storeId: null, storeOverridden: true }),
+        ],
+      });
+      expect(find(lines, "Lasagnes", grocer)!.sources[0]).toMatchObject({
+        mealDishId: onTuesday.id,
+      });
+      expect(find(lines, "Lasagnes", null)!.sources[0]).toMatchObject({
+        mealDishId: onThursday.id,
+      });
+      expect(find(lines, "Lasagnes", market)).toBeUndefined();
+    });
+
+    it("keeps a dish moved by a device of before in its store", () => {
+      // Its rows have the store, not the mark.
+      const lines = withLasagna({
+        defaultStoreId: market,
+        shoppingDishes: [state(onTuesday, { storeId: grocer })],
+      });
+      expect(find(lines, "Lasagnes", grocer)).toBeDefined();
+    });
+
+    it("merges with an article of the same label of the default store, no longer with one without store", () => {
+      const lines = withLasagna({
+        defaultStoreId: market,
+        shoppingItems: [
+          ...data.shoppingItems,
+          { ...manual, label: "lasagnes", storeId: market },
+          { ...manual, id: newId(), label: "Lasagnes" },
+        ],
+      });
+      expect(
+        find(lines, "Lasagnes", market)!.sources.map((source) => source.kind),
+      ).toEqual(["dish", "manual"]);
+      expect(
+        find(lines, "Lasagnes", null)!.sources.map((source) => source.kind),
+      ).toEqual(["manual"]);
+    });
   });
 
   it("works without any state given", () => {

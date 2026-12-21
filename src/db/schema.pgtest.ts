@@ -180,6 +180,7 @@ describe("demo data", () => {
       shoppingItems: 4,
       mealNotes: data.mealNotes.length,
       shoppingDishes: 0,
+      householdSettings: 0,
     });
     const second = await seed(database.client, data);
     expect(Object.values(second).every((count) => count === 0)).toBe(true);
