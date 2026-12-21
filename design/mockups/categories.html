@@ -6,8 +6,8 @@
     <title>Catégories — maquette</title>
     <!--
       Gestion des catégories par le foyer : liste, création, renommage (avec couleur
-      et pictogramme), suppression avec confirmation. Jeu initial : Rapide, Normal,
-      Long, Froid ; « Végé » est un exemple de catégorie créée par le foyer.
+      et pictogramme), suppression avec confirmation. Jeu de départ : Rapide et Froid ;
+      « Au four », « Mijoté » et « Végé » sont des catégories créées par le foyer.
 
         ?vue=liste|edition|suppression
         ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
@@ -110,28 +110,28 @@
             </li>
             <li>
               <div class="catrow">
-                <span class="catrow__name"><span class="tag tag--sand"><span class="icon icon-clock" aria-hidden="true"></span>Normal</span><span class="catrow__count">4 plats</span></span>
-                <button class="iconbtn" type="button" aria-label="Modifier Normal"><span class="icon icon-pencil" aria-hidden="true"></span></button>
-                <button class="iconbtn" type="button" aria-label="Supprimer Normal"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
-              </div>
-            </li>
-            <li>
-              <div class="catrow">
-                <span class="catrow__name"><span class="tag tag--clay"><span class="icon icon-hourglass" aria-hidden="true"></span>Long</span><span class="catrow__count">3 plats</span></span>
-                <button class="iconbtn" type="button" aria-label="Modifier Long"><span class="icon icon-pencil" aria-hidden="true"></span></button>
-                <button class="iconbtn" type="button" aria-label="Supprimer Long"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
-              </div>
-            </li>
-            <li>
-              <div class="catrow">
                 <span class="catrow__name"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="catrow__count">4 plats</span></span>
                 <button class="iconbtn" type="button" aria-label="Modifier Froid"><span class="icon icon-pencil" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Froid"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
               </div>
             </li>
+            <li>
+              <div class="catrow">
+                <span class="catrow__name"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span><span class="catrow__count">5 plats</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Au four"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Au four"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow">
+                <span class="catrow__name"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span><span class="catrow__count">2 plats</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Mijoté"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Mijoté"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
             <li data-vue-only="liste suppression">
               <div class="catrow">
-                <span class="catrow__name"><span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span><span class="catrow__count">4 plats</span></span>
+                <span class="catrow__name"><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span><span class="catrow__count">4 plats</span></span>
                 <button class="iconbtn" type="button" aria-label="Modifier Végé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
                 <button class="iconbtn" type="button" aria-label="Supprimer Végé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
               </div>
@@ -145,8 +145,8 @@
                 <div class="field" role="radiogroup" aria-labelledby="cat-couleur">
                   <span class="label" id="cat-couleur">Couleur</span>
                   <div class="optgroup">
-                    <button class="opt opt--hue opt--sage" type="button" role="radio" aria-checked="true" aria-label="Sauge"><span class="icon icon-check" aria-hidden="true"></span></button>
-                    <button class="opt opt--hue opt--sand" type="button" role="radio" aria-checked="false" aria-label="Sable"></button>
+                    <button class="opt opt--hue opt--sage" type="button" role="radio" aria-checked="false" aria-label="Sauge"></button>
+                    <button class="opt opt--hue opt--sand" type="button" role="radio" aria-checked="true" aria-label="Sable"><span class="icon icon-check" aria-hidden="true"></span></button>
                     <button class="opt opt--hue opt--clay" type="button" role="radio" aria-checked="false" aria-label="Argile"></button>
                     <button class="opt opt--hue opt--sky" type="button" role="radio" aria-checked="false" aria-label="Ciel"></button>
                     <button class="opt opt--hue opt--plum" type="button" role="radio" aria-checked="false" aria-label="Prune"></button>
@@ -169,7 +169,7 @@
                   </div>
                 </div>
                 <div class="cateditor__foot">
-                  <span class="cateditor__preview">Aperçu <span class="tag tag--sage"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  <span class="cateditor__preview">Aperçu <span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
                   <span class="cateditor__actions">
                     <button class="btn btn--outline" type="button">Annuler</button>
                     <button class="btn btn--primary" type="submit">Enregistrer</button>

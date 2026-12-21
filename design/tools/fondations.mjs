@@ -39,11 +39,11 @@ ${groups.map(([t, list]) => `        <h4>${t}</h4>
         <h4>Étiquettes de catégorie</h4>
         <div class="line">
           <span class="tag tag--honey">${icon('zap')}Rapide</span>
-          <span class="tag tag--sand">${icon('clock')}Normal</span>
-          <span class="tag tag--clay">${icon('hourglass')}Long</span>
           <span class="tag tag--sky">${icon('snowflake')}Froid</span>
-          <span class="tag tag--sage">${icon('leaf')}Végé</span>
-          <span class="tag tag--plum">Libre</span>
+          <span class="tag tag--sage">${icon('flame')}Au four</span>
+          <span class="tag tag--plum">${icon('soup')}Mijoté</span>
+          <span class="tag tag--sand">${icon('leaf')}Végé</span>
+          <span class="tag tag--clay">Libre</span>
         </div>
 
         <h4>Boutons</h4>
@@ -67,7 +67,7 @@ ${groups.map(([t, list]) => `        <h4>${t}</h4>
           <input class="input input--error" style="max-width: 13rem" type="text" value="camile@example.com" aria-label="Exemple de champ en erreur">
         </div>
         <div class="chips">
-          <button class="chip" type="button" aria-pressed="true">${icon('check')}Long</button>
+          <button class="chip" type="button" aria-pressed="true">${icon('check')}Au four</button>
           <button class="chip" type="button" aria-pressed="false">${icon('snowflake')}Froid</button>
           <button class="chip chip--new" type="button">${icon('plus')}Nouvelle catégorie</button>
         </div>

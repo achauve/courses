@@ -73,7 +73,7 @@ node design/tools/build.mjs
 - **Une ligne par libellé et par magasin** : deux plats avec le même ingrédient et le même magasin donnent une seule ligne ; avec des magasins différents, deux lignes. Les ingrédients sans magasin vont dans une section « Sans magasin », en fin de liste.
 - **Aucun magasin prérempli.** Supprimer un magasin fait passer ses ingrédients « Sans magasin », après une confirmation qui dit combien.
 - **Case cochée de la liste de courses** : exception à la règle des conflits, le dernier geste gagne, sans doublon.
-- **Catégories modifiables par le foyer**, plusieurs par plat. Jeu initial : Rapide, Normal, Long, Froid.
+- **Catégories modifiables par le foyer**, plusieurs par plat. Jeu de départ : Rapide et Froid (décision du 21 décembre, ticket #86 ; Normal et Long en sont retirés).
 - **Connexion par lien magique et code à usage unique**, deux adresses autorisées, pas d'inscription, pas de mot de passe.
 - **Le foyer utilise des iPhone**, avec l'application installée sur l'écran d'accueil : zones sûres respectées, champs à 16 px (pas de zoom à la saisie), code de connexion saisissable dans l'application.
 - **Conflits de synchronisation : rien n'est écrasé ni supprimé.** L'élément est dupliqué et le doublon porte une mention « conflit » (règle et format : ADR 0001, § 6.2).
@@ -121,16 +121,18 @@ Thème clair sur `:root`, thème sombre sur `.dark` (convention shadcn/ui et nex
 
 Chaque couleur d'état existe en trois rôles : la teinte forte (`--warning`), utilisable en texte ou en icône sur un fond clair comme en aplat ; son texte (`--warning-foreground`) ; et un fond doux (`--warning-soft`) pour les bandeaux, sur lequel on écrit en `--foreground` avec le titre dans la teinte forte.
 
-**Étiquettes de catégorie.** Six teintes, chacune avec son fond et son texte : `--tag-sage`, `--tag-sand`, `--tag-clay`, `--tag-sky`, `--tag-plum`, `--tag-honey` (+ `-foreground`). Affectation proposée :
+**Étiquettes de catégorie.** Six teintes, chacune avec son fond et son texte : `--tag-sage`, `--tag-sand`, `--tag-clay`, `--tag-sky`, `--tag-plum`, `--tag-honey` (+ `-foreground`). Le jeu de départ n'en utilise que deux ; les maquettes montrent aussi trois catégories créées par le foyer, dont les deux des données de démonstration de l'application :
 
 | Catégorie | Teinte | Icône Lucide |
 | --- | --- | --- |
-| Rapide | `honey` | `Zap` |
-| Normal | `sand` | `Clock` |
-| Long | `clay` | `Hourglass` |
-| Froid | `sky` | `Snowflake` |
-| Végé (exemple de catégorie créée par le foyer) | `sage` | `Leaf` |
-| — disponible | `plum` | — |
+| Rapide (jeu de départ) | `honey` | `Zap` |
+| Froid (jeu de départ) | `sky` | `Snowflake` |
+| Au four (créée par le foyer, comme dans les données de démonstration) | `sage` | `Flame` |
+| Mijoté (créée par le foyer, comme dans les données de démonstration) | `plum` | `Soup` |
+| Végé (créée par le foyer) | `sand` | `Leaf` |
+| — disponible | `clay` | — |
+
+Végé prend `sand` parce que c'est la teinte que l'application donne d'elle-même à une cinquième catégorie : la moins utilisée, la première de la palette à égalité. Seul le jeu de départ a changé : les six teintes restent toutes disponibles pour une catégorie créée par le foyer (`sand` et `clay` comprises), comme les neuf pictogrammes (`Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup`).
 
 Les nouveaux écrans n'ajoutent aucune couleur à la palette. Seul `--overlay` est nouveau : c'est un voile translucide, nécessaire dès qu'un panneau s'ouvre par-dessus la page, et non une teinte.
 
@@ -332,7 +334,7 @@ Sous-écran de Plats ([`categories.html`](mockups/categories.html)), avec un lie
 - **Créer** : un champ et un bouton sous la liste. La nouvelle catégorie reçoit automatiquement une teinte encore peu utilisée, sans pictogramme.
 - **Modifier** : la ligne se déplie sur place. On change le nom, la teinte (une des six de la palette) et le pictogramme (une courte liste, ou aucun), avec un aperçu de l'étiquette.
 - **Supprimer** : confirmation qui dit combien de plats la portent et précise qu'aucun plat n'est supprimé.
-- Les quatre catégories du jeu initial se modifient et se suppriment comme les autres.
+- Les deux catégories du jeu de départ (Rapide, Froid) se modifient et se suppriment comme les autres.
 - Deux catégories ne peuvent pas porter le même nom : le champ passe en erreur (« Cette catégorie existe déjà », style `.input--error`).
 - Une catégorie sans pictogramme reste lisible sans la couleur : son libellé est toujours affiché.
 
@@ -645,7 +647,7 @@ Présentés avec le ticket #3, sans objection : catégories en étiquettes color
 
 1. **Le plat s'édite dans un panneau**, par-dessus l'écran d'où l'on vient (plein écran sur mobile, boîte de dialogue sur desktop), avec un bouton **Enregistrer** explicite plutôt qu'un enregistrement automatique : une seule écriture par modification, donc moins de conflits de synchronisation, et un « Annuler » qui annule vraiment.
 2. **Ingrédients : une ligne = un champ**, modifiable sur place. On ajoute par la dernière ligne, Entrée enchaîne. L'ordre se change en glissant la poignée, ou par « Monter / Descendre ».
-3. **Une catégorie = un nom, une teinte, un pictogramme facultatif.** La teinte est choisie parmi les six de la palette (attribuée automatiquement à la création), le pictogramme dans une courte liste. Les quatre catégories de départ ne sont pas protégées : elles se renomment et se suppriment comme les autres.
+3. **Une catégorie = un nom, une teinte, un pictogramme facultatif.** La teinte est choisie parmi les six de la palette (attribuée automatiquement à la création), le pictogramme dans une courte liste. Les catégories de départ (aujourd'hui Rapide et Froid) ne sont pas protégées : elles se renomment et se suppriment comme les autres.
 4. **Les catégories se gèrent depuis l'écran Plats**, pas depuis un onglet ni depuis les réglages ; et on peut en créer une sans quitter le formulaire de plat.
 5. **Filtre par catégorie à choix unique** (« Tous » ou une catégorie), combiné à la recherche par nom.
 6. **Ajout à un repas par sélection multiple** : on coche plusieurs plats, puis « Ajouter 2 plats ». Liste alphabétique. Créer un plat depuis ce panneau l'ajoute directement au repas.
