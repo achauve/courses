@@ -1,6 +1,7 @@
 /**
- * Import of past menus (ticket #70), on a real Postgres. Every name and
- * text here is made up for the tests.
+ * Import of past menus (ticket #70) and of the list of dishes with their
+ * categories (ticket #77), on a real Postgres. Every name and text here is
+ * made up for the tests.
  */
 import "fake-indexeddb/auto";
 
@@ -10,11 +11,19 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { countConflicts } from "@/lib/local-db/conflicts";
 import type { LocalDb } from "@/lib/local-db/db";
 import { countPendingMutations } from "@/lib/local-db/mutations";
-import { readSnapshot, selectMeals } from "@/lib/local-db/queries";
+import {
+  readSnapshot,
+  selectDishes,
+  selectMeals,
+} from "@/lib/local-db/queries";
 import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { addDays } from "@/lib/model/dates";
-import { mealDishId, newId } from "@/lib/model/ids";
+import { dishCategoryId, mealDishId, newId } from "@/lib/model/ids";
+import {
+  INITIAL_CATEGORIES,
+  RETIRED_INITIAL_CATEGORIES,
+} from "@/lib/model/initial-data";
 import { createSyncEngine } from "@/lib/sync/engine";
 import { SYNC_PATHS } from "@/lib/sync/protocol";
 import type { Session } from "@/server/auth/session";
@@ -110,10 +119,16 @@ async function mealEntries(date: string, slot: string) {
 const NOTHING: Omit<ImportReport, "meals"> = {
   dishesCreated: 0,
   dishesReused: 0,
+  listedDishesCreated: 0,
   mealDishesInserted: 0,
   mealNotesInserted: 0,
   entriesAlreadyThere: 0,
   skippedMeals: [],
+  categoryLinksInserted: 0,
+  categoryLinksAlreadyThere: 0,
+  classifiedDishes: [],
+  deletedDishes: [],
+  deletedCategories: [],
 };
 
 describe("importMenus", () => {
@@ -567,6 +582,418 @@ describe("a device after the import", () => {
       ).toEqual([{ name: "Plat trois" }]);
     } finally {
       await phone.db.delete();
+    }
+  });
+});
+
+describe("the list of dishes and their categories", () => {
+  const [RAPIDE, FROID] = INITIAL_CATEGORIES.map((category) => category.id);
+  const SOUP = importedDishId("Soupe orange");
+  const PIE = importedDishId("Tarte verte");
+  const CAKE = importedDishId("Gâteau bleu");
+  const SALAD = importedDishId("Salade jaune");
+
+  /** The file of #70, with a list of dishes: two of its meals, two new. */
+  const listed = (
+    dishes: { name: string; categories: string[] }[] = [
+      { name: "soupe ORANGE", categories: ["rapide", "froid"] },
+      { name: "Gâteau bleu", categories: ["rapide"] },
+      { name: "Salade jaune", categories: [] },
+      { name: "Tarte verte", categories: [] },
+    ],
+  ) => ({ ...FILE, dishes });
+
+  async function links() {
+    const { rows } = await client.query<{
+      id: string;
+      dishId: string;
+      categoryId: string;
+      deleted: boolean;
+    }>(
+      `select id, dish_id as "dishId", category_id as "categoryId",
+         deleted_at is not null as deleted
+       from dish_categories order by id`,
+    );
+    return rows;
+  }
+
+  const link = (dishId: string, categoryId: string) => ({
+    id: dishCategoryId(dishId, categoryId),
+    dishId,
+    categoryId,
+    deleted: false,
+  });
+  const byId = (a: { id: string }, b: { id: string }) =>
+    a.id.localeCompare(b.id);
+
+  it("creates the dishes of the list and their links on an empty base, and nothing more the second time", async () => {
+    const before = await counts();
+    const report = {
+      ...NOTHING,
+      meals: 2,
+      dishesCreated: 2,
+      listedDishesCreated: 2,
+      mealDishesInserted: 3,
+      mealNotesInserted: 2,
+      categoryLinksInserted: 3,
+    };
+    expect(await importMenus(client, listed(), { dryRun: true })).toEqual(
+      report,
+    );
+    expect(await counts()).toEqual(before);
+
+    expect(await importMenus(client, listed())).toEqual(report);
+
+    // The spelling of the meals for a dish they use, that of the list else.
+    expect(
+      (await client.query("select id, name from dishes order by name")).rows,
+    ).toEqual([
+      { id: CAKE, name: "Gâteau bleu" },
+      { id: SALAD, name: "Salade jaune" },
+      { id: SOUP, name: "Soupe orange" },
+      { id: PIE, name: "Tarte verte" },
+    ]);
+    expect(await links()).toEqual(
+      [link(SOUP, RAPIDE), link(SOUP, FROID), link(CAKE, RAPIDE)].sort(byId),
+    );
+    expect((await counts()).journal).toBe(before.journal);
+
+    const after = { ...(await counts()), links: await links() };
+    expect(await importMenus(client, listed())).toEqual({
+      ...NOTHING,
+      meals: 2,
+      dishesReused: 4,
+      entriesAlreadyThere: 5,
+      categoryLinksAlreadyThere: 3,
+    });
+    expect({ ...(await counts()), links: await links() }).toEqual(after);
+  });
+
+  it("adds only the dishes without meal and the links once the meals are imported", async () => {
+    await importMenus(client, FILE);
+    const { rows: version } = await client.query<{ value: string }>(
+      "select last_value as value from sync_version_seq",
+    );
+
+    expect(await importMenus(client, listed())).toEqual({
+      ...NOTHING,
+      meals: 2,
+      dishesReused: 2,
+      listedDishesCreated: 2,
+      entriesAlreadyThere: 5,
+      categoryLinksInserted: 3,
+    });
+    // Only new rows: nothing imported before gets a new version.
+    const { rows: changed } = await client.query<{ id: string }>(
+      `select id from dishes where server_version > $1
+       union all select id from dish_categories where server_version > $1
+       union all select id from meal_dishes where server_version > $1
+       union all select id from meal_notes where server_version > $1`,
+      [version[0]!.value],
+    );
+    expect(changed.map((row) => row.id).sort()).toEqual(
+      [
+        CAKE,
+        SALAD,
+        ...[link(SOUP, RAPIDE), link(SOUP, FROID), link(CAKE, RAPIDE)].map(
+          (row) => row.id,
+        ),
+      ].sort(),
+    );
+  });
+
+  it("reuses a live dish of the same name for a dish without meal", async () => {
+    const own = newId();
+    await client.query(
+      "insert into dishes (id, name) values ($1, 'GÂTEAU  bleu')",
+      [own],
+    );
+
+    expect(await importMenus(client, listed())).toMatchObject({
+      dishesReused: 1,
+      listedDishesCreated: 1,
+      categoryLinksInserted: 3,
+    });
+    expect(await links()).toContainEqual(link(own, RAPIDE));
+    expect(await count("dishes")).toBe(4);
+  });
+
+  it("neither recreates nor classifies a dish of the list deleted in the app", async () => {
+    await importMenus(
+      client,
+      listed([
+        { name: "Gâteau bleu", categories: [] },
+        { name: "Salade jaune", categories: [] },
+      ]),
+    );
+    await client.query(
+      "update dishes set deleted_at = now() where id = any($1::uuid[])",
+      [[CAKE, SALAD]],
+    );
+
+    expect(await importMenus(client, listed())).toEqual({
+      ...NOTHING,
+      meals: 2,
+      dishesReused: 2,
+      entriesAlreadyThere: 5,
+      categoryLinksInserted: 2,
+      deletedDishes: ["Gâteau bleu", "Salade jaune"],
+    });
+    expect(await links()).toEqual(
+      [link(SOUP, RAPIDE), link(SOUP, FROID)].sort(byId),
+    );
+    const { rows } = await client.query(
+      "select count(*)::int as live from dishes where deleted_at is null",
+    );
+    expect(rows).toEqual([{ live: 2 }]);
+  });
+
+  it("leaves a dish classified in the app, and never writes back a link taken out", async () => {
+    await importMenus(client, listed());
+    // Classified in the application: the pie is cold; the soup is no longer
+    // quick.
+    await client.query(
+      "insert into dish_categories (id, dish_id, category_id) values ($1, $2, $3)",
+      [dishCategoryId(PIE, FROID), PIE, FROID],
+    );
+    await client.query(
+      "update dish_categories set deleted_at = now() where id = $1",
+      [dishCategoryId(SOUP, RAPIDE)],
+    );
+    // Then taken out again: it is still a choice of the household.
+    await client.query(
+      "update dish_categories set deleted_at = now() where id = $1",
+      [dishCategoryId(PIE, FROID)],
+    );
+    const before = await links();
+
+    expect(
+      await importMenus(
+        client,
+        listed([
+          { name: "Soupe orange", categories: ["rapide", "froid"] },
+          { name: "Tarte verte", categories: ["rapide"] },
+        ]),
+      ),
+    ).toEqual({
+      ...NOTHING,
+      meals: 2,
+      dishesReused: 2,
+      entriesAlreadyThere: 5,
+      categoryLinksAlreadyThere: 2,
+      classifiedDishes: ["Tarte verte"],
+    });
+    expect(await links()).toEqual(before);
+  });
+
+  it("leaves a dish whose link is a conflict copy, or points to a retired category", async () => {
+    await importMenus(client, listed());
+    // A copy of the soup's cold link, set aside by a conflict.
+    await client.query(
+      `insert into dish_categories (
+         id, dish_id, category_id, conflict_of, conflict_kind, conflict_by,
+         conflict_at
+       ) values ($1, $2, $3, $4, 'edit', $5, now())`,
+      [newId(), SOUP, FROID, dishCategoryId(SOUP, FROID), MEMBER.userId],
+    );
+    // The pie was put in Long, of the old starting set (deleted since).
+    const [, long] = RETIRED_INITIAL_CATEGORIES;
+    await client.query(
+      "insert into dish_categories (id, dish_id, category_id) values ($1, $2, $3)",
+      [dishCategoryId(PIE, long!.id), PIE, long!.id],
+    );
+    const before = await links();
+
+    expect(
+      await importMenus(
+        client,
+        listed([
+          { name: "Soupe orange", categories: ["rapide", "froid"] },
+          { name: "Tarte verte", categories: ["rapide"] },
+        ]),
+      ),
+    ).toMatchObject({
+      categoryLinksInserted: 0,
+      categoryLinksAlreadyThere: 0,
+      classifiedDishes: ["Soupe orange", "Tarte verte"],
+    });
+    expect(await links()).toEqual(before);
+  });
+
+  it("finds already there a link a device created meanwhile, and leaves the links of a dish listed without category", async () => {
+    await importMenus(
+      client,
+      listed([
+        { name: "Gâteau bleu", categories: [] },
+        { name: "Salade jaune", categories: [] },
+      ]),
+    );
+    // Written by devices: the same identifier as the import's.
+    for (const [dish, category] of [
+      [CAKE, RAPIDE],
+      [SALAD, FROID],
+    ] as const) {
+      await client.query(
+        "insert into dish_categories (id, dish_id, category_id) values ($1, $2, $3)",
+        [dishCategoryId(dish, category), dish, category],
+      );
+    }
+    const before = await links();
+
+    expect(await importMenus(client, listed())).toMatchObject({
+      categoryLinksInserted: 2,
+      categoryLinksAlreadyThere: 1,
+      classifiedDishes: [],
+    });
+    expect(await links()).toEqual(
+      [...before, link(SOUP, RAPIDE), link(SOUP, FROID)].sort(byId),
+    );
+  });
+
+  it("takes two names of one dish (renamed in the app) as that dish, once", async () => {
+    await importMenus(client, listed());
+    await client.query("update dishes set name = 'Gratin rose' where id = $1", [
+      PIE,
+    ]);
+    const file = {
+      meals: [
+        {
+          date: "2024-03-06",
+          slot: "lunch",
+          entries: [
+            { kind: "dish", name: "Gratin rose" },
+            { kind: "dish", name: "Tarte verte" },
+          ],
+        },
+      ],
+      dishes: [
+        { name: "Tarte verte", categories: ["rapide"] },
+        { name: "Gratin rose", categories: ["froid", "rapide"] },
+      ],
+    };
+
+    expect(await importMenus(client, file)).toEqual({
+      ...NOTHING,
+      meals: 1,
+      dishesReused: 1,
+      mealDishesInserted: 1,
+      categoryLinksInserted: 2,
+    });
+    expect(await mealEntries("2024-03-06", "lunch")).toEqual(["Gratin rose"]);
+    expect(
+      (await links()).filter((row) => row.dishId === PIE).map((row) => row.id),
+    ).toEqual([dishCategoryId(PIE, RAPIDE), dishCategoryId(PIE, FROID)].sort());
+  });
+
+  it("writes no link to a category of the starting set deleted in the app", async () => {
+    await client.query(
+      "update categories set deleted_at = now() where id = $1",
+      [FROID],
+    );
+
+    expect(await importMenus(client, listed())).toMatchObject({
+      categoryLinksInserted: 2,
+      deletedCategories: ["froid"],
+    });
+    expect(await links()).toEqual(
+      [link(SOUP, RAPIDE), link(CAKE, RAPIDE)].sort(byId),
+    );
+    expect(
+      (
+        await client.query(
+          "select deleted_at is not null as deleted from categories where id = $1",
+          [FROID],
+        )
+      ).rows,
+    ).toEqual([{ deleted: true }]);
+  });
+
+  it.each([
+    [
+      "a category of the old starting set",
+      [{ name: "Plat", categories: ["normal"] }],
+    ],
+    ["an unknown category", [{ name: "Plat", categories: ["Rapide"] }]],
+    [
+      "a dish listed twice",
+      [
+        { name: "Plat", categories: [] },
+        { name: " PLAT ", categories: ["froid"] },
+      ],
+    ],
+    ["a category twice", [{ name: "Plat", categories: ["froid", "froid"] }]],
+    ["an empty name", [{ name: "  ", categories: [] }]],
+    ["a name too long", [{ name: "x".repeat(121), categories: [] }]],
+    ["no categories", [{ name: "Plat" }]],
+  ])("refuses a list with %s, and writes nothing", async (_, dishes) => {
+    const before = await counts();
+    await expect(
+      importMenus(client, { ...FILE, dishes }),
+    ).rejects.toBeInstanceOf(InvalidMenusFileError);
+    expect(await counts()).toEqual(before);
+    expect(await count("dish_categories")).toBe(0);
+  });
+
+  it("gives a synced device the new dishes under their categories, and lets it take one out without conflict", async () => {
+    await importMenus(client, FILE);
+    const db = createTestDb();
+    const routes = createSyncRoutes(
+      async () => ({ client, release: () => {} }),
+      async () => MEMBER,
+    );
+    const engine = createSyncEngine({
+      db,
+      fetch: (input, init) => {
+        const path = String(input);
+        return routes[path === SYNC_PATHS.push ? "push" : "pull"](
+          new Request(`http://localhost:3000${path}`, init),
+        );
+      },
+    });
+    const sync = async () => {
+      await engine.sync();
+      expect(engine.getState().status).toBe("synced");
+      expect(await countPendingMutations(db)).toBe(0);
+    };
+    try {
+      await sync();
+      expect(await db.dishes.count()).toBe(2);
+
+      await importMenus(client, listed());
+      await sync();
+
+      const dishes = selectDishes(await readSnapshot(db));
+      expect(
+        dishes.map((dish) => [
+          dish.name,
+          dish.categories.map((category) => category.label),
+        ]),
+      ).toEqual([
+        ["Gâteau bleu", ["Rapide"]],
+        ["Salade jaune", []],
+        ["Soupe orange", ["Rapide", "Froid"]],
+        ["Tarte verte", []],
+      ]);
+
+      await createLocalStore(db).dishes.save({
+        id: SOUP,
+        name: "Soupe orange",
+        categoryIds: [RAPIDE],
+        ingredients: [],
+      });
+      await sync();
+
+      expect(await countConflicts(db)).toBe(0);
+      const { rows } = await client.query<{ outcome: string }>(
+        "select distinct outcome from sync_journal",
+      );
+      expect(rows).toEqual([{ outcome: "applied" }]);
+      expect(
+        (await links()).find((row) => row.id === dishCategoryId(SOUP, FROID))
+          ?.deleted,
+      ).toBe(true);
+    } finally {
+      await db.delete();
     }
   });
 });

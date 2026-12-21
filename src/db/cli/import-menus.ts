@@ -33,7 +33,10 @@ async function main(): Promise<void> {
     const report = await importMenus(client, input, { dryRun });
     console.log(dryRun ? "Dry run: nothing written." : "Import done.");
     console.log(`Meals in the file: ${report.meals}`);
-    console.log(`Dishes created: ${report.dishesCreated}`);
+    console.log(`Dishes created for a meal: ${report.dishesCreated}`);
+    console.log(
+      `Dishes created from the list, without meal: ${report.listedDishesCreated}`,
+    );
     console.log(`Dishes reused: ${report.dishesReused}`);
     console.log(`Dishes of meals inserted: ${report.mealDishesInserted}`);
     console.log(`Free texts inserted: ${report.mealNotesInserted}`);
@@ -44,6 +47,26 @@ async function main(): Promise<void> {
     for (const { date, slot } of report.skippedMeals) {
       console.log(`  ${date} ${slot}`);
     }
+    console.log(`Category links inserted: ${report.categoryLinksInserted}`);
+    console.log(
+      `Category links already there: ${report.categoryLinksAlreadyThere}`,
+    );
+    const names = (title: string, list: string[]) => {
+      console.log(`${title}: ${list.length}`);
+      for (const name of list) console.log(`  ${name}`);
+    };
+    names(
+      "Dishes of the list left as they are (classified in the app)",
+      report.classifiedDishes,
+    );
+    names(
+      "Dishes of the list deleted in the app (not recreated, not classified)",
+      report.deletedDishes,
+    );
+    names(
+      "Categories deleted in the app (no link written)",
+      report.deletedCategories,
+    );
   } catch (error) {
     if (error instanceof InvalidMenusFileError) {
       console.error(`${error.message}\nNothing was written.`);
