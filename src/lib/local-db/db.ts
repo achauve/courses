@@ -13,7 +13,7 @@ import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import type { Category, CategoryColor, Rows } from "@/lib/model/schema";
 import { dexieStores, type TableName } from "@/lib/model/tables";
 
-import type { MetaEntry } from "./meta";
+import { CURSOR, type MetaEntry } from "./meta";
 import type { Mutation } from "./mutations";
 
 export const LOCAL_DB_NAME = "courses";
@@ -132,5 +132,15 @@ export function createLocalDb(
   // Version 5: free text entries of the meals ("Restaurant"), with the index
   // on the conflict mention every table has.
   db.version(5).stores(tablesOf(["mealNotes"], ", conflictKind"));
+  // Version 6: the state of a planned dish without ingredient in the
+  // shopping list (ticket #91). The previous version left the rows of this
+  // table out of its pulls, and its cursor went past them: the next pull
+  // starts again from the beginning, to receive them. Nothing is lost: every
+  // row comes back at its version, and the pending mutations are replayed.
+  db.version(6)
+    .stores(tablesOf(["shoppingDishes"], ", conflictKind"))
+    .upgrade((transaction) =>
+      transaction.table<MetaEntry, string>(META_STORE).delete(CURSOR),
+    );
   return db;
 }

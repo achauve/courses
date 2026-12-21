@@ -49,6 +49,11 @@ export function plannedShoppingItemId(
   return deterministicId("shopping-item", mealDishId, dishIngredientId);
 }
 
+/** The shopping state of a planned dish without ingredient (ticket #91). */
+export function shoppingDishId(mealDishId: string): string {
+  return deterministicId("shopping-dish", mealDishId);
+}
+
 /** A category of the initial set, created identically everywhere. */
 export function initialCategoryId(key: string): string {
   return deterministicId("initial-category", key);

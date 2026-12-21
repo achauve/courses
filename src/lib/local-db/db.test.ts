@@ -199,12 +199,55 @@ describe("free text entries of the meals (version 5)", () => {
     v4.close();
 
     expect(await db.mealDishes.count()).toBe(data.mealDishes.length);
-    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 42 });
     expect(await db.mealNotes.count()).toBe(0);
     expect(db.mealNotes.schema.indexes.map((index) => index.name)).toEqual([
       "date",
       "conflictKind",
     ]);
+  });
+});
+
+describe("state of the dishes without ingredient in the list (version 6)", () => {
+  /** A database as the previous version of the application left it. */
+  async function openVersion5(name: string) {
+    const v5 = new Dexie(name);
+    v5.version(1).stores(firstStores());
+    v5.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v5.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v5.version(4).stores({});
+    v5.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    return v5;
+  }
+
+  it("adds their store and keeps the rows, the queue and the device", async () => {
+    const data = buildDemoData(START);
+    const v5 = await openVersion5(db.name);
+    await v5.table("mealDishes").bulkAdd(data.mealDishes);
+    await v5.table(MUTATIONS_STORE).add({ id: "queued", rowId: "row" });
+    await v5.table(META_STORE).put({ key: "deviceId", value: "device" });
+    v5.close();
+
+    expect(await db.mealDishes.count()).toBe(data.mealDishes.length);
+    expect(await db.mutations.count()).toBe(1);
+    expect(await db.meta.get("deviceId")).toEqual({
+      key: "deviceId",
+      value: "device",
+    });
+    expect(await db.shoppingDishes.count()).toBe(0);
+    expect(db.shoppingDishes.schema.indexes.map((index) => index.name)).toEqual(
+      ["mealDishId", "conflictKind"],
+    );
+  });
+
+  it("starts the pulls again from the beginning, to receive the rows the previous version left out", async () => {
+    const v5 = await openVersion5(db.name);
+    await v5.table(META_STORE).put({ key: "cursor", value: 42 });
+    v5.close();
+
+    expect(await db.meta.get("cursor")).toBeUndefined();
   });
 });
 

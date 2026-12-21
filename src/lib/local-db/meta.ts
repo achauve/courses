@@ -11,7 +11,8 @@ export interface MetaEntry {
   value: unknown;
 }
 
-const CURSOR = "cursor";
+/** Key of the cursor in the meta store. */
+export const CURSOR = "cursor";
 const DEVICE_ID = "deviceId";
 const MEMBERS = "members";
 

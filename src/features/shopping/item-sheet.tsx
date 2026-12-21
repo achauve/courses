@@ -118,6 +118,21 @@ export function ItemSheet({
                         {source.checked ? "Déjà pris" : "À acheter"}
                       </span>
                     </li>
+                  ) : source.kind === "dish" ? (
+                    <li
+                      key={source.itemId}
+                      className="flex items-baseline justify-between gap-4 py-2.5"
+                    >
+                      <span>
+                        Plat à prévoir
+                        <small className="block text-sm text-muted-foreground">
+                          {mealLabel(source.date, source.slot)}
+                        </small>
+                      </span>
+                      <span className="flex-none text-sm text-muted-foreground">
+                        {source.checked ? "Déjà pris" : "À acheter"}
+                      </span>
+                    </li>
                   ) : (
                     <li key={source.itemId} className="py-2.5">
                       Ajouté à la main

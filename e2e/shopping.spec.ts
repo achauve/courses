@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-import { toCivilDate } from "../src/lib/model/dates";
+import { mealLabel } from "../src/features/shopping/shopping-text";
+import { addDishLabel } from "../src/features/week/week-text";
+import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb } from "./local-db";
@@ -99,4 +101,82 @@ test("the list is checked, completed and sorted in the shop, without network", a
   await expect(
     section("Boulangerie").getByRole("button", { name: /Tout est pris · 2/ }),
   ).toBeVisible();
+});
+
+test("a dish without ingredient is on the list under its name while it is planned, without network", async ({
+  page,
+  context,
+}) => {
+  // In the demo week, tomorrow has a dinner and no lunch.
+  const tomorrow = addDays(today, 1);
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.reload();
+
+  // Created from the meal, without any ingredient.
+  await page
+    .getByRole("button", { name: addDishLabel(tomorrow, "lunch") })
+    .click();
+  const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
+  await picker
+    .getByRole("searchbox", { name: "Rechercher un plat" })
+    .fill("tajine de poulet");
+  await picker
+    .getByRole("button", { name: /^Créer le plat « Tajine de poulet »/ })
+    .click();
+  const form = page.getByRole("dialog", { name: "Nouveau plat" });
+  await form.getByRole("button", { name: "Créer et ajouter" }).click();
+  await expect(form).toBeHidden();
+  await picker.getByRole("button", { name: "Fermer" }).click();
+
+  await page.goto("/courses");
+  const toBuy = (store: string) =>
+    page.getByRole("list", { name: `À acheter · ${store}` });
+  const taken = (store: string) =>
+    page.getByRole("list", { name: `Pris · ${store}` });
+  const dish = toBuy("Sans magasin").getByRole("checkbox", {
+    name: /^Tajine de poulet/,
+  });
+  await expect(dish).toContainText(
+    `Plat à prévoir · ${mealLabel(tomorrow, "lunch")}`,
+  );
+
+  // Checked, then moved for this time, like any article.
+  await dish.click();
+  await expect(
+    taken("Sans magasin").getByRole("checkbox", { name: /^Tajine de poulet/ }),
+  ).toBeChecked();
+  await page
+    .getByRole("region", { name: /^Sans magasin/ })
+    .getByRole("button", { name: "Options pour Tajine de poulet" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Tajine de poulet" })
+    .getByRole("radio", { name: "Marché" })
+    .click();
+  const moved = taken("Marché").getByRole("checkbox", {
+    name: /^Tajine de poulet/,
+  });
+  await expect(moved).toContainText("Déplacé, d’habitude sans magasin");
+  await page.reload();
+  await expect(moved).toBeChecked();
+
+  // Taken out of the meal, it leaves the list.
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /Tajine de poulet/ })
+    .first()
+    .click();
+  await page
+    .getByRole("dialog", { name: "Tajine de poulet" })
+    .getByRole("button", { name: "Retirer du déjeuner" })
+    .click();
+  await page.goto("/courses");
+  await expect(
+    toBuy("Marché").getByRole("checkbox", { name: /^Citron/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: /^Tajine de poulet/ }),
+  ).toHaveCount(0);
 });

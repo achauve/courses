@@ -78,7 +78,7 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 | 403 | `forbidden_origin` | État « erreur ». |
 | 500, 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant. |
 
-La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`. Version 2 (#48) : une catégorie a une teinte obligatoire, qu'un client de la version 1 n'envoie pas ; il reçoit `426` et garde sa file, que la version 4 de sa base locale complète après la mise à jour. Version 3 (#53) : la table `mealNotes`. Un client de la version 2 retirerait ses lignes d'un pull tout en avançant son curseur, et ne les recevrait plus jamais ; il reçoit `426`.
+La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`. Version 2 (#48) : une catégorie a une teinte obligatoire, qu'un client de la version 1 n'envoie pas ; il reçoit `426` et garde sa file, que la version 4 de sa base locale complète après la mise à jour. Version 3 (#53) : la table `mealNotes`. Un client de la version 2 retirerait ses lignes d'un pull tout en avançant son curseur, et ne les recevrait plus jamais ; il reçoit `426`. La table `shoppingDishes` (#91) ne change pas la version : un client qui ne la connaît pas retire ses lignes d'un pull et avance son curseur, mais n'en perd rien, car sa base locale passe en version 6 avec le nouveau code et efface alors son curseur ; en attendant, il synchronise tout le reste et montre la liste sans les plats sans ingrédient. Il n'envoie jamais rien de cette table.
 
 ## Côté serveur
 
@@ -115,6 +115,8 @@ Pas de conflit : champs différents de la même ligne, même valeur des deux cô
 **État coché** (`checked`, `checkedAt` des articles) : jamais de conflit ni de copie. Le geste le plus récent d'après `checkedAt` gagne ; une heure dans le futur est ramenée à l'heure du serveur ; à heure égale, le dernier arrivé gagne.
 
 **Une copie par ligne et par session hors ligne.** Quand une mutation part dans une copie, les modifications suivantes de la même ligne la rejoignent : dans le même push, le serveur les y applique ; pour celles encore dans la file, l'appareil les redirige vers la copie en recevant la réponse (`applyPushResponse`). Une suppression, elle, vise toujours l'original.
+
+**Plats sans ingrédient dans la liste** (`shoppingDishes`) : la règle des articles planifiés. L'état coché suit le dernier geste ; une ligne d'état créée des deux côtés, l'un cochant et l'autre déplaçant sans se connaître, donne une copie à trier pour le magasin, comme pour un ingrédient (testé dans `conflicts.pgtest.ts` et `two-devices.pgtest.ts`).
 
 **Entrées en texte libre d'un repas** (`mealNotes`) : la règle ordinaire, testée dans `conflicts.pgtest.ts`. Ajoutées hors ligne au même créneau, deux entrées sont deux lignes, sans mention, même de texte identique. Un texte corrigé des deux côtés donne une copie dans le même repas. Une entrée retirée d'un côté et corrigée de l'autre reste, avec la correction, marquée au nom de qui l'a retirée.
 

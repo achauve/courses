@@ -22,6 +22,12 @@ export const SYNC_SCHEMA_VERSION = 3;
  * Oldest version the server still accepts. Version 2 had no free text
  * entries in meals: it would drop the rows of `mealNotes` from a pull and
  * still move its cursor past them, losing them for good.
+ *
+ * Version 3 without `shoppingDishes` (before ticket #91) is still accepted:
+ * it drops their rows from a pull the same way, but only shows the list
+ * without its dishes to plan, and the device starts its pulls again from the
+ * beginning once it gets the code that knows the table (local database,
+ * version 6). Nothing it sends changes.
  */
 export const MIN_CLIENT_SCHEMA_VERSION = 3;
 

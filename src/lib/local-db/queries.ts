@@ -581,7 +581,11 @@ function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
       manualItem ??= items.get(source.itemId) ?? null;
       continue;
     }
-    const usual = usualStores.get(source.dishIngredientId) ?? null;
+    // A dish has no store of its own.
+    const usual =
+      source.kind === "dish"
+        ? null
+        : (usualStores.get(source.dishIngredientId) ?? null);
     usualStoreId ??= usual;
     if (movedFrom === null && usual !== line.storeId) {
       movedFrom = {
@@ -625,6 +629,10 @@ export function selectShoppingList(
       shoppingItems: snapshot.shoppingItems
         .filter((item) => !isBoughtBefore(item, from))
         .map((item) => ({ ...item, storeId: liveStore(item.storeId) })),
+      shoppingDishes: snapshot.shoppingDishes.map((state) => ({
+        ...state,
+        storeId: liveStore(state.storeId),
+      })),
     },
     from,
     length,

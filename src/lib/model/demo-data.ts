@@ -325,5 +325,7 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         checkedAt: null,
       },
     ],
+    // Every demo dish has ingredients: no line of a dish of its own.
+    shoppingDishes: [],
   };
 }

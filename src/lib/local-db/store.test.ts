@@ -6,6 +6,7 @@ import {
   dishCategoryId,
   mealDishId,
   plannedShoppingItemId,
+  shoppingDishId,
 } from "@/lib/model/ids";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { ROW_SCHEMAS, type Dataset } from "@/lib/model/schema";
@@ -654,6 +655,73 @@ describe("shopping list", () => {
     expect(await db.shoppingItems.get(salt)).toMatchObject({
       storeId: market,
       storeOverridden: false,
+    });
+  });
+  describe("a dish without ingredient", () => {
+    async function planLasagna() {
+      const dish = await store.dishes.save({
+        name: "Lasagnes",
+        categoryIds: [],
+        ingredients: [],
+      });
+      await store.meals.addDishes(MONDAY_DINNER, [dish]);
+      const planned = mealDishId(MONDAY_DINNER.date, MONDAY_DINNER.slot, dish);
+      const source: ShoppingLineSource = {
+        kind: "dish",
+        itemId: shoppingDishId(planned),
+        mealDishId: planned,
+        dishId: dish,
+        dishName: "Lasagnes",
+        date: MONDAY_DINNER.date,
+        slot: MONDAY_DINNER.slot,
+        checked: false,
+      };
+      return { planned, source };
+    }
+
+    it("writes nothing when the dish is planned, nor when an untouched line is unchecked", async () => {
+      const { source } = await planLasagna();
+      await store.shopping.setChecked({ sources: [source] }, false);
+      await store.shopping.moveToStore({ sources: [source] }, null);
+      expect(await db.shoppingDishes.count()).toBe(0);
+    });
+
+    it("keeps its checked state, with the time of the gesture, on the occurrence", async () => {
+      const { planned, source } = await planLasagna();
+      const before = await countPendingMutations(db);
+
+      await store.shopping.setChecked({ sources: [source] }, true);
+
+      const row = await db.shoppingDishes.get(shoppingDishId(planned));
+      expect(row).toMatchObject({
+        mealDishId: planned,
+        storeId: null,
+        checked: true,
+        checkedAt: NOW,
+      });
+      expect(ROW_SCHEMAS.shoppingDishes.parse(row)).toEqual(row);
+      // Checking again is not a new gesture on the server.
+      await store.shopping.setChecked({ sources: [source] }, true);
+      expect(await countPendingMutations(db)).toBe(before + 1);
+
+      await store.shopping.setChecked({ sources: [source] }, false);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ checked: false, checkedAt: NOW });
+    });
+
+    it("moves to a store and back to none", async () => {
+      const { planned, source } = await planLasagna();
+      const market = await store.stores.create({ label: "Marché" });
+
+      await store.shopping.moveToStore({ sources: [source] }, market);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ storeId: market, checked: false, checkedAt: null });
+      await store.shopping.moveToStore({ sources: [source] }, null);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ storeId: null });
     });
   });
 });
