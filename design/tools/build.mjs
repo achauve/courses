@@ -23,13 +23,16 @@ const write = (name, content) => {
 
 /* ------------------------------------------------------------------ Données */
 
-// Catégories : les quatre du jeu initial, plus une créée par le foyer.
+// Catégories : les deux du jeu de départ (Rapide, Froid), puis trois créées par le foyer.
+// « Au four » et « Mijoté » sont celles des données de démonstration de l'application ;
+// « Végé » prend la teinte que l'application donne d'elle-même à une cinquième catégorie
+// (la moins utilisée, la première de la palette à égalité : sable).
 const CATS = {
   rapide: { hue: "honey", icon: "zap", label: "Rapide" },
-  normal: { hue: "sand", icon: "clock", label: "Normal" },
-  long: { hue: "clay", icon: "hourglass", label: "Long" },
   froid: { hue: "sky", icon: "snowflake", label: "Froid" },
-  vege: { hue: "sage", icon: "leaf", label: "Végé" },
+  four: { hue: "sage", icon: "flame", label: "Au four" },
+  mijote: { hue: "plum", icon: "soup", label: "Mijoté" },
+  vege: { hue: "sand", icon: "leaf", label: "Végé" },
 };
 const HUES = [
   ["sage", "Sauge"],
@@ -81,30 +84,30 @@ const CONFLICT = "Alex, 18/12 à 19:42";
 
 // Les plats du foyer, par ordre alphabétique. Ingrédients en texte libre.
 const DISHES = [
-  { name: "Bœuf bourguignon", cats: ["long"], ingredients: ["Bœuf à braiser", "Lardons", "Carottes", "Oignons", "Champignons de Paris", "Vin rouge", "Bouquet garni", "Farine", "Beurre"] },
+  { name: "Bœuf bourguignon", cats: ["mijote"], ingredients: ["Bœuf à braiser", "Lardons", "Carottes", "Oignons", "Champignons de Paris", "Vin rouge", "Bouquet garni", "Farine", "Beurre"] },
   { name: "Bûche glacée", cats: ["froid"], ingredients: ["Bûche glacée (à commander)"] },
-  { name: "Chapon rôti aux marrons", cats: ["long"], ingredients: ["Chapon", "Marrons", "Beurre", "Échalotes", "Bouillon de volaille", "Thym"] },
+  { name: "Chapon rôti aux marrons", cats: ["four"], ingredients: ["Chapon", "Marrons", "Beurre", "Échalotes", "Bouillon de volaille", "Thym"] },
   { name: "Croque-monsieur", cats: ["rapide"], ingredients: ["Pain de mie", "Jambon blanc", "Emmental râpé", "Beurre", "Lait", "Farine"] },
   // Seul plat dont la maquette montre les magasins, ligne par ligne (null : sans magasin).
-  { name: "Gratin dauphinois", cats: ["long", "vege"], ingredients: ["Pommes de terre", "Crème fraîche", "Lait", "Ail", "Noix de muscade", "Beurre"], stores: ["marche", "supermarche", "supermarche", "marche", null, "supermarche"] },
+  { name: "Gratin dauphinois", cats: ["four", "vege"], ingredients: ["Pommes de terre", "Crème fraîche", "Lait", "Ail", "Noix de muscade", "Beurre"], stores: ["marche", "supermarche", "supermarche", "marche", null, "supermarche"] },
   // Doublon né d'un conflit : le nom choisi par l'autre personne, fiche seule (ADR 0001, § 6.2).
   { name: "Gratin dauphinois de mamie", cats: [], ingredients: [], conflict: CONFLICT },
   { name: "Huîtres", cats: ["froid"], ingredients: ["Huîtres", "Citron", "Pain de seigle", "Beurre demi-sel"] },
   { name: "Omelette aux champignons", cats: ["rapide"], ingredients: ["Œufs", "Champignons de Paris", "Beurre", "Persil"] },
   { name: "Pâtes au pesto", cats: ["rapide", "vege"], ingredients: ["Pâtes", "Pesto", "Parmesan", "Pignons"] },
-  { name: "Poulet rôti", cats: ["normal"], ingredients: ["Poulet fermier", "Citron", "Thym", "Ail", "Beurre"] },
-  { name: "Quiche lorraine", cats: ["normal"], ingredients: ["Pâte brisée", "Lardons", "Œufs", "Crème fraîche", "Lait", "Noix de muscade"] },
+  { name: "Poulet rôti", cats: ["four"], ingredients: ["Poulet fermier", "Citron", "Thym", "Ail", "Beurre"] },
+  { name: "Quiche lorraine", cats: ["four"], ingredients: ["Pâte brisée", "Lardons", "Œufs", "Crème fraîche", "Lait", "Noix de muscade"] },
   // Mêmes carottes que le bœuf bourguignon, mais prises au magasin bio : deux lignes dans la liste de courses.
   { name: "Salade de lentilles", cats: ["froid", "vege"], ingredients: ["Lentilles vertes", "Échalotes", "Carottes", "Moutarde", "Vinaigre de vin", "Persil"], storeOverrides: { Carottes: "bio" } },
   { name: "Salade verte", cats: ["froid"], ingredients: ["Salade", "Vinaigrette"] },
-  { name: "Soupe de potimarron", cats: ["normal", "vege"], ingredients: ["Potimarron", "Oignons", "Crème fraîche", "Bouillon de légumes"] },
-  { name: "Tarte aux pommes", cats: ["normal"], ingredients: [], pending: true },
+  { name: "Soupe de potimarron", cats: ["mijote", "vege"], ingredients: ["Potimarron", "Oignons", "Crème fraîche", "Bouillon de légumes"] },
+  { name: "Tarte aux pommes", cats: ["four"], ingredients: [], pending: true },
 ];
 const dishNamed = (name) => DISHES.find((d) => d.name === name);
 const GRATIN = dishNamed("Gratin dauphinois");
 const GRATIN_COPY = dishNamed("Gratin dauphinois de mamie");
-// Exemple de recherche filtrée : « po » dans la catégorie Normal.
-const FILTERED = DISHES.filter((d) => d.cats.includes("normal") && d.name.toLowerCase().includes("po"));
+// Exemple de recherche filtrée : « po » dans la catégorie Au four.
+const FILTERED = DISHES.filter((d) => d.cats.includes("four") && d.name.toLowerCase().includes("po"));
 
 // Deux créneaux fixes, chacun facultatif (décision client).
 const SLOTS = [
@@ -570,13 +573,13 @@ const platsMain = () => `${topbar({
 
         <main class="content">
 ${dishToolbar({ vues: "liste conflit", id: "recherche", value: "", pressed: "tous" })}
-${dishToolbar({ vues: "filtre", id: "recherche-filtre", value: "po", pressed: "normal" })}
+${dishToolbar({ vues: "filtre", id: "recherche-filtre", value: "po", pressed: "four" })}
 ${dishToolbar({ vues: "aucun", id: "recherche-aucun", value: "tajine", pressed: "tous" })}
 
           <!-- Liste complète. Le doublon né d'un conflit suit l'original et porte la mention. -->
 ${dishList({ vues: "liste conflit", dishes: DISHES })}
 
-          <!-- Recherche « po » + catégorie Normal -->
+          <!-- Recherche « po » + catégorie Au four -->
           <p class="resultline" role="status"${only("filtre")}>${FILTERED.length} plats sur ${DISHES.length} <button class="btn btn--link" type="button">Tout afficher</button></p>
 ${dishList({ vues: "filtre", dishes: FILTERED })}
 
@@ -762,8 +765,8 @@ const categories = () =>
     title: "Catégories",
     comment: `
 Gestion des catégories par le foyer : liste, création, renommage (avec couleur
-et pictogramme), suppression avec confirmation. Jeu initial : Rapide, Normal,
-Long, Froid ; « Végé » est un exemple de catégorie créée par le foyer.
+et pictogramme), suppression avec confirmation. Jeu de départ : Rapide et Froid ;
+« Au four », « Mijoté » et « Végé » sont des catégories créées par le foyer.
 
   ?vue=liste|edition|suppression
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
@@ -967,7 +970,7 @@ ${shell({ page: "semaine", behind: PICK_VUES, main: weekMain({ day: "dim-20", na
 
 ${picker({ vues: "choix", id: "choix", value: "", pressed: "tous", dishes: DISHES, checked: ["Omelette aux champignons", "Soupe de potimarron"], count: 2 })}
 
-${picker({ vues: "recherche", id: "recherche", value: "po", pressed: "normal", dishes: FILTERED, checked: ["Soupe de potimarron"], count: 2, typed: "po" })}
+${picker({ vues: "recherche", id: "recherche", value: "po", pressed: "four", dishes: FILTERED, checked: ["Poulet rôti"], count: 2, typed: "po" })}
 
 ${picker({ vues: "aucun", id: "aucun", value: "tajine de poulet", pressed: "tous", dishes: [], checked: [], count: 0, typed: "tajine de poulet", empty: true })}
 
@@ -1791,7 +1794,7 @@ const BOARD = [
   {
     id: "categories",
     title: "Catégories",
-    text: "Le foyer gère ses catégories depuis l'écran Plats. Quatre sont fournies au départ (Rapide, Normal, Long, Froid) et se modifient comme les autres. Une catégorie a un nom, une des six teintes de la palette et, si on veut, un pictogramme. La supprimer ne supprime aucun plat.",
+    text: "Le foyer gère ses catégories depuis l'écran Plats. Deux sont fournies au départ (Rapide et Froid) et se modifient comme les autres ; «&nbsp;Au four&nbsp;», «&nbsp;Mijoté&nbsp;» et «&nbsp;Végé&nbsp;» sont des exemples de catégories créées par le foyer. Une catégorie a un nom, une des six teintes de la palette et, si on veut, un pictogramme. La supprimer ne supprime aucun plat.",
     rows: [
       [
         phone("Liste", "categories.html?theme=light", "Catégories, mobile, thème clair"),
