@@ -268,6 +268,57 @@ describe("a database that had the four categories", () => {
     expect(rows.find((row) => row.id === LONG.id)?.deleted).toBe(true);
   });
 
+  it("leaves a category with a live copy in conflict, not one whose copy is gone", async () => {
+    for (const [original, deleted] of [
+      [NORMAL, false],
+      [LONG, true],
+    ] as const) {
+      await database.client.query(
+        `insert into categories (
+           id, label, color, icon, conflict_of, conflict_kind, conflict_by,
+           conflict_at, deleted_at
+         ) values (
+           gen_random_uuid(), $2, $3, $4, $1, 'edit', $5, now(),
+           case when $6 then now() end
+         )`,
+        [
+          original.id,
+          `${original.label} bis`,
+          original.color,
+          original.icon,
+          MEMBER.userId,
+          deleted,
+        ],
+      );
+    }
+
+    await migrate(database.client);
+
+    const rows = await serverCategories();
+    expect(rows.find((row) => row.id === NORMAL.id)?.deleted).toBe(false);
+    expect(rows.find((row) => row.id === LONG.id)?.deleted).toBe(true);
+  });
+
+  it("deletes a category whose link to a live dish was removed", async () => {
+    await device.openPreviousVersion();
+    const dish = await device.store.dishes.save({
+      name: "Pot-au-feu",
+      categoryIds: [LONG.id],
+      ingredients: [],
+    });
+    await device.store.dishes.save({
+      id: dish,
+      name: "Pot-au-feu",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await device.sync();
+
+    await migrate(database.client);
+
+    expect(await liveOnServer()).toEqual(ids(INITIAL_CATEGORIES));
+  });
+
   it("is not undone by a device on the previous version that is new or signed out", async () => {
     await migrate(database.client);
     const before = await serverCategories();
