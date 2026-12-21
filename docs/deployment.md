@@ -15,11 +15,12 @@ merge d'une PR dans main
       2. construit l'application et son service worker
       3. applique les migrations de la base Neon
   → si tout a réussi, Vercel met la nouvelle version en ligne
+    (avec les Deployment Checks de l'étape 9 : seulement quand la CI de ce commit est verte)
   → si une étape échoue, rien ne change : la version précédente continue de servir
 ```
 
 - **Un seul environnement : la production.** Seule la branche `main` est déployée. Une PR ouverte ne crée aucune version de test (`vercel.json`, réglage `git.deploymentEnabled`).
-- **Aucun jeton à stocker.** Le déploiement passe par l'intégration Git de Vercel, installée sur le dépôt : Vercel voit les merges sur `main` et construit. GitHub Actions ne déploie rien.
+- **Aucun jeton à stocker.** Le déploiement passe par l'intégration Git de Vercel, installée sur le dépôt : Vercel voit les merges sur `main` et construit. GitHub Actions ne déploie rien : à la fin de la CI d'un commit de `main`, elle écrit seulement deux statuts que Vercel peut lire (étape 9), avec le jeton temporaire que GitHub fournit à chaque exécution.
 - **Les migrations de la base se font pendant le déploiement**, avant que la nouvelle version ne reçoive du trafic, et seulement en production.
 
 ## Ce que le dépôt configure déjà
@@ -152,7 +153,7 @@ Si une variable manque ou est mal formée, le journal de build la nomme (jamais 
 - **Functions → Function Region** : Francfort (`fra1`, imposé par `vercel.json`). Sur l'offre gratuite, une seule région est permise : c'est bien le cas.
 - **Deployment Protection** : laissez les réglages par défaut. L'application a sa propre connexion ; la protection de Vercel ne concerne que les adresses de déploiement en `….vercel.app`.
 - **Skew Protection** : activée ou non, l'application fonctionne (son service worker en tient compte).
-- **Deployment Checks** *(recommandé, à vérifier selon votre offre)* : **Build and Deployment → Deployment Checks**, ajouter les contrôles **GitHub** `Quality checks` et `E2E tests`. Vercel retient alors la mise en ligne d'une version tant que la CI de ce commit n'est pas verte. Sans cela, un commit poussé directement sur `main` serait mis en ligne sans attendre la CI : le dépôt n'a pas de protection de branche (voir `docs/merge-process.md`). Les migrations, elles, ont déjà tourné au moment du build : voir « Revenir en arrière ».
+- **Deployment Checks** : **pas maintenant**. Ils se configurent à l'étape 9, après le premier déploiement vérifié, et dans un ordre précis.
 
 ## Étape 7 : le premier déploiement et sa vérification
 
@@ -228,9 +229,45 @@ L'import peut être relancé sans danger : ce qui est déjà là est reconnu («
 
 > La commande lit `DATABASE_URL_UNPOOLED` dans l'environnement avant le fichier `.env.local` de développement : même si ce fichier existe, la base visée est bien celle que vous avez copiée, et seulement pour cette commande.
 
+## Étape 9 : retenir la mise en ligne tant que la CI n'est pas verte (Deployment Checks)
+
+**À faire après l'étape 8, jamais avant.** Sans cette étape, Vercel met en ligne tout ce qui arrive sur `main`, sans attendre la CI : un commit poussé directement sur `main` serait déployé même avec une CI rouge, car le dépôt n'a pas de protection de branche (voir [`merge-process.md`](merge-process.md)).
+
+**Le principe.** Vercel construit toujours la version. Avec les Deployment Checks, il la **retient** : elle existe, mais n'est pas rattachée à votre domaine tant que les contrôles demandés ne sont pas réussis. Les contrôles sont deux **statuts de commit** que la CI écrit sur le commit de `main`, une fois ses deux jobs terminés (job « Report to Vercel » de `.github/workflows/ci.yml`) :
+
+| Statut à créer dans Vercel                | Réussi quand                          |
+| ----------------------------------------- | ------------------------------------- |
+| `Vercel - courses: Quality checks`        | le job `Quality checks` a réussi      |
+| `Vercel - courses: E2E tests`             | le job `E2E tests` a réussi           |
+
+Le statut n'est « réussi » que si le job s'est terminé **en succès** : un job échoué, annulé, expiré ou sauté donne un statut en échec, jamais un succès. Rien n'est écrit pour les PR : seule la branche `main` est déployée.
+
+> **Les migrations tournent avant ces contrôles.** Vercel les applique pendant la construction, donc avant d'attendre la CI : une version retenue ou refusée par les contrôles a **déjà migré** la base. C'est une raison de plus pour que chaque migration reste compatible avec la version précédente de l'application (voir « Revenir en arrière »).
+
+**L'ordre des opérations. Le suivre à la lettre : créer les contrôles dans Vercel avant que la CI n'écrive ces statuts retiendrait toutes les mises en ligne.**
+
+1. **Le dépôt d'abord.** La PR qui ajoute le job « Report to Vercel » (ticket #80) doit être fusionnée dans `main`. Rien à faire de votre côté, l'équipe vous le dit.
+2. **Vérifier qu'un commit de `main` a bien écrit les statuts.** Sur GitHub, dans le dépôt, ouvrez le dernier commit de `main` (page **Commits**), cliquez sur l'icône de statut (coche verte) à droite du commit, puis **Details**. On doit y lire, une fois la CI terminée, `Vercel - courses: Quality checks` et `Vercel - courses: E2E tests`, tous deux réussis. Il faut un commit **poussé après** ce merge : le merge de la PR elle-même en est un.
+3. **Vérifier les deux prérequis dans Vercel** (documentation de Vercel) :
+   - le projet est relié au dépôt : **Settings → Git** ;
+   - l'attribution automatique des domaines de production est **activée** : **Settings → Environments → Production**. Un Instant Rollback la désactive (voir « Revenir en arrière ») : si vous en avez fait un, rétablissez-la d'abord.
+4. **Créer les contrôles dans Vercel.** **Settings → Build and Deployment → Deployment Checks → Add Checks**, fournisseur **GitHub**, puis cherchez et choisissez les **deux** statuts du tableau, avec leur nom **exact**. Le nom contient celui du **projet Vercel** : il doit s'appeler `courses` (**Settings → General**), sinon les statuts ne correspondront pas, prévenez l'équipe. S'ils n'apparaissent pas dans la liste, ne créez rien et prévenez l'équipe : ne vous contentez pas du nom des jobs `Quality checks` et `E2E tests`, qui ne sont pas ces statuts.
+5. **Essayer.** Au prochain merge sur `main`, le déploiement est construit, puis reste **retenu** (« Staged » dans la liste des déploiements, d'après la documentation de Vercel) le temps de la CI, et passe à **Current** quand les deux statuts sont réussis. Si la CI échoue, il reste retenu.
+
+**Une version reste retenue : comment la débloquer.** La documentation de Vercel ne donne aucun délai d'attente : une version retenue le reste tant que les statuts n'arrivent pas.
+
+| Situation                                                       | Quoi faire                                                                                                                                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| La CI a échoué (statut en échec)                                | Corriger par une PR, puis la fusionner : le nouveau commit est construit et évalué à son tour. La version retenue est ignorée.                                                              |
+| La CI est tombée en panne, a été annulée, ou n'a rien écrit (c'est aussi le cas d'un commit de `main` dont la CI a été remplacée par celle d'un push plus récent, avant d'avoir démarré : sa version reste retenue, la suivante la remplace) | GitHub, onglet **Actions**, l'exécution du commit, **Re-run all jobs**. Le job « Report to Vercel » réécrit les statuts sur le même commit.                                              |
+| Il faut absolument mettre cette version en ligne, CI ou pas      | Vercel, **Deployments**, la version retenue, page du déploiement, **Force Promote** : cela contourne les contrôles. À réserver aux cas où vous savez pourquoi la CI n'a pas répondu.      |
+| Vous voulez cesser de retenir les mises en ligne                 | Vercel, **Settings → Build and Deployment → Deployment Checks**, supprimez les deux contrôles : Vercel ne retient plus les mises en ligne.                                     |
+
+**Si un job ou un statut change de nom**, les contrôles de Vercel ne le retrouvent plus et retiennent alors **toutes** les mises en ligne : mettez à jour les contrôles dans Vercel dans la foulée (ou supprimez-les le temps de la PR).
+
 ## Revenir en arrière
 
-**Revenir à la version précédente** : Vercel, **Deployments**, la version précédente en ligne, **⋯ → Instant Rollback**. Sur l'offre gratuite, seule la version immédiatement précédente est proposée. Après un retour arrière, Vercel **ne met plus en ligne automatiquement** les nouveaux merges : pour reprendre le cours normal, **promouvez** un déploiement (**⋯ → Promote to Production**) depuis la liste des déploiements.
+**Revenir à la version précédente** : Vercel, **Deployments**, la version précédente en ligne, **⋯ → Instant Rollback**. Sur l'offre gratuite, seule la version immédiatement précédente est proposée. Après un retour arrière, Vercel **ne met plus en ligne automatiquement** les nouveaux merges : pour reprendre le cours normal, **promouvez** un déploiement (**⋯ → Promote to Production**) depuis la liste des déploiements. Les Deployment Checks de l'étape 9 supposent cette attribution automatique : tant qu'elle est désactivée, ils ne servent à rien.
 
 **Un retour arrière ne défait pas les migrations de la base.** Il remet en ligne l'ancien code face à une base déjà migrée. Cela fonctionne tant que chaque migration reste compatible avec la version précédente de l'application, ce qui est la règle de l'équipe : une migration **ajoute** (table, colonne facultative) ; ce qui supprime ou renomme se fait en **deux versions**, la seconde ne partant qu'une fois la première sûre. Une migration déjà fusionnée n'est jamais modifiée.
 
@@ -275,7 +312,12 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
 4. Que la **connexion à Neon** fonctionne telle quelle (TLS, pooler, réveil de la base) depuis les fonctions de Vercel, et que `pnpm db:migrate` joint la base **depuis l'environnement de build** de Vercel.
 5. Que le **verrou consultatif et les transactions** de la synchronisation se comportent derrière le pooler de Neon. L'analyse du code dit que oui (voir ci-dessous), mais seul un essai à deux appareils le prouve : c'est le contrôle de synchronisation de l'étape 7.
 6. Que **Resend** délivre : réception, délai, indésirables. Le domaine d'envoi est la partie la plus sujette aux surprises (DNS).
-7. Que les **Deployment Checks** GitHub existent sur votre offre Vercel.
+7. Les **Deployment Checks** (étape 9), qui ne se constatent que dans votre compte :
+   - que la liste de Vercel propose les deux statuts une fois écrits (elle était vide pour les contrôles `Quality checks` et `E2E tests` : la documentation n'explique pas pourquoi) ;
+   - que Vercel retient bien la version en l'absence de statut, et la libère dès que les deux sont réussis ;
+   - que **Force Promote** libère une version retenue, et qu'une relance de la CI (« Re-run all jobs ») met à jour la décision de Vercel ;
+   - que les Deployment Checks existent sur votre offre Vercel.
+   Côté dépôt, le script qui écrit les statuts est testé avec un `gh` factice (succès, échec, annulation, saut, résultat vide ou inconnu), mais l'exécution du workflow lui-même ne se constate que sur un push de `main`.
 8. Que le **modèle de l'offre gratuite** de Neon et de Vercel (limites, mise en veille) convient à l'usage du foyer : à regarder dans les pages de tarifs et de limites.
 
 ## Pour l'équipe : ce qui change dans le travail courant
@@ -288,6 +330,7 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
   - **Les écrans prérendus ne sont plus au même endroit.** Avec un adaptateur, quel qu'il soit, Next.js 16.5 les écrit dans `.next/server/route-cache/APP_PAGE/<empreinte>/$/<écran>.html`, et plus dans `.next/server/app/<écran>.html` (fonction `getRouteCacheKey` de Next.js). Le script cherche dans les deux, exige un seul document par écran, et sinon échoue en listant ce que contient `.next/server/`. C'était la cause de l'échec du premier déploiement.
   - **Le service worker est écrit après la sortie du déploiement.** L'adaptateur copie `public/` dans `.next/output/static/` pendant `next build`, donc avant que `public/sw.js` n'existe. Le builder de Vercel recopie ensuite `public/` à la fin de la commande de build, sans remplacer un fichier déjà là : sur un dépôt fraîchement cloné, c'est ce qui livre `sw.js`. Par précaution, le script copie lui-même `sw.js` et `sw.js.map` dans `.next/output/static/` quand `.next/output/config.json` existe : le service worker déployé reste celui du build même si un ancien `public/sw.js` traînait, ou si une autre version du builder ne faisait plus cette copie. Seul le premier point (les écrans déplacés) a causé l'échec ; celui-ci est une garantie. L'en-tête `Cache-Control` de `/sw.js` vient de `next.config.ts`, que l'adaptateur traduit en règles de routage.
   - **Reproduire en local**, sans compte : `NEXT_ADAPTER_PATH=<un adaptateur> pnpm build`. Un adaptateur qui ne fait rien suffit pour la disposition des écrans ; pour la copie du service worker, un adaptateur dont `onBuildComplete` copie `public/` dans `<distDir>/output/static/` et écrit `<distDir>/output/config.json`, comme celui de Vercel. Ne pas faire de l'adaptateur de Vercel une dépendance du projet.
+- **Le job « Report to Vercel »** (`.github/workflows/ci.yml`, script `.github/scripts/report-vercel-status.sh`) n'existe que sur les pushes de `main`. Il écrit deux statuts de commit, `Vercel - courses: Quality checks` et `Vercel - courses: E2E tests`, que les Deployment Checks de Vercel lisent (étape 9). Il n'a que `contents: read` et `statuses: write`, et ne dépend d'aucune action tierce : le statut n'est « réussi » que si le résultat du job est exactement `success`. **Renommer le job `Quality checks` ou `E2E tests`, ou un statut, demande de mettre à jour les contrôles dans Vercel.**
 - **Postgres** : Neon crée par Vercel utilise Postgres 18, la CI Postgres 17.12. Les migrations sont du SQL standard ; passer la CI à 18 serait un ticket à part.
 - **Tester la commande de build en local** (sans compte, sans base distante) : `pnpm build:vercel` hors de Vercel ne fait que `pnpm build` ; avec `VERCEL_ENV=production` et des variables factices elle fait tout, migrations comprises, sur un Postgres local.
 
@@ -295,7 +338,7 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
 
 Documentation consultée pour écrire ce guide et le paramétrage (décembre 2026) :
 
-- Vercel : [versions de Node prises en charge](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [gestionnaires de paquets](https://vercel.com/docs/package-managers), [Corepack et commande de build](https://vercel.com/docs/builds/configure-a-build), [`vercel.json`](https://vercel.com/docs/project-configuration/vercel-json), [configuration Git (`deploymentEnabled`)](https://vercel.com/docs/project-configuration/git-configuration), [régions des fonctions](https://vercel.com/docs/functions/configuring-functions/region) et [liste des régions](https://vercel.com/docs/regions), [Skew Protection](https://vercel.com/docs/skew-protection), [Deployment Checks](https://vercel.com/docs/deployments/deployment-checks), [Instant Rollback](https://vercel.com/docs/instant-rollback), [variables sensibles](https://vercel.com/docs/environment-variables/sensitive-environment-variables), [ajouter un domaine](https://vercel.com/docs/domains/working-with-domains/add-a-domain).
+- Vercel : [versions de Node prises en charge](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [gestionnaires de paquets](https://vercel.com/docs/package-managers), [Corepack et commande de build](https://vercel.com/docs/builds/configure-a-build), [`vercel.json`](https://vercel.com/docs/project-configuration/vercel-json), [configuration Git (`deploymentEnabled`)](https://vercel.com/docs/project-configuration/git-configuration), [régions des fonctions](https://vercel.com/docs/functions/configuring-functions/region) et [liste des régions](https://vercel.com/docs/regions), [Skew Protection](https://vercel.com/docs/skew-protection), [Deployment Checks](https://vercel.com/docs/deployments/deployment-checks) (dont « GitHub Checks » et « Bypassing Deployment Checks »), [promotion d'un déploiement](https://vercel.com/docs/deployments/promoting-a-deployment), [Vercel pour GitHub](https://vercel.com/docs/git/vercel-for-github), [Instant Rollback](https://vercel.com/docs/instant-rollback), [variables sensibles](https://vercel.com/docs/environment-variables/sensitive-environment-variables), [ajouter un domaine](https://vercel.com/docs/domains/working-with-domains/add-a-domain).
 - Neon : [pooling de connexions](https://neon.com/docs/connect/connection-pooling), [intégration gérée par Vercel et variables injectées](https://neon.com/docs/guides/vercel-managed-integration), [régions](https://neon.com/docs/introduction/regions), [pooling serverless](https://neon.com/docs/guides/serverless-connection-pooling).
 - Resend : [domaines](https://resend.com/docs/dashboard/domains/introduction), [ajouter et vérifier un domaine](https://resend.com/docs/add-a-domain), [clés d'API](https://resend.com/docs/dashboard/api-keys/introduction).
 - Le service worker sur Vercel : la documentation des adaptateurs livrée avec Next.js (`node_modules/next/dist/docs/app/api-reference/adapters/`), le code de Next.js 16.5.3 (`next/dist/build/index.js`, appel de `onBuildComplete` ; `next/dist/server/lib/route-cache-key.js`), et le code publié de l'adaptateur de Vercel, `@vercel/next` 41.0.2 (`dist/index.js` : `NEXT_ADAPTER_PATH`, copie de `public/` après la commande de build ; `dist/adapter/index.js` : `handlePublicFiles`, `config.json`), lu dans un dossier temporaire sans l'exécuter.

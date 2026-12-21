@@ -10,7 +10,9 @@ permissions:
   contents: read
 
 # A new push to a pull request cancels the runs it makes obsolete.
-# Runs on main are never cancelled, so every commit on main keeps a full status.
+# A run on main is never cancelled once it has started. GitHub keeps one running
+# and one waiting run per group: a run still waiting when a newer push arrives
+# is dropped, and that commit reports nothing (its newer commit supersedes it).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -158,3 +160,47 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Tells Vercel how the two jobs above ended, so that its Deployment Checks
+  # can hold a production deployment until the CI of that commit has passed.
+  # Only pushes to main: a pull request is not deployed, so nothing is sent for
+  # it and this job is skipped (it needs no right there).
+  #
+  # `always()` makes the job run when a job it needs failed or was cancelled;
+  # the script then reports a failure. Only the exact result "success" is
+  # reported as a success: never a cancelled, timed-out or skipped job.
+  #
+  # Two rights, for this job only: `statuses: write` to write the commit
+  # statuses, `contents: read` to check out the script. The status names are
+  # the ones created in the Deployment Checks of Vercel: renaming one means
+  # updating them there (docs/deployment.md).
+  vercel-checks:
+    name: Report to Vercel
+    needs: [quality, e2e]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report "Quality checks"
+        run: |
+          .github/scripts/report-vercel-status.sh "Vercel - courses: Quality checks" "$RESULT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.quality.result }}
+
+      - name: Report "E2E tests"
+        # Even if the report above failed: each status is written on its own.
+        if: ${{ always() }}
+        run: |
+          .github/scripts/report-vercel-status.sh "Vercel - courses: E2E tests" "$RESULT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.e2e.result }}
