@@ -19,7 +19,7 @@ import type {
   ConflictSnapshot,
   ResolutionChoice,
 } from "@/lib/local-db/hooks";
-import { resolutionChoices } from "@/lib/local-db/hooks";
+import { conflictKey, resolutionChoices } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { Rows } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
@@ -386,7 +386,7 @@ function linkOf(table: TableName, row: AnyRow) {
 const quoted = (text: string) => `« ${text} »`;
 
 export const keyOf = (conflict: Pick<Conflict, "table" | "row">) =>
-  `${conflict.table}:${conflict.row.id}`;
+  conflictKey(conflict.table, conflict.row.id);
 
 /** Everything the card of one conflict shows. */
 export function describeConflict(

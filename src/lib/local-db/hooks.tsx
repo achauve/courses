@@ -25,6 +25,7 @@ import type { TableName } from "@/lib/model/tables";
 
 import {
   countConflicts,
+  listConflictKeys,
   listConflicts,
   selectConflicts,
   type Conflict,
@@ -263,6 +264,13 @@ export function usePendingChangeCount(): number | undefined {
  * Number of conflicts left to sort, all screens together. `undefined` until
  * the database has answered.
  */
+/** The keys of the conflicts left to sort (`conflictKey`). */
+export function useConflictKeys(): string[] | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => listConflictKeys(db), [db]);
+  return useLiveQuery(query);
+}
+
 export function useConflictCount(): number | undefined {
   const db = useLocalDb();
   const query = useCallback(() => countConflicts(db), [db]);
@@ -435,6 +443,7 @@ export type {
 } from "./store";
 export type { Account, SignedOut } from "./meta";
 export type { Conflict } from "./conflicts";
+export { conflictKey } from "./conflicts";
 export { resolutionChoices } from "./resolve";
 export type { ResolutionChoice } from "./resolve";
 export type { ShoppingLine } from "@/lib/model/shopping-list";
