@@ -56,18 +56,19 @@ async function renderScreen({
 
 const grid = () => screen.findByRole("grid", { name: "Plats" });
 
-/** The cells of a row: its header (the name), then its grid cells. */
-const cellsOf = (row: HTMLElement) => [
-  within(row).getByRole("rowheader"),
-  ...within(row).getAllByRole("gridcell"),
-];
+/** The cells of a row, in their order: its check box first. */
+const cellsOf = (row: HTMLElement) => [...row.children] as HTMLElement[];
 
-/** The cells of each row of dishes, as read. */
+/** The cells of each row of dishes, as read, without their check box. */
 async function table(): Promise<string[][]> {
   const rows = within(await grid())
     .getAllByRole("row")
     .slice(1);
-  return rows.map((row) => cellsOf(row).map((cell) => cell.textContent ?? ""));
+  return rows.map((row) =>
+    cellsOf(row)
+      .slice(1)
+      .map((cell) => cell.textContent ?? ""),
+  );
 }
 const names = async () => (await table()).map((cells) => cells[0]);
 
@@ -160,6 +161,8 @@ describe("the table of dishes", () => {
         .getAllByRole("columnheader")
         .map((th) => th.textContent),
     ).toEqual([
+      // The column of check boxes (ticket #107).
+      "",
       "Nom",
       "Type",
       "Catégories",
@@ -343,9 +346,14 @@ describe("the table with the keyboard", () => {
     const user = await renderScreen();
     await grid();
 
-    // The last filter, then the table: on its first cell to start with.
+    // The last filter, then the table: on its first cell to start with,
+    // the box that checks every dish.
     screen.getByRole("button", { name: /^Noms proches/ }).focus();
     await user.tab();
+    expect(
+      screen.getByRole("columnheader", { name: /^Sélectionner les/ }),
+    ).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
     expect(sortButton("Nom")).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(
@@ -356,20 +364,18 @@ describe("the table with the keyboard", () => {
     await user.keyboard("{End}");
     expect(await cell("Curry de lentilles", "Dernier")).toHaveFocus();
     await user.keyboard("{Home}");
-    expect(
-      screen.getByRole("rowheader", { name: "Curry de lentilles" }),
-    ).toHaveFocus();
+    expect(await cell("Curry de lentilles", "")).toHaveFocus();
     await user.keyboard("{Control>}{End}{/Control}");
     expect(await cell("Taboulé", "Dernier")).toHaveFocus();
     await user.keyboard("{PageUp}");
     expect(await cell("Taboulé", "Dernier")).not.toHaveFocus();
     expect(await cell("Curry de lentilles", "Dernier")).toHaveFocus();
     await user.keyboard("{Meta>}{Home}{/Meta}");
-    expect(sortButton("Nom")).toHaveFocus();
-    await user.keyboard("{PageDown}");
     expect(
-      screen.getByRole("rowheader", { name: "Soupe de potiron" }),
+      screen.getByRole("columnheader", { name: /^Sélectionner les/ }),
     ).toHaveFocus();
+    await user.keyboard("{PageDown}");
+    expect(await cell("Soupe de potiron", "")).toHaveFocus();
 
     // One stop only: Tab leaves the table, Shift+Tab comes back to the cell.
     await user.tab();
@@ -377,9 +383,7 @@ describe("the table with the keyboard", () => {
       false,
     );
     await user.tab({ shift: true });
-    expect(
-      screen.getByRole("rowheader", { name: "Soupe de potiron" }),
-    ).toHaveFocus();
+    expect(await cell("Soupe de potiron", "")).toHaveFocus();
     const focusable = [
       ...screen.getByRole("grid").querySelectorAll<HTMLElement>("[data-cell]"),
     ].filter((element) => element.tabIndex === 0);

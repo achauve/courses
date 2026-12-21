@@ -6,8 +6,10 @@ import {
   ArrowUp,
   ArrowUpDown,
   CalendarDays,
+  Check,
   Copy,
   ExternalLink,
+  Minus,
   PanelRightOpen,
   Plus,
 } from "lucide-react";
@@ -70,6 +72,8 @@ export interface DishCellContext {
   today: CivilDate;
   /** Whether its changes still wait to be sent, and should say so. */
   pending: boolean;
+  /** Checked for a bulk action (ticket #107). */
+  selected: boolean;
 }
 
 /**
@@ -94,12 +98,61 @@ export interface DishTableColumn {
    * click, or a click on the cell already active open it.
    */
   edit?: DishCellEditorKind;
-  /** What Enter, and a click on the cell, do: open the dish in the panel. */
-  action?: "open";
+  /**
+   * What Enter, and a click on the cell, do: « open » opens the dish in the
+   * panel, « select » checks or unchecks it.
+   */
+  action?: "open" | "select";
   render: (context: DishCellContext) => ReactNode;
 }
 
 const MUTED = "text-muted-foreground";
+
+/** A check box of the table (`.dcheck`): a 44 px target, an 18 px box. */
+function CheckBox({
+  checked,
+  label,
+}: {
+  checked: boolean | "mixed";
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      tabIndex={-1}
+      className="mx-auto grid size-11 place-items-center outline-none"
+    >
+      <span
+        className={cn(
+          "grid size-4.5 place-items-center rounded-[5px] border-2 border-input bg-card text-primary-foreground [&_svg]:size-3.5",
+          checked !== false && "border-primary bg-primary",
+        )}
+      >
+        {checked === "mixed" ? (
+          <Minus aria-hidden="true" strokeWidth={3} />
+        ) : checked ? (
+          <Check aria-hidden="true" strokeWidth={3} />
+        ) : null}
+      </span>
+    </button>
+  );
+}
+
+const SELECT_KEY = "select";
+
+/** The column of check boxes, first when the table has a selection. */
+const SELECT_COLUMN: DishTableColumn = {
+  key: SELECT_KEY,
+  header: "",
+  width: "w-11",
+  action: "select",
+  render: ({ dish, selected }) => (
+    <CheckBox checked={selected} label={`Sélectionner ${dish.name}`} />
+  ),
+};
 
 /** The columns of the table, in their order (`design/README.md`). */
 export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
@@ -320,6 +373,14 @@ type DishTableProps = {
    * its title, in this order and without sort. `dishes` is then not read.
    */
   groups?: readonly SimilarNameGroup<DishView>[];
+  /**
+   * The dishes checked for a bulk action (ticket #107): adds the column of
+   * check boxes, first. `onChange` receives the new set.
+   */
+  selection?: {
+    selected: ReadonlySet<string>;
+    onChange: (selected: Set<string>) => void;
+  };
 };
 
 /** The cell being edited, and the letter that opened it, if any. */
@@ -357,10 +418,16 @@ export function DishTable({
   onSortChange,
   showPending,
   onOpen,
-  columns = DISH_TABLE_COLUMNS,
+  columns: baseColumns = DISH_TABLE_COLUMNS,
   groups,
+  selection,
 }: DishTableProps) {
   const store = useLocalStore();
+  const selectable = selection !== undefined;
+  const columns = useMemo(
+    () => (selectable ? [SELECT_COLUMN, ...baseColumns] : baseColumns),
+    [selectable, baseColumns],
+  );
   const tableRef = useRef<HTMLTableElement>(null);
   const [active, setActive] = useState<ActiveCell>(START);
   const [editing, setEditing] = useState<EditingCell | null>(null);
@@ -378,6 +445,49 @@ export function DishTable({
     const placed = dishes.map((dish) => (dish.id === held.id ? held : dish));
     return sortDishes(placed, uses, sort).map((dish) => live.get(dish.id)!);
   }, [dishes, uses, sort, held, groups]);
+
+  // Selection: the dish last checked starts a range checked with Shift.
+  const anchor = useRef<string | null>(null);
+  const checkedCount =
+    selection === undefined
+      ? 0
+      : rows.filter((dish) => selection.selected.has(dish.id)).length;
+  const allChecked: boolean | "mixed" =
+    checkedCount === 0 ? false : checkedCount === rows.length ? true : "mixed";
+  const check = (ids: readonly string[], checked: boolean) => {
+    if (selection === undefined) return;
+    const next = new Set(selection.selected);
+    for (const id of ids) {
+      if (checked) next.add(id);
+      else next.delete(id);
+    }
+    selection.onChange(next);
+  };
+  const toggle = (dish: DishView, range: boolean) => {
+    if (selection === undefined) return;
+    const checked = !selection.selected.has(dish.id);
+    const to = rows.findIndex((row) => row.id === dish.id);
+    const from =
+      range && anchor.current !== null
+        ? rows.findIndex((row) => row.id === anchor.current)
+        : -1;
+    if (checked && from !== -1) {
+      const [low, high] = from < to ? [from, to] : [to, from];
+      check(
+        rows.slice(low, high + 1).map((row) => row.id),
+        true,
+      );
+    } else {
+      check([dish.id], checked);
+    }
+    if (checked) anchor.current = dish.id;
+  };
+  /** The header box: checks the whole filtered result, or unchecks it. */
+  const toggleAll = () =>
+    check(
+      rows.map((dish) => dish.id),
+      allChecked !== true,
+    );
 
   // The active cell follows its dish when the order changes; a dish filtered
   // out leaves it on the row where it was.
@@ -412,9 +522,9 @@ export function DishTable({
 
   // The rows keep the same handlers, so that they render again only when
   // their dish changes; they read the values of the time.
-  const latest = useRef({ columns, onOpen, rows, store });
+  const latest = useRef({ columns, onOpen, rows, store, toggle });
   useLayoutEffect(() => {
-    latest.current = { columns, onOpen, rows, store };
+    latest.current = { columns, onOpen, rows, store, toggle };
   });
 
   const notify = useCallback((message: string, onUndo?: () => void) => {
@@ -486,9 +596,11 @@ export function DishTable({
     }
   };
 
-  const act = useCallback((dish: DishView, column: number) => {
-    const { columns: current, onOpen: open } = latest.current;
-    if (current[column]?.action === "open") open(dish);
+  const act = useCallback((dish: DishView, column: number, range = false) => {
+    const { columns: current, onOpen: open, toggle: select } = latest.current;
+    const action = current[column]?.action;
+    if (action === "open") open(dish);
+    if (action === "select") select(dish, range);
   }, []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
@@ -499,6 +611,43 @@ export function DishTable({
     const from = readCell(target)!;
     const dish = from.row > 0 ? rows[from.row - 1]! : null;
     const edit = columns[from.column]?.edit;
+    const onCheckBox = columns[from.column]?.key === SELECT_KEY;
+
+    if (selection !== undefined) {
+      const command = event.ctrlKey || event.metaKey;
+      if (command && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        check(
+          rows.map((row) => row.id),
+          true,
+        );
+        return;
+      }
+      if (event.key === "Escape" && selection.selected.size > 0) {
+        event.preventDefault();
+        selection.onChange(new Set());
+        return;
+      }
+      if (
+        dish === null &&
+        onCheckBox &&
+        (event.key === " " || event.key === "Enter")
+      ) {
+        event.preventDefault();
+        toggleAll();
+        return;
+      }
+      // Space on a box, or Shift + Space anywhere on the row.
+      if (
+        dish !== null &&
+        event.key === " " &&
+        (onCheckBox || event.shiftKey)
+      ) {
+        event.preventDefault();
+        toggle(dish, false);
+        return;
+      }
+    }
 
     if (dish !== null && (event.key === "Enter" || event.key === "F2")) {
       event.preventDefault();
@@ -547,7 +696,7 @@ export function DishTable({
         if (wasActive.current) startEdit(dish, column);
         return;
       }
-      act(dish, column);
+      act(dish, column, event.shiftKey);
     },
     [act, startEdit],
   );
@@ -583,6 +732,7 @@ export function DishTable({
         use={uses.get(dish.id) ?? NO_MEAL_USE}
         today={today}
         pending={showPending && dish.pending}
+        selected={selection ? selection.selected.has(dish.id) : undefined}
         columns={columns}
         categories={categories}
         activeColumn={activeRow === row ? activeColumn : null}
@@ -600,6 +750,7 @@ export function DishTable({
         role="grid"
         aria-label="Plats"
         aria-rowcount={rows.length + 1 + (groups?.length ?? 0)}
+        aria-multiselectable={selectable ? true : undefined}
         onFocus={onFocus}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
@@ -632,15 +783,22 @@ export function DishTable({
                   aria-sort={sorted ? sort.direction : undefined}
                   // A header without sorting is a cell of the grid itself.
                   {...(sortKey === undefined ? focus : {})}
+                  onClick={column.key === SELECT_KEY ? toggleAll : undefined}
                   className={cn(
                     "sticky top-0 z-10 h-11 border-b border-border bg-muted p-0 text-left text-[0.8125rem] font-semibold text-muted-foreground outline-none first:rounded-tl-xl last:rounded-tr-xl focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
                     sorted && "text-foreground",
                     // Without a sort button, the header keeps its margin.
                     sortKey === undefined && "px-2",
+                    column.key === SELECT_KEY && "cursor-pointer px-0",
                     sortKey === undefined && column.numeric && "text-right",
                   )}
                 >
-                  {sortKey === undefined ? (
+                  {column.key === SELECT_KEY ? (
+                    <CheckBox
+                      checked={allChecked}
+                      label={`Sélectionner les ${rows.length} plats affichés`}
+                    />
+                  ) : sortKey === undefined ? (
                     column.header
                   ) : (
                     <button
@@ -727,6 +885,8 @@ type DishTableRowProps = {
   use: MealUse;
   today: CivilDate;
   pending: boolean;
+  /** Checked or not; undefined for a table without selection. */
+  selected: boolean | undefined;
   columns: readonly DishTableColumn[];
   categories: readonly CategoryView[];
   /** The column of the active cell, when it is on this row. */
@@ -754,6 +914,7 @@ const DishTableRow = memo(function DishTableRow({
   use,
   today,
   pending,
+  selected,
   columns,
   categories,
   activeColumn,
@@ -761,12 +922,16 @@ const DishTableRow = memo(function DishTableRow({
   typed,
   handlers,
 }: DishTableRowProps) {
-  const context = { dish, use, today, pending };
+  const context = { dish, use, today, pending, selected: selected === true };
   return (
     <tr
       role="row"
       aria-rowindex={ariaRowIndex}
-      className="group/row [&:hover>*]:bg-muted [&:last-child>*]:border-b-0"
+      aria-selected={selected}
+      className={cn(
+        "group/row [&:hover>*]:bg-muted [&:last-child>*]:border-b-0",
+        selected && "[&:hover>*]:bg-accent [&>*]:bg-accent",
+      )}
     >
       {columns.map((column, index) => {
         const Cell = column.rowHeader ? "th" : "td";
@@ -814,6 +979,7 @@ const DishTableRow = memo(function DishTableRow({
                 "shadow-[inset_3px_0_0_var(--warning)]",
               column.numeric && "text-right",
               column.action && "cursor-pointer",
+              column.key === SELECT_KEY && "px-0",
               edit &&
                 "hover:shadow-[inset_0_0_0_1px_var(--input)] focus:hover:shadow-[inset_0_0_0_2px_var(--ring)]",
               (edit === "name" || edit === "recipe") && "cursor-text",
