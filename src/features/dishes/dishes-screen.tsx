@@ -203,6 +203,7 @@ export function DishesScreen() {
                 dishes={list.dishes}
                 uses={uses}
                 today={today}
+                categories={categories}
                 sort={sort}
                 onSortChange={setSort}
                 showPending={syncStatus !== "synced"}

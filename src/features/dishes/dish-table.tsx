@@ -8,6 +8,7 @@ import {
   CalendarDays,
   ExternalLink,
   PanelRightOpen,
+  Plus,
 } from "lucide-react";
 import {
   memo,
@@ -22,12 +23,16 @@ import {
   type ReactNode,
 } from "react";
 
+import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
 import {
   NO_MEAL_USE,
+  useLocalStore,
   type Category,
+  type CategoryView,
   type DishView,
   type MealUse,
 } from "@/lib/local-db/hooks";
+import type { DishChanges } from "@/lib/local-db/store";
 import { COURSE_LABELS, showsCourse } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
 import { isCategoryIcon } from "@/lib/model/schema";
@@ -39,6 +44,11 @@ import {
 } from "@/features/categories/category-style";
 
 import { ConflictFlag, PendingMark } from "./dish-badges";
+import {
+  DishCellEditor,
+  type DishCellEditorKind,
+  type EditEnd,
+} from "./dish-cell-editors";
 import { mealDayLabel } from "./dish-text";
 import {
   nextSort,
@@ -61,8 +71,7 @@ export interface DishCellContext {
 
 /**
  * A column of the table. The table is built from this list: a column of
- * check boxes, or a cell that edits in place, is one more entry or one more
- * field here, not a change of the table.
+ * check boxes is one more entry here, not a change of the table.
  */
 export interface DishTableColumn {
   key: string;
@@ -78,10 +87,12 @@ export interface DishTableColumn {
   /** Computed from the meals: `aria-readonly`, whatever later tickets edit. */
   readOnly?: boolean;
   /**
-   * What Enter, and a click on the cell, do. « open » opens the dish in the
-   * panel (`onOpen`); « link » follows the link of the cell.
+   * What edits the cell in place (`DishCellEditor`): Enter, F2, a double
+   * click, or a click on the cell already active open it.
    */
-  action?: "open" | "link";
+  edit?: DishCellEditorKind;
+  /** What Enter, and a click on the cell, do: open the dish in the panel. */
+  action?: "open";
   render: (context: DishCellContext) => ReactNode;
 }
 
@@ -94,6 +105,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
     sortKey: "name",
     rowHeader: true,
     header: "Nom",
+    edit: "name",
     render: ({ dish, pending }) => (
       <span className="flex min-w-0 items-center gap-1.5">
         <span title={dish.name} className="truncate">
@@ -109,6 +121,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
     sortKey: "course",
     header: "Type",
     width: "w-22 xl:w-23",
+    edit: "course",
     // « Plat », the default, in grey: a starter and a dessert stand out.
     render: ({ dish }) => (
       <span className={showsCourse(dish.course) ? undefined : MUTED}>
@@ -121,6 +134,7 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
     sortKey: "categories",
     header: "Catégories",
     width: "w-20 xl:w-42",
+    edit: "categories",
     render: ({ dish }) =>
       dish.categories.length === 0 ? (
         <span className={MUTED}>Aucune</span>
@@ -157,15 +171,25 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
     sortKey: "recipe",
     header: "Recette",
     width: "w-19 xl:w-35",
-    action: "link",
+    edit: "recipe",
     render: ({ dish }) => {
       const host = recipeHost(dish.recipeUrl);
       if (host === null) {
         return (
-          <span className={MUTED}>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">Aucun lien</span>
-          </span>
+          <>
+            <span className={cn(MUTED, "group-hover/cell:hidden")}>
+              <span aria-hidden="true">—</span>
+              <span className="sr-only">Aucun lien</span>
+            </span>
+            {/* What a click does, under the pointer. */}
+            <span
+              aria-hidden="true"
+              className="hidden items-center gap-1 font-medium text-primary group-hover/cell:inline-flex"
+            >
+              <Plus className="size-3.5 flex-none" />
+              <span className="truncate">Ajouter un lien</span>
+            </span>
+          </>
         );
       }
       return (
@@ -173,7 +197,8 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
           href={dish.recipeUrl!}
           target="_blank"
           rel="noopener noreferrer"
-          // The cell holds the focus: Enter on it follows the link.
+          // The cell holds the focus, and Enter edits it: the link opens
+          // with the mouse.
           tabIndex={-1}
           title={dish.recipeUrl!}
           aria-label={`Recette sur ${host}, dans un nouvel onglet`}
@@ -278,6 +303,8 @@ type DishTableProps = {
   dishes: DishView[];
   uses: Map<string, MealUse>;
   today: CivilDate;
+  /** Every category of the household, for the cell of the categories. */
+  categories: readonly CategoryView[];
   sort: DishSort;
   onSortChange: (sort: DishSort) => void;
   /** Show which dishes still wait to be sent (offline, sync error). */
@@ -287,29 +314,59 @@ type DishTableProps = {
   columns?: readonly DishTableColumn[];
 };
 
+/** The cell being edited, and the letter that opened it, if any. */
+interface EditingCell {
+  dishId: string;
+  column: number;
+  typed?: string;
+}
+
+/** A letter, a digit, a sign: what starts the edit of a text cell. */
+const isTyping = (event: KeyboardEvent) =>
+  event.key.length === 1 &&
+  event.key !== " " &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  !event.altKey;
+
 /**
  * The dishes as a table, from 1024 px: one row per dish, sorted by a click on
  * a header. It is an ARIA grid: one stop of the Tab key for the whole table,
  * then the arrows from cell to cell (`moveInGrid`), headers included; Enter
  * sorts on a header, or does the action of a cell.
+ *
+ * The name, the course, the categories and the link edit in place, as in a
+ * spreadsheet: one field written at a time (`dishes.change`). A row changed
+ * here keeps its place until the focus leaves it: the order is computed
+ * again then, not under the fingers in the middle of a series of changes.
  */
 export function DishTable({
   dishes,
   uses,
   today,
+  categories,
   sort,
   onSortChange,
   showPending,
   onOpen,
   columns = DISH_TABLE_COLUMNS,
 }: DishTableProps) {
+  const store = useLocalStore();
   const tableRef = useRef<HTMLTableElement>(null);
   const [active, setActive] = useState<ActiveCell>(START);
+  const [editing, setEditing] = useState<EditingCell | null>(null);
+  // The dish changed here, as it was before: it is sorted as such while the
+  // focus stays on its row.
+  const [held, setHeld] = useState<DishView | null>(null);
+  const [notice, setNotice] = useState<UndoNotice | null>(null);
+  const noticeCount = useRef(0);
 
-  const rows = useMemo(
-    () => sortDishes(dishes, uses, sort),
-    [dishes, uses, sort],
-  );
+  const rows = useMemo(() => {
+    if (held === null) return sortDishes(dishes, uses, sort);
+    const live = new Map(dishes.map((dish) => [dish.id, dish]));
+    const placed = dishes.map((dish) => (dish.id === held.id ? held : dish));
+    return sortDishes(placed, uses, sort).map((dish) => live.get(dish.id)!);
+  }, [dishes, uses, sort, held]);
 
   // The active cell follows its dish when the order changes; a dish filtered
   // out leaves it on the row where it was.
@@ -326,41 +383,132 @@ export function DishTable({
     ) ?? null;
 
   // Whatever takes the focus in the table (a key, a click) becomes the active
-  // cell, so that Tab comes back to it.
+  // cell, so that Tab comes back to it. Leaving the row of a dish changed
+  // here sorts it again.
   const onFocus = (event: FocusEvent<HTMLTableElement>) => {
     const cell = readCell(event.target);
     if (cell === null) return;
-    setActive({
-      dishId: cell.row === 0 ? null : (rows[cell.row - 1]?.id ?? null),
-      column: cell.column,
-      row: cell.row,
-    });
+    const dishId = cell.row === 0 ? null : (rows[cell.row - 1]?.id ?? null);
+    setActive({ dishId, column: cell.column, row: cell.row });
+    if (held !== null && held.id !== dishId) setHeld(null);
   };
 
-  // The rows keep the same click handler, so that they render again only
-  // when their dish changes; it reads the columns and `onOpen` of the time.
-  const latest = useRef({ columns, onOpen });
+  const onBlur = (event: FocusEvent<HTMLTableElement>) => {
+    // Another window is not leaving the table.
+    if (!document.hasFocus()) return;
+    if (!event.currentTarget.contains(event.relatedTarget)) setHeld(null);
+  };
+
+  // The rows keep the same handlers, so that they render again only when
+  // their dish changes; they read the values of the time.
+  const latest = useRef({ columns, onOpen, rows, store });
   useLayoutEffect(() => {
-    latest.current = { columns, onOpen };
+    latest.current = { columns, onOpen, rows, store };
   });
-  const act = useCallback((dish: DishView, column: number, cell: Element) => {
+
+  const notify = useCallback((message: string, onUndo?: () => void) => {
+    noticeCount.current += 1;
+    setNotice({ id: noticeCount.current, message, onUndo });
+  }, []);
+  const dismissNotice = useCallback(() => setNotice(null), []);
+
+  const startEdit = useCallback(
+    (dish: DishView, column: number, typed?: string) => {
+      if (latest.current.columns[column]?.edit === undefined) return;
+      setEditing((current) =>
+        current?.dishId === dish.id && current.column === column
+          ? current
+          : { dishId: dish.id, column, typed },
+      );
+    },
+    [],
+  );
+
+  const commit = useCallback(async (dish: DishView, changes: DishChanges) => {
+    // Keeps its place, as it was, until the focus leaves the row.
+    setHeld((current) => (current?.id === dish.id ? current : dish));
+    await latest.current.store.dishes.change(dish.id, changes);
+  }, []);
+
+  const endEdit = useCallback(
+    (dishId: string, column: number, end: EditEnd) => {
+      setEditing((current) =>
+        current?.dishId === dishId && current.column === column
+          ? null
+          : current,
+      );
+      if (end === "away") return;
+      const { columns: current, rows: shown } = latest.current;
+      const row = shown.findIndex((dish) => dish.id === dishId) + 1;
+      if (row === 0) return;
+      let to = column;
+      if (end !== "stay") {
+        const step = end === "next" ? 1 : -1;
+        for (let index = column + step; current[index]; index += step) {
+          if (current[index]!.edit !== undefined) {
+            to = index;
+            break;
+          }
+        }
+      }
+      tableRef.current
+        ?.querySelector<HTMLElement>(`[data-cell="${cellKey(row, to)}"]`)
+        ?.focus();
+    },
+    [],
+  );
+
+  // Delete or Backspace on the cell of a link: never a dish, only its link.
+  const removeLink = async (dish: DishView) => {
+    const previous = dish.recipeUrl;
+    if (previous === null) return;
+    try {
+      await commit(dish, { recipeUrl: null });
+      notify(`Lien de la recette retiré de « ${dish.name} ».`, () => {
+        void store.dishes
+          .change(dish.id, { recipeUrl: previous })
+          .catch(console.error);
+      });
+    } catch (failure) {
+      console.error(failure);
+      notify("Le lien n’a pas pu être retiré. Réessayez.");
+    }
+  };
+
+  const act = useCallback((dish: DishView, column: number) => {
     const { columns: current, onOpen: open } = latest.current;
-    const action = current[column]?.action;
-    if (action === "open") open(dish);
-    if (action === "link") cell.querySelector("a")?.click();
+    if (current[column]?.action === "open") open(dish);
   }, []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
     // Only the element of a cell itself: what a cell holds (a field being
-    // edited, a menu) keeps its keys.
+    // edited, a list) keeps its keys.
     const target = event.target as HTMLElement;
     if (!target.hasAttribute("data-cell")) return;
     const from = readCell(target)!;
+    const dish = from.row > 0 ? rows[from.row - 1]! : null;
+    const edit = columns[from.column]?.edit;
 
-    if ((event.key === "Enter" || event.key === "F2") && from.row > 0) {
+    if (dish !== null && (event.key === "Enter" || event.key === "F2")) {
       event.preventDefault();
-      act(rows[from.row - 1]!, from.column, target);
+      if (edit !== undefined) startEdit(dish, from.column);
+      else act(dish, from.column);
       return;
+    }
+    if (dish !== null && (edit === "name" || edit === "recipe")) {
+      if (isTyping(event)) {
+        event.preventDefault();
+        startEdit(dish, from.column, event.key);
+        return;
+      }
+      if (
+        edit === "recipe" &&
+        (event.key === "Delete" || event.key === "Backspace")
+      ) {
+        event.preventDefault();
+        void removeLink(dish);
+        return;
+      }
     }
     const to = moveInGrid(
       from,
@@ -372,106 +520,154 @@ export function DishTable({
     cellElement(to)?.focus();
   };
 
-  const onRowClick = useCallback(
+  // A click on the cell already active edits it, as in a spreadsheet: it was
+  // active if it had the focus before the button went down.
+  const wasActive = useRef(false);
+  const onCellPointerDown = useCallback((event: MouseEvent<HTMLElement>) => {
+    wasActive.current = document.activeElement === event.currentTarget;
+  }, []);
+
+  const onCellClick = useCallback(
     (dish: DishView, column: number, event: MouseEvent<HTMLElement>) => {
-      // A click on the link opens it by itself.
-      if ((event.target as Element).closest("a")) return;
-      act(dish, column, event.currentTarget);
+      const target = event.target as Element;
+      // The link opens by itself; what an editor holds is its own.
+      if (target.closest("a, [data-cell-editor]")) return;
+      if (latest.current.columns[column]?.edit !== undefined) {
+        if (wasActive.current) startEdit(dish, column);
+        return;
+      }
+      act(dish, column);
     },
-    [act],
+    [act, startEdit],
+  );
+
+  const onCellDoubleClick = useCallback(
+    (dish: DishView, column: number, event: MouseEvent<HTMLElement>) => {
+      if ((event.target as Element).closest("a, [data-cell-editor]")) return;
+      startEdit(dish, column);
+    },
+    [startEdit],
+  );
+
+  const handlers = useMemo(
+    () => ({
+      onCellPointerDown,
+      onCellClick,
+      onCellDoubleClick,
+      onCommit: commit,
+      onEditEnd: endEdit,
+    }),
+    [onCellPointerDown, onCellClick, onCellDoubleClick, commit, endEdit],
   );
 
   return (
-    <table
-      ref={tableRef}
-      role="grid"
-      aria-label="Plats"
-      aria-rowcount={rows.length + 1}
-      onFocus={onFocus}
-      onKeyDown={onKeyDown}
-      className="mt-3 w-full table-fixed border-separate border-spacing-0 rounded-xl border border-border bg-card text-sm/5 shadow-sm"
-    >
-      <colgroup>
-        {columns.map((column) => (
-          <col key={column.key} className={column.width} />
-        ))}
-      </colgroup>
-      <thead>
-        <tr role="row" aria-rowindex={1}>
-          {columns.map((column, index) => {
-            const { sortKey } = column;
-            const sorted = sortKey !== undefined && sort.key === sortKey;
-            const Arrow = !sorted
-              ? ArrowUpDown
-              : sort.direction === "ascending"
-                ? ArrowUp
-                : ArrowDown;
-            const focus = {
-              "data-cell": cellKey(0, index),
-              tabIndex: activeRow === 0 && activeColumn === index ? 0 : -1,
-            };
-            return (
-              <th
-                key={column.key}
-                role="columnheader"
-                scope="col"
-                aria-sort={sorted ? sort.direction : undefined}
-                // A header without sorting is a cell of the grid itself.
-                {...(sortKey === undefined ? focus : {})}
-                className={cn(
-                  "sticky top-0 z-10 h-11 border-b border-border bg-muted p-0 text-left text-[0.8125rem] font-semibold text-muted-foreground outline-none first:rounded-tl-xl last:rounded-tr-xl focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
-                  sorted && "text-foreground",
-                )}
-              >
-                {sortKey === undefined ? (
-                  column.header
-                ) : (
-                  <button
-                    type="button"
-                    {...focus}
-                    onClick={() => onSortChange(nextSort(sort, sortKey))}
-                    className={cn(
-                      "group/sort flex h-11 w-full items-center gap-1 px-2 whitespace-nowrap outline-none hover:text-foreground focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
-                      index === 0 && "rounded-tl-xl",
-                      index === columns.length - 1 && "rounded-tr-xl",
-                      column.numeric && "justify-end",
-                    )}
-                  >
-                    {column.header}
-                    <Arrow
-                      aria-hidden="true"
+    <>
+      <table
+        ref={tableRef}
+        role="grid"
+        aria-label="Plats"
+        aria-rowcount={rows.length + 1}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+        className="mt-3 w-full table-fixed border-separate border-spacing-0 rounded-xl border border-border bg-card text-sm/5 shadow-sm"
+      >
+        <colgroup>
+          {columns.map((column) => (
+            <col key={column.key} className={column.width} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr role="row" aria-rowindex={1}>
+            {columns.map((column, index) => {
+              const { sortKey } = column;
+              const sorted = sortKey !== undefined && sort.key === sortKey;
+              const Arrow = !sorted
+                ? ArrowUpDown
+                : sort.direction === "ascending"
+                  ? ArrowUp
+                  : ArrowDown;
+              const focus = {
+                "data-cell": cellKey(0, index),
+                tabIndex: activeRow === 0 && activeColumn === index ? 0 : -1,
+              };
+              return (
+                <th
+                  key={column.key}
+                  role="columnheader"
+                  scope="col"
+                  aria-sort={sorted ? sort.direction : undefined}
+                  // A header without sorting is a cell of the grid itself.
+                  {...(sortKey === undefined ? focus : {})}
+                  className={cn(
+                    "sticky top-0 z-10 h-11 border-b border-border bg-muted p-0 text-left text-[0.8125rem] font-semibold text-muted-foreground outline-none first:rounded-tl-xl last:rounded-tr-xl focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
+                    sorted && "text-foreground",
+                  )}
+                >
+                  {sortKey === undefined ? (
+                    column.header
+                  ) : (
+                    <button
+                      type="button"
+                      {...focus}
+                      onClick={() => onSortChange(nextSort(sort, sortKey))}
                       className={cn(
-                        "size-3.5 flex-none",
-                        sorted
-                          ? "text-primary"
-                          : "opacity-0 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100",
+                        "group/sort flex h-11 w-full items-center gap-1 px-2 whitespace-nowrap outline-none hover:text-foreground focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
+                        index === 0 && "rounded-tl-xl",
+                        index === columns.length - 1 && "rounded-tr-xl",
+                        column.numeric && "justify-end",
                       )}
-                    />
-                  </button>
-                )}
-              </th>
+                    >
+                      {column.header}
+                      <Arrow
+                        aria-hidden="true"
+                        className={cn(
+                          "size-3.5 flex-none",
+                          sorted
+                            ? "text-primary"
+                            : "opacity-0 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100",
+                        )}
+                      />
+                    </button>
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((dish, index) => {
+            const editingHere =
+              editing?.dishId === dish.id ? editing : undefined;
+            return (
+              <DishTableRow
+                key={dish.id}
+                dish={dish}
+                row={index + 1}
+                use={uses.get(dish.id) ?? NO_MEAL_USE}
+                today={today}
+                pending={showPending && dish.pending}
+                columns={columns}
+                categories={categories}
+                activeColumn={activeRow === index + 1 ? activeColumn : null}
+                editingColumn={editingHere?.column ?? null}
+                typed={editingHere?.typed}
+                handlers={handlers}
+              />
             );
           })}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((dish, index) => (
-          <DishTableRow
-            key={dish.id}
-            dish={dish}
-            row={index + 1}
-            use={uses.get(dish.id) ?? NO_MEAL_USE}
-            today={today}
-            pending={showPending && dish.pending}
-            columns={columns}
-            activeColumn={activeRow === index + 1 ? activeColumn : null}
-            onCellClick={onRowClick}
-          />
-        ))}
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+      <UndoToast notice={notice} onDismiss={dismissNotice} keepFocus />
+    </>
   );
 }
+
+type CellHandler = (
+  dish: DishView,
+  column: number,
+  event: MouseEvent<HTMLElement>,
+) => void;
 
 type DishTableRowProps = {
   dish: DishView;
@@ -481,13 +677,19 @@ type DishTableRowProps = {
   today: CivilDate;
   pending: boolean;
   columns: readonly DishTableColumn[];
+  categories: readonly CategoryView[];
   /** The column of the active cell, when it is on this row. */
   activeColumn: number | null;
-  onCellClick: (
-    dish: DishView,
-    column: number,
-    event: MouseEvent<HTMLElement>,
-  ) => void;
+  /** The column of the cell being edited, when it is on this row. */
+  editingColumn: number | null;
+  typed: string | undefined;
+  handlers: {
+    onCellPointerDown: (event: MouseEvent<HTMLElement>) => void;
+    onCellClick: CellHandler;
+    onCellDoubleClick: CellHandler;
+    onCommit: (dish: DishView, changes: DishChanges) => Promise<void>;
+    onEditEnd: (dishId: string, column: number, end: EditEnd) => void;
+  };
 };
 
 /**
@@ -501,8 +703,11 @@ const DishTableRow = memo(function DishTableRow({
   today,
   pending,
   columns,
+  categories,
   activeColumn,
-  onCellClick,
+  editingColumn,
+  typed,
+  handlers,
 }: DishTableRowProps) {
   const context = { dish, use, today, pending };
   return (
@@ -513,6 +718,9 @@ const DishTableRow = memo(function DishTableRow({
     >
       {columns.map((column, index) => {
         const Cell = column.rowHeader ? "th" : "td";
+        const { edit } = column;
+        const editingHere = edit !== undefined && editingColumn === index;
+        const content = column.render(context);
         return (
           <Cell
             key={column.key}
@@ -521,10 +729,29 @@ const DishTableRow = memo(function DishTableRow({
             data-cell={cellKey(row, index)}
             tabIndex={activeColumn === index ? 0 : -1}
             aria-readonly={column.readOnly ? true : undefined}
-            aria-haspopup={column.action === "open" ? "dialog" : undefined}
+            aria-haspopup={
+              column.action === "open"
+                ? "dialog"
+                : edit === "course"
+                  ? "listbox"
+                  : undefined
+            }
+            aria-expanded={
+              edit === "course" || edit === "categories"
+                ? editingHere
+                : undefined
+            }
+            onPointerDown={
+              edit !== undefined ? handlers.onCellPointerDown : undefined
+            }
             onClick={
-              column.action
-                ? (event) => onCellClick(dish, index, event)
+              column.action || edit
+                ? (event) => handlers.onCellClick(dish, index, event)
+                : undefined
+            }
+            onDoubleClick={
+              edit
+                ? (event) => handlers.onCellDoubleClick(dish, index, event)
                 : undefined
             }
             className={cn(
@@ -535,9 +762,29 @@ const DishTableRow = memo(function DishTableRow({
                 "shadow-[inset_3px_0_0_var(--warning)]",
               column.numeric && "text-right",
               column.action && "cursor-pointer",
+              edit &&
+                "hover:shadow-[inset_0_0_0_1px_var(--input)] focus:hover:shadow-[inset_0_0_0_2px_var(--ring)]",
+              (edit === "name" || edit === "recipe") && "cursor-text",
+              (edit === "course" || edit === "categories") && "cursor-pointer",
+              editingHere && "relative z-5 overflow-visible bg-card!",
             )}
           >
-            {column.render(context)}
+            {editingHere ? (
+              <span data-cell-editor="" className="contents">
+                <DishCellEditor
+                  kind={edit}
+                  dish={dish}
+                  categories={categories}
+                  typed={typed}
+                  onCommit={(changes) => handlers.onCommit(dish, changes)}
+                  onEnd={(end) => handlers.onEditEnd(dish.id, index, end)}
+                >
+                  {content}
+                </DishCellEditor>
+              </span>
+            ) : (
+              content
+            )}
           </Cell>
         );
       })}

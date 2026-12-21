@@ -22,7 +22,12 @@ import {
 } from "@/lib/model/ids";
 import { assignPositions } from "@/lib/model/positions";
 import type { ShoppingLineSource } from "@/lib/model/shopping-list";
-import type { CategoryColor, CategoryIcon, Fields } from "@/lib/model/schema";
+import type {
+  CategoryColor,
+  CategoryIcon,
+  DishCategory,
+  Fields,
+} from "@/lib/model/schema";
 
 import type { LocalDb } from "./db";
 import { isUpcoming } from "./queries";
@@ -69,6 +74,21 @@ export interface DishInput {
   ingredients: DishIngredientInput[];
 }
 
+/**
+ * Some fields of a dish, changed one at a time from a cell of the table: the
+ * fields left out, its other categories and its ingredients are not written.
+ */
+export interface DishChanges {
+  name?: string;
+  /** An http(s) address (`parseRecipeUrlInput`); null removes the link. */
+  recipeUrl?: string | null;
+  course?: Course;
+  /** Categories to put on the dish; it keeps those it has. */
+  addCategoryIds?: string[];
+  /** Categories to take off the dish; it keeps the others. */
+  removeCategoryIds?: string[];
+}
+
 export interface MealRef {
   date: CivilDate;
   slot: MealSlot;
@@ -113,6 +133,13 @@ export interface LocalStore {
      * dish form saves it: in one gesture. Lines left out are deleted.
      */
     save(input: DishInput): Promise<string>;
+    /**
+     * Changes only the fields given, with the same writes as `save`: what
+     * is left out is not written, a value equal to the one stored writes
+     * nothing and queues no mutation. Returns whether anything changed.
+     * Refused (`RowNotFoundError`) for a dish deleted meanwhile.
+     */
+    change(id: string, changes: DishChanges): Promise<boolean>;
     /**
      * Deletes a dish and takes it out of the meals from `today` on. Past
      * meals keep it.
@@ -255,6 +282,29 @@ async function writeDishItem(
   await tx.update("shoppingDishes", id, { ...wanted, deletedAt: null });
 }
 
+/**
+ * Puts a category on a dish: one link per category, with a deterministic
+ * identifier. A link removed earlier is restored, not created again.
+ * Returns whether anything was written.
+ */
+async function linkCategory(
+  tx: WriteContext,
+  links: DishCategory[],
+  dishId: string,
+  categoryId: string,
+): Promise<boolean> {
+  const linkId = dishCategoryId(dishId, categoryId);
+  const link = links.find((row) => row.id === linkId);
+  if (link === undefined) {
+    await tx.create("dishCategories", linkId, { dishId, categoryId });
+    return true;
+  }
+  if (!isLive(link)) {
+    return tx.update("dishCategories", linkId, { deletedAt: null });
+  }
+  return false;
+}
+
 export function createLocalStore(
   db: LocalDb,
   options: WriteOptions = {},
@@ -361,22 +411,11 @@ export function createLocalStore(
             });
           }
 
-          // Categories: one link per category, with a deterministic
-          // identifier. A link removed earlier is restored, not recreated.
+          // Categories: those given and no other.
           const links = await tx.where("dishCategories", "dishId", id);
-          const linkById = new Map(links.map((link) => [link.id, link]));
           const wanted = new Set(input.categoryIds);
           for (const categoryId of wanted) {
-            const linkId = dishCategoryId(id, categoryId);
-            const link = linkById.get(linkId);
-            if (link === undefined) {
-              await tx.create("dishCategories", linkId, {
-                dishId: id,
-                categoryId,
-              });
-            } else if (!isLive(link)) {
-              await tx.update("dishCategories", linkId, { deletedAt: null });
-            }
+            await linkCategory(tx, links, id, categoryId);
           }
           for (const link of links) {
             if (isLive(link) && !wanted.has(link.categoryId)) {
@@ -429,6 +468,36 @@ export function createLocalStore(
             }
           }
           return id;
+        }),
+
+      change: (id, changes) =>
+        run(async (tx) => {
+          const dish = await tx.get("dishes", id);
+          if (dish === undefined || !isLive(dish)) {
+            throw new RowNotFoundError("dishes", id);
+          }
+          const { name, recipeUrl, course } = changes;
+          let changed = await tx.update("dishes", id, {
+            ...(name === undefined ? {} : { name }),
+            ...(recipeUrl === undefined ? {} : { recipeUrl }),
+            ...(course === undefined ? {} : { course }),
+          });
+          const { addCategoryIds = [], removeCategoryIds = [] } = changes;
+          if (addCategoryIds.length + removeCategoryIds.length > 0) {
+            const links = await tx.where("dishCategories", "dishId", id);
+            for (const categoryId of addCategoryIds) {
+              if (await linkCategory(tx, links, id, categoryId)) changed = true;
+            }
+            for (const categoryId of removeCategoryIds) {
+              const link = links.find(
+                (row) => row.categoryId === categoryId && isLive(row),
+              );
+              if (link && (await tx.remove("dishCategories", link.id))) {
+                changed = true;
+              }
+            }
+          }
+          return changed;
         }),
 
       remove: (id, { today = toCivilDate(new Date()) } = {}) =>

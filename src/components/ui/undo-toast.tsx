@@ -17,6 +17,11 @@ type UndoToastProps = {
   onDismiss: () => void;
   /** How long the message stays, while it is neither hovered nor focused. */
   duration?: number;
+  /**
+   * Leaves the focus where it is, for a gesture that keeps its element (a
+   * cell of a table): the message is still announced.
+   */
+  keepFocus?: boolean;
 };
 
 /**
@@ -30,6 +35,7 @@ export function UndoToast({
   notice,
   onDismiss,
   duration = 8000,
+  keepFocus = false,
 }: UndoToastProps) {
   return (
     // The live region stays in the page, so that a new message is announced.
@@ -43,6 +49,7 @@ export function UndoToast({
           notice={notice}
           onDismiss={onDismiss}
           duration={duration}
+          keepFocus={keepFocus}
         />
       ) : null}
     </div>
@@ -54,6 +61,7 @@ function Toast({
   notice,
   onDismiss,
   duration,
+  keepFocus,
 }: UndoToastProps & { notice: UndoNotice; duration: number }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -67,10 +75,11 @@ function Toast({
   }, [held, duration, onDismiss]);
 
   useEffect(() => {
+    if (keepFocus) return;
     // After the panel that was open has given the focus back.
     const timer = setTimeout(() => undoRef.current?.focus(), 50);
     return () => clearTimeout(timer);
-  }, []);
+  }, [keepFocus]);
 
   return (
     <div

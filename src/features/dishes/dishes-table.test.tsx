@@ -190,7 +190,7 @@ describe("the table of dishes", () => {
       "Plat",
       "Au four",
       "4",
-      "—Aucun lien",
+      "—Aucun lienAjouter un lien",
       "2",
       mealDayLabel(addDays(today, -3), today),
     ]);
@@ -201,7 +201,7 @@ describe("the table of dishes", () => {
       "Dessert",
       "Froid",
       "2",
-      "—Aucun lien",
+      "—Aucun lienAjouter un lien",
       "0",
       "Jamais",
     ]);
