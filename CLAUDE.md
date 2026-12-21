@@ -25,6 +25,7 @@ Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package
 - `pnpm test:e2e` : build puis tests Playwright (`pnpm exec playwright install chromium webkit` une première fois).
 - `pnpm test:db` : tests qui ont besoin de Postgres (`*.pgtest.ts`), dans un schéma temporaire ; `DATABASE_URL` requis.
 - `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`).
+- `pnpm db:import-menus <fichier> [--dry-run]` : import de repas passés comme historique (`docs/data-model.md`, « Import de menus »).
 
 Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `db:migrate`, `db:seed` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
 

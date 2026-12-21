@@ -84,7 +84,7 @@ La version est lue avant le reste de la requête : un client trop ancien peut en
 
 ### Un push
 
-Une seule transaction Postgres, sous un verrou consultatif qui sérialise les pushes : les versions sont alors attribuées dans l'ordre de validation, ce qui les rend utilisables comme curseur. Un pull lit toutes les tables dans un même instantané.
+Une seule transaction Postgres, sous un verrou consultatif qui sérialise les pushes : les versions sont alors attribuées dans l'ordre de validation, ce qui les rend utilisables comme curseur. Toute autre écriture en masse dans les tables synchronisées doit prendre le même verrou (c'est le cas de `pnpm db:import-menus`). Un pull lit toutes les tables dans un même instantané.
 
 Pour chaque mutation, dans l'ordre :
 
