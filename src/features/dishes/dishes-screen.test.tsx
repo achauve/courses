@@ -199,7 +199,9 @@ describe("the list of dishes", () => {
 
     const lines = await rows();
     expect(lines[1]).toMatch(/^Gratin dauphinois/);
-    expect(lines[2]).toBe(`Tian de pommes de terre${flag}Aucun ingrédient`);
+    expect(lines[2]).toBe(
+      `Tian de pommes de terre${flag}Le nom seul, sans ses ingrédients`,
+    );
     expect(lines[3]).toMatch(/^Omelette/);
 
     await user.click(await row(/^Tian de pommes de terre/));

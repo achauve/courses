@@ -95,7 +95,10 @@ export function DishDetail({
                       key={ingredient.id}
                       className="flex items-baseline justify-between gap-4 border-t border-border py-2.5 first:border-t-0"
                     >
-                      <span>{ingredient.label}</span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {ingredient.label}
+                        <ConflictFlag row={ingredient} />
+                      </span>
                       {ingredient.defaultStore ? (
                         <span className="flex-none text-sm text-muted-foreground">
                           {ingredient.defaultStore.label}

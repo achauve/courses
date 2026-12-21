@@ -10,7 +10,10 @@ import { ShoppingScreen } from "./shopping/shopping-screen";
 import { WeekScreen } from "./week/week-screen";
 
 // The history goes to the week view after taking a meal up again.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/",
+}));
 
 test.each([
   { title: "Cette semaine", Screen: WeekScreen },
