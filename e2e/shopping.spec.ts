@@ -172,6 +172,9 @@ test("a dish without ingredient is on the list under its name while it is planne
     .getByRole("dialog", { name: "Tajine de poulet" })
     .getByRole("button", { name: "Retirer du déjeuner" })
     .click();
+  await expect(
+    page.getByText(/^Tajine de poulet retiré du déjeuner de/),
+  ).toBeVisible();
   await page.goto("/courses");
   await expect(
     toBuy("Marché").getByRole("checkbox", { name: /^Citron/ }),
