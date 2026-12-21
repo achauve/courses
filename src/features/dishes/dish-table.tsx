@@ -449,6 +449,9 @@ export function DishTable({
                 className={cn(
                   "sticky top-0 z-10 h-11 border-b border-border bg-muted p-0 text-left text-[0.8125rem] font-semibold text-muted-foreground outline-none first:rounded-tl-xl last:rounded-tr-xl focus-visible:shadow-[inset_0_0_0_2px_var(--ring)]",
                   sorted && "text-foreground",
+                  // Without a sort button, the header keeps its margin.
+                  sortKey === undefined && "px-2",
+                  sortKey === undefined && column.numeric && "text-right",
                 )}
               >
                 {sortKey === undefined ? (
