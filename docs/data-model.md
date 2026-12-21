@@ -218,8 +218,10 @@ pnpm db:migrate
 pnpm db:seed
 ```
 
+Pour l'import de menus, `historique-menus.json` est un **nom d'exemple** : le remplacer par le chemin du fichier, sans chevrons (les terminaux les lisent comme des redirections).
+
 ```bash
-pnpm db:import-menus <fichier.json> --dry-run
+pnpm db:import-menus historique-menus.json --dry-run
 ```
 
 ```bash
