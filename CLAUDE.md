@@ -42,7 +42,7 @@ e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; servi
 public/icons/               Icônes de l'application installée, générées par scripts/generate-icons.mjs
 scripts/                    Scripts Node : build du service worker, génération des icônes
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
-src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, /plats/categories, /courses, /historique
+src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, /plats/categories, /courses, /courses/magasins, /historique
 src/app/api/sync/           Routes de synchronisation `push` et `pull` (POST)
 src/app/api/auth/           Routes de connexion `request`, `verify` et `logout` (POST)
 src/app/connexion/          Page de connexion, hors de la coque

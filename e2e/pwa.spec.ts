@@ -9,7 +9,10 @@ const screens = [
   { link: "Historique", path: "/historique", heading: "Historique" },
 ];
 // Reached from a screen, not from the navigation.
-const subScreens = [{ path: "/plats/categories", heading: "Catégories" }];
+const subScreens = [
+  { path: "/plats/categories", heading: "Catégories" },
+  { path: "/courses/magasins", heading: "Magasins" },
+];
 
 async function expectScreen(
   page: Page,

@@ -394,6 +394,39 @@ export function selectStores(snapshot: Snapshot): Store[] {
   return withCopiesAfterOriginals(snapshot.stores.filter(isLive), byPosition);
 }
 
+/** How many ingredients of the dishes carry each store. */
+export interface StoreUses {
+  /** By store id; a store no ingredient carries is absent. */
+  byStore: Record<string, number>;
+  /** Ingredients without store, or whose store was deleted. */
+  none: number;
+}
+
+/**
+ * The ingredients of the live dishes, counted by store: what the stores
+ * screen shows, and what goes « Sans magasin » when a store is deleted.
+ */
+export function selectStoreUses(snapshot: Snapshot): StoreUses {
+  const liveDishes = new Set(
+    snapshot.dishes.filter(isLive).map((dish) => dish.id),
+  );
+  const liveStores = new Set(
+    snapshot.stores.filter(isLive).map((store) => store.id),
+  );
+  const byStore: Record<string, number> = {};
+  let none = 0;
+  for (const line of snapshot.dishIngredients) {
+    if (!isLive(line) || !liveDishes.has(line.dishId)) continue;
+    const storeId = line.defaultStoreId;
+    if (storeId !== null && liveStores.has(storeId)) {
+      byStore[storeId] = (byStore[storeId] ?? 0) + 1;
+    } else {
+      none += 1;
+    }
+  }
+  return { byStore, none };
+}
+
 /**
  * The meals of the `length` days starting at `from`: one entry per day, with
  * or without meals.
