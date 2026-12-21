@@ -127,7 +127,12 @@ test("a dish without ingredient is on the list under its name while it is planne
     .click();
   const form = page.getByRole("dialog", { name: "Nouveau plat" });
   await form.getByRole("button", { name: "Créer et ajouter" }).click();
+  // The form closes once the dish is saved, before it is added to the meal:
+  // leaving the page then would cancel that write.
   await expect(form).toBeHidden();
+  await expect(
+    picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
+  ).toContainText("Déjà au déjeuner");
   await picker.getByRole("button", { name: "Fermer" }).click();
 
   await page.goto("/courses");
