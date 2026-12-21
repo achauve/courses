@@ -186,6 +186,8 @@ Les quatre filtres « À nettoyer » du mode Tableau (ticket #108) se calculent 
 - « Jamais planifié » : aucun repas, ni passé ni prévu, d'après le nombre de la colonne Repas du tableau ;
 - « Noms proches » : les plats dont le nom ressemble à celui d'un autre, par groupes.
 
+L'écran Plats (`dishes-screen.tsx`) les montre en mode Tableau seulement, dans la rangée « À nettoyer ». Revenir à la liste, « Tout afficher » et « Voir tous les plats » retirent le filtre actif. Avec « Noms proches », le tableau montre les groupes dans leur ordre, chacun sous son intitulé, et ses en-têtes ne trient pas (`groups` de `DishTable`).
+
 #### Noms proches
 
 But : retrouver les doublons d'un carnet saisi à la main et importé d'anciennes notes, sans noyer le foyer dans de faux rapprochements. La règle est dans `src/features/dishes/similar-names.ts` ; chaque cas a son test, avec des noms de démonstration.

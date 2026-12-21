@@ -1,9 +1,17 @@
 "use client";
 
 import { cn } from "cn";
-import { CookingPot, List, Plus, Search, Table2, Tags } from "lucide-react";
+import {
+  BrushCleaning,
+  CookingPot,
+  List,
+  Plus,
+  Search,
+  Table2,
+  Tags,
+} from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,6 +21,7 @@ import {
   ICON_BUTTON,
 } from "@/components/ui/styles";
 import {
+  NO_MEAL_USE,
   useCategories,
   useDeviceSetting,
   useDishes,
@@ -24,10 +33,21 @@ import { useIsDesktop } from "@/lib/use-media-query";
 
 import { useToday } from "@/features/week/use-today";
 
-import { CategoryFilter, CourseFilter, DishSearchField } from "./dish-filters";
+import {
+  applyCleanupFilter,
+  cleanupEmptyText,
+  cleanupResultLabel,
+  type CleanupFilter,
+} from "./cleanup-filters";
+import {
+  CategoryFilter,
+  CleanupFilterRow,
+  CourseFilter,
+  DishSearchField,
+} from "./dish-filters";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
-import { DishTable } from "./dish-table";
+import { DISH_TABLE_COLUMNS, DishTable } from "./dish-table";
 import { DEFAULT_SORT, type DishSort } from "./dish-table-sort";
 import {
   capitalize,
@@ -38,6 +58,12 @@ import {
 } from "./dish-text";
 
 const CATEGORIES_PATH = "/plats/categories";
+
+/** The columns of the table without their sort, for « Noms proches ». */
+const UNSORTED_COLUMNS = DISH_TABLE_COLUMNS.map((column) => ({
+  ...column,
+  sortKey: undefined,
+}));
 
 /**
  * Setting of this device (`useDeviceSetting`): « table » for the table, the
@@ -63,6 +89,7 @@ export function DishesScreen() {
   const [course, setCourse] = useState<Course | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sort, setSort] = useState<DishSort>(DEFAULT_SORT);
+  const [cleanup, setCleanup] = useState<CleanupFilter | null>(null);
 
   const isDesktop = useIsDesktop();
   const [storedView, storeView] = useDeviceSetting(DISHES_VIEW_SETTING);
@@ -74,6 +101,8 @@ export function DishesScreen() {
   const tableMode = isDesktop && view === "table";
   const chooseView = (next: DishesView) => {
     setChosenView(next);
+    // The cleanup filters belong to the table: back to the list, none is on.
+    if (next === "list") setCleanup(null);
     storeView(next === "table" ? "table" : null).catch((error: unknown) =>
       console.error(error),
     );
@@ -88,6 +117,20 @@ export function DishesScreen() {
   const list = useDishes({ search, categoryId: category?.id, course });
   const syncStatus = useSyncStatus();
 
+  // The cleanup filters, in table mode only, over what the search and the
+  // other filters leave.
+  const cleaning = useMemo(
+    () =>
+      tableMode && list !== undefined && uses !== undefined
+        ? applyCleanupFilter(list.dishes, cleanup, {
+            mealCount: (dishId) => (uses.get(dishId) ?? NO_MEAL_USE).count,
+          })
+        : null,
+    [tableMode, list, uses, cleanup],
+  );
+  const activeCleanup = cleaning === null ? null : cleanup;
+  const shown = cleaning?.dishes ?? list?.dishes ?? [];
+
   // The choice of the device is known before anything shows: no list for an
   // instant where the table was chosen.
   const loaded =
@@ -100,6 +143,7 @@ export function DishesScreen() {
     setSearch("");
     setCategoryId(null);
     setCourse(null);
+    setCleanup(null);
   };
   const newDish = (name?: string) => setPanel({ dishId: null, name });
   const closePanel = () => setPanel(null);
@@ -179,14 +223,24 @@ export function DishesScreen() {
               onChange={setCourse}
               className="lg:mx-0 lg:basis-full lg:px-0"
             />
+            {cleaning !== null ? (
+              <CleanupFilterRow
+                counts={cleaning.counts}
+                value={cleanup}
+                onChange={setCleanup}
+                className="mt-1 basis-full"
+              />
+            ) : null}
           </div>
 
-          {narrowed && list.dishes.length > 0 ? (
+          {(narrowed || activeCleanup !== null) && shown.length > 0 ? (
             <p
               role="status"
               className="mt-1 flex min-h-11 flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
             >
-              {resultCountLabel(list.dishes.length, list.total)}
+              {activeCleanup === null
+                ? resultCountLabel(shown.length, list.total)
+                : cleanupResultLabel(shown.length, list.total, activeCleanup)}
               <button
                 type="button"
                 onClick={showAll}
@@ -197,18 +251,35 @@ export function DishesScreen() {
             </p>
           ) : null}
 
-          {list.dishes.length > 0 && tableMode ? (
+          {shown.length > 0 && tableMode ? (
             uses !== undefined && today !== null ? (
               <DishTable
-                dishes={list.dishes}
+                dishes={shown}
                 uses={uses}
                 today={today}
                 sort={sort}
                 onSortChange={setSort}
                 showPending={syncStatus !== "synced"}
                 onOpen={(dish) => setPanel({ dishId: dish.id })}
+                // « Noms proches » keeps its groups, in their order: no sort.
+                groups={cleaning?.groups ?? undefined}
+                columns={cleaning?.groups ? UNSORTED_COLUMNS : undefined}
               />
             ) : null
+          ) : activeCleanup !== null && list.dishes.length > 0 ? (
+            <EmptyState
+              icon={<BrushCleaning aria-hidden="true" />}
+              title="Rien à nettoyer"
+              text={cleanupEmptyText(activeCleanup, narrowed)}
+            >
+              <Button
+                variant="outline"
+                className={BUTTON_OUTLINE}
+                onClick={showAll}
+              >
+                Voir tous les plats
+              </Button>
+            </EmptyState>
           ) : list.dishes.length > 0 ? (
             <DishList
               dishes={list.dishes}

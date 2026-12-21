@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
+import { newId } from "../src/lib/model/ids";
 
 import { fillLocalDb } from "./local-db";
 import { visitAndWaitForServiceWorker } from "./service-worker";
@@ -53,8 +54,8 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
   // One stop of Tab, then the arrows; Enter on the ingredients opens the
   // panel, Escape gives the focus back to the cell.
   await page
-    .getByRole("group", { name: "Filtrer par type" })
-    .getByRole("button", { name: "Desserts" })
+    .getByRole("group", { name: "À nettoyer" })
+    .getByRole("button", { name: /^Noms proches/ })
     .focus();
   await page.keyboard.press("Tab");
   await expect(nameHeader.getByRole("button")).toBeFocused();
@@ -90,4 +91,102 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
   await page.keyboard.press("Escape");
   await expect(form).toBeHidden();
   await expect(ingredients).toBeFocused();
+});
+
+test("the cleanup filters narrow the table, gather the close names and go off with the list, without network", async ({
+  page,
+  context,
+}) => {
+  test.skip(page.viewportSize()!.width < 1024, "From 1024 px only");
+
+  // Two dishes typed in a hurry: no category, no ingredient, no meal, and a
+  // name close to a demo dish.
+  const notebook = buildDemoData(toCivilDate(new Date()));
+  for (const name of ["Gratin dauphinois de mamie", "Taboulés"]) {
+    notebook.dishes.push({ ...notebook.dishes[0]!, id: newId(), name });
+  }
+  const total = notebook.dishes.length;
+
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, notebook);
+  await context.setOffline(true);
+  await page.goto("/plats");
+  await page
+    .getByRole("group", { name: "Affichage des plats" })
+    .getByRole("button", { name: "Tableau" })
+    .click();
+
+  const cleanup = page.getByRole("group", { name: "À nettoyer" });
+  const filter = (name: string) =>
+    cleanup.getByRole("button", { name: new RegExp(`^${name} : `) });
+  const dishes = names(page).filter({ hasNotText: /^Noms proches de/ });
+  const resultLine = page.getByRole("status").filter({ hasText: " sur " });
+
+  await expect(filter("Sans catégorie")).toHaveAccessibleName(
+    "Sans catégorie : 2 plats",
+  );
+  await expect(filter("Jamais planifié")).toHaveAccessibleName(
+    "Jamais planifié : 3 plats",
+  );
+
+  // One filter, recalled on the result line.
+  await filter("Sans catégorie").click();
+  await expect(dishes).toHaveText(["Gratin dauphinois de mamie", "Taboulés"]);
+  await expect(resultLine).toContainText(
+    `2 plats sur ${total} · Sans catégorie`,
+  );
+
+  // « Noms proches »: the groups under their titles, without sort.
+  await filter("Noms proches").click();
+  await expect(filter("Sans catégorie")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(
+    grid(page).getByRole("rowheader", { name: /^Noms proches de/ }),
+  ).toHaveText([
+    "Noms proches de « Gratin dauphinois »",
+    "Noms proches de « Taboulé »",
+  ]);
+  await expect(dishes).toHaveText([
+    "Gratin dauphinois",
+    "Gratin dauphinois de mamie",
+    "Taboulé",
+    "Taboulés",
+  ]);
+  await expect(
+    grid(page).getByRole("columnheader", { name: "Nom" }).getByRole("button"),
+  ).toHaveCount(0);
+
+  // With a search, nothing left to clean.
+  await page
+    .getByRole("searchbox", { name: "Rechercher un plat" })
+    .fill("quiche");
+  await expect(
+    page.getByRole("heading", { name: "Rien à nettoyer" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Aucun des plats trouvés n’a un nom proche d’un autre."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Voir tous les plats" }).click();
+  await expect(dishes).toHaveCount(total);
+
+  // Back to the list, the filter goes off.
+  await filter("Jamais planifié").click();
+  await expect(dishes).toHaveCount(3);
+  await page
+    .getByRole("group", { name: "Affichage des plats" })
+    .getByRole("button", { name: "Liste" })
+    .click();
+  await expect(cleanup).toBeHidden();
+  await expect(resultLine).toBeHidden();
+  await page
+    .getByRole("group", { name: "Affichage des plats" })
+    .getByRole("button", { name: "Tableau" })
+    .click();
+  await expect(filter("Jamais planifié")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(dishes).toHaveCount(total);
 });
