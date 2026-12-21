@@ -3,6 +3,7 @@
  * pictogram (a Lucide icon), with the names the choices are read by.
  */
 import {
+  Carrot,
   Clock,
   Flame,
   Hourglass,
@@ -27,6 +28,7 @@ export const CATEGORY_ICON_COMPONENTS: Record<CategoryIcon, LucideIcon> = {
   star: Star,
   users: Users,
   soup: Soup,
+  carrot: Carrot,
 };
 
 /** Names of the hues, for the screen reader and the choice of a hue. */
@@ -49,6 +51,7 @@ export const ICON_NAMES: Record<CategoryIcon, string> = {
   star: "Étoile",
   users: "Invités",
   soup: "Bol",
+  carrot: "Carotte",
 };
 
 // Whole class names, so that Tailwind finds them in the sources.

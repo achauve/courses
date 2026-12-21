@@ -12,8 +12,11 @@ export interface MetaEntry {
 }
 
 const CURSOR = "cursor";
-/** Where a full reading of the server is, when one is due (`REREAD`). */
-export const REREAD = "reread";
+/**
+ * Where a pull that reads everything again has got to (see `readPullFrom`).
+ * Absent outside such a reading.
+ */
+export const REREAD_FROM = "rereadFrom";
 const DEVICE_ID = "deviceId";
 const MEMBERS = "members";
 
@@ -26,6 +29,31 @@ export async function readCursor(db: LocalDb): Promise<number> {
   return typeof entry?.value === "number" ? entry.value : 0;
 }
 
+/**
+ * Where the next pull starts: the cursor, or, while the device reads again
+ * what an older version of the application left out of its pulls, how far
+ * that reading has got. The cursor itself does not go back meanwhile: it is
+ * what the gestures say the device knows (`knownVersion`).
+ */
+export async function readPullFrom(db: LocalDb): Promise<number> {
+  const entry = await db.meta.get(REREAD_FROM);
+  return typeof entry?.value === "number" ? entry.value : readCursor(db);
+}
+
+/**
+ * Notes how far a reading again has got after a page of `cursor`; it ends
+ * with the last page.
+ */
+export async function advanceRereading(
+  db: LocalDb,
+  cursor: number,
+  hasMore: boolean,
+): Promise<void> {
+  if ((await db.meta.get(REREAD_FROM)) === undefined) return;
+  if (hasMore) await db.meta.put({ key: REREAD_FROM, value: cursor });
+  else await db.meta.delete(REREAD_FROM);
+}
+
 /** Moves the cursor forward. It never goes back. */
 export async function advanceCursor(
   db: LocalDb,
@@ -34,31 +62,6 @@ export async function advanceCursor(
   if (cursor > (await readCursor(db))) {
     await db.meta.put({ key: CURSOR, value: cursor });
   }
-}
-
-/**
- * Position of a full reading of the server, due when an upgrade of the local
- * database needs the rows again, with the columns the previous version of
- * the application dropped (version 6: the link of a dish). Null when none is
- * due. It runs from 0, apart from the cursor, which keeps saying what the
- * device knows when it writes.
- */
-export async function readReread(db: LocalDb): Promise<number | null> {
-  const entry = await db.meta.get(REREAD);
-  return typeof entry?.value === "number" ? entry.value : null;
-}
-
-/**
- * Moves the full reading forward, or ends it with `null`. Inside the
- * transaction of a pull (`applyPullResponse`), which refuses a signed-out
- * device.
- */
-export async function storeReread(
-  db: LocalDb,
-  position: number | null,
-): Promise<void> {
-  if (position === null) await db.meta.delete(REREAD);
-  else await db.meta.put({ key: REREAD, value: position });
 }
 
 /**

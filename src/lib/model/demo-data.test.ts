@@ -8,11 +8,16 @@ import { TABLES, TABLE_NAMES, type ColumnDef, type TableName } from "./tables";
 const START = "2026-12-21";
 const data = buildDemoData(START);
 
+/** Every demo dish has ingredients: no dish of its own in the list. */
+const EMPTY_TABLES: TableName[] = ["shoppingDishes"];
+
 describe("demo data", () => {
   it.each(TABLE_NAMES)(
     "%s: every row is valid and unchanged by validation",
     (table) => {
-      expect(data[table].length).toBeGreaterThan(0);
+      if (!EMPTY_TABLES.includes(table)) {
+        expect(data[table].length).toBeGreaterThan(0);
+      }
       for (const row of data[table]) {
         expect(ROW_SCHEMAS[table].parse(row)).toEqual(row);
       }

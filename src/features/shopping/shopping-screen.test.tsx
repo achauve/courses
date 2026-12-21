@@ -7,7 +7,8 @@ import { LocalDbProvider } from "@/lib/local-db/hooks";
 import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { buildDemoData } from "@/lib/model/demo-data";
-import type { Dataset } from "@/lib/model/schema";
+import { mealDishId, newId, shoppingDishId } from "@/lib/model/ids";
+import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 
 import { ShoppingScreen } from "./shopping-screen";
 
@@ -227,6 +228,76 @@ describe("ShoppingScreen", () => {
     expect(
       await within(toBuy("Marché")).findByRole("checkbox", { name: /^Citron/ }),
     ).toBeInTheDocument();
+  });
+
+  it("lists a planned dish without ingredient under its name, to check and move", async () => {
+    const data = buildDemoData(TODAY);
+    const lasagna = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Lasagnes",
+      recipeUrl: null,
+    };
+    const planned = mealDishId(TODAY, "dinner", lasagna.id);
+    const user = await renderScreen({
+      ...data,
+      dishes: [...data.dishes, lasagna],
+      mealDishes: [
+        ...data.mealDishes,
+        {
+          ...newRowDefaults(),
+          id: planned,
+          date: TODAY,
+          slot: "dinner",
+          dishId: lasagna.id,
+        },
+      ],
+    });
+
+    const dish = line(toBuy("Sans magasin"), "Lasagnes");
+    expect(dish).toHaveTextContent("Plat à prévoir · Dîner de samedi 19");
+    expect(dish).not.toHaveTextContent(/pour Lasagnes/);
+
+    await user.click(dish);
+    await waitFor(() =>
+      expect(line(taken("Sans magasin")!, "Lasagnes")).toBeChecked(),
+    );
+    expect((await readDataset(db)).shoppingDishes).toEqual([
+      expect.objectContaining({
+        id: shoppingDishId(planned),
+        mealDishId: planned,
+        checked: true,
+      }),
+    ]);
+
+    await user.click(
+      within(section("Sans magasin")).getByRole("button", {
+        name: "Options pour Lasagnes",
+      }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Lasagnes" });
+    expect(
+      within(sheet).getByText("Sans magasin · 1 plat"),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText("Plat à prévoir")).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("radio", { name: /^Sans magasin/ }),
+    ).toHaveTextContent("habituel");
+    await user.click(within(sheet).getByRole("radio", { name: "Marché" }));
+
+    expect(
+      await screen.findByText(
+        "« Lasagnes » déplacé vers Marché, pour cette fois.",
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(taken("Marché")).toBeInTheDocument());
+    const moved = line(taken("Marché")!, "Lasagnes");
+    expect(moved).toHaveTextContent("Déplacé, d’habitude sans magasin");
+    expect(moved).toHaveTextContent("Plat à prévoir");
+    const market = data.stores.find((store) => store.label === "Marché")!;
+    expect((await readDataset(db)).shoppingDishes).toEqual([
+      expect.objectContaining({ storeId: market.id, checked: true }),
+    ]);
   });
 
   it("renames and deletes an article typed by hand from its sheet", async () => {

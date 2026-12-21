@@ -4,6 +4,7 @@ import type { ShoppingLineView } from "@/lib/local-db/hooks";
 
 import {
   checkState,
+  dishLineLabel,
   dishesLabel,
   lineMeta,
   listCountLabel,
@@ -22,6 +23,18 @@ const source = (dishName: string, checked = false, mealDishId?: string) => ({
   dishName,
   date: "2026-12-23",
   slot: "lunch" as const,
+  checked,
+});
+
+/** A planned dish without ingredient: the line is the dish itself. */
+const dish = (date: string, slot: "lunch" | "dinner", checked = false) => ({
+  kind: "dish" as const,
+  itemId: `dish-${(seq += 1)}`,
+  mealDishId: `meal-${seq}`,
+  dishId: "lasagna",
+  dishName: "Lasagnes",
+  date,
+  slot,
   checked,
 });
 
@@ -113,5 +126,57 @@ describe("counts and sheet", () => {
     expect(movedMessage("Œufs", { label: "Marché" })).toBe(
       "« Œufs » déplacé vers Marché, pour cette fois.",
     );
+  });
+});
+
+describe("the line of a dish without ingredient", () => {
+  const lasagna = (sources: ShoppingLineView["sources"], extra = {}) =>
+    line(sources, { label: "Lasagnes", ...extra });
+
+  it("reads as a dish to plan, with its meal, never its name again", () => {
+    const single = lasagna([dish("2026-12-22", "dinner")]);
+    expect(dishLineLabel(single)).toBe("Plat à prévoir · Dîner de mardi 22");
+    expect(lineMeta(single)).toEqual(["Plat à prévoir · Dîner de mardi 22"]);
+    expect(
+      lineMeta(
+        lasagna([dish("2026-12-22", "dinner"), dish("2026-12-24", "lunch")]),
+      ),
+    ).toEqual(["Plat à prévoir · 2 repas"]);
+    expect(sheetSubtitle(single, null)).toBe("Sans magasin · 1 plat");
+  });
+
+  it("still says it is a dish once moved", () => {
+    expect(
+      lineMeta(
+        lasagna([dish("2026-12-22", "dinner")], {
+          movedFrom: { store: null },
+        }),
+      ),
+    ).toEqual([
+      "Déplacé, d’habitude sans magasin",
+      "Plat à prévoir · Dîner de mardi 22",
+    ]);
+  });
+
+  it("says which meals are left when it is checked in part", () => {
+    const partly = lasagna([
+      dish("2026-12-22", "dinner", true),
+      dish("2026-12-24", "lunch"),
+    ]);
+    expect(checkState(partly)).toBe("mixed");
+    expect(lineMeta(partly)).toEqual([
+      "Reste pour le déjeuner de jeudi · déjà pris pour le dîner de mardi",
+    ]);
+  });
+
+  it("lists both when merged with an article typed by hand", () => {
+    expect(
+      lineMeta(
+        lasagna([
+          dish("2026-12-22", "dinner"),
+          { kind: "manual", itemId: "m", checked: false },
+        ]),
+      ),
+    ).toEqual(["Plat à prévoir · Dîner de mardi 22"]);
   });
 });

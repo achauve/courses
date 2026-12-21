@@ -179,6 +179,33 @@ export const TABLES = {
       label: { type: "text", nullable: false },
     },
   },
+  // Ticket #91: the state, in the shopping list, of a planned dish that has
+  // no ingredient (the line is the dish itself). A table of its own: a
+  // device on the previous version leaves out a table it does not know,
+  // where it would refuse a planned item without an ingredient.
+  shoppingDishes: {
+    sqlName: "shopping_dishes",
+    columns: {
+      mealDishId: {
+        type: "uuid",
+        nullable: false,
+        references: "mealDishes",
+        indexed: true,
+      },
+      /** The store it was moved to; null: no store, as a dish has none. */
+      storeId: { type: "uuid", nullable: true, references: "stores" },
+      checked: {
+        type: "boolean",
+        nullable: false,
+        conflict: "last-gesture-wins",
+      },
+      checkedAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+      },
+    },
+  },
 } as const satisfies Record<string, TableDef>;
 
 export type TableName = keyof typeof TABLES;

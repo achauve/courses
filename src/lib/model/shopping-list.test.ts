@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { addDays } from "./dates";
 import { buildDemoData } from "./demo-data";
-import { newId } from "./ids";
+import {
+  mealDishId,
+  newId,
+  plannedShoppingItemId,
+  shoppingDishId,
+} from "./ids";
+import { newRowDefaults, type ShoppingDish } from "./schema";
 import { buildShoppingList, type ShoppingLine } from "./shopping-list";
 
 const START = "2026-12-21";
@@ -161,5 +167,228 @@ describe("buildShoppingList", () => {
     for (const line of lines) {
       if (line.storeId !== null) expect(known.has(line.storeId)).toBe(true);
     }
+  });
+});
+
+describe("buildShoppingList, dishes without ingredient", () => {
+  const data = buildDemoData(START);
+  const stores = new Map(data.stores.map((store) => [store.label, store.id]));
+  const market = stores.get("Marché")!;
+  const lasagna = {
+    ...newRowDefaults(),
+    id: newId(),
+    name: "Lasagnes",
+    recipeUrl: null,
+  };
+  const tuesday = addDays(START, 1);
+  const thursday = addDays(START, 3);
+  const meal = (date: string, slot: "lunch" | "dinner" = "dinner") => ({
+    ...newRowDefaults(),
+    id: mealDishId(date, slot, lasagna.id),
+    date,
+    slot,
+    dishId: lasagna.id,
+  });
+  const onTuesday = meal(tuesday);
+  const onThursday = meal(thursday, "lunch");
+  const state = (
+    mealDish: { id: string },
+    changes: Partial<ShoppingDish>,
+  ): ShoppingDish => ({
+    ...newRowDefaults(),
+    id: shoppingDishId(mealDish.id),
+    mealDishId: mealDish.id,
+    storeId: null,
+    checked: false,
+    checkedAt: null,
+    ...changes,
+  });
+  const ingredient = {
+    ...newRowDefaults(),
+    id: newId(),
+    dishId: lasagna.id,
+    label: "Feuilles de lasagne",
+    position: 1,
+    defaultStoreId: null,
+  };
+  const withLasagna = (
+    changes: Partial<Parameters<typeof buildShoppingList>[0]> = {},
+  ) =>
+    buildShoppingList(
+      {
+        ...data,
+        dishes: [...data.dishes, lasagna],
+        mealDishes: [...data.mealDishes, onTuesday],
+        shoppingDishes: [],
+        ...changes,
+      },
+      START,
+    );
+
+  it("shows a planned dish without ingredient under its own name, with no store", () => {
+    const line = find(withLasagna(), "Lasagnes", null)!;
+    expect(line.checked).toBe(false);
+    expect(line.sources).toEqual([
+      {
+        kind: "dish",
+        itemId: shoppingDishId(onTuesday.id),
+        mealDishId: onTuesday.id,
+        dishId: lasagna.id,
+        dishName: "Lasagnes",
+        date: tuesday,
+        slot: "dinner",
+        checked: false,
+      },
+    ]);
+  });
+
+  it("leaves the list when the meal leaves the window or the dish leaves the meal", () => {
+    const removed = withLasagna({
+      mealDishes: [
+        ...data.mealDishes,
+        { ...onTuesday, deletedAt: "2026-12-21T09:00:00.000Z" },
+      ],
+    });
+    expect(removed.some((line) => line.label === "Lasagnes")).toBe(false);
+    const later = buildShoppingList(
+      {
+        ...data,
+        dishes: [...data.dishes, lasagna],
+        mealDishes: [...data.mealDishes, onTuesday],
+      },
+      addDays(START, 2),
+    );
+    expect(later.some((line) => line.label === "Lasagnes")).toBe(false);
+  });
+
+  it("takes the checked state and the store of its occurrence", () => {
+    const checked = withLasagna({
+      shoppingDishes: [
+        state(onTuesday, { checked: true, checkedAt: "2026-12-21T09:00:00Z" }),
+      ],
+    });
+    expect(find(checked, "Lasagnes", null)!.checked).toBe(true);
+
+    const moved = withLasagna({
+      shoppingDishes: [state(onTuesday, { storeId: market })],
+    });
+    expect(find(moved, "Lasagnes", null)).toBeUndefined();
+    expect(find(moved, "Lasagnes", market)).toBeDefined();
+  });
+
+  it("ignores a deleted state and a conflict copy of the state", () => {
+    const lines = withLasagna({
+      shoppingDishes: [
+        state(onTuesday, {
+          checked: true,
+          deletedAt: "2026-12-21T09:00:00.000Z",
+        }),
+        state(onTuesday, {
+          id: newId(),
+          checked: true,
+          storeId: market,
+          conflictOf: shoppingDishId(onTuesday.id),
+          conflictKind: "edit",
+          conflictBy: newId(),
+          conflictAt: "2026-12-21T09:00:00.000Z",
+        }),
+      ],
+    });
+    expect(lines.filter((line) => line.label === "Lasagnes")).toEqual([
+      expect.objectContaining({ storeId: null, checked: false }),
+    ]);
+  });
+
+  it("merges the meals of the same dish, checked only when every meal is", () => {
+    const lines = withLasagna({
+      mealDishes: [...data.mealDishes, onTuesday, onThursday],
+      shoppingDishes: [state(onTuesday, { checked: true })],
+    });
+    const line = find(lines, "Lasagnes", null)!;
+    expect(line.sources.map((source) => source.checked)).toEqual([true, false]);
+    expect(line.checked).toBe(false);
+  });
+
+  it("is replaced by the ingredients once the dish has one, and comes back with its state", () => {
+    const bought = [state(onTuesday, { checked: true })];
+    const withIngredient = withLasagna({
+      dishIngredients: [...data.dishIngredients, ingredient],
+      shoppingDishes: bought,
+    });
+    expect(withIngredient.some((line) => line.label === "Lasagnes")).toBe(
+      false,
+    );
+    // The check of the dish is not handed to its ingredient.
+    expect(find(withIngredient, "Feuilles de lasagne", null)!.checked).toBe(
+      false,
+    );
+
+    const ingredientRemoved = withLasagna({
+      dishIngredients: [
+        ...data.dishIngredients,
+        { ...ingredient, deletedAt: "2026-12-21T09:00:00.000Z" },
+      ],
+      shoppingDishes: bought,
+      shoppingItems: [
+        ...data.shoppingItems,
+        {
+          ...newRowDefaults(),
+          id: plannedShoppingItemId(onTuesday.id, ingredient.id),
+          kind: "planned",
+          label: null,
+          mealDishId: onTuesday.id,
+          dishIngredientId: ingredient.id,
+          storeId: null,
+          storeOverridden: false,
+          checked: false,
+          checkedAt: null,
+        },
+      ],
+    });
+    expect(find(ingredientRemoved, "Lasagnes", null)!.checked).toBe(true);
+    expect(
+      ingredientRemoved.some((line) => line.label === "Feuilles de lasagne"),
+    ).toBe(false);
+  });
+
+  it("merges with an article or an ingredient of the same label in the same store", () => {
+    const manual = {
+      ...newRowDefaults(),
+      id: newId(),
+      kind: "manual" as const,
+      label: "lasagnes",
+      mealDishId: null,
+      dishIngredientId: null,
+      storeId: null,
+      storeOverridden: false,
+      checked: false,
+      checkedAt: null,
+    };
+    const lines = withLasagna({
+      shoppingItems: [...data.shoppingItems, manual],
+    });
+    expect(
+      find(lines, "Lasagnes", null)!.sources.map((source) => source.kind),
+    ).toEqual(["dish", "manual"]);
+
+    const elsewhere = withLasagna({
+      shoppingItems: [...data.shoppingItems, { ...manual, storeId: market }],
+    });
+    expect(
+      elsewhere.filter((line) => line.label.toLowerCase() === "lasagnes"),
+    ).toHaveLength(2);
+  });
+
+  it("works without any state given", () => {
+    const lines = buildShoppingList(
+      {
+        dishes: [lasagna],
+        dishIngredients: [],
+        mealDishes: [onTuesday],
+        shoppingItems: [],
+      },
+      START,
+    );
+    expect(lines.map((line) => line.label)).toEqual(["Lasagnes"]);
   });
 });

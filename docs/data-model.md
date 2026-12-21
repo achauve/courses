@@ -27,7 +27,7 @@ Les lignes portent les mêmes noms de propriétés en camelCase dans la base loc
 
 | Table (Postgres) | Champs métier | Identifiant |
 |---|---|---|
-| `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`) | Aléatoire ; déterministe pour le jeu initial (Rapide, Froid ; Normal et Long jusqu'au ticket #81). |
+| `categories` | `label`, `color` (une des six teintes : `sage`, `sand`, `clay`, `sky`, `plum`, `honey`), `icon` (pictogramme facultatif : `zap`, `clock`, `hourglass`, `snowflake`, `leaf`, `flame`, `star`, `users`, `soup`, `carrot` ; voir « Pictogrammes » plus bas) | Aléatoire ; déterministe pour le jeu initial (Rapide, Froid ; Normal et Long jusqu'au ticket #81). |
 | `dishes` | `name`, `recipe_url` (lien facultatif vers la recette, voir plus bas) | Aléatoire. |
 | `stores` | `label`, `position` (ordre d'affichage) | Aléatoire. |
 | `dish_categories` | `dish_id`, `category_id` | Déterministe : plat + catégorie. |
@@ -35,6 +35,7 @@ Les lignes portent les mêmes noms de propriétés en camelCase dans la base loc
 | `meal_dishes` | `date` (date civile), `slot` (`lunch` ou `dinner`), `dish_id` | Déterministe : date + créneau + plat. |
 | `meal_notes` | `date`, `slot`, `label` (texte libre : « Restaurant », « Restes ») | Aléatoire. |
 | `shopping_items` | `kind` (`planned` ou `manual`), `label`, `meal_dish_id`, `dish_ingredient_id`, `store_id`, `store_overridden`, `checked`, `checked_at` | Déterministe pour `planned` (plat du repas + ingrédient) ; aléatoire pour `manual`. |
+| `shopping_dishes` | `meal_dish_id`, `store_id` (facultatif), `checked`, `checked_at` : l'état, dans la liste, d'un plat planifié sans ingrédient (#91) | Déterministe : plat du repas. |
 
 Chaque table porte en plus les colonnes de synchro de l'ADR (§ 6.1) :
 
@@ -45,13 +46,13 @@ Chaque table porte en plus les colonnes de synchro de l'ADR (§ 6.1) :
 | `deleted_at` | Suppression logique : aucune ligne n'est supprimée physiquement. |
 | `conflict_of`, `conflict_kind`, `conflict_by`, `conflict_at` | Marqueur de conflit. Copie d'une modification en conflit : `conflict_kind = 'edit'` et `conflict_of` désigne l'original. Élément conservé malgré une suppression concurrente : `conflict_kind = 'delete'`, sans `conflict_of`. |
 
-Règle de conflit par champ, portée par le catalogue : duplication partout, sauf `shopping_items.checked` et `checked_at`, où le dernier geste gagne (ADR § 9, point 1).
+Règle de conflit par champ, portée par le catalogue : duplication partout, sauf `checked` et `checked_at` de `shopping_items` et de `shopping_dishes`, où le dernier geste gagne (ADR § 9, point 1).
 
 ### Le lien d'un plat vers sa recette
 
 `dishes.recipe_url` (#92), facultatif : une adresse `http://` ou `https://` de 2 048 caractères au plus, rien d'autre (`isRecipeUrl`, `src/lib/model/recipe-url.ts`). Le schéma Zod la vérifie sur l'appareil et dans le push ; une contrainte de la migration `0008` la vérifie encore dans Postgres. Le formulaire passe ce que la personne tape par `parseRecipeUrlInput` : champ vide, pas de lien ; une adresse sans schéma (`www.example.test/tajine`) est complétée en `https://` ; tout autre schéma (`javascript:`, `data:`, `file:`…) est refusé avec un message ; l'hôte doit contenir un point. Laissé tel quel, le lien enregistré n'est pas réécrit. Rien n'est jamais téléchargé depuis l'adresse, ni par l'appareil ni par le serveur : elle n'est qu'un `href`, posé seulement si `isRecipeUrl` l'accepte (`RecipeLink`).
 
-Une colonne ajoutée après la mise en production porte `addedLater` dans le catalogue : une création envoyée par un appareil plus ancien l'omet, et le serveur la tient pour nulle. Un tel appareil retire la colonne de ce qu'il reçoit (Zod ignore une clé inconnue) et ne l'envoie jamais dans une modification : il ne peut donc ni l'effacer, ni créer de conflit sur elle (le conflit ne porte que sur un champ écrit des deux côtés). La version 6 de sa base locale, une fois l'application à jour, relit tout le serveur pour retrouver les liens qu'il a manqués (voir [sync.md](sync.md)).
+Une colonne ajoutée après la mise en production porte `addedLater` dans le catalogue : une création envoyée par un appareil plus ancien l'omet, et le serveur la tient pour nulle. Un tel appareil retire la colonne de ce qu'il reçoit (Zod ignore une clé inconnue) et ne l'envoie jamais dans une modification : il ne peut donc ni l'effacer, ni créer de conflit sur elle (le conflit ne porte que sur un champ écrit des deux côtés). La version 7 de sa base locale, une fois l'application à jour, relit tout le serveur pour retrouver les liens qu'il a manqués (voir [sync.md](sync.md)).
 
 ## Choix de modélisation
 
@@ -70,6 +71,10 @@ Un repas peut contenir, à côté de ses plats, des lignes de texte libre (« Re
 - **Rien à exclure ailleurs.** `meal_dishes` garde sa clé étrangère obligatoire vers `dishes`. La liste de courses (`buildShoppingList`), les repas à venir d'un plat et sa suppression lisent `meal_dishes` seulement, et ignorent donc les entrées libres sans condition nouvelle. La bibliothèque de plats ne les voit pas.
 - **Coût** : la lecture d'un repas réunit deux tables. L'ordre d'ajout est celui des plats : heure de création sur le serveur, puis rang dans la file pour ce qui n'est pas encore envoyé.
 
+### Pictogrammes : une liste fermée côté serveur, tolérée côté appareil
+
+La liste des pictogrammes (`CATEGORY_ICONS`) est fermée sur le serveur : la contrainte `categories_icon_check` (dernière définition : migration `0009`, qui ajoute `carrot`, #95) et le contrôle du push (`invalid_row:icon`), puisque le serveur est toujours la version la plus récente. Sur l'appareil, une ligne de catégorie accepte un pictogramme qu'il ne connaît pas (`storedCategoryIconSchema`) : il le garde tel quel, l'affiche sans pictogramme, et ne l'écrase que si quelqu'un en choisit un autre (renommer la catégorie n'envoie que son nom). Ajouter un pictogramme ne demande donc plus de bloquer les appareils de la version 4 ou suivante. La version 3, qui refusait un pull entier pour un pictogramme inconnu, n'est plus acceptée (`docs/sync.md`, « Protocole »).
+
 ### Le menu de la semaine n'est pas une entité
 
 C'est la fenêtre de 7 jours à partir d'aujourd'hui sur `meal_dishes` (`windowDates`, `isInWindow`) ; l'historique est l'ensemble des lignes plus anciennes, conservées sans limite.
@@ -78,7 +83,7 @@ C'est la fenêtre de 7 jours à partir d'aujourd'hui sur `meal_dishes` (`windowD
 
 **Recommandation : la liste est calculée à la volée ; seuls sont stockés les gestes du foyer.**
 
-La liste est le résultat de `buildShoppingList` : les ingrédients des plats planifiés dans la fenêtre de 7 jours, plus les articles ajoutés à la main. La table `shopping_items` ne contient que :
+La liste est le résultat de `buildShoppingList` : les ingrédients des plats planifiés dans la fenêtre de 7 jours, les plats planifiés qui n'ont aucun ingrédient (sous leur propre nom, voir plus bas), plus les articles ajoutés à la main. La table `shopping_items` ne contient que :
 
 - les **articles manuels** (`kind = 'manual'`) : libellé, magasin, état coché ;
 - l'**état d'un ingrédient planifié** (`kind = 'planned'`) : une ligne par couple « plat d'un repas + ingrédient », créée la première fois que quelqu'un le coche ou le déplace. Son identifiant est déterministe, donc deux appareils hors ligne qui cochent le même article écrivent la même ligne.
@@ -93,6 +98,18 @@ Pourquoi ne pas stocker les articles générés :
 Magasin d'un article : celui de l'ingrédient par défaut ; un article déplacé dans la liste porte `store_overridden = true` et son propre `store_id` (qui peut être vide : « sans magasin »), sans modifier l'ingrédient. Le déplacement vaut pour cette occurrence seulement.
 
 Un article ajouté à la main et coché quitte la liste à la fin du jour où il a été coché (date locale de `checked_at`) : la ligne reste en base, `useShoppingList` ne la montre plus. Un article planifié, lui, quitte la liste avec son repas, quand la fenêtre avance.
+
+### Un plat sans ingrédient figure dans la liste sous son nom
+
+Un plat planifié qui n'a aucun ingrédient vivant (#91) donne une ligne à son nom : il reste à prévoir, même sans liste d'ingrédients (un plat acheté tout prêt, ou pas encore détaillé). Rien n'est écrit quand on l'ajoute à un repas : la ligne est calculée comme les autres.
+
+- **État.** Les mêmes règles qu'un ingrédient planifié : attaché à l'occurrence (ce plat, ce repas), dans `shopping_dishes`, créé au premier geste ; le dernier geste gagne pour l'état coché ; la ligne quitte la liste avec son repas.
+- **Magasin.** Aucun par défaut, puisqu'un plat n'en a pas : « sans magasin ». Un déplacement écrit le magasin dans `store_id` (vide : sans magasin), pour cette occurrence.
+- **Regroupement.** Celui de toute la liste : même libellé (casse et espaces ignorés) dans le même magasin, une seule ligne. Un plat « Lasagnes » sans ingrédient, un article « lasagnes » ajouté à la main et un ingrédient « Lasagnes » d'un autre plat, tous sans magasin, font une ligne, cochée ensemble ; dans des magasins différents, des lignes différentes.
+- **Le plat reçoit un ingrédient.** Sa ligne disparaît, ses ingrédients la remplacent, à acheter : l'état coché du plat n'est pas transmis à ses ingrédients (rien ne dit que cocher « Lasagnes » valait pour les feuilles de lasagne). La ligne d'état reste en base : si le dernier ingrédient est retiré, la ligne du plat revient avec son état.
+- **Textes libres.** Les entrées en texte libre d'un repas (`meal_notes`) n'entrent jamais dans la liste.
+
+Une table à part plutôt qu'un article `planned` sans ingrédient : la version précédente de l'application valide chaque ligne reçue, et refuserait un article planifié sans `dish_ingredient_id`, ce qui arrêterait toute sa synchro ; une table qu'elle ne connaît pas, elle l'ignore. Voir `docs/sync.md` (« Protocole »).
 
 Contrepartie : le calcul se fait à chaque affichage, sur quelques dizaines de lignes, et une liste passée n'est pas conservée telle quelle (elle reste recalculable, puisque repas et états sont conservés).
 
@@ -201,7 +218,7 @@ Table locale `mutations` (version 2 du schéma Dexie ; `knownVersion` depuis la 
 
 Ce que la file offre à la synchro (#18), dans `src/lib/local-db/mutations.ts` : `listPendingMutations(db, limit?)` (dans l'ordre), `countPendingMutations`, `countPendingChanges` (par geste), `listPendingRowIds`, `acknowledgeMutations(db, ids)`.
 
-`serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro. La version 3 du schéma Dexie ajoute la table `meta` (identifiant de l'appareil, curseur de lecture, prénoms des personnes) et un index sur `conflictKind`. La version 5 ajoute la table `mealNotes`. La version 4 donne une teinte et un pictogramme aux catégories d'une base existante : ceux des maquettes pour le jeu initial, une teinte encore libre pour les autres, et la même teinte aux créations de catégorie encore en file (le serveur refuse une catégorie sans teinte). La version 6 donne un lien de recette vide aux plats d'une base existante et aux créations de plat encore en file, et, si l'appareil a déjà synchronisé, demande une relecture complète du serveur (clé `reread` de `meta`).
+`serverVersion`, `createdAt` et `updatedAt` ne sont jamais écrits par le store : une ligne créée sur l'appareil les a vides jusqu'à sa première synchro. La version 3 du schéma Dexie ajoute la table `meta` (identifiant de l'appareil, curseur de lecture, prénoms des personnes) et un index sur `conflictKind`. La version 5 ajoute la table `mealNotes`. La version 6 ajoute la table `shoppingDishes` et demande une relecture depuis le début (`rereadFrom` dans `meta`) : la version précédente de l'application ignorait les lignes de cette table tout en avançant son curseur. Les pulls suivants repartent donc de 0, page par page, sans rien perdre (chaque ligne arrive à sa version, la file est rejouée) ; le curseur, lui, ne recule pas, puisque c'est ce que les gestes disent connaître (`knownVersion`). La version 4 donne une teinte et un pictogramme aux catégories d'une base existante : ceux des maquettes pour le jeu initial, une teinte encore libre pour les autres, et la même teinte aux créations de catégorie encore en file (le serveur refuse une catégorie sans teinte). La version 7 donne un lien de recette vide aux plats d'une base existante et aux créations de plat encore en file, et, si l'appareil a déjà synchronisé, demande la même relecture depuis le début (`rereadFrom`), pour retrouver les liens que la version précédente ignorait.
 
 L'envoi de la file, l'application des lignes reçues et le rejeu des mutations en attente sont décrits dans [sync.md](sync.md).
 

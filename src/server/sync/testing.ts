@@ -6,6 +6,7 @@ import {
   mealDishId,
   newId,
   plannedShoppingItemId,
+  shoppingDishId,
   type MealSlot,
 } from "@/lib/model/ids";
 import {
@@ -225,6 +226,18 @@ export function dishCategory(dishId: string, categoryId: string) {
   return {
     id: dishCategoryId(dishId, categoryId),
     fields: { dishId, categoryId },
+  };
+}
+
+/** The state of a planned dish without ingredient in the list. */
+export function shoppingDish(
+  mealDishRowId: string,
+  checked: boolean,
+  checkedAt: string | null,
+) {
+  return {
+    id: shoppingDishId(mealDishRowId),
+    fields: { mealDishId: mealDishRowId, storeId: null, checked, checkedAt },
   };
 }
 

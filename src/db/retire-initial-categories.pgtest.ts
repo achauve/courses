@@ -47,9 +47,8 @@ const ids = (categories: readonly InitialCategory[]) =>
 let database: TestDatabase;
 
 /**
- * Applies every migration but `RETIRING`: a database of before, as far as
- * categories go. The later ones are applied too, since the code of today,
- * which the devices of these tests sync with, reads their columns.
+ * A database of before: every migration but `RETIRING`. Those that come
+ * after it only add tables and columns, which the sync routes of today read.
  */
 async function migrateBeforeRetiring(): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "migrations-"));

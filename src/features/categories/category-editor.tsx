@@ -16,7 +16,7 @@ import {
   type CategoryIcon,
   type CategoryView,
 } from "@/lib/local-db/hooks";
-import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+import { isCategoryIcon, LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import {
   CATEGORY_ICON_COMPONENTS,
@@ -80,7 +80,9 @@ export function CategoryEditor({
   const localStore = useLocalStore();
   const [label, setLabel] = useState(category.label);
   const [color, setColor] = useState(category.color);
-  const [icon, setIcon] = useState<IconChoice>(category.icon ?? NO_ICON);
+  // A pictogram only a later version knows stays chosen, though not drawn:
+  // saving writes it over only if another one is picked.
+  const [icon, setIcon] = useState<string>(category.icon ?? NO_ICON);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const nameId = useId();
@@ -98,7 +100,13 @@ export function CategoryEditor({
     if (label.trim() !== category.label) changes.label = label.trim();
     if (color !== category.color) changes.color = color;
     const nextIcon = icon === NO_ICON ? null : icon;
-    if (nextIcon !== category.icon) changes.icon = nextIcon;
+    // An unknown pictogram can only be the one the category already has.
+    if (
+      nextIcon !== category.icon &&
+      (nextIcon === null || isCategoryIcon(nextIcon))
+    ) {
+      changes.icon = nextIcon;
+    }
     if (Object.keys(changes).length === 0) {
       onDone();
       return;

@@ -15,8 +15,7 @@ import type { z } from "zod";
 import type { LocalDb } from "@/lib/local-db/db";
 import {
   DeviceSignedOutError,
-  readCursor,
-  readReread,
+  readPullFrom,
   readDeviceId,
   readSignedOut,
 } from "@/lib/local-db/meta";
@@ -202,9 +201,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** Reads what changed on the server, page by page. */
   async function pull(): Promise<void> {
-    await reread();
     for (;;) {
-      const cursor = await readCursor(db);
+      const cursor = await readPullFrom(db);
       const response = await post(
         SYNC_PATHS.pull,
         { schemaVersion: SYNC_SCHEMA_VERSION, cursor },
@@ -212,26 +210,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       );
       await applyPullResponse(db, response);
       if (!response.hasMore || response.cursor <= cursor) return;
-    }
-  }
-
-  /**
-   * The full reading an upgrade of the local database asked for, from where
-   * it stopped. The rows go in as any pull's; the cursor only moves forward.
-   */
-  async function reread(): Promise<void> {
-    for (;;) {
-      const position = await readReread(db);
-      if (position === null) return;
-      const response = await post(
-        SYNC_PATHS.pull,
-        { schemaVersion: SYNC_SCHEMA_VERSION, cursor: position },
-        pullResponseSchema,
-      );
-      const done = !response.hasMore || response.cursor <= position;
-      await applyPullResponse(db, response, {
-        reread: done ? null : response.cursor,
-      });
     }
   }
 

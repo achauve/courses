@@ -1,16 +1,19 @@
 /**
  * The shopping list is computed, not stored: it is the set of ingredients of
- * the dishes planned in the rolling window, plus the manual items. Only what
- * the household does in the list is stored (`shoppingItems` rows): checked
- * state, moves to another store and manual items.
+ * the dishes planned in the rolling window, the planned dishes that have no
+ * ingredient (under their own name, ticket #91), plus the manual items. Only
+ * what the household does in the list is stored: checked state and moves to
+ * another store (`shoppingItems` rows for an ingredient, `shoppingDishes`
+ * rows for a dish without ingredient), and manual items.
  */
 import { WEEK_LENGTH, isInWindow, type CivilDate } from "./dates";
-import { plannedShoppingItemId, type MealSlot } from "./ids";
+import { plannedShoppingItemId, shoppingDishId, type MealSlot } from "./ids";
 import { normalizeLabel } from "./labels";
 import {
   isLiveOriginal,
   type Dataset,
   type DishIngredient,
+  type ShoppingDish,
   type ShoppingItem,
 } from "./schema";
 
@@ -21,6 +24,18 @@ export type ShoppingLineSource =
       itemId: string;
       mealDishId: string;
       dishIngredientId: string;
+      dishId: string;
+      dishName: string;
+      date: CivilDate;
+      slot: MealSlot;
+      checked: boolean;
+    }
+  | {
+      /** A planned dish without ingredient: the line is the dish itself. */
+      kind: "dish";
+      /** Identifier of the `shoppingDishes` row holding the state, existing or not. */
+      itemId: string;
+      mealDishId: string;
       dishId: string;
       dishName: string;
       date: CivilDate;
@@ -45,13 +60,17 @@ export interface ShoppingLine {
 export type ShoppingListInput = Pick<
   Dataset,
   "dishes" | "dishIngredients" | "mealDishes" | "shoppingItems"
->;
+> &
+  // Optional: a caller that knows nothing of the dishes without ingredient
+  // gets them with no state.
+  Partial<Pick<Dataset, "shoppingDishes">>;
 
 /**
  * Builds the shopping list of the window of `length` days starting at `from`.
- * Identical labels in the same store are merged into one line that lists the
- * dishes concerned. Deleted rows and conflict copies of ingredients are left
- * out (ADR 0001, § 9).
+ * A planned dish without any live ingredient is a line of its own name, with
+ * no store unless moved. Identical labels in the same store are merged into
+ * one line that lists the dishes concerned, whatever they come from. Deleted
+ * rows and conflict copies of ingredients are left out (ADR 0001, § 9).
  */
 export function buildShoppingList(
   data: ShoppingListInput,
@@ -75,6 +94,12 @@ export function buildShoppingList(
     items
       .filter((item) => item.kind === "planned" && item.conflictOf === null)
       .map((item) => [item.id, item]),
+  );
+
+  const dishStates = new Map<string, ShoppingDish>(
+    (data.shoppingDishes ?? [])
+      .filter(isLiveOriginal)
+      .map((state) => [state.id, state]),
   );
 
   const lines = new Map<string, ShoppingLine>();
@@ -114,7 +139,25 @@ export function buildShoppingList(
   for (const mealDish of plannedDishes) {
     const dishName = dishNames.get(mealDish.dishId);
     if (dishName === undefined) continue;
-    for (const ingredient of ingredientsByDish.get(mealDish.dishId) ?? []) {
+    const ingredients = ingredientsByDish.get(mealDish.dishId) ?? [];
+    if (ingredients.length === 0) {
+      // Nothing to buy for it but the dish itself.
+      const itemId = shoppingDishId(mealDish.id);
+      const state = dishStates.get(itemId);
+      const storeId = state?.storeId ?? null;
+      addSource(mergeKey(dishName, storeId), dishName, storeId, null, {
+        kind: "dish",
+        itemId,
+        mealDishId: mealDish.id,
+        dishId: mealDish.dishId,
+        dishName,
+        date: mealDish.date,
+        slot: mealDish.slot,
+        checked: state?.checked ?? false,
+      });
+      continue;
+    }
+    for (const ingredient of ingredients) {
       const itemId = plannedShoppingItemId(mealDish.id, ingredient.id);
       const state = plannedStates.get(itemId);
       const storeId = state?.storeOverridden

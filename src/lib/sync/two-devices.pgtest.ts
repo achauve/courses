@@ -12,7 +12,7 @@ import { openTestDatabase, type TestDatabase } from "@/db/testing";
 import { countConflicts, listConflicts } from "@/lib/local-db/conflicts";
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
-import { storeReread } from "@/lib/local-db/meta";
+import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import { readSnapshot, selectShoppingList } from "@/lib/local-db/queries";
 import { resolveConflict, type ResolutionChoice } from "@/lib/local-db/resolve";
@@ -23,6 +23,7 @@ import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
 import { createSyncRoutes } from "@/server/sync/http";
+import { readRow } from "@/server/sync/testing";
 
 import { createSyncEngine, type SyncEngine } from "./engine";
 import { SYNC_PATHS } from "./protocol";
@@ -254,13 +255,83 @@ describe("two devices of the household", () => {
     expect(await countConflicts(a.db)).toBe(0);
     expect(await countConflicts(b.db)).toBe(0);
 
-    // Updated, version 6 of its database gives its dishes no link, and asks
-    // for a reading of the server again, which brings it back.
+    // Updated, version 7 of its database gives its dishes no link. Its
+    // cursor is past the dish (the previous version, protocol 4 like this
+    // one, kept syncing): pulling from it alone would never bring the link.
     await b.db.dishes.update(dishId, { recipeUrl: null });
-    await storeReread(b.db, 0);
+    await b.sync();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({ recipeUrl: null });
+    // So the upgrade asks for a reading of the server again, which does.
+    await b.db.meta.put({ key: REREAD_FROM, value: 0 });
     await b.sync();
     expect(await b.db.dishes.get(dishId)).toMatchObject({ recipeUrl: link });
     expect(await b.rows()).toEqual(await a.rows());
+  });
+
+  it("tell a device of the previous version to update, then send what it kept once updated", async () => {
+    const vegetables = await a.store.categories.create({
+      label: "Légumes",
+      color: "sage",
+      icon: "carrot",
+    });
+    await a.sync();
+    // B runs the previous version (protocol 3): same local database, same
+    // queue, only the version it announces differs.
+    const routes = createSyncRoutes(
+      async () => ({ client: database.client, release: () => {} }),
+      async () => b.session,
+    );
+    const previous = createSyncEngine({
+      db: b.db,
+      fetch: (input, init) => {
+        const path = String(input);
+        const body = { ...JSON.parse(String(init?.body)), schemaVersion: 3 };
+        return routes[path === SYNC_PATHS.push ? "push" : "pull"](
+          new Request(`http://localhost:3000${path}`, {
+            ...init,
+            body: JSON.stringify(body),
+          }),
+        );
+      },
+    });
+    const soup = await newDish(b, "Soupe de légumes");
+    const queued = await countPendingMutations(b.db);
+
+    await previous.sync();
+
+    expect(previous.getState()).toMatchObject({
+      status: "error",
+      failure: "outdated",
+    });
+    expect(await countPendingMutations(b.db)).toBe(queued);
+    expect(await readRow(database, "dishes", soup)).toBeUndefined();
+
+    // Updated: the same database syncs, its queue goes first.
+    await b.sync();
+    expect(await readRow(database, "dishes", soup)).toMatchObject({
+      name: "Soupe de légumes",
+    });
+    expect(await b.db.categories.get(vegetables)).toMatchObject({
+      icon: "carrot",
+    });
+  });
+
+  it("see the vegetable pictogram chosen on the other device", async () => {
+    const vegetables = await a.store.categories.create({
+      label: "Légumes",
+      color: "sage",
+      icon: "carrot",
+    });
+    await converge();
+    expect(await b.db.categories.get(vegetables)).toMatchObject({
+      icon: "carrot",
+    });
+
+    await b.store.categories.update(vegetables, { icon: "leaf" });
+    await converge();
+    expect(await a.db.categories.get(vegetables)).toMatchObject({
+      icon: "leaf",
+    });
   });
 
   it("keep both names of a dish renamed on each side, the second as a flagged copy", async () => {
@@ -368,6 +439,79 @@ describe("two devices of the household", () => {
     for (const device of [a, b]) {
       expect(await device.db.shoppingItems.toArray()).toMatchObject([
         { id: milk, checked: false, checkedAt: "2026-12-18T10:05:00.000Z" },
+      ]);
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
+  it("show a dish without ingredient in the list, checked on one and then moved on the other", async () => {
+    const lasagna = await newDish(a, "Lasagnes");
+    const market = await a.store.stores.create({ label: "Marché" });
+    await a.store.meals.addDishes(DINNER, [lasagna]);
+    await converge();
+    const dishLine = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+        (line) => line.label === "Lasagnes",
+      );
+
+    expect(await dishLine(b)).toMatchObject({ storeId: null, checked: false });
+    a.time = "2026-12-18T10:00:00.000Z";
+    await a.store.shopping.setChecked((await dishLine(a))!, true);
+    await converge();
+    b.time = "2026-12-18T10:01:00.000Z";
+    await b.store.shopping.moveToStore((await dishLine(b))!, market);
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await dishLine(device)).toMatchObject({
+        storeId: market,
+        checked: true,
+      });
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+
+    // Once it has an ingredient, the ingredient replaces it on both devices.
+    await b.store.dishes.save({
+      id: lasagna,
+      name: "Lasagnes",
+      categoryIds: [],
+      ingredients: [{ label: "Feuilles de lasagne", defaultStoreId: null }],
+    });
+    await converge();
+    for (const device of [a, b]) {
+      const labels = selectShoppingList(
+        await readSnapshot(device.db),
+        WEEK,
+      ).lines.map((line) => line.label);
+      expect(labels).toContain("Feuilles de lasagne");
+      expect(labels).not.toContain("Lasagnes");
+    }
+    expect(await journalOutcomes()).not.toHaveProperty("rejected");
+  });
+
+  it("let the last gesture win on a dish without ingredient checked on both, without a copy", async () => {
+    const lasagna = await newDish(a, "Lasagnes");
+    await a.store.meals.addDishes(DINNER, [lasagna]);
+    await converge();
+    const dishLine = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+        (line) => line.label === "Lasagnes",
+      )!;
+
+    // Neither device has the state of the line yet: both create it.
+    b.time = "2026-12-18T09:50:00.000Z";
+    await b.store.shopping.setChecked(await dishLine(b), true);
+    b.time = "2026-12-18T10:05:00.000Z";
+    await b.store.shopping.setChecked(await dishLine(b), false);
+    a.time = "2026-12-18T10:00:00.000Z";
+    await a.store.shopping.setChecked(await dishLine(a), true);
+    await b.sync();
+    await a.sync();
+    await b.sync();
+
+    for (const device of [a, b]) {
+      expect(await device.db.shoppingDishes.toArray()).toMatchObject([
+        { checked: false, checkedAt: "2026-12-18T10:05:00.000Z" },
       ]);
       expect(await countConflicts(device.db)).toBe(0);
     }
@@ -590,6 +734,37 @@ describe("sorting a conflict out, on two devices", () => {
           (row) => row.deletedAt === null,
         ),
       ).toMatchObject([{ id: note, label: "Restes de curry" }]);
+    }
+  });
+
+  it("sorts a dish without ingredient checked on one and moved on the other, like an ingredient", async () => {
+    const lasagna = await newDish(a, "Lasagnes");
+    const market = await a.store.stores.create({ label: "Marché" });
+    await a.store.meals.addDishes(DINNER, [lasagna]);
+    await converge();
+    const dishLine = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+        (line) => line.label === "Lasagnes",
+      )!;
+
+    // Both create the state of the line: the store of the second one goes
+    // to a copy to sort, as for an ingredient of a planned dish.
+    await a.store.shopping.setChecked(await dishLine(a), true);
+    await b.store.shopping.moveToStore(await dishLine(b), market);
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(1);
+      expect(await dishLine(device)).toMatchObject({
+        storeId: null,
+        checked: true,
+      });
+    }
+    await sort(b, "keepOther");
+    await converge();
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(0);
+      expect(await dishLine(device)).toMatchObject({ storeId: market });
     }
   });
 });

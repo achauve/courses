@@ -8,7 +8,12 @@
  */
 import { z } from "zod";
 
-import { dishCategoryId, mealDishId, plannedShoppingItemId } from "./ids";
+import {
+  dishCategoryId,
+  mealDishId,
+  plannedShoppingItemId,
+  shoppingDishId,
+} from "./ids";
 import { isRecipeUrl, RECIPE_URL_MAX_LENGTH } from "./recipe-url";
 import type { TableName } from "./tables";
 
@@ -28,7 +33,10 @@ export const CATEGORY_COLORS = [
   "plum",
   "honey",
 ] as const;
-/** Pictograms a category may carry (Lucide icon names), or none. */
+/**
+ * Pictograms a category may be given (Lucide icon names), or none. A later
+ * version of the application may know more: see `storedCategoryIconSchema`.
+ */
 export const CATEGORY_ICONS = [
   "zap",
   "clock",
@@ -39,6 +47,7 @@ export const CATEGORY_ICONS = [
   "star",
   "users",
   "soup",
+  "carrot",
 ] as const;
 
 export const idSchema = z.uuid();
@@ -53,6 +62,19 @@ export const conflictKindSchema = z.enum(CONFLICT_KINDS);
 export const shoppingItemKindSchema = z.enum(SHOPPING_ITEM_KINDS);
 export const categoryColorSchema = z.enum(CATEGORY_COLORS);
 export const categoryIconSchema = z.enum(CATEGORY_ICONS);
+/**
+ * The pictogram of a category as a device holds it: one of `CATEGORY_ICONS`,
+ * or a name only a later version knows (ticket #95). Such a row is stored
+ * and synced as it is, shown without pictogram, and nothing writes over it
+ * unless someone chooses another one. Only the server keeps to the closed
+ * list (`isCategoryIcon`), since it is always the latest version.
+ */
+export const storedCategoryIconSchema = z.string().trim().min(1).max(40);
+
+/** True for a pictogram this version knows how to draw. */
+export function isCategoryIcon(value: unknown): value is CategoryIcon {
+  return (CATEGORY_ICONS as readonly unknown[]).includes(value);
+}
 
 /**
  * Columns shared by every synchronised row, as seen on a device.
@@ -140,7 +162,7 @@ function checkDeterministicId(
 export const categoryFieldsSchema = z.object({
   label: labelSchema,
   color: categoryColorSchema,
-  icon: categoryIconSchema.nullable(),
+  icon: storedCategoryIconSchema.nullable(),
 });
 
 export const categorySchema = z
@@ -308,6 +330,29 @@ export const shoppingItemSchema = z
     }
   });
 
+// --- Shopping dish --------------------------------------------------------
+
+/**
+ * The state, in the shopping list, of a planned dish that has no ingredient:
+ * the list shows the dish itself, under its name (ticket #91). Like a planned
+ * item, the row exists only once the household checks or moves the line.
+ */
+export const shoppingDishFieldsSchema = z.object({
+  mealDishId: idSchema,
+  /** The store it was moved to; null: no store, as a dish has none. */
+  storeId: idSchema.nullable(),
+  checked: z.boolean(),
+  /** When the last check or uncheck gesture was made, on the device. */
+  checkedAt: timestampSchema.nullable(),
+});
+
+export const shoppingDishSchema = z
+  .object({ ...syncShape, ...shoppingDishFieldsSchema.shape })
+  .superRefine((row, ctx) => {
+    checkConflictMarker(row, ctx);
+    checkDeterministicId(row, shoppingDishId(row.mealDishId), ctx);
+  });
+
 // --- Catalogue ------------------------------------------------------------
 
 /** Row schema of each synchronised table. */
@@ -320,6 +365,7 @@ export const ROW_SCHEMAS = {
   mealDishes: mealDishSchema,
   shoppingItems: shoppingItemSchema,
   mealNotes: mealNoteSchema,
+  shoppingDishes: shoppingDishSchema,
 } as const satisfies Record<TableName, z.ZodType>;
 
 export type Category = z.infer<typeof categorySchema>;
@@ -332,6 +378,7 @@ export type DishIngredient = z.infer<typeof dishIngredientSchema>;
 export type MealDish = z.infer<typeof mealDishSchema>;
 export type ShoppingItem = z.infer<typeof shoppingItemSchema>;
 export type MealNote = z.infer<typeof mealNoteSchema>;
+export type ShoppingDish = z.infer<typeof shoppingDishSchema>;
 
 export type ConflictKind = z.infer<typeof conflictKindSchema>;
 export type ShoppingItemKind = z.infer<typeof shoppingItemKindSchema>;

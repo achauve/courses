@@ -3,11 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
 import {
+  REREAD_FROM,
   advanceCursor,
   readCursor,
   readDeviceId,
-  readReread,
-  storeReread,
 } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
 import { purgeDevice } from "@/lib/local-db/purge";
@@ -236,6 +235,46 @@ describe("a sync", () => {
     expect(await listPendingMutations(db)).toEqual([]);
   });
 
+  it("keeps a pictogram only a later version knows, and keeps syncing", async () => {
+    const category = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "Aubergines",
+      color: "plum" as const,
+      icon: "eggplant",
+      serverVersion: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    server.onPull = ({ cursor }) =>
+      cursor === 0
+        ? {
+            rows: {
+              categories: [category],
+              dishes: [serverDish(newId(), "Moussaka", 2)],
+            },
+            cursor: 2,
+            hasMore: false,
+          }
+        : { rows: {}, cursor, hasMore: false };
+
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("synced");
+    expect(await db.categories.get(category.id)).toEqual(category);
+    expect(await db.dishes.count()).toBe(1);
+    expect(await readCursor(db)).toBe(2);
+
+    // Renamed here, it sends its name only.
+    await store.categories.rename(category.id, "Légumes du soleil");
+    expect((await listPendingMutations(db)).at(-1)?.fields).toEqual({
+      label: "Légumes du soleil",
+    });
+    expect(await db.categories.get(category.id)).toMatchObject({
+      icon: "eggplant",
+    });
+  });
+
   it("reads the changes page by page", async () => {
     const ids = [newId(), newId(), newId()];
     server.onPull = ({ cursor }) => ({
@@ -253,63 +292,66 @@ describe("a sync", () => {
     expect(await readCursor(db)).toBe(3);
   });
 
-  it("reads the server again from the start when an upgrade asks for it, the cursor kept", async () => {
-    const dishId = newId();
-    await advanceCursor(db, 9);
-    await storeReread(db, 0);
-    const link = "https://recettes.example.test/gratin";
-    server.onPull = ({ cursor }) =>
-      cursor === 0
-        ? {
-            rows: {
-              dishes: [{ ...serverDish(dishId, "Gratin", 5), recipeUrl: link }],
-            },
-            cursor: 5,
-            hasMore: true,
-          }
-        : { rows: {}, cursor: 9, hasMore: false };
+  it("reads everything again after an update, the cursor staying what the gestures know", async () => {
+    // The local database of the previous version, once upgraded (version 6).
+    await advanceCursor(db, 40);
+    await db.meta.put({ key: REREAD_FROM, value: 0 });
+    const ids = [newId(), newId(), newId()];
+    const pages = [0, 20, 40];
+    server.onPull = ({ cursor }) => {
+      const page = pages.indexOf(cursor);
+      return {
+        rows: { dishes: [serverDish(ids[page]!, `Plat ${page}`, cursor + 1)] },
+        cursor: page < 2 ? pages[page + 1]! : 41,
+        hasMore: page < 2,
+      };
+    };
+    const known: number[] = [];
+    server.onPush = ({ mutations }) => {
+      known.push(...mutations.map((mutation) => mutation.knownVersion));
+      return {
+        results: mutations.map(({ id }) => ({ id, status: "applied" })),
+        rows: {},
+        missing: [],
+      };
+    };
 
+    // A gesture made before the reading again knows what the cursor says.
+    await store.categories.create({ label: "Végétarien" });
     await engine.sync();
 
-    expect(await db.dishes.get(dishId)).toMatchObject({ recipeUrl: link });
-    // Read once from the start, then as usual from the cursor.
-    expect(
-      server.requests.map(
-        (request) => (request.body as { cursor: number }).cursor,
-      ),
-    ).toEqual([0, 5, 9]);
-    expect(await readCursor(db)).toBe(9);
-    expect(await readReread(db)).toBeNull();
-
-    await engine.sync();
-    expect(server.pulls).toBe(4);
-  });
-
-  it("takes a reading of the server again where it stopped", async () => {
-    await advanceCursor(db, 9);
-    await storeReread(db, 0);
-    server.onPull = ({ cursor }) =>
-      cursor === 0
-        ? { rows: {}, cursor: 5, hasMore: true }
-        : refusal(503, "unavailable");
-
-    await engine.sync();
-    expect(engine.getState().status).toBe("error");
-    expect(await readReread(db)).toBe(5);
-    expect(await readCursor(db)).toBe(9);
-
-    server.onPull = ({ cursor }) => ({
-      rows: {},
-      cursor: Math.max(cursor, 9),
-      hasMore: false,
-    });
-    await engine.sync();
+    expect(known).toEqual([40]);
     expect(
       server.requests
-        .slice(-2)
+        .filter((request) => request.path === SYNC_PATHS.pull)
         .map((request) => (request.body as { cursor: number }).cursor),
-    ).toEqual([5, 9]);
-    expect(await readReread(db)).toBeNull();
+    ).toEqual([0, 20, 40]);
+    expect(await db.dishes.count()).toBe(3);
+    expect(await readCursor(db)).toBe(41);
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+
+    // The reading again is over: the next sync starts from the cursor.
+    await engine.sync();
+    expect((server.requests.at(-1)!.body as { cursor: number }).cursor).toBe(
+      41,
+    );
+  });
+
+  it("keeps how far a reading again has got when a page fails", async () => {
+    await advanceCursor(db, 40);
+    await db.meta.put({ key: REREAD_FROM, value: 0 });
+    server.onPull = ({ cursor }) =>
+      cursor === 0
+        ? { rows: {}, cursor: 20, hasMore: true }
+        : refusal(500, "unavailable");
+
+    await engine.sync();
+
+    expect(await db.meta.get(REREAD_FROM)).toEqual({
+      key: REREAD_FROM,
+      value: 20,
+    });
+    expect(await readCursor(db)).toBe(40);
   });
 
   it("replaces the rows the device created by itself with those of the server", async () => {

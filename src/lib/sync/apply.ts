@@ -9,9 +9,9 @@
 import type { LocalDb } from "@/lib/local-db/db";
 import {
   advanceCursor,
+  advanceRereading,
   refuseIfSignedOut,
   storeMembers,
-  storeReread,
 } from "@/lib/local-db/meta";
 import type { Mutation } from "@/lib/local-db/mutations";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
@@ -156,22 +156,17 @@ export function applyPushResponse(
   });
 }
 
-/**
- * Takes a page of changes, and moves the cursor to its end. A page of the
- * full reading due after an upgrade also stores where that reading is
- * (`reread`, null once it is over).
- */
+/** Takes a page of changes, and moves the cursor to its end. */
 export function applyPullResponse(
   db: LocalDb,
   response: PullResponse,
-  options: { reread?: number | null } = {},
 ): Promise<void> {
   return db.transaction("rw", syncStores(db), async () => {
     await refuseIfSignedOut(db);
     const affected = await storeServerRows(db, response.rows);
     await replayPending(db, affected);
     await advanceCursor(db, response.cursor);
-    if (options.reread !== undefined) await storeReread(db, options.reread);
+    await advanceRereading(db, response.cursor, response.hasMore);
     await storeMembers(db, response.members ?? []);
   });
 }

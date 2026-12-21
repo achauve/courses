@@ -145,6 +145,15 @@ const WORDS: Record<TableName, Words> = {
     remove: "Supprimer l’article",
     removed: "supprimé",
   },
+  shoppingDishes: {
+    kind: "Liste de courses",
+    this: "ce plat à prévoir",
+    the: "le plat à prévoir",
+    plural: "plats à prévoir",
+    keep: "Garder dans la liste",
+    remove: "Retirer de la liste",
+    removed: "retiré de la liste",
+  },
 };
 
 /** « Dans « Gratin » » … the rows a conflict needs to be described. */
@@ -271,6 +280,16 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
         look: "plain" as const,
       };
     }
+    case "shoppingDishes": {
+      const mealDish = lookup.get(
+        "mealDishes",
+        (row as Rows["shoppingDishes"]).mealDishId,
+      );
+      return {
+        value: lookup.get("dishes", mealDish?.dishId ?? null)?.name ?? "Plat",
+        look: "plain" as const,
+      };
+    }
   }
 }
 
@@ -324,6 +343,13 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
           : (lookup.get("dishIngredients", item.dishIngredientId)
               ?.defaultStoreId ?? null);
       const store = lookup.get("stores", storeId);
+      return `${store?.deletedAt === null ? store.label : "Sans magasin"} · ${
+        item.checked ? "pris" : "à acheter"
+      }`;
+    }
+    case "shoppingDishes": {
+      const item = row as Rows["shoppingDishes"];
+      const store = lookup.get("stores", item.storeId);
       return `${store?.deletedAt === null ? store.label : "Sans magasin"} · ${
         item.checked ? "pris" : "à acheter"
       }`;
@@ -391,7 +417,7 @@ function linkOf(table: TableName, row: AnyRow) {
   if (table === "stores") {
     return { href: "/courses/magasins", label: "Voir les magasins" };
   }
-  if (table === "shoppingItems") {
+  if (table === "shoppingItems" || table === "shoppingDishes") {
     return { href: "/courses", label: "Voir la liste de courses" };
   }
   if (table === "mealNotes" || table === "mealDishes") {

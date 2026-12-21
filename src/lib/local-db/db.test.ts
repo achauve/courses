@@ -14,6 +14,7 @@ import {
 } from "@/lib/model/tables";
 
 import { FIRST_TABLES, META_STORE, MUTATIONS_STORE, type LocalDb } from "./db";
+import { REREAD_FROM, readPullFrom } from "./meta";
 import { seedLocalDb } from "./seed";
 import { createTestDb } from "./testing";
 
@@ -199,7 +200,6 @@ describe("free text entries of the meals (version 5)", () => {
     v4.close();
 
     expect(await db.mealDishes.count()).toBe(data.mealDishes.length);
-    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 42 });
     expect(await db.mealNotes.count()).toBe(0);
     expect(db.mealNotes.schema.indexes.map((index) => index.name)).toEqual([
       "date",
@@ -208,9 +208,9 @@ describe("free text entries of the meals (version 5)", () => {
   });
 });
 
-describe("the link of a dish to its recipe (version 6)", () => {
-  /** A version 5 database, as the previous version of the application left it. */
-  function openVersion5(name: string): Dexie {
+describe("state of the dishes without ingredient in the list (version 6)", () => {
+  /** A database as the previous version of the application left it. */
+  async function openVersion5(name: string) {
     const v5 = new Dexie(name);
     v5.version(1).stores(firstStores());
     v5.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
@@ -221,6 +221,63 @@ describe("the link of a dish to its recipe (version 6)", () => {
     v5.version(4).stores({});
     v5.version(5).stores({ mealNotes: "id, date, conflictKind" });
     return v5;
+  }
+
+  it("adds their store and keeps the rows, the queue and the device", async () => {
+    const data = buildDemoData(START);
+    const v5 = await openVersion5(db.name);
+    await v5.table("mealDishes").bulkAdd(data.mealDishes);
+    await v5.table(MUTATIONS_STORE).add({ id: "queued", rowId: "row" });
+    await v5.table(META_STORE).put({ key: "deviceId", value: "device" });
+    v5.close();
+
+    expect(await db.mealDishes.count()).toBe(data.mealDishes.length);
+    expect(await db.mutations.count()).toBe(1);
+    expect(await db.meta.get("deviceId")).toEqual({
+      key: "deviceId",
+      value: "device",
+    });
+    expect(await db.shoppingDishes.count()).toBe(0);
+    expect(db.shoppingDishes.schema.indexes.map((index) => index.name)).toEqual(
+      ["mealDishId", "conflictKind"],
+    );
+  });
+
+  it("reads everything again from the beginning, to receive the rows the previous version left out", async () => {
+    const v5 = await openVersion5(db.name);
+    await v5.table(META_STORE).put({ key: "cursor", value: 42 });
+    v5.close();
+
+    // The cursor stays: it is what the gestures say the device knows.
+    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 42 });
+    expect(await readPullFrom(db)).toBe(0);
+  });
+
+  it("has nothing to read again on a device that never pulled", async () => {
+    const v5 = await openVersion5(db.name);
+    v5.close();
+
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+    expect(await readPullFrom(db)).toBe(0);
+  });
+});
+
+describe("the link of a dish to its recipe (version 7)", () => {
+  /** A version 6 database, as the previous version of the application left it. */
+  function openVersion6(name: string): Dexie {
+    const v6 = new Dexie(name);
+    v6.version(1).stores(firstStores());
+    v6.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v6.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v6.version(4).stores({});
+    v6.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v6.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    return v6;
   }
 
   const queued = (
@@ -241,11 +298,11 @@ describe("the link of a dish to its recipe (version 6)", () => {
 
   it("gives none to the dishes and creations of before, and reads the server again", async () => {
     const name = db.name;
-    const v5 = openVersion5(name);
+    const v6 = openVersion6(name);
     // The previous version dropped the link from what the server sent.
     const synced = "00000000-0000-4000-8000-0000000000d1";
     const created = "00000000-0000-4000-8000-0000000000d2";
-    await v5.table("dishes").add({
+    await v6.table("dishes").add({
       id: synced,
       name: "Tajine",
       createdAt: "2026-12-01T08:00:00.000Z",
@@ -257,14 +314,14 @@ describe("the link of a dish to its recipe (version 6)", () => {
       conflictBy: null,
       conflictAt: null,
     });
-    await v5
+    await v6
       .table(MUTATIONS_STORE)
       .bulkAdd([
         queued("update", synced, { name: "Tajine aux olives" }),
         queued("create", created, { name: "Curry" }),
       ]);
-    await v5.table(META_STORE).put({ key: "cursor", value: 3 });
-    v5.close();
+    await v6.table(META_STORE).put({ key: "cursor", value: 3 });
+    v6.close();
 
     const dish = await db.dishes.get(synced);
     expect(dish?.recipeUrl).toBeNull();
@@ -278,16 +335,16 @@ describe("the link of a dish to its recipe (version 6)", () => {
     expect(update.fields).not.toHaveProperty("recipeUrl");
     // The links missed come back with a reading of the server from the
     // start; the cursor keeps saying what the device knew.
-    expect(await db.meta.get("reread")).toEqual({ key: "reread", value: 0 });
+    expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
   });
 
   it("reads nothing again on a device that never synced", async () => {
-    const v5 = openVersion5(db.name);
-    await v5.table("dishes").count();
-    v5.close();
+    const v6 = openVersion6(db.name);
+    await v6.table("dishes").count();
+    v6.close();
 
-    expect(await db.meta.get("reread")).toBeUndefined();
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
   });
 });
 
