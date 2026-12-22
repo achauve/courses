@@ -16,6 +16,8 @@ import {
   TABLE_NAMES,
   allColumns,
   conflictPolicy,
+  gestureTimeColumns,
+  gestureTimeOf,
   dexieStores,
   toSqlName,
   type ColumnDef,
@@ -120,7 +122,7 @@ describe("conflict policy", () => {
     expect(conflictPolicy("mealDishes", "deletedAt")).toBe("duplicate");
   });
 
-  it("makes the checked state in the shopping list and the default store the only exceptions", () => {
+  it("makes the checked state in the shopping list, the default store and the length of the period the only exceptions", () => {
     const exceptions = TABLE_NAMES.flatMap((table) =>
       Object.keys(allColumns(table))
         .filter(
@@ -135,7 +137,35 @@ describe("conflict policy", () => {
       "shoppingDishes.checkedAt",
       "householdSettings.defaultStoreId",
       "householdSettings.defaultStoreChosenAt",
+      "householdSettings.planLength",
+      "householdSettings.planLengthChosenAt",
     ]);
+  });
+
+  it("gives every last-gesture column the time of its gesture, a timestamp of its own group (ticket #127)", () => {
+    for (const table of TABLE_NAMES) {
+      const columns = allColumns(table);
+      for (const [name, column] of Object.entries(columns)) {
+        const time = gestureTimeOf(table, name);
+        if (column.conflict !== "last-gesture-wins") {
+          expect(column.gestureTime, `${table}.${name}`).toBeUndefined();
+          continue;
+        }
+        expect(time, `${table}.${name}`).toBeDefined();
+        expect(columns[time!], `${table}.${name}`).toMatchObject({
+          type: "timestamp",
+          nullable: true,
+          conflict: "last-gesture-wins",
+          gestureTime: time,
+        });
+      }
+    }
+    expect(gestureTimeColumns("householdSettings")).toEqual([
+      "defaultStoreChosenAt",
+      "planLengthChosenAt",
+    ]);
+    expect(gestureTimeColumns("shoppingItems")).toEqual(["checkedAt"]);
+    expect(gestureTimeColumns("dishes")).toEqual([]);
   });
 });
 

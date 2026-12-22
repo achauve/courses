@@ -9,8 +9,13 @@ import {
   dayDate,
   dayName,
   dayPlanLabel,
+  isMonday,
+  keptMealsLabel,
   mealTitle,
   periodLabel,
+  planEndLabel,
+  planLengthButtonLabel,
+  planLengthLabel,
   plannedMealsLabel,
   relativeDayLabel,
   removedMessage,
@@ -85,5 +90,19 @@ describe("words", () => {
     expect(removedMessage("Gratin dauphinois", "2026-12-20", "lunch")).toBe(
       "Gratin dauphinois retiré du déjeuner de dimanche.",
     );
+  });
+
+  it("names the length of the period and what a shorter one leaves out of sight (ticket #127)", () => {
+    expect(planLengthLabel(15)).toBe("15 jours");
+    expect(planLengthButtonLabel(7)).toBe("Durée de la période : 7 jours");
+    expect(planEndLabel("2026-12-22", 15)).toBe("jusqu’au mar. 5 janvier");
+    expect(keptMealsLabel(3, "2026-12-22", 7)).toBe(
+      "3 repas prévus après le lun. 28 décembre restent enregistrés.",
+    );
+    expect(keptMealsLabel(1, "2026-12-22", 10)).toBe(
+      "1 repas prévu après le jeu. 31 décembre reste enregistré.",
+    );
+    expect(isMonday("2026-12-28")).toBe(true);
+    expect(isMonday("2026-12-27")).toBe(false);
   });
 });

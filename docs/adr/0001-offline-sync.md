@@ -370,7 +370,7 @@ Ces six points étaient restés ouverts à l'acceptation de l'ADR. Ils sont main
 
 | # | Sujet | Décision |
 |---|---|---|
-| 1 | Case cochée d'un côté, décochée de l'autre | **Le dernier geste gagne, sans doublon.** C'est la seule exception à la règle de duplication : elle ne vaut que pour l'état coché d'un article de liste de courses (§ 6.2). |
+| 1 | Case cochée d'un côté, décochée de l'autre | **Le dernier geste gagne, sans doublon.** C'est la seule exception à la règle de duplication : elle ne vaut que pour l'état coché d'un article de liste de courses (§ 6.2). *Note du 2026-12-22 : elle vaut aussi, depuis #101 et #127, pour les deux réglages du foyer (magasin par défaut, durée de la période prévue), chacun réglé avec sa propre heure ; voir `docs/sync.md`.* |
 | 2 | Copie d'un plat, d'une catégorie ou d'un magasin | La copie porte la **fiche seule**, sans ses ingrédients : un plat renommé des deux côtés donne un doublon présenté comme « l'autre version du nom ». |
 | 3 | Même créneau de repas rempli des deux côtés | **Pas un conflit** : le créneau réunit les plats des deux personnes, sans mention. |
 | 4 | Suppression contre modification | L'élément est **conservé avec la modification et signalé** « conflit (suppression par …) », sans doublon. |

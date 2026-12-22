@@ -77,15 +77,15 @@ export function historyDayRest(date: CivilDate, today: CivilDate): string {
   return yearOf(date) === yearOf(today) ? month : `${month} ${yearOf(date)}`;
 }
 
-/** A meal of the next seven days in a sentence: « dîner de lundi 21 ». */
+/** A meal of the planned period in a sentence: « dîner de lundi 21 ». */
 export const targetMealName = (date: CivilDate, slot: MealSlot) =>
   `${SLOT_NOUN[slot]} de ${dayNoun(date)} ${dayNumber(date)}`;
 
-/** A day of the next seven days: « Aujourd’hui », « Demain », « Lundi 21 ». */
+/** A day of the planned period: « Aujourd’hui », « Demain », « Lundi 21 ». */
 export const targetDayName = (date: CivilDate, today: CivilDate) =>
   relativeDayLabel(date, today) ?? `${dayName(date)} ${dayNumber(date)}`;
 
-/** What a day of the next seven days already holds: « Déjeuner prévu ». */
+/** What a day of the planned period already holds: « Déjeuner prévu ». */
 export function targetDayPlan(day: Pick<DayMeals, "items">): string {
   const lunch = day.items.lunch.length > 0;
   const dinner = day.items.dinner.length > 0;

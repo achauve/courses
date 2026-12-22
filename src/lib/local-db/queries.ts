@@ -7,16 +7,12 @@
  * Conflict copies are kept and placed right after their original, so that a
  * screen can show them with the conflict mention (ADR 0001, § 6.2).
  */
-import {
-  toCivilDate,
-  WEEK_LENGTH,
-  windowDates,
-  type CivilDate,
-} from "@/lib/model/dates";
+import { toCivilDate, windowDates, type CivilDate } from "@/lib/model/dates";
 import { householdSettingsId, type MealSlot } from "@/lib/model/ids";
 import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import { courseRank, type Course } from "@/lib/model/courses";
 import { normalizeLabel, searchKey } from "@/lib/model/labels";
+import { planLengthOf, type PlanLength } from "@/lib/model/plan-length";
 import type {
   Category,
   Dataset,
@@ -476,6 +472,18 @@ export function selectDefaultStoreId(snapshot: Snapshot): string | null {
     : null;
 }
 
+/**
+ * How many days the planned period lasts, from today (ticket #127): the
+ * choice of the household, 7 without one. See `planLengthOf`.
+ */
+export function selectPlanLength(snapshot: Snapshot): PlanLength {
+  return planLengthOf(
+    snapshot.householdSettings.find(
+      (row) => row.id === householdSettingsId() && row.deletedAt === null,
+    ),
+  );
+}
+
 /** How many ingredients of the dishes carry each store. */
 export interface StoreUses {
   /** By store id; a store no ingredient carries is absent. */
@@ -530,12 +538,12 @@ export function selectStoreUses(snapshot: Snapshot): StoreUses {
 
 /**
  * The meals of the `length` days starting at `from`: one entry per day, with
- * or without meals.
+ * or without meals. Without `length`, the planned period of the household.
  */
 export function selectMeals(
   snapshot: Snapshot,
   from: CivilDate,
-  length = WEEK_LENGTH,
+  length: number = selectPlanLength(snapshot),
 ): DayMeals[] {
   const dishes = dishViews(snapshot);
   const days = new Map<CivilDate, DayMeals>(
@@ -722,7 +730,8 @@ function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
 }
 
 /**
- * The shopping list of the `length` days starting at `from`, by store.
+ * The shopping list of the `length` days starting at `from`, by store;
+ * without `length`, the planned period of the household.
  * A deleted store counts as no store; a deleted dish brings no ingredient.
  * An article typed by hand leaves the list at the end of the day it was
  * checked: from the next day on, it is no longer given.
@@ -730,7 +739,7 @@ function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
 export function selectShoppingList(
   snapshot: Snapshot,
   from: CivilDate,
-  length = WEEK_LENGTH,
+  length: number = selectPlanLength(snapshot),
 ): ShoppingListView {
   const stores = selectStores(snapshot);
   const known = new Set(stores.map((store) => store.id));

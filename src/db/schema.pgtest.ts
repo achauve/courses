@@ -27,6 +27,7 @@ const POSTGRES_TYPES: Record<ColumnType, string> = {
   timestamp: "timestamp with time zone",
   double: "double precision",
   bigint: "bigint",
+  integer: "integer",
 };
 
 const START = "2026-12-21";

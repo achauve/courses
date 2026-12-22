@@ -112,6 +112,75 @@ describe("WeekScreen", () => {
     );
   });
 
+  it("chooses a longer period, and a shorter one again keeps the meals beyond it (ticket #127)", async () => {
+    const user = await renderScreen(
+      withMeals([
+        [0, "dinner", "Gratin dauphinois"],
+        [9, "lunch", "Ratatouille"],
+        [12, "dinner", "Curry de lentilles"],
+      ]),
+    );
+    const button = screen.getByRole("button", {
+      name: "Durée de la période : 7 jours",
+    });
+    expect(button).toHaveTextContent("7 jours");
+
+    await user.click(button);
+    const sheet = await screen.findByRole("dialog", { name: "Durée prévue" });
+    const choices = within(sheet).getByRole("radiogroup", {
+      name: "Durée prévue",
+    });
+    expect(
+      within(choices)
+        .getAllByRole("radio")
+        .map((radio) => radio.textContent),
+    ).toEqual([
+      "7 joursjusqu’au ven. 25 décembre",
+      "10 joursjusqu’au lun. 28 décembre",
+      "14 joursjusqu’au ven. 1 janvier",
+      "15 joursjusqu’au sam. 2 janvier",
+    ]);
+    expect(
+      within(choices).getByRole("radio", { name: /^7 jours/ }),
+    ).toBeChecked();
+    await user.click(within(choices).getByRole("radio", { name: /^15 jours/ }));
+
+    await waitFor(() => expect(dayTitles()).toHaveLength(15));
+    expect(dayTitles().at(-1)).toBe("Samedi 2 janvier");
+    expect(
+      screen.getByText("Du sam. 19 décembre au sam. 2 janvier"),
+    ).toBeVisible();
+    expect(screen.getByText("3 repas prévus")).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("navigation", { name: "Jours prévus" }),
+      ).getAllByRole("link"),
+    ).toHaveLength(15);
+
+    // Shorter: said under the choice and once chosen, nothing deleted.
+    await user.click(
+      screen.getByRole("button", { name: "Durée de la période : 15 jours" }),
+    );
+    const again = await screen.findByRole("dialog", { name: "Durée prévue" });
+    const seven = within(again).getByRole("radio", { name: /^7 jours/ });
+    expect(seven).toHaveAccessibleDescription(
+      "2 repas prévus après le ven. 25 décembre restent enregistrés.",
+    );
+    expect(
+      within(again).getByRole("radio", { name: /^14 jours/ }),
+    ).not.toHaveAccessibleDescription();
+    await user.click(seven);
+
+    await waitFor(() => expect(dayTitles()).toHaveLength(7));
+    expect(
+      await screen.findByText(
+        "2 repas prévus après le ven. 25 décembre restent enregistrés.",
+      ),
+    ).toBeVisible();
+    const { mealDishes } = await readDataset(db);
+    expect(mealDishes.filter((row) => row.deletedAt === null)).toHaveLength(3);
+  });
+
   it("renders the four cases of a day", async () => {
     await renderScreen(
       withMeals([

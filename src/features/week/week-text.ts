@@ -146,3 +146,35 @@ export const editNoteLabel = (label: string) =>
 
 /** Anchor of a day, the target of its pill in the week strip. */
 export const dayAnchor = (date: CivilDate) => `jour-${date}`;
+
+/** A Monday: where a new week starts in a strip longer than seven days. */
+export const isMonday = (date: CivilDate) => atNoon(date).getUTCDay() === 1;
+
+/** « 15 jours » */
+export const planLengthLabel = (length: number) => `${length} jours`;
+
+/** Name of the button that opens the choice of the length of the period. */
+export const planLengthButtonLabel = (length: number) =>
+  `Durée de la période : ${planLengthLabel(length)}`;
+
+/** The last day of a period of `length` days: « jusqu’au mar. 5 janvier ». */
+export function planEndLabel(from: CivilDate, length: number): string {
+  const end = addDays(from, length - 1);
+  return `jusqu’au ${shortWeekday(end)} ${dayAndMonth(end)}`;
+}
+
+/**
+ * The meals a shorter period leaves out of sight, kept all the same:
+ * « 3 repas prévus après le jeu. 1 janvier restent enregistrés. »
+ */
+export function keptMealsLabel(
+  count: number,
+  from: CivilDate,
+  length: number,
+): string {
+  const end = addDays(from, length - 1);
+  const after = `après le ${shortWeekday(end)} ${dayAndMonth(end)}`;
+  return count === 1
+    ? `1 repas prévu ${after} reste enregistré.`
+    : `${count} repas prévus ${after} restent enregistrés.`;
+}

@@ -22,6 +22,7 @@ import {
   plannedItem,
   readRow,
   rowsWhere,
+  SERVER_NOW,
   shoppingDish,
   statuses,
 } from "./testing";
@@ -1281,5 +1282,244 @@ describe("sorting a conflict is an ordinary modification", () => {
       reason: "invalid_fields",
     });
     expect(await readRow(database, "dishes", dishId)).toMatchObject(NO_MENTION);
+  });
+});
+
+describe("settings of the household: each choice on its own, the last gesture wins (ticket #127)", () => {
+  const SETTINGS = householdSettings(null, at("00:00")).id;
+
+  beforeEach(async () => {
+    // One row for the whole household: each case starts without it.
+    await database.client.query("delete from household_settings");
+  });
+
+  /** A creation of the settings by this version: both choices, one empty. */
+  const settings = (
+    store: { id: string | null; at: string | null },
+    plan: { length: number | null; at: string | null },
+  ) => ({
+    defaultStoreId: store.id,
+    defaultStoreChosenAt: store.at,
+    planLength: plan.length,
+    planLengthChosenAt: plan.at,
+  });
+  const NO_STORE = { id: null, at: null };
+  const NO_LENGTH = { length: null, at: null };
+
+  async function store(): Promise<string> {
+    const id = newId();
+    await a.apply(a.create("stores", id, fields.store(`Marché ${id}`)));
+    await bothSync();
+    return id;
+  }
+
+  it.each(["A first", "B first"] as const)(
+    "lengths chosen on both sides: the later gesture wins, whichever arrives first, without copy (%s)",
+    async (order) => {
+      const ofA = a.create(
+        "householdSettings",
+        SETTINGS,
+        settings(NO_STORE, { length: 15, at: at("10:05") }),
+        { at: at("10:05") },
+      );
+      const ofB = b.create(
+        "householdSettings",
+        SETTINGS,
+        settings(NO_STORE, { length: 10, at: at("10:00") }),
+        { at: at("10:00") },
+      );
+      const [first, second] =
+        order === "A first"
+          ? [
+              [a, ofA],
+              [b, ofB],
+            ]
+          : [
+              [b, ofB],
+              [a, ofA],
+            ];
+
+      await (first[0] as TestDevice).push([first[1] as typeof ofA]);
+      const response = await (second[0] as TestDevice).push([
+        second[1] as typeof ofA,
+      ]);
+
+      expect(statuses(response)).toEqual(["applied"]);
+      const rows = await rowsWhere(
+        database,
+        "householdSettings",
+        "id",
+        SETTINGS,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        planLength: 15,
+        planLengthChosenAt: at("10:05"),
+        ...NO_MENTION,
+      });
+    },
+  );
+
+  it("A chooses the store, B the length later: A arriving after keeps both", async () => {
+    const market = await store();
+    await a.apply(
+      a.create(
+        "householdSettings",
+        SETTINGS,
+        settings({ id: market, at: at("09:00") }, NO_LENGTH),
+      ),
+    );
+    await bothSync();
+
+    await b.apply(
+      b.update(
+        "householdSettings",
+        SETTINGS,
+        { planLength: 14, planLengthChosenAt: at("10:05") },
+        { at: at("10:05") },
+      ),
+    );
+    const response = await a.push([
+      a.update(
+        "householdSettings",
+        SETTINGS,
+        { defaultStoreId: null, defaultStoreChosenAt: at("10:00") },
+        { at: at("10:00") },
+      ),
+    ]);
+
+    // The store gesture is older than the length gesture, and wins all the
+    // same: they are two choices, each against its own time.
+    expect(statuses(response)).toEqual(["applied"]);
+    expect(
+      await readRow(database, "householdSettings", SETTINGS),
+    ).toMatchObject({
+      defaultStoreId: null,
+      defaultStoreChosenAt: at("10:00"),
+      planLength: 14,
+      planLengthChosenAt: at("10:05"),
+      ...NO_MENTION,
+    });
+  });
+
+  it("a creation with both choices, made offline, against a later choice of one of them: each settled on its own", async () => {
+    const market = await store();
+    await b.apply(
+      b.create(
+        "householdSettings",
+        SETTINGS,
+        settings(NO_STORE, { length: 10, at: at("10:05") }),
+        { at: at("10:05") },
+      ),
+    );
+
+    // A device that never saw the row sets both, at 10:00.
+    const response = await a.push([
+      a.create(
+        "householdSettings",
+        SETTINGS,
+        settings(
+          { id: market, at: at("10:00") },
+          { length: 15, at: at("10:00") },
+        ),
+        { at: at("10:00") },
+      ),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    expect(
+      await readRow(database, "householdSettings", SETTINGS),
+    ).toMatchObject({
+      defaultStoreId: market,
+      defaultStoreChosenAt: at("10:00"),
+      planLength: 10,
+      planLengthChosenAt: at("10:05"),
+      ...NO_MENTION,
+    });
+  });
+
+  it("a creation that leaves a choice empty says nothing of it, even later than the row's", async () => {
+    const market = await store();
+    await b.apply(
+      b.create(
+        "householdSettings",
+        SETTINGS,
+        settings(NO_STORE, { length: 14, at: at("09:00") }),
+        { at: at("09:00") },
+      ),
+    );
+
+    const response = await a.push([
+      a.create(
+        "householdSettings",
+        SETTINGS,
+        settings({ id: market, at: at("10:00") }, NO_LENGTH),
+        { at: at("10:00") },
+      ),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    expect(
+      await readRow(database, "householdSettings", SETTINGS),
+    ).toMatchObject({
+      defaultStoreId: market,
+      planLength: 14,
+      planLengthChosenAt: at("09:00"),
+    });
+  });
+
+  it("a choice without its time takes that of the mutation, one in the future the clock of the server: never a choice without a time", async () => {
+    // Created without the time of the length.
+    await a.apply(
+      a.create(
+        "householdSettings",
+        SETTINGS,
+        { defaultStoreId: null, defaultStoreChosenAt: null, planLength: 10 },
+        { at: at("10:20") },
+      ),
+    );
+    expect(
+      await readRow(database, "householdSettings", SETTINGS),
+    ).toMatchObject({ planLength: 10, planLengthChosenAt: at("10:20") });
+    await bothSync();
+
+    // Changed without it: the time of the mutation, then compared as such.
+    await b.apply(
+      b.update(
+        "householdSettings",
+        SETTINGS,
+        { planLength: 14 },
+        { at: at("10:30") },
+      ),
+    );
+    const older = await a.push([
+      a.update(
+        "householdSettings",
+        SETTINGS,
+        { planLength: 7, planLengthChosenAt: at("10:25") },
+        { at: at("10:25") },
+      ),
+    ]);
+    expect(statuses(older)).toEqual(["applied"]);
+    expect(
+      await readRow(database, "householdSettings", SETTINGS),
+    ).toMatchObject({ planLength: 14, planLengthChosenAt: at("10:30") });
+
+    // A time in the future is brought back to the clock of the server.
+    await a.apply(
+      a.update(
+        "householdSettings",
+        SETTINGS,
+        { planLength: 15, planLengthChosenAt: "2099-01-01T00:00:00.000Z" },
+        { at: "2099-01-01T00:00:00.000Z" },
+      ),
+    );
+    expect(
+      await readRow(database, "householdSettings", SETTINGS),
+    ).toMatchObject({
+      planLength: 15,
+      planLengthChosenAt: SERVER_NOW.toISOString(),
+      ...NO_MENTION,
+    });
   });
 });
