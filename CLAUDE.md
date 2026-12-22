@@ -40,7 +40,7 @@ pnpm lint && pnpm typecheck && pnpm format:check && pnpm test && pnpm build
 
 ```text
 design/                     Design system et maquettes : référence visuelle, tokens dans mockups/tokens.css
-e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; fixtures.ts (appareil connecté, synchro coupée) à importer à la place de @playwright/test, device.setup.ts l'enregistre ; service-worker.ts attend le service worker avant un test hors ligne, local-db.ts écrit des données dans IndexedDB
+e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; fixtures.ts (appareil connecté, synchro coupée) à importer à la place de @playwright/test, device.setup.ts l'enregistre ; un parcours appuie sur un contrôle avec `press` (press.ts : toucher sur le téléphone, clic ailleurs), `click()` seulement quand le clic à la souris est l'objet du test ; service-worker.ts attend le service worker avant un test hors ligne, local-db.ts écrit des données dans IndexedDB
 public/icons/               Icônes de l'application installée, générées par scripts/generate-icons.mjs
 scripts/                    Scripts Node : build du service worker, génération des icônes, build de Vercel (vercel-build.ts)
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)

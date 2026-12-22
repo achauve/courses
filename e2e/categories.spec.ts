@@ -4,6 +4,7 @@ import { toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const data = buildDemoData(toCivilDate(new Date()));
@@ -33,10 +34,11 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   await page.goto("/plats");
 
   // The header button on desktop, the tags icon by the search on mobile.
-  await page
-    .getByRole("link", { name: /^(Catégories|Gérer les catégories)$/ })
-    .filter({ visible: true })
-    .click();
+  await press(
+    page
+      .getByRole("link", { name: /^(Catégories|Gérer les catégories)$/ })
+      .filter({ visible: true }),
+  );
   await expect(
     page.getByRole("heading", { level: 1, name: "Catégories" }),
   ).toBeVisible();
@@ -55,28 +57,28 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   await expect(categoryRows(page).nth(4)).toHaveText("VégéAucun plat");
 
   // Rename, with another hue and pictogram.
-  await page.getByRole("button", { name: "Modifier Au four" }).click();
+  await press(page.getByRole("button", { name: "Modifier Au four" }));
   const editor = page.getByRole("form", {
     name: "Modifier la catégorie Au four",
   });
   await editor.getByRole("textbox", { name: "Nom" }).fill("Gratins");
-  await editor.getByRole("radio", { name: "Argile" }).click();
-  await editor.getByRole("radio", { name: "Étoile" }).click();
-  await editor.getByRole("button", { name: "Enregistrer" }).click();
+  await press(editor.getByRole("radio", { name: "Argile" }));
+  await press(editor.getByRole("radio", { name: "Étoile" }));
+  await press(editor.getByRole("button", { name: "Enregistrer" }));
   await expect(editor).toBeHidden();
   await expect(categoryRows(page).nth(2)).toHaveText(
     `Gratins${oven.length === 1 ? "1 plat" : `${oven.length} plats`}`,
   );
 
   // Delete, after a confirmation that counts the dishes.
-  await page.getByRole("button", { name: "Supprimer Rapide" }).click();
+  await press(page.getByRole("button", { name: "Supprimer Rapide" }));
   const dialog = page.getByRole("alertdialog", {
     name: "Supprimer la catégorie « Rapide » ?",
   });
   await expect(dialog).toContainText(
     `Elle sera retirée des ${rapide.length} plats qui la portent.`,
   );
-  await dialog.getByRole("button", { name: "Supprimer" }).click();
+  await press(dialog.getByRole("button", { name: "Supprimer" }));
   await expect(dialog).toBeHidden();
   await expect(categoryRows(page)).toHaveText([
     /^Froid/,
@@ -86,7 +88,7 @@ test("categories are created, renamed and deleted from the dishes, without netwo
   ]);
 
   // Back to the dishes: renamed everywhere, the deleted one gone, no dish lost.
-  await page.getByRole("link", { name: "Plats", exact: true }).first().click();
+  await press(page.getByRole("link", { name: "Plats", exact: true }).first());
   // The list on a phone, the table from 1024 px: one line per dish.
   const dishes = page
     .getByRole("list", { name: "Plats" })

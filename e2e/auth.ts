@@ -7,6 +7,7 @@ import { Client } from "pg";
 import { memberId } from "../src/server/auth/config";
 
 import { E2E_MEMBERS, E2E_OUTBOX, browserOf } from "./auth-env";
+import { press } from "./press";
 
 export interface CapturedEmail {
   to: string;
@@ -97,7 +98,7 @@ export async function resetSignIn(memberIdValue: string) {
 export async function askForCode(page: Page, email: string) {
   const since = Date.now();
   await page.getByLabel("Adresse e-mail").fill(email);
-  await page.getByRole("button", { name: "Recevoir mon code" }).click();
+  await press(page.getByRole("button", { name: "Recevoir mon code" }));
   await expect(
     page.getByRole("heading", { name: "Consultez votre messagerie" }),
   ).toBeVisible();

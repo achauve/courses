@@ -5,6 +5,7 @@ import { buildDemoData } from "../src/lib/model/demo-data";
 import { newId } from "../src/lib/model/ids";
 
 import { fillLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const data = buildDemoData(toCivilDate(new Date()));
@@ -34,10 +35,11 @@ test("stores are created, renamed, sorted and deleted from the shopping list, wi
   await page.goto("/courses");
 
   // The header button on desktop, the store icon by the filter on mobile.
-  await page
-    .getByRole("link", { name: /^(Magasins|Gérer les magasins)$/ })
-    .filter({ visible: true })
-    .click();
+  await press(
+    page
+      .getByRole("link", { name: /^(Magasins|Gérer les magasins)$/ })
+      .filter({ visible: true }),
+  );
   await expect(
     page.getByRole("heading", { level: 1, name: "Magasins" }),
   ).toBeVisible();
@@ -55,7 +57,7 @@ test("stores are created, renamed, sorted and deleted from the shopping list, wi
   await expect(storeRows(page).nth(3)).toHaveText("FromagerAucun ingrédient");
 
   // Rename in place.
-  await page.getByRole("button", { name: "Renommer Boulangerie" }).click();
+  await press(page.getByRole("button", { name: "Renommer Boulangerie" }));
   const name = page
     .getByRole("form", { name: "Renommer le magasin Boulangerie" })
     .getByRole("textbox", { name: "Nom" });
@@ -64,8 +66,8 @@ test("stores are created, renamed, sorted and deleted from the shopping list, wi
   await expect(storeRows(page).nth(2)).toHaveText(/^Boulangerie Martin/);
 
   // Sort: the handle opens « Monter / Descendre ».
-  await page.getByRole("button", { name: "Déplacer Marché" }).click();
-  await page.getByRole("menuitem", { name: "Monter" }).click();
+  await press(page.getByRole("button", { name: "Déplacer Marché" }));
+  await press(page.getByRole("menuitem", { name: "Monter" }));
   await expect(storeRows(page)).toHaveText([
     /^Marché/,
     /^Supermarché/,
@@ -75,14 +77,14 @@ test("stores are created, renamed, sorted and deleted from the shopping list, wi
   ]);
 
   // Delete a store in use: its ingredients go « Sans magasin ».
-  await page.getByRole("button", { name: "Supprimer Supermarché" }).click();
+  await press(page.getByRole("button", { name: "Supprimer Supermarché" }));
   const dialog = page.getByRole("alertdialog", {
     name: "Supprimer le magasin « Supermarché » ?",
   });
   await expect(dialog).toContainText(
     `Ses ${ingredientsOf("Supermarché")} ingrédients passeront « Sans magasin »`,
   );
-  await dialog.getByRole("button", { name: "Supprimer" }).click();
+  await press(dialog.getByRole("button", { name: "Supprimer" }));
   await expect(storeRows(page)).toHaveText([
     /^Marché/,
     /^Boulangerie Martin/,
@@ -91,7 +93,7 @@ test("stores are created, renamed, sorted and deleted from the shopping list, wi
   ]);
 
   // The shopping list follows, and so does a reload.
-  await page.getByRole("link", { name: "Liste de courses" }).first().click();
+  await press(page.getByRole("link", { name: "Liste de courses" }).first());
   await expect(sectionTitles(page)).toHaveText([
     /^Marché/,
     /^Boulangerie Martin/,
@@ -183,7 +185,7 @@ test("a store in conflict is flagged, and the conflicts lead to it", async ({
   await fillLocalDb(page, withConflict);
 
   const card = page.getByRole("listitem", { name: "Marché" });
-  await card.getByRole("link", { name: "Voir les magasins" }).click();
+  await press(card.getByRole("link", { name: "Voir les magasins" }));
   await expect(page).toHaveURL("/courses/magasins");
   await expect(
     page.getByRole("heading", { level: 1, name: "Magasins" }),

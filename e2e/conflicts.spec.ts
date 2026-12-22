@@ -5,6 +5,7 @@ import { buildDemoData } from "../src/lib/model/demo-data";
 import { newId } from "../src/lib/model/ids";
 
 import { fillLocalDb } from "./local-db";
+import { press } from "./press";
 
 const today = toCivilDate(new Date());
 
@@ -36,7 +37,7 @@ test("the counter leads to the conflicts, and goes once they are sorted", async 
   await page.goto("/plats");
   await fillLocalDb(page, withConflict());
 
-  await counter(page).click();
+  await press(counter(page));
   await expect(page).toHaveURL("/conflits");
   await expect(
     page.getByRole("heading", { level: 1, name: "Conflits à trier" }),
@@ -49,7 +50,7 @@ test("the counter leads to the conflicts, and goes once they are sorted", async 
   ).toContainText(
     "Le nom seul : ingrédients et repas restent sur l’autre version",
   );
-  await card.getByRole("button", { name: "Garder ce nom" }).click();
+  await press(card.getByRole("button", { name: "Garder ce nom" }));
 
   // The counter goes at once; the choice is written once « Annuler » goes.
   await expect(
@@ -67,10 +68,11 @@ test("the counter leads to the conflicts, and goes once they are sorted", async 
   await expect(card).toHaveCount(0);
   await expect(counter(page)).toHaveCount(0);
 
-  await page
-    .getByRole("navigation", { name: "Navigation principale" })
-    .getByRole("link", { name: "Plats", exact: true })
-    .click();
+  await press(
+    page
+      .getByRole("navigation", { name: "Navigation principale" })
+      .getByRole("link", { name: "Plats", exact: true }),
+  );
   await expect(page).toHaveURL("/plats");
   // The list follows the database: once the choice is written, one dish of
   // that name, without its copy in conflict. Roles leave out the screens

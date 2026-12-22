@@ -14,6 +14,7 @@ import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
 
 import { dishLine } from "./dish-line";
 import { readLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 /**
@@ -59,14 +60,15 @@ test("signs in with the code, sends what waited on the device, and signs out", a
   await expect(page).toHaveURL("/");
   await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
   await page.goto("/plats");
-  await page
-    .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
-    .filter({ visible: true })
-    .first()
-    .click();
+  await press(
+    page
+      .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
+      .filter({ visible: true })
+      .first(),
+  );
   const form = page.getByRole("dialog", { name: "Nouveau plat" });
   await form.getByRole("textbox", { name: "Nom" }).fill(dishName);
-  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
   await expect(indicator(page)).toHaveAttribute("data-pending-changes", "0");
@@ -101,11 +103,10 @@ test("signs in with the code, sends what waited on the device, and signs out", a
   );
 
   // Signing out ends the session on the server and empties the device.
-  await page
-    .getByRole("link", { name: `Compte de ${member.displayName}` })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await press(
+    page.getByRole("link", { name: `Compte de ${member.displayName}` }).first(),
+  );
+  await press(page.getByRole("button", { name: "Se déconnecter" }));
   await expect(page.getByRole("status")).toContainText(
     "Vous êtes déconnecté. Les menus, plats et listes ont été effacés de cet appareil.",
   );
@@ -147,27 +148,28 @@ test("offline, asks before losing the changes that could not leave", async ({
   await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
 
   await context.setOffline(true);
-  await page
-    .getByRole("link", { name: "Plats", exact: true })
-    .filter({ visible: true })
-    .first()
-    .click();
+  await press(
+    page
+      .getByRole("link", { name: "Plats", exact: true })
+      .filter({ visible: true })
+      .first(),
+  );
   await expect(page).toHaveURL("/plats");
-  await page
-    .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
-    .filter({ visible: true })
-    .first()
-    .click();
+  await press(
+    page
+      .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
+      .filter({ visible: true })
+      .first(),
+  );
   const form = page.getByRole("dialog", { name: "Nouveau plat" });
   await form.getByRole("textbox", { name: "Nom" }).fill("Plat hors ligne");
-  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
   await expect(indicator(page)).toHaveAttribute("data-pending-changes", "1");
 
-  await page
-    .getByRole("link", { name: `Compte de ${member.displayName}` })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await press(
+    page.getByRole("link", { name: `Compte de ${member.displayName}` }).first(),
+  );
+  await press(page.getByRole("button", { name: "Se déconnecter" }));
   const question = page.getByRole("alertdialog", {
     name: "Perdre les modifications non envoyées ?",
   });
@@ -176,16 +178,17 @@ test("offline, asks before losing the changes that could not leave", async ({
   );
 
   // Cancelled: nothing is erased.
-  await question.getByRole("button", { name: "Annuler" }).click();
+  await press(question.getByRole("button", { name: "Annuler" }));
   await expect(question).toBeHidden();
   expect((await readLocalDb(page)).counts.mutations).toBe(1);
 
   // Confirmed: the device is emptied, offline.
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
-  await page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Se déconnecter quand même" })
-    .click();
+  await press(page.getByRole("button", { name: "Se déconnecter" }));
+  await press(
+    page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Se déconnecter quand même" }),
+  );
   await expect(page.getByRole("status")).toContainText("Vous êtes déconnecté.");
   const purged = await readLocalDb(page);
   expect(purged.counts.mutations).toBe(0);
@@ -260,7 +263,7 @@ test("answers an address without account as any other, and sends it nothing", as
   await page.goto("/connexion");
 
   await page.getByLabel("Adresse e-mail").fill(intruder);
-  await page.getByRole("button", { name: "Recevoir mon code" }).click();
+  await press(page.getByRole("button", { name: "Recevoir mon code" }));
 
   // The step of the code, with the words any address gets (ticket #114).
   await expect(
@@ -278,7 +281,7 @@ test("answers an address without account as any other, and sends it nothing", as
   );
 
   // Back to the address in one gesture, to correct it.
-  await page.getByRole("button", { name: "Changer d'adresse" }).click();
+  await press(page.getByRole("button", { name: "Changer d'adresse" }));
   await expect(page.getByLabel("Adresse e-mail")).toHaveValue(intruder);
 
   // An email for a member, asked after: once it is there, none went to the
