@@ -1282,9 +1282,255 @@ const articleSheet = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
       </div>
     </section>`;
 
+/* ------------------------- Pas urgent et ordre des articles (ticket #137) */
+
+/*
+ * Chaque magasin a trois parts : à acheter (dans l'ordre retenu pour ce magasin), « Pas urgent »
+ * (pour cette liste seulement), puis « Pris ». Deux récits de démonstration :
+ *  - vues « ordre… » : le foyer ordonne le Supermarché pour la première fois ;
+ *  - vues « pasurgent… » : cinq articles attendent, dont le thym, dans un magasin où tout le reste
+ *    est pris, et le papier cadeau, dans « Sans magasin », à côté d'un doublon né d'un conflit.
+ */
+const LATER = [["supermarche", "Moutarde"], ["supermarche", "Sacs poubelle"], ["supermarche", "Vinaigre de vin"], ["marche", "Thym"], [null, "Papier cadeau"]];
+const NEW_ITEM = { label: "Piles AAA", store: "supermarche" };
+
+// later : [magasin, libellé][] mis en « Pas urgent » (et donc pas encore pris) ;
+// order : par magasin, une fonction qui range les lignes dans l'ordre retenu.
+const arrange = (shop, { later = [], order = {} } = {}) => {
+  const isLater = (line) => later.some(([store, label]) => store === line.store && label === line.label);
+  const sections = shop.sections.map(({ key, todo, done }) => {
+    const all = [...todo, ...done]
+      .sort((a, b) => a.label.localeCompare(b.label, "fr"))
+      .map((line) => (isLater(line) ? { ...line, later: true, sources: line.sources.map((s) => ({ ...s, taken: false })) } : line));
+    const lines = order[key] ? order[key](all) : all;
+    return {
+      key,
+      urgent: lines.filter((l) => !l.later && lineState(l) !== "true"),
+      later: lines.filter((l) => l.later),
+      done: lines.filter((l) => !l.later && lineState(l) === "true"),
+    };
+  });
+  const sum = (part) => sections.reduce((n, s) => n + s[part].length, 0);
+  return { sections, left: sum("urgent"), later: sum("later"), taken: sum("done") };
+};
+const toFront = (label) => (lines) => [...lines.filter((l) => l.label === label), ...lines.filter((l) => l.label !== label)];
+const toBack = (label) => (lines) => [...lines.filter((l) => l.label !== label), ...lines.filter((l) => l.label === label)];
+
+const SHOP_ORDER = arrange(SHOP);
+const SHOP_ORDER_KEY = arrange(SHOP, { later: [["supermarche", "Vinaigre de vin"]], order: { supermarche: toFront("Pâtes") } });
+const SHOP_LATER = arrange(SHOP_WITH_CONFLICT, { later: LATER });
+const SHOP_PUT_BACK = arrange(SHOP_WITH_CONFLICT, { later: LATER.filter(([, label]) => label !== "Moutarde") });
+// Après l'ordre retenu : un article jamais vu se place en fin de « à acheter », au-dessus de « Pas urgent ».
+const SHOP_ADDED = arrange(buildShop({ extra: [NEW_ITEM] }), { later: [["supermarche", "Vinaigre de vin"]], order: { supermarche: (lines) => toBack(NEW_ITEM.label)(toFront("Pâtes")(lines)) } });
+
+// Chaque compte reste d'un seul tenant : la ligne ne se coupe qu'entre deux comptes.
+const listCount = (shop) => [`${shop.left} à acheter`, shop.later && plural(shop.later, "pas urgent", "pas urgents"), `${shop.taken} pris`].filter(Boolean).map((part) => part.replaceAll(" ", "&nbsp;")).join(" · ");
+const shopLine = (line) => `<span class="shopcheck__main">
+                    <span class="shopcheck__label">${line.label}${SHOP_PENDING.includes(line.label) ? pendingMark : ""}${line.conflict ? conflictFlag(line.conflict) : ""}</span>
+                    <span class="shopcheck__meta">${shopMeta(line)}</span>
+                  </span>`;
+
+// Ligne ordinaire : toute la ligne coche ; une ligne « Pas urgent » a en plus « Remettre à acheter ».
+const laterRow = (line, { fresh = false } = {}) => {
+  const state = lineState(line);
+  return `              <li class="shoprow${state === "true" ? " shoprow--done" : ""}${fresh ? " shoprow--new" : ""}">
+                <button class="shopcheck" type="button" role="checkbox" aria-checked="${state}">
+                  <span class="pickrow__box">${icon(state === "mixed" ? "minus" : "check")}</span>
+                  ${shopLine(line)}
+                </button>${line.later ? `
+                <button class="iconbtn" type="button" aria-label="Remettre ${line.label} à acheter">${icon("arrow-up-to-line")}</button>` : ""}
+                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour ${line.label}">${icon("ellipsis")}</button>
+              </li>`;
+};
+
+// Sans glisser : un appui sur la poignée ouvre ce menu (même geste que pour un ingrédient).
+const gripMenu = (line) => `
+                <div class="menu shopmenu" role="menu" aria-label="Déplacer ${line.label}">
+                  <button class="menu__item" type="button" role="menuitem">${icon("arrow-up")}Monter</button>
+                  <button class="menu__item" type="button" role="menuitem">${icon("arrow-down")}Descendre</button>
+                  <button class="menu__item" type="button" role="menuitem">${line.later ? `${icon("arrow-up-to-line")}Remettre à acheter` : `${icon("arrow-down-to-line")}Passer en pas urgent`}</button>
+                </div>`;
+
+// Ligne en mode « Ordonner » : elle ne coche plus ; la poignée, à droite, est la seule prise.
+// state : "lifted" (au doigt ou à la souris), "key" (saisie au clavier), "menu" (menu ouvert).
+const orderRow = (line, hint, state = "") => `              <li class="shoprow shoprow--order${state === "lifted" ? " shoprow--lifted" : ""}${state === "key" ? " shoprow--key" : ""}">
+                ${shopLine(line).replace('class="shopcheck__main"', 'class="shopcheck__main shoprow__body"')}
+                <button class="iconbtn shoprow__grip" type="button" aria-haspopup="menu" aria-label="Déplacer ${line.label}" aria-describedby="${hint}"${state === "menu" ? ' aria-expanded="true"' : ""}${state === "key" ? ' aria-pressed="true"' : ""}>${icon("grip-vertical")}</button>${state === "menu" ? gripMenu(line) : ""}
+              </li>`;
+
+const takenBlock = (done, name) => `
+            <div class="shoptaken">
+              <h3 class="sectionlabel">Pris · ${done.length}</h3>
+              <ul class="shoplist" aria-label="Pris · ${name}">
+${done.map(laterRow).join("\n")}
+              </ul>
+            </div>`;
+
+// « Pas urgent », hors du mode Ordonner : replié par défaut, avec les noms en aperçu.
+const laterBlock = (later, id, open) => `
+            <div class="shoplater${open ? " shoplater--open" : ""}">
+              <h3 class="shoplater__head">
+                <button class="shoplater__toggle" type="button" aria-expanded="${open}" aria-controls="${id}-pasurgent">
+                  <span class="shoplater__title">${icon("arrow-down-to-line")}Pas urgent · ${later.length}</span>
+                  <span class="shoplater__preview">${later.map((l) => l.label).join(", ")}</span>
+                  ${icon("chevron-down")}
+                </button>
+              </h3>${open ? `
+              <ul class="shoplist" id="${id}-pasurgent" aria-label="Pas urgent">
+${later.map((line) => laterRow(line)).join("\n")}
+              </ul>` : ""}
+            </div>`;
+
+/*
+ * Une section de magasin, avec ses trois parts. o.laterOpen : « Pas urgent » déplié ;
+ * o.fresh : libellé tout juste ajouté ou remis ; o.ordering : mode Ordonner, avec
+ * { drag : libellé en cours de glissement vers « Pas urgent », menu : libellé dont le menu est
+ * ouvert, key : libellé saisi au clavier, status : texte annoncé }.
+ */
+const section137 = ({ key, urgent, later, done }, id, o = {}) => {
+  const name = storeName(key);
+  const ord = o.ordering;
+  if (!urgent.length && !ord) {
+    const count = later.length ? plural(later.length, "pas urgent", "pas urgents") : `Tout est pris · ${done.length}`;
+    return `          <section class="shopsection shopsection--done">
+            <h2 class="shopsection__title">
+              <button class="shopsection__toggle" type="button" aria-expanded="false">
+                <span class="shopsection__name">${icon("check")}${name}</span>
+                <span class="shopsection__count">${count}</span>
+                ${icon("chevron-down")}
+              </button>
+            </h2>
+          </section>`;
+  }
+  const head = ord
+    ? `            <div class="shopsection__title">
+              <h2 class="shopsection__heading" id="${id}"><span class="shopsection__name">${icon("arrow-up-down")}Ordre · ${name}</span></h2>
+              <button class="btn btn--primary shopsection__done" type="button">Terminé</button>
+            </div>`
+    : `            <div class="shopsection__title">
+              <h2 class="shopsection__heading" id="${id}">
+                <span class="shopsection__name">${icon(key ? "store" : "ban")}${name}</span>
+                <span class="shopsection__count">${urgent.length} à acheter</span>
+              </h2>
+              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, ${name}">${icon("arrow-up-down")}<span class="shopsection__orderlabel">Ordonner</span></button>
+            </div>`;
+  if (!ord) {
+    return `          <section class="shopsection" aria-labelledby="${id}">
+${head}
+            <ul class="shoplist" aria-label="À acheter · ${name}">
+${urgent.map((line) => laterRow(line, { fresh: line.label === o.fresh })).join("\n")}
+            </ul>${later.length ? laterBlock(later, id, o.laterOpen) : ""}${done.length ? takenBlock(done, name) : ""}
+          </section>`;
+  }
+  const hint = `${id}-aide`;
+  const stateOf = (line) => (line.label === ord.menu ? "menu" : line.label === ord.key ? "key" : "");
+  const dragged = ord.drag ? [...urgent, ...later].find((l) => l.label === ord.drag) : null;
+  const laterRows = later.filter((l) => l !== dragged);
+  return `          <section class="shopsection shopsection--ordering" aria-labelledby="${id}">
+${head}
+            <p class="shophint" id="${hint}"${ord.status ? ' hidden' : ""}>Glissez un article par sa poignée, ou touchez-la pour le monter ou le descendre. Cet ordre sera repris à vos prochaines courses dans ce magasin.</p>${ord.status ? `
+            <p class="shophint shophint--live" role="status">${ord.status}</p>` : ""}
+            <ul class="shoplist" aria-label="À acheter · ${name}">
+${urgent.filter((l) => l !== dragged).map((line) => orderRow(line, hint, stateOf(line))).join("\n")}
+            </ul>
+            <h3 class="sectionlabel shoplater__label">${icon("arrow-down-to-line")}Pas urgent${laterRows.length ? ` · ${laterRows.length}` : ""}</h3>${laterRows.length ? `
+            <ul class="shoplist" aria-label="Pas urgent · ${name}">
+${laterRows.map((line) => orderRow(line, hint, stateOf(line))).join("\n")}
+            </ul>` : ""}${dragged ? `
+            <div class="dropzone dropzone--over">
+              <ul class="shoplist">
+${orderRow(dragged, hint, "lifted")}
+              </ul>
+              <p class="dropzone__text">Lâchez : «&nbsp;${dragged.label}&nbsp;» passe en pas urgent</p>
+            </div>` : laterRows.length ? "" : `
+            <p class="dropzone">${icon("arrow-down-to-line")}Glissez ici ce qui peut attendre</p>`}${done.length ? `
+            <p class="shophint">Pris · ${done.length} : cachés pendant le rangement, ils gardent leur place.</p>` : ""}
+            <button class="btn btn--link shopsection__reset" type="button">Revenir à l'ordre alphabétique</button>
+          </section>`;
+};
+
+const grid137 = (shop, vue, prefix, o = {}) => `          <div class="shopgrid"${only(vue)}>
+${shop.sections.map((s) => section137(s, `${prefix}-${s.key ?? "sans"}`, s.key === "supermarche" ? o : { laterOpen: o.laterOpen, fresh: o.fresh })).join("\n")}
+          </div>`;
+
+// Fiche d'un article : « Passer en pas urgent » ou « Remettre à acheter » vient en premier,
+// au-dessus de ce qui existe (pour quels plats, magasin pour cette fois).
+const sheetLine = (shop, label) => shop.sections.flatMap((s) => [...s.urgent, ...s.later, ...s.done]).find((l) => l.label === label);
+const sheet137 = ({ vues, line, id }) => `    <div class="scrim"${only(vues)}></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="${id}-titre">${line.label}</h2>
+          <p class="sheet__sub">${storeName(line.store)}${line.later ? " · pas urgent" : ` · ${plural(uniqueDishes(line.sources).length, "plat", "plats")}`}</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer">${icon("x")}</button>
+      </header>
+      <div class="sheet__body">
+        ${line.later
+          ? `<button class="btn btn--outline btn--block" type="button">${icon("arrow-up-to-line")}Remettre à acheter</button>`
+          : `<button class="btn btn--outline btn--block" type="button">${icon("arrow-down-to-line")}Passer en pas urgent</button>`}
+        <p class="hint sheet__note">${line.later ? "Pas urgent pour cette liste seulement : la prochaine fois, l'article reviendra à acheter." : "L'article attend en bas du magasin, sans compter dans « à acheter ». Pour cette liste seulement."}</p>
+        <h3 class="sectionlabel">Pour</h3>
+        <ul class="plainlist">
+          ${line.sources.map((s) => `<li><span>${s.dish}<small class="plainlist__sub">${s.slot[1]} ${s.day.de} ${s.day.num}</small></span><span class="plainlist__meta">${line.later ? "Pas urgent" : s.taken ? "Déjà pris" : "À acheter"}</span></li>`).join("\n          ")}
+        </ul>
+        <h3 class="sectionlabel" id="${id}-magasin">Magasin, pour cette fois</h3>
+        <div class="optionlist" role="radiogroup" aria-labelledby="${id}-magasin">
+          ${Object.entries(STORES).map(([key, label]) => `<button class="menu__item" type="button" role="radio" aria-checked="${key === line.store}">${icon("store")}${label}${key === line.store ? `<span class="menu__note">habituel</span>${icon("check", " menu__check")}` : ""}</button>`).join("\n          ")}
+          <button class="menu__item" type="button" role="radio" aria-checked="false">${icon("ban")}Sans magasin</button>
+        </div>
+        <p class="hint">Le déplacement vaut pour cette liste seulement. Pour changer le magasin habituel, modifiez l'ingrédient dans le plat.</p>
+      </div>
+    </section>`;
+
+const VUES_137 = [
+  ["article-urgent", "Article à acheter"],
+  ["pasurgent", "Pas urgent"],
+  ["pasurgent-ouvert", "Pas urgent ouvert"],
+  ["article-pasurgent", "Article pas urgent"],
+  ["remis", "Remis à acheter"],
+  ["ordre", "Ordonner"],
+  ["ordre-glisser", "Glisser"],
+  ["ordre-menu", "Sans glisser"],
+  ["ordre-clavier", "Clavier"],
+  ["ordre-retenu", "Ordre retenu"],
+  ["ajoute", "Article ajouté"],
+];
+const LATER_VUES = "pasurgent pasurgent-ouvert article-pasurgent";
+const VUES_137_ALL = VUES_137.map(([v]) => v).join(" ");
+// Pour chaque vue : la liste affichée (compteur du titre, pastille de l'onglet).
+const SHOP_137 = [
+  ["article-urgent ordre ordre-glisser ordre-menu", SHOP_ORDER],
+  [`${LATER_VUES}`, SHOP_LATER],
+  ["remis", SHOP_PUT_BACK],
+  ["ordre-clavier ordre-retenu", SHOP_ORDER_KEY],
+  ["ajoute", SHOP_ADDED],
+];
+
+const main137 = () => `
+          <!-- Ticket #137 : la fiche d'un article à acheter, avec « Passer en pas urgent » -->
+${grid137(SHOP_ORDER, "article-urgent", "aru")}
+
+          <!-- Ticket #137 : « Pas urgent », replié par défaut, avec les noms en aperçu -->
+${grid137(SHOP_LATER, "pasurgent article-pasurgent", "pu")}
+${grid137(SHOP_LATER, "pasurgent-ouvert", "puo", { laterOpen: true })}
+${grid137(SHOP_PUT_BACK, "remis", "rem", { laterOpen: true, fresh: "Moutarde" })}
+
+          <!-- Ticket #137 : mode Ordonner, un magasin à la fois -->
+${grid137(SHOP_ORDER, "ordre", "ord", { ordering: {} })}
+${grid137(SHOP_ORDER, "ordre-glisser", "gli", { ordering: { drag: "Vinaigre de vin" } })}
+${grid137(SHOP_ORDER, "ordre-menu", "men", { ordering: { menu: "Sacs poubelle" } })}
+${grid137(SHOP_ORDER_KEY, "ordre-clavier", "cla", { ordering: { key: "Pâtes", status: "«&nbsp;Pâtes&nbsp;» saisi, première place sur 11. Flèches pour déplacer, Espace pour poser, Échap pour annuler." } })}
+${grid137(SHOP_ORDER_KEY, "ordre-retenu", "ret")}
+
+          <!-- Ticket #137 : un article jamais vu arrive en fin de « à acheter » -->
+${grid137(SHOP_ADDED, "ajoute", "add", { fresh: NEW_ITEM.label })}`;
+
 const shopCounts = [
   [`${SHOP_LIST_VUES} deplace`, SHOP.left],
   ["conflit", SHOP_WITH_CONFLICT.left],
+  ...SHOP_137.map(([vues, shop]) => [vues, shop.left]),
 ];
 
 const coursesMain = () => `${topbar({
@@ -1295,19 +1541,20 @@ const coursesMain = () => `${topbar({
     `<span${only("conflit")}>${SHOP_WITH_CONFLICT.left} à acheter · ${SHOP_WITH_CONFLICT.taken} pris</span>`,
     `<span${only("vide")}>Rien à acheter</span>`,
     `<span${only("termine")}>${SHOP_ALL_TAKEN.taken} articles, tous pris</span>`,
+    ...SHOP_137.map(([vues, shop]) => `<span${only(vues)}>${listCount(shop)}</span>`),
   ],
   actionsComment: "gestion des magasins",
   actions: `            <a class="btn btn--outline" href="magasins.html">${icon("store")}Magasins</a>`,
-  conflicts: [["conflit", CONFLICT_COUNT]],
+  conflicts: [[`conflit ${LATER_VUES} remis`, CONFLICT_COUNT]],
 })}
 
         <main class="content">
           <!-- Ajout à la main : un libellé, un magasin facultatif (même geste que pour un ingrédient) -->
-${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine` })}
+${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine ${VUES_137_ALL}` })}
 ${shopAdd({ vues: "ajout", value: "Piles AAA", store: "supermarche" })}
 
-          <div class="shoptools"${only(SHOP_FULL_VUES)}>
-            <button class="chip" type="button" aria-pressed="false"${only(SHOP_TAKEN_VUES)}>Masquer les articles pris</button>
+          <div class="shoptools"${only(`${SHOP_FULL_VUES} ${VUES_137_ALL}`)}>
+            <button class="chip" type="button" aria-pressed="false"${only(`${SHOP_TAKEN_VUES} ${VUES_137_ALL}`)}>Masquer les articles pris</button>
             <button class="chip" type="button" aria-pressed="true"${only("masque")}>${icon("check")}Masquer les articles pris</button>
             <a class="iconbtn toolbar__manage" href="magasins.html" aria-label="Gérer les magasins">${icon("store")}</a>
           </div>
@@ -1321,6 +1568,7 @@ ${shopGrid(SHOP_AFTER_MOVE, "deplace", "deplace")}
 
           <!-- Un article ajouté à la main, modifié des deux côtés : le doublon porte la mention de conflit -->
 ${shopGrid(SHOP_WITH_CONFLICT, "conflit", "conflit")}
+${main137()}
 
           <!-- Aucun repas prévu, aucun article ajouté -->
           <div class="empty"${only("vide")}>
@@ -1349,6 +1597,11 @@ fin. Une ligne par libellé et par magasin, avec les plats concernés. Articles
 à cocher, ajout à la main, déplacement vers un autre magasin pour cette fois.
 
   ?vue=liste|masque|article|deplace|ajout|conflit|vide|termine
+
+Ticket #137 : « Pas urgent » et ordre des articles, magasin par magasin.
+
+  ?vue=article-urgent|pasurgent|pasurgent-ouvert|article-pasurgent|remis
+       |ordre|ordre-glisser|ordre-menu|ordre-clavier|ordre-retenu|ajoute
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
     vues: [
       ["liste", "Liste"],
@@ -1359,10 +1612,19 @@ fin. Une ligne par libellé et par magasin, avec les plats concernés. Articles
       ["conflit", "Conflit"],
       ["vide", "Vide"],
       ["termine", "Tout est pris"],
+      ...VUES_137,
     ],
-    body: `${shell({ page: "courses", behind: "article", counts: shopCounts, conflicts: [["conflit", CONFLICT_COUNT]], main: coursesMain() })}
+    body: `${shell({ page: "courses", behind: "article article-urgent article-pasurgent", counts: shopCounts, conflicts: [[`conflit ${LATER_VUES} remis`, CONFLICT_COUNT]], main: coursesMain() })}
 
 ${articleSheet({ vues: "article" })}
+
+${sheet137({ vues: "article-urgent", line: sheetLine(SHOP_ORDER, "Moutarde"), id: "urgent" })}
+
+${sheet137({ vues: "article-pasurgent", line: sheetLine(SHOP_LATER, "Moutarde"), id: "pasurgent" })}
+
+${toast({ vues: "pasurgent", text: "Moutarde passe en pas urgent, pour cette liste.", action: "Annuler" })}
+
+${toast({ vues: "ordre-retenu", text: "Ordre retenu pour Supermarché.", action: "Annuler" })}
 
 ${toast({ vues: "deplace", text: "Œufs déplacés vers Marché, pour cette fois.", action: "Annuler" })}`,
   });
@@ -2269,6 +2531,32 @@ const BOARD = [
     ],
   },
   {
+    id: "pas-urgent",
+    title: "Liste de courses — « Pas urgent » et ordre des articles (ticket #137)",
+    text: "Dans chaque magasin, les articles à acheter dans l'ordre retenu pour ce magasin, puis «&nbsp;Pas urgent&nbsp;» (replié, avec les noms en aperçu), puis les pris. «&nbsp;Pas urgent&nbsp;» vaut pour cette liste seulement et ne compte pas dans «&nbsp;à acheter&nbsp;» ni dans la pastille. On range un magasin à la fois avec «&nbsp;Ordonner&nbsp;» : les lignes ne se cochent plus, seule la poignée se saisit, et un appui sur elle ouvre «&nbsp;Monter / Descendre / Passer en pas urgent&nbsp;». Comportement au clavier et textes exacts : voir design/README.md.",
+    rows: [
+      [
+        phone("Fiche : « Passer en pas urgent »", "courses.html?theme=light&vue=article-urgent", "Liste de courses, fiche d'un article à acheter"),
+        phone("Pas urgent, replié", "courses.html?theme=light&vue=pasurgent", "Liste de courses, section Pas urgent repliée"),
+        phone("Pas urgent, déplié (sombre)", "courses.html?theme=dark&vue=pasurgent-ouvert", "Liste de courses, section Pas urgent dépliée, thème sombre"),
+        phone("Remis à acheter", "courses.html?theme=light&vue=remis", "Liste de courses, article remis à acheter"),
+      ],
+      [
+        phone("Ordonner un magasin", "courses.html?theme=light&vue=ordre", "Liste de courses, mode Ordonner"),
+        phone("Glisser vers « Pas urgent »", "courses.html?theme=light&vue=ordre-glisser", "Liste de courses, article glissé vers Pas urgent"),
+        phone("Sans glisser : le menu de la poignée", "courses.html?theme=light&vue=ordre-menu", "Liste de courses, menu Monter, Descendre, Passer en pas urgent"),
+        phone("Au clavier (sombre)", "courses.html?theme=dark&vue=ordre-clavier", "Liste de courses, article saisi au clavier, thème sombre"),
+      ],
+      [
+        phone("Ordre retenu", "courses.html?theme=light&vue=ordre-retenu", "Liste de courses, ordre retenu pour le magasin"),
+        phone("Nouvel article : en fin de « à acheter »", "courses.html?theme=light&vue=ajoute", "Liste de courses, nouvel article à la fin"),
+        phone("Fiche d'un article pas urgent", "courses.html?theme=light&vue=article-pasurgent", "Liste de courses, fiche d'un article pas urgent"),
+      ],
+      [desktop("Glisser à la souris — desktop", "courses.html?theme=light&vue=ordre-glisser", "Liste de courses, glissement à la souris, desktop")],
+      [desktop("Pas urgent déplié — desktop, sombre", "courses.html?theme=dark&vue=pasurgent-ouvert", "Liste de courses, Pas urgent déplié, desktop, thème sombre")],
+    ],
+  },
+  {
     id: "magasins",
     title: "Magasins",
     text: "Depuis la liste de courses. Le foyer crée ses magasins : rien n'est prérempli. L'ordre de la liste est celui des sections de la liste de courses ; il se change en glissant la poignée, ou par «&nbsp;Monter / Descendre&nbsp;». Supprimer un magasin dit combien d'ingrédients passent «&nbsp;Sans magasin&nbsp;».",
@@ -2400,6 +2688,7 @@ const board = () => `<!doctype html>
       <a href="#categories">Catégories</a>
       <a href="#ajout">Ajout à un repas</a>
       <a href="#courses">Liste de courses</a>
+      <a href="#pas-urgent">Pas urgent et ordre</a>
       <a href="#magasins">Magasins</a>
       <a href="#historique">Historique</a>
       <a href="#conflits">Conflits à trier</a>
