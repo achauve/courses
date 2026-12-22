@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -176,25 +182,84 @@ describe("editing a name in its cell", () => {
     expect(await queuedCount()).toBe(before);
   });
 
-  it("opens with a double click, or a click on the cell already active", async () => {
+  it("opens with one click, the caret at the end, and a double click does no more", async () => {
     const user = await renderScreen();
+    const before = await queuedCount();
     const quiche = cell("Quiche lorraine", "Nom");
 
-    await user.dblClick(quiche);
-    expect(within(quiche).getByRole("textbox", { name: "Nom" })).toHaveFocus();
+    await user.click(quiche);
+    const field = within(quiche).getByRole<HTMLInputElement>("textbox", {
+      name: "Nom",
+    });
+    expect(field).toHaveFocus();
+    expect(field.selectionStart).toBe("Quiche lorraine".length);
+    expect(field.selectionEnd).toBe("Quiche lorraine".length);
     await user.keyboard("{Escape}");
 
+    // The second press lands on the field the first click opened: it stays
+    // open, nothing selected.
     const taboule = cell("Taboulé", "Nom");
-    await user.click(taboule);
-    expect(within(taboule).queryByRole("textbox")).toBeNull();
-    await user.click(taboule);
-    expect(within(taboule).getByRole("textbox", { name: "Nom" })).toHaveFocus();
+    await user.dblClick(taboule);
+    const second = within(taboule).getByRole<HTMLInputElement>("textbox", {
+      name: "Nom",
+    });
+    expect(second).toHaveFocus();
+    expect(second.selectionStart).toBe(second.selectionEnd);
+    await user.keyboard("{Escape}");
+    expect(await queuedCount()).toBe(before);
+  });
+
+  it("goes from a cell being edited to another in one click, saving the first", async () => {
+    const user = await renderScreen();
+    const before = await queuedCount();
+    await user.click(cell("Quiche lorraine", "Nom"));
+    await user.keyboard(" aux poireaux");
+
+    const course = cell("Taboulé", "Type");
+    await user.click(course);
+
+    expect(within(course).getByRole("listbox")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("rowheader", {
+          name: /^Quiche lorraine aux poireaux/,
+        }),
+      ).not.toContainElement(screen.queryByRole("textbox")),
+    );
+    expect(await queuedSince(before)).toEqual([
+      {
+        table: "dishes",
+        rowId: dishId("Quiche lorraine"),
+        type: "update",
+        fields: { name: "Quiche lorraine aux poireaux" },
+      },
+    ]);
+  });
+
+  it("sorts a changed row again once the mouse is released, not under the pointer", async () => {
+    const user = await renderScreen();
+    const curry = cell("Curry de lentilles", "Nom");
+    await user.click(curry);
+    const field = within(curry).getByRole("textbox", { name: "Nom" });
+    await user.clear(field);
+    await user.type(field, "Tian de légumes{Enter}");
+    await waitFor(() => expect(curry).toHaveTextContent("Tian de légumes"));
+    expect(names()[0]).toBe("Tian de légumes");
+
+    const target = cell("Ratatouille", "Nom");
+    await user.pointer({ keys: "[MouseLeft>]", target });
+    // Pressed: the rows have not moved.
+    expect(names()[0]).toBe("Tian de légumes");
+    await user.pointer({ keys: "[/MouseLeft]", target });
+
+    expect(within(target).getByRole("textbox", { name: "Nom" })).toHaveFocus();
+    await waitFor(() => expect(names().at(-1)).toBe("Tian de légumes"));
   });
 
   it("saves with a click elsewhere, and drops a refused value there", async () => {
     const user = await renderScreen();
     const quiche = cell("Quiche lorraine", "Nom");
-    await user.dblClick(quiche);
+    await user.click(quiche);
     await user.keyboard(" aux poireaux");
 
     await user.click(cell("Taboulé", "Ingrédients").previousElementSibling!);
@@ -206,7 +271,7 @@ describe("editing a name in its cell", () => {
 
     const before = await queuedCount();
     const taboule = cell("Taboulé", "Nom");
-    await user.dblClick(taboule);
+    await user.click(taboule);
     await user.clear(within(taboule).getByRole("textbox"));
     await user.click(cell("Ratatouille", "Type"));
     expect(taboule).toHaveTextContent("Taboulé");
@@ -273,6 +338,24 @@ describe("editing the link of the recipe in its cell", () => {
         fields: { recipeUrl: "https://carnet.example/ratatouille" },
       },
     ]);
+  });
+
+  it("opens the recipe with a click on its icon, and edits with a click elsewhere in the cell", async () => {
+    const user = await renderScreen();
+    const recipe = cell("Ratatouille", "Recette");
+    const link = within(recipe).getByRole("link", {
+      name: "Recette sur cuisine.example, dans un nouvel onglet",
+    });
+    // The browser opens the tab: jsdom does not.
+    link.addEventListener("click", (event) => event.preventDefault());
+
+    await user.click(link);
+    expect(within(recipe).queryByRole("textbox")).toBeNull();
+
+    await user.click(within(recipe).getByText("cuisine.example"));
+    expect(
+      within(recipe).getByRole("textbox", { name: "Lien de la recette" }),
+    ).toHaveFocus();
   });
 
   it("removes the link when the field is emptied", async () => {
@@ -388,12 +471,14 @@ describe("editing the course in its cell", () => {
     const before = await queuedCount();
     const course = cell("Taboulé", "Type");
 
-    await user.dblClick(course);
+    await user.click(course);
     await user.keyboard("{Escape}");
     expect(within(course).queryByRole("listbox")).toBeNull();
     expect(await queuedCount()).toBe(before);
 
+    // A double click opens the list once: the second press keeps it open.
     await user.dblClick(course);
+    expect(within(course).getByRole("listbox")).toHaveFocus();
     await user.click(within(course).getByRole("option", { name: "Dessert" }));
     await waitFor(() =>
       expect(within(course).queryByRole("listbox")).toBe(null),
@@ -402,6 +487,26 @@ describe("editing the course in its cell", () => {
     expect((await queuedSince(before)).map((m) => m.fields)).toEqual([
       { course: "dessert" },
     ]);
+  });
+  it("opens once with a double click, even when the list comes under the pointer", async () => {
+    const user = await renderScreen();
+    const before = await queuedCount();
+    const course = cell("Taboulé", "Type");
+    await user.click(course);
+    const list = within(course).getByRole("listbox");
+
+    // Brought into view, the list has come under the pointer: the second
+    // press of the double click lands on an option.
+    const option = within(list).getByRole("option", { name: "Dessert" });
+    fireEvent.mouseDown(option, { detail: 2 });
+    fireEvent.mouseUp(option, { detail: 2 });
+    fireEvent.click(option, { detail: 2 });
+    // A choice would write, then close the list: time for both.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(within(course).getByRole("listbox")).toHaveFocus();
+    expect(option).toHaveAttribute("aria-selected", "false");
+    expect(await queuedCount()).toBe(before);
   });
 });
 
@@ -460,7 +565,7 @@ describe("editing the categories in their cell", () => {
     const user = await renderScreen();
     const id = dishId("Taboulé");
     const categories = cell("Taboulé", "Catégories");
-    await user.dblClick(categories);
+    await user.click(categories);
     const group = within(categories).getByRole("group");
     const [first, second] = within(group).getAllByRole("button");
     const wanted = first!.getAttribute("aria-pressed") === "true";

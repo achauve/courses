@@ -212,9 +212,8 @@ test("the cells of the table are corrected in place, with the keyboard and the m
     name: /^Quiche lorraine/,
   });
 
-  // The name, by typing on the cell: Tab saves and goes to the type.
+  // The name, in one click: Tab saves and goes to the type.
   await quiche.click();
-  await page.keyboard.press("F2");
   const field = quiche.getByRole("textbox", { name: "Nom" });
   await expect(field).toBeFocused();
   await page.keyboard.type(" aux poireaux");
@@ -239,7 +238,7 @@ test("the cells of the table are corrected in place, with the keyboard and the m
 
   // A name refused: the reason under the cell, Escape gives it back. The
   // field is looked for in the grid: emptied, it no longer names its row.
-  await renamed.dblclick();
+  await renamed.click();
   await grid(page).getByRole("textbox", { name: "Nom" }).fill("");
   await page.keyboard.press("Enter");
   await expect(grid(page).getByRole("alert")).toHaveText(
@@ -248,18 +247,39 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await page.keyboard.press("Escape");
   await expect(renamed).toContainText("Quiche lorraine aux poireaux");
 
-  // A link added by typing on the empty cell of the recipe.
+  // A link added in one click on the empty cell of the recipe.
   const recipe = row("Quiche lorraine aux poireaux")
     .getByRole("gridcell")
     .nth(4);
   await recipe.click();
   await page.keyboard.type("cuisine.example/quiche");
   await page.keyboard.press("Enter");
-  await expect(
-    recipe.getByRole("link", {
-      name: "Recette sur cuisine.example, dans un nouvel onglet",
+  const link = recipe.getByRole("link", {
+    name: "Recette sur cuisine.example, dans un nouvel onglet",
+  });
+  await expect(link).toBeVisible();
+
+  // Its icon opens the recipe; a click on the rest of the cell edits it. No
+  // real address: the page of the recipe is played by the test.
+  await page.context().route("https://cuisine.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<title>Quiche</title>",
     }),
-  ).toBeVisible();
+  );
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  await (await popup).close();
+  await expect(recipe.getByRole("textbox")).toHaveCount(0);
+  await recipe.getByText("cuisine.example").click();
+  await expect(
+    recipe.getByRole("textbox", { name: "Lien de la recette" }),
+  ).toBeFocused();
+  // Another cell in one click: the link is left as it was, the list opens.
+  await course.click();
+  await expect(course.getByRole("listbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(course.getByRole("listbox")).toHaveCount(0);
 
   // Written in the local database: the form finds it, and so does a reload.
   await page.reload();
