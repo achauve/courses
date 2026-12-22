@@ -151,8 +151,13 @@ export interface ShoppingListView {
   lines: ShoppingLineView[];
   /** The same lines by store, in the order of the stores. */
   sections: ShoppingSection[];
-  /** Number of lines still to buy. */
+  /**
+   * Number of lines still to buy, « pas urgent » left out (ticket #138): the
+   * badge of the Courses tab counts these only.
+   */
   remainingCount: number;
+  /** Number of lines « pas urgent », still to buy later. */
+  notUrgentCount: number;
 }
 
 const collator = new Intl.Collator("fr", {
@@ -766,6 +771,12 @@ export function selectShoppingList(
         ...state,
         storeId: liveStore(state.storeId),
       })),
+      // The places of a deleted store are left out: its articles go to « Sans
+      // magasin » and take the places of « Sans magasin » (ticket #138).
+      shoppingPlaces: snapshot.shoppingPlaces.filter(
+        (place) => place.storeId === null || known.has(place.storeId),
+      ),
+      shoppingOrders: snapshot.shoppingOrders,
       defaultStoreId,
     },
     from,
@@ -800,7 +811,9 @@ export function selectShoppingList(
   return {
     lines,
     sections,
-    remainingCount: lines.filter((line) => !line.checked).length,
+    remainingCount: lines.filter((line) => !line.checked && !line.notUrgent)
+      .length,
+    notUrgentCount: lines.filter((line) => line.notUrgent).length,
   };
 }
 

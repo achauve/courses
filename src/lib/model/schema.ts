@@ -14,6 +14,8 @@ import {
   mealDishId,
   plannedShoppingItemId,
   shoppingDishId,
+  shoppingOrderId,
+  shoppingPlaceId,
 } from "./ids";
 import { COURSES } from "./courses";
 import { MAX_PLAN_LENGTH } from "./plan-length";
@@ -297,12 +299,20 @@ export const shoppingItemFieldsSchema = z.object({
   checked: z.boolean(),
   /** When the last check or uncheck gesture was made, on the device. */
   checkedAt: timestampSchema.nullable(),
+  /**
+   * Not urgent for this list (ticket #138); null: never set. Counts only
+   * while set after the last check or uncheck (`isNotUrgent`).
+   */
+  notUrgent: z.boolean().nullable(),
+  /** When « pas urgent » was last set or taken off, on the device. */
+  notUrgentAt: timestampSchema.nullable(),
 });
 
 export const shoppingItemSchema = z
   .object({ ...syncShape, ...shoppingItemFieldsSchema.shape })
   .superRefine((row, ctx) => {
     checkConflictMarker(row, ctx);
+    checkTimed(row, "notUrgent", "notUrgentAt", ctx);
     const issue = (path: string, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
 
@@ -355,13 +365,84 @@ export const shoppingDishFieldsSchema = z.object({
   checked: z.boolean(),
   /** When the last check or uncheck gesture was made, on the device. */
   checkedAt: timestampSchema.nullable(),
+  /**
+   * Not urgent for this list (ticket #138); null: never set. Counts only
+   * while set after the last check or uncheck (`isNotUrgent`).
+   */
+  notUrgent: z.boolean().nullable(),
+  /** When « pas urgent » was last set or taken off, on the device. */
+  notUrgentAt: timestampSchema.nullable(),
 });
 
 export const shoppingDishSchema = z
   .object({ ...syncShape, ...shoppingDishFieldsSchema.shape })
   .superRefine((row, ctx) => {
     checkConflictMarker(row, ctx);
+    checkTimed(row, "notUrgent", "notUrgentAt", ctx);
     checkDeterministicId(row, shoppingDishId(row.mealDishId), ctx);
+  });
+
+/**
+ * A value of a last-gesture group is never without the time of its gesture
+ * (ticket #138): « pas urgent », a place, a return to A to Z. A creation
+ * that would give one with a null time is refused, not read as no gesture.
+ */
+function checkTimed(
+  row: Record<string, unknown>,
+  value: string,
+  time: string,
+  ctx: z.RefinementCtx,
+): void {
+  if (row[value] !== null && row[time] === null) {
+    ctx.addIssue({
+      code: "custom",
+      path: [time],
+      message: `${value} needs the time of its gesture`,
+    });
+  }
+}
+
+// --- Order of the shopping list (ticket #138) ------------------------------
+
+/** Longest `normalizeLabel` of a label: NFKC may lengthen a label a little. */
+export const LABEL_KEY_MAX_LENGTH = 4 * LABEL_MAX_LENGTH;
+
+/** The place of a label in a store, chosen by hand. */
+export const shoppingPlaceFieldsSchema = z.object({
+  /** Null: « Sans magasin ». */
+  storeId: idSchema.nullable(),
+  /** `normalizeLabel` of the label. */
+  labelKey: z.string().min(1).max(LABEL_KEY_MAX_LENGTH),
+  /** Fractional; null: no place. */
+  position: z.number().finite().nullable(),
+  /** When the place was chosen, on the device. */
+  positionChosenAt: timestampSchema.nullable(),
+});
+
+export const shoppingPlaceSchema = z
+  .object({ ...syncShape, ...shoppingPlaceFieldsSchema.shape })
+  .superRefine((row, ctx) => {
+    checkConflictMarker(row, ctx);
+    checkTimed(row, "position", "positionChosenAt", ctx);
+    checkDeterministicId(row, shoppingPlaceId(row.storeId, row.labelKey), ctx);
+  });
+
+/** The order of a store as a whole: when it last went back to A to Z. */
+export const shoppingOrderFieldsSchema = z.object({
+  /** Null: « Sans magasin ». */
+  storeId: idSchema.nullable(),
+  /** The places chosen before it no longer count; null: none. */
+  resetAt: timestampSchema.nullable(),
+  /** When « Revenir à l'ordre alphabétique » (or its undo) was chosen. */
+  resetChosenAt: timestampSchema.nullable(),
+});
+
+export const shoppingOrderSchema = z
+  .object({ ...syncShape, ...shoppingOrderFieldsSchema.shape })
+  .superRefine((row, ctx) => {
+    checkConflictMarker(row, ctx);
+    checkTimed(row, "resetAt", "resetChosenAt", ctx);
+    checkDeterministicId(row, shoppingOrderId(row.storeId), ctx);
   });
 
 // --- Household settings ---------------------------------------------------
@@ -405,6 +486,8 @@ export const ROW_SCHEMAS = {
   shoppingItems: shoppingItemSchema,
   mealNotes: mealNoteSchema,
   shoppingDishes: shoppingDishSchema,
+  shoppingPlaces: shoppingPlaceSchema,
+  shoppingOrders: shoppingOrderSchema,
   householdSettings: householdSettingsSchema,
 } as const satisfies Record<TableName, z.ZodType>;
 
@@ -420,6 +503,8 @@ export type ShoppingItem = z.infer<typeof shoppingItemSchema>;
 export type MealNote = z.infer<typeof mealNoteSchema>;
 export type ShoppingDish = z.infer<typeof shoppingDishSchema>;
 export type HouseholdSettings = z.infer<typeof householdSettingsSchema>;
+export type ShoppingPlace = z.infer<typeof shoppingPlaceSchema>;
+export type ShoppingOrder = z.infer<typeof shoppingOrderSchema>;
 
 export type ConflictKind = z.infer<typeof conflictKindSchema>;
 export type ShoppingItemKind = z.infer<typeof shoppingItemKindSchema>;

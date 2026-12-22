@@ -482,6 +482,9 @@ describe("the default store (version 9)", () => {
       storeOverridden: false,
       checked: true,
       checkedAt: NOW,
+      // Version 12.
+      notUrgent: null,
+      notUrgentAt: null,
     });
     expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
@@ -616,6 +619,69 @@ describe("the length of the period (version 11)", () => {
       defaultStoreId: store,
       defaultStoreChosenAt: NOW,
     });
+    expect(await readPullFrom(db)).toBe(0);
+  });
+});
+
+describe("the order and « pas urgent » of the list (version 12)", () => {
+  it("adds the two tables, gives no mark to the states and creations of before, and reads the server again", async () => {
+    const v11 = new Dexie(db.name);
+    v11.version(1).stores(firstStores());
+    v11.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v11.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v11.version(4).stores({});
+    v11.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v11.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    v11.version(7).stores({});
+    v11.version(8).stores({});
+    v11.version(9).stores({
+      householdSettings: `${dexieStores().householdSettings}, conflictKind`,
+    });
+    v11.version(10).stores({});
+    v11.version(11).stores({});
+    const item = "00000000-0000-4000-8000-0000000000a1";
+    const manual = {
+      kind: "manual",
+      label: "Article",
+      mealDishId: null,
+      dishIngredientId: null,
+      storeId: null,
+      storeOverridden: false,
+      checked: true,
+      checkedAt: NOW,
+    };
+    await v11.table("shoppingItems").add({ ...synced3, id: item, ...manual });
+    await v11.table(MUTATIONS_STORE).add({
+      id: crypto.randomUUID(),
+      batchId: crypto.randomUUID(),
+      table: "shoppingItems",
+      rowId: item,
+      type: "create",
+      fields: manual,
+      baseVersion: 0,
+      knownVersion: 3,
+      actedAt: NOW,
+    });
+    await v11.table(META_STORE).put({ key: "cursor", value: 3 });
+    v11.close();
+
+    const row = await db.shoppingItems.get(item);
+    expect(row).toMatchObject({ notUrgent: null, notUrgentAt: null });
+    expect(ROW_SCHEMAS.shoppingItems.safeParse(row).success).toBe(true);
+    // The creation says nothing of the mark: the server keeps its own.
+    const [create] = await db.mutations.toArray();
+    expect(create.fields).toEqual({
+      notUrgent: null,
+      notUrgentAt: null,
+      ...manual,
+    });
+    expect(await db.shoppingPlaces.count()).toBe(0);
+    expect(await db.shoppingOrders.count()).toBe(0);
     expect(await readPullFrom(db)).toBe(0);
   });
 });

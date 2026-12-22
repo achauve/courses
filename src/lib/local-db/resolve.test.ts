@@ -100,6 +100,8 @@ describe("resolutionChoices", () => {
       storeOverridden: true,
       checked: false,
       checkedAt: null,
+      notUrgent: null,
+      notUrgentAt: null,
     };
     expect(
       resolutionChoices({
@@ -147,6 +149,8 @@ describe("carriedValues", () => {
       storeOverridden: false,
       checked: false,
       checkedAt: null,
+      notUrgent: null,
+      notUrgentAt: null,
     };
     const copy = {
       ...original,

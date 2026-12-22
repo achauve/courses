@@ -533,6 +533,8 @@ describe("ShoppingScreen", () => {
         storeOverridden: false,
         checked: true,
         checkedAt: `${day}T18:00:00.000Z`,
+        notUrgent: null,
+        notUrgentAt: null,
         createdAt: `${day}T09:00:00.000Z`,
         updatedAt: `${day}T18:00:00.000Z`,
         ...fields,

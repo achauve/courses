@@ -302,6 +302,8 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         storeOverridden: false,
         checked: false,
         checkedAt: null,
+        notUrgent: null,
+        notUrgentAt: null,
       },
       {
         ...defaults,
@@ -314,6 +316,8 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         storeOverridden: false,
         checked: true,
         checkedAt: `${startDate}T08:30:00.000Z`,
+        notUrgent: null,
+        notUrgentAt: null,
       },
       // The eggs of the carbonara are already bought.
       {
@@ -327,6 +331,8 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         storeOverridden: false,
         checked: true,
         checkedAt: `${startDate}T08:35:00.000Z`,
+        notUrgent: null,
+        notUrgentAt: null,
       },
       // This week the tomatoes of the salade niçoise come from the market,
       // without changing the default store of the ingredient.
@@ -341,10 +347,14 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         storeOverridden: true,
         checked: false,
         checkedAt: null,
+        notUrgent: null,
+        notUrgentAt: null,
       },
     ],
     // Every demo dish has ingredients: no line of a dish of its own.
     shoppingDishes: [],
+    shoppingPlaces: [],
+    shoppingOrders: [],
     // No default store: the household chooses it (ticket #101).
     householdSettings: [],
   };

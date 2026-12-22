@@ -47,6 +47,12 @@ export interface ColumnDef {
    * of its migration, for a column that may not be null).
    */
   addedLater?: { value: string | boolean | null };
+  /**
+   * A copy flagged as a conflict starts without it (null): the mark belongs
+   * to the row it was set on, not to the version kept aside (ticket #138,
+   * « pas urgent »). The column may be null.
+   */
+  leftOutOfCopy?: true;
 }
 
 export interface TableDef {
@@ -203,6 +209,29 @@ export const TABLES = {
         conflict: "last-gesture-wins",
         gestureTime: "checkedAt",
       },
+      /**
+       * Not urgent, for this list only (ticket #138): the article waits at
+       * the bottom of its store. Null: never set, which a creation made for
+       * another gesture sends, and which says nothing of a mark set
+       * elsewhere. It counts only while set after the last check or
+       * uncheck (`isNotUrgent`, `shopping-list.ts`).
+       */
+      notUrgent: {
+        type: "boolean",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "notUrgentAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
+      notUrgentAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "notUrgentAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
     },
   },
   mealNotes: {
@@ -254,12 +283,88 @@ export const TABLES = {
         conflict: "last-gesture-wins",
         gestureTime: "checkedAt",
       },
+      /**
+       * Not urgent, for this list only (ticket #138): the article waits at
+       * the bottom of its store. Null: never set, which a creation made for
+       * another gesture sends, and which says nothing of a mark set
+       * elsewhere. It counts only while set after the last check or
+       * uncheck (`isNotUrgent`, `shopping-list.ts`).
+       */
+      notUrgent: {
+        type: "boolean",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "notUrgentAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
+      notUrgentAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "notUrgentAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
     },
   },
   // Ticket #101: what the household sets once for the whole application.
   // One row, of a fixed identifier: two devices that choose at the same time
   // write the same row, where the last gesture wins, without a copy. A table
   // of its own: a device of before leaves it out, and changes it never.
+  /**
+   * The place of a label in a store, chosen by hand (ticket #138): one row
+   * per store (« Sans magasin » included) and per label, kept after the list
+   * is done, so that an article coming back takes its place again
+   * (`shoppingPlaceId`). Never deleted.
+   */
+  shoppingPlaces: {
+    sqlName: "shopping_places",
+    columns: {
+      /** Null: « Sans magasin ». */
+      storeId: { type: "uuid", nullable: true, references: "stores" },
+      /** `normalizeLabel` of the label: how a line is known again. */
+      labelKey: { type: "text", nullable: false },
+      /** Fractional (`positions.ts`). Null: no place (an undone placing). */
+      position: {
+        type: "double",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "positionChosenAt",
+      },
+      positionChosenAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "positionChosenAt",
+      },
+    },
+  },
+  /**
+   * The order of a store as a whole (ticket #138): one row per store,
+   * « Sans magasin » included (`shoppingOrderId`). « Revenir à l'ordre
+   * alphabétique » sets `resetAt`: the places chosen before it no longer
+   * count, and none is written.
+   */
+  shoppingOrders: {
+    sqlName: "shopping_orders",
+    columns: {
+      /** Null: « Sans magasin ». */
+      storeId: { type: "uuid", nullable: true, references: "stores" },
+      resetAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "resetChosenAt",
+      },
+      resetChosenAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "resetChosenAt",
+      },
+    },
+  },
   householdSettings: {
     sqlName: "household_settings",
     columns: {
@@ -329,6 +434,39 @@ export function gestureTimeOf(
 ): string | undefined {
   const def = allColumns(table)[column];
   return def?.conflict === "last-gesture-wins" ? def.gestureTime : undefined;
+}
+
+/**
+ * The fields of a creation without the columns added later that it leaves at
+ * their added-later value (ticket #138). The server fills them the same in a
+ * new row; in an existing row a column left out is no wish, and a gesture
+ * group left out entirely says nothing. A server of the previous version,
+ * after a rollback, never receives a column it does not know.
+ */
+export function withoutUnsetLateColumns(
+  table: TableName,
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  const columns: Record<string, ColumnDef> = TABLES[table].columns;
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([name, value]) =>
+        columns[name]?.addedLater === undefined ||
+        !Object.is(value, columns[name].addedLater.value),
+    ),
+  );
+}
+
+/**
+ * The columns a copy flagged as a conflict starts without (ticket #138):
+ * each set to null.
+ */
+export function leftOutOfCopy(table: TableName): Record<string, null> {
+  return Object.fromEntries(
+    Object.entries(allColumns(table))
+      .filter(([, def]) => def.leftOutOfCopy === true)
+      .map(([name]) => [name, null]),
+  );
 }
 
 /** The timestamp columns of the gesture groups of a table. */

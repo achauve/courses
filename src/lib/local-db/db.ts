@@ -291,5 +291,44 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Version 12, ticket #138: the place of each label in a store and the
+  // order of each store (two tables), and « pas urgent » on the states of
+  // the list. The rows and the creations still queued of before have no mark
+  // (null), which says nothing of a mark set on another device. The previous
+  // version left the rows of the new tables out of its pulls: the next pulls
+  // read everything again from the beginning, as for version 6.
+  db.version(12)
+    .stores(tablesOf(["shoppingPlaces", "shoppingOrders"], ", conflictKind"))
+    .upgrade(async (transaction) => {
+      for (const table of ["shoppingItems", "shoppingDishes"] as const) {
+        await transaction
+          .table<Rows[typeof table]>(table)
+          .toCollection()
+          .modify((row) => {
+            row.notUrgent ??= null;
+            row.notUrgentAt ??= null;
+          });
+      }
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (
+            (mutation.table === "shoppingItems" ||
+              mutation.table === "shoppingDishes") &&
+            mutation.type === "create"
+          ) {
+            mutation.fields = {
+              notUrgent: null,
+              notUrgentAt: null,
+              ...mutation.fields,
+            };
+          }
+        });
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

@@ -168,6 +168,26 @@ const WORDS: Record<TableName, Words> = {
     remove: "Retirer le réglage",
     removed: "retiré",
   },
+  // Never in conflict either: their columns follow the last gesture, and
+  // they are never deleted (ticket #138).
+  shoppingPlaces: {
+    kind: "Courses",
+    this: "cette place",
+    the: "la place",
+    plural: "places",
+    keep: "Garder la place",
+    remove: "Retirer la place",
+    removed: "retirée",
+  },
+  shoppingOrders: {
+    kind: "Courses",
+    this: "cet ordre",
+    the: "l’ordre",
+    plural: "ordres",
+    keep: "Garder l’ordre",
+    remove: "Retirer l’ordre",
+    removed: "retiré",
+  },
 };
 
 /** « Dans « Gratin » » … the rows a conflict needs to be described. */
@@ -306,6 +326,9 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
     }
     case "householdSettings":
       return { value: "Magasin par défaut", look: "plain" as const };
+    case "shoppingPlaces":
+    case "shoppingOrders":
+      return { value: "Ordre des articles", look: "plain" as const };
   }
 }
 
@@ -384,6 +407,8 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
       }`;
     }
     case "householdSettings":
+    case "shoppingPlaces":
+    case "shoppingOrders":
       return null;
   }
 }

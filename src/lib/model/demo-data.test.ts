@@ -12,7 +12,12 @@ const data = buildDemoData(START);
  * Every demo dish has ingredients: no dish of its own in the list. No default
  * store either: the household chooses it.
  */
-const EMPTY_TABLES: TableName[] = ["shoppingDishes", "householdSettings"];
+const EMPTY_TABLES: TableName[] = [
+  "shoppingDishes",
+  "shoppingPlaces",
+  "shoppingOrders",
+  "householdSettings",
+];
 
 describe("demo data", () => {
   it.each(TABLE_NAMES)(

@@ -122,7 +122,7 @@ describe("conflict policy", () => {
     expect(conflictPolicy("mealDishes", "deletedAt")).toBe("duplicate");
   });
 
-  it("makes the checked state in the shopping list, the default store and the length of the period the only exceptions", () => {
+  it("makes the checked state and « pas urgent » in the shopping list, its order, the default store and the length of the period the only exceptions", () => {
     const exceptions = TABLE_NAMES.flatMap((table) =>
       Object.keys(allColumns(table))
         .filter(
@@ -133,8 +133,16 @@ describe("conflict policy", () => {
     expect(exceptions).toEqual([
       "shoppingItems.checked",
       "shoppingItems.checkedAt",
+      "shoppingItems.notUrgent",
+      "shoppingItems.notUrgentAt",
       "shoppingDishes.checked",
       "shoppingDishes.checkedAt",
+      "shoppingDishes.notUrgent",
+      "shoppingDishes.notUrgentAt",
+      "shoppingPlaces.position",
+      "shoppingPlaces.positionChosenAt",
+      "shoppingOrders.resetAt",
+      "shoppingOrders.resetChosenAt",
       "householdSettings.defaultStoreId",
       "householdSettings.defaultStoreChosenAt",
       "householdSettings.planLength",
@@ -164,7 +172,12 @@ describe("conflict policy", () => {
       "defaultStoreChosenAt",
       "planLengthChosenAt",
     ]);
-    expect(gestureTimeColumns("shoppingItems")).toEqual(["checkedAt"]);
+    expect(gestureTimeColumns("shoppingItems")).toEqual([
+      "checkedAt",
+      "notUrgentAt",
+    ]);
+    expect(gestureTimeColumns("shoppingPlaces")).toEqual(["positionChosenAt"]);
+    expect(gestureTimeColumns("shoppingOrders")).toEqual(["resetChosenAt"]);
     expect(gestureTimeColumns("dishes")).toEqual([]);
   });
 });
@@ -181,6 +194,8 @@ describe("Dexie stores", () => {
       shoppingItems: "id, mealDishId",
       mealNotes: "id, date",
       shoppingDishes: "id, mealDishId",
+      shoppingPlaces: "id",
+      shoppingOrders: "id",
       householdSettings: "id",
     });
   });

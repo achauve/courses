@@ -22,6 +22,7 @@ import {
   readSignedInAt,
 } from "@/lib/local-db/meta";
 import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
+import { withoutUnsetLateColumns } from "@/lib/model/tables";
 
 import { applyPullResponse, applyPushResponse } from "./apply";
 import {
@@ -124,9 +125,17 @@ class SessionRefused extends Error {
   }
 }
 
+/**
+ * What is sent of a mutation. A creation leaves out the columns added later
+ * that it leaves at their added-later value (`withoutUnsetLateColumns`).
+ */
 function toPushed(mutation: Mutation): PushedMutation {
-  const { id, table, rowId, type, fields, baseVersion, knownVersion, actedAt } =
+  const { id, table, rowId, type, baseVersion, knownVersion, actedAt } =
     mutation;
+  const fields =
+    type === "create"
+      ? withoutUnsetLateColumns(table, mutation.fields)
+      : mutation.fields;
   return { id, table, rowId, type, fields, baseVersion, knownVersion, actedAt };
 }
 

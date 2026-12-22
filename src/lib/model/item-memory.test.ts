@@ -31,6 +31,8 @@ function manual(
     storeOverridden: false,
     checked: true,
     checkedAt: "2024-03-02T10:00:00.000Z",
+    notUrgent: null,
+    notUrgentAt: null,
     ...fields,
   };
 }

@@ -11,11 +11,17 @@ import {
   storeAccount,
 } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
+import { readSnapshot, selectShoppingList } from "@/lib/local-db/queries";
 import { purgeDevice } from "@/lib/local-db/purge";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
 import { TEST_ACCOUNT, createTestDb } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
-import { conflictCopyId, householdSettingsId, newId } from "@/lib/model/ids";
+import {
+  conflictCopyId,
+  householdSettingsId,
+  newId,
+  plannedShoppingItemId,
+} from "@/lib/model/ids";
 import { newRowDefaults, type Dish } from "@/lib/model/schema";
 
 import { createSyncEngine, type SyncEngine, type SyncStatus } from "./engine";
@@ -215,6 +221,63 @@ describe("a sync", () => {
       server.pushes.flatMap((push) => push.mutations.map(({ id }) => id)),
     ).toEqual(queued);
     expect(await listPendingMutations(db)).toEqual([]);
+  });
+
+  it("sends ordinary creations a server of the previous version takes, after a rollback (ticket #138)", async () => {
+    // Columns the server of before #138 does not know.
+    const unknownBefore = ["notUrgent", "notUrgentAt"];
+    const salt = await store.shopping.addItem({ label: "Sel", storeId: null });
+    const withIngredient = await store.dishes.save({
+      name: "Plat",
+      categoryIds: [],
+      ingredients: [
+        { label: "Câpres", defaultStoreId: null },
+        { label: "Ail", defaultStoreId: null },
+      ],
+    });
+    const without = await store.dishes.save({
+      name: "Plat sans ingrédient",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await store.meals.addDishes({ date: "2026-12-21", slot: "lunch" }, [
+      withIngredient,
+      without,
+    ]);
+    const lines = selectShoppingList(
+      await readSnapshot(db),
+      "2026-12-21",
+    ).lines;
+    const line = (label: string) => lines.find((item) => item.label === label)!;
+    const market = await store.stores.create({ label: "Marché" });
+    await store.shopping.setChecked(line("Câpres"), true);
+    await store.shopping.setChecked(line("Plat sans ingrédient"), true);
+    await store.shopping.moveToStore(line("Ail"), market);
+    // Queued locally with the two columns, empty.
+    expect(
+      (await listPendingMutations(db)).find((m) => m.rowId === salt)!.fields,
+    ).toMatchObject({ notUrgent: null, notUrgentAt: null });
+
+    await engine.sync();
+
+    const creations = server.pushes
+      .flatMap((push) => push.mutations)
+      .filter(
+        (mutation) =>
+          (mutation as { type: string }).type === "create" &&
+          ["shoppingItems", "shoppingDishes"].includes(
+            (mutation as { table: string }).table,
+          ),
+      ) as unknown as { table: string; fields: Record<string, unknown> }[];
+    expect(creations.map((mutation) => mutation.table).sort()).toEqual([
+      "shoppingDishes",
+      "shoppingItems",
+      "shoppingItems",
+      "shoppingItems",
+    ]);
+    for (const { fields } of creations) {
+      for (const name of unknownBefore) expect(fields).not.toHaveProperty(name);
+    }
   });
 
   it("stores the rows of the server and remembers how far it has read", async () => {
@@ -476,6 +539,74 @@ describe("pending mutations replayed on the state of the server", () => {
     expect(await db.householdSettings.get(householdSettingsId())).toMatchObject(
       { defaultStoreId: storeId, defaultStoreChosenAt: NOW, planLength: 15 },
     );
+  });
+
+  it("keeps the check of the server under a pending creation « pas urgent » (ticket #138)", async () => {
+    const { applyPullResponse } = await import("./apply");
+    const dishId = await store.dishes.save({
+      name: "Plat",
+      categoryIds: [],
+      ingredients: [{ label: "Câpres", defaultStoreId: null }],
+    });
+    const ingredient = (await db.dishIngredients.toArray())[0];
+    await store.meals.addDishes({ date: "2026-12-21", slot: "lunch" }, [
+      dishId,
+    ]);
+    const mealDish = (await db.mealDishes.toArray())[0];
+    const id = plannedShoppingItemId(mealDish.id, ingredient.id);
+    // Marked here before the state of the server has arrived: the creation
+    // gives the article as not checked, without a time.
+    await store.shopping.setNotUrgent(
+      {
+        sources: [
+          {
+            kind: "planned",
+            itemId: id,
+            mealDishId: mealDish.id,
+            dishIngredientId: ingredient.id,
+            dishId,
+            dishName: "Plat",
+            date: mealDish.date,
+            slot: mealDish.slot,
+            checked: false,
+            notUrgent: false,
+          },
+        ],
+      },
+      true,
+    );
+    await applyPullResponse(db, {
+      rows: {
+        shoppingItems: [
+          {
+            ...newRowDefaults(),
+            id,
+            kind: "planned",
+            label: null,
+            mealDishId: mealDish.id,
+            dishIngredientId: ingredient.id,
+            storeId: null,
+            storeOverridden: false,
+            checked: true,
+            checkedAt: "2026-12-19T09:00:00.000Z",
+            notUrgent: null,
+            notUrgentAt: null,
+            serverVersion: 4,
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+      },
+      cursor: 4,
+      hasMore: false,
+    });
+
+    // Checked on the other device, the mark still waiting to be sent.
+    expect(await db.shoppingItems.get(id)).toMatchObject({
+      checked: true,
+      checkedAt: "2026-12-19T09:00:00.000Z",
+      notUrgent: true,
+    });
   });
 
   it("keeps a pending deletion and a pending creation", async () => {

@@ -1,7 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { Ban, Check, Store as StoreIcon } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Ban,
+  Check,
+  Store as StoreIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -18,7 +24,13 @@ import { BUTTON_OUTLINE, FIELD } from "@/components/ui/styles";
 import type { ShoppingLineView, Store } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
-import { mealLabel, sheetSubtitle } from "./shopping-text";
+import {
+  BACK_TO_BUY_ACTION,
+  BACK_TO_BUY_NOTE,
+  NOT_URGENT_ACTION,
+  NOT_URGENT_NOTE,
+} from "./order-text";
+import { mealLabel, sheetSubtitle, storeName } from "./shopping-text";
 
 type ItemSheetProps = {
   line: ShoppingLineView;
@@ -29,6 +41,8 @@ type ItemSheetProps = {
   /** Only for an article typed by hand. */
   onRename: (label: string) => void;
   onDelete: () => void;
+  /** « Passer en pas urgent » (true) or « Remettre à acheter » (ticket #138). */
+  onNotUrgent: (notUrgent: boolean) => void;
 };
 
 const SECTION_LABEL =
@@ -46,6 +60,7 @@ export function ItemSheet({
   onMove,
   onRename,
   onDelete,
+  onNotUrgent,
 }: ItemSheetProps) {
   const store = stores.find((item) => item.id === line.storeId) ?? null;
   const manual = line.sources.every((source) => source.kind === "manual")
@@ -90,9 +105,32 @@ export function ItemSheet({
       <SheetContent>
         <SheetHeader closeLabel="Fermer">
           <SheetTitle>{line.label}</SheetTitle>
-          <SheetDescription>{sheetSubtitle(line, store)}</SheetDescription>
+          <SheetDescription>
+            {line.notUrgent
+              ? `${storeName(store)} · pas urgent`
+              : sheetSubtitle(line, store)}
+          </SheetDescription>
         </SheetHeader>
         <SheetBody>
+          {line.checked ? null : (
+            <div className="mb-4">
+              <Button
+                variant="outline"
+                className={cn(BUTTON_OUTLINE, "w-full")}
+                onClick={() => onNotUrgent(!line.notUrgent)}
+              >
+                {line.notUrgent ? (
+                  <ArrowUpToLine aria-hidden="true" />
+                ) : (
+                  <ArrowDownToLine aria-hidden="true" />
+                )}
+                {line.notUrgent ? BACK_TO_BUY_ACTION : NOT_URGENT_ACTION}
+              </Button>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {line.notUrgent ? BACK_TO_BUY_NOTE : NOT_URGENT_NOTE}
+              </p>
+            </div>
+          )}
           {manual ? (
             <RenameItem
               label={manual.label ?? line.label}
@@ -115,7 +153,11 @@ export function ItemSheet({
                         </small>
                       </span>
                       <span className="flex-none text-sm text-muted-foreground">
-                        {source.checked ? "Déjà pris" : "À acheter"}
+                        {source.checked
+                          ? "Déjà pris"
+                          : source.notUrgent
+                            ? "Pas urgent"
+                            : "À acheter"}
                       </span>
                     </li>
                   ) : source.kind === "dish" ? (
@@ -130,7 +172,11 @@ export function ItemSheet({
                         </small>
                       </span>
                       <span className="flex-none text-sm text-muted-foreground">
-                        {source.checked ? "Déjà pris" : "À acheter"}
+                        {source.checked
+                          ? "Déjà pris"
+                          : source.notUrgent
+                            ? "Pas urgent"
+                            : "À acheter"}
                       </span>
                     </li>
                   ) : (

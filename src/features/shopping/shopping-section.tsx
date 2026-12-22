@@ -1,15 +1,38 @@
 "use client";
 
 import { cn } from "cn";
-import { Check, ChevronDown, Ellipsis, Minus, Store } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowUpDown,
+  ArrowUpToLine,
+  Check,
+  ChevronDown,
+  Ellipsis,
+  Minus,
+  Store,
+} from "lucide-react";
+import { useState } from "react";
 
-import { ICON_BUTTON } from "@/components/ui/styles";
+import { Button } from "@/components/ui/button";
+import { BUTTON, BUTTON_PRIMARY, ICON_BUTTON } from "@/components/ui/styles";
 import { ConflictFlag, PendingMark } from "@/features/dishes/dish-badges";
 import type {
   ShoppingLineView,
   ShoppingSection as Section,
 } from "@/lib/local-db/hooks";
 
+import type { Arrangement } from "./order-moves";
+import {
+  backToBuyLabel,
+  DONE_ACTION,
+  laterLabel,
+  laterPreview,
+  notUrgentCountLabel,
+  ORDER_ACTION,
+  orderButtonLabel,
+  orderingTitle,
+} from "./order-text";
+import { OrderingList } from "./ordering-list";
 import {
   allTakenLabel,
   checkState,
@@ -34,13 +57,28 @@ type ShoppingSectionProps = {
   onToggle: () => void;
   onCheck: (line: ShoppingLineView, checked: boolean) => void;
   onOptions: (line: ShoppingLineView) => void;
+  /** « Pas urgent » is unfolded: a setting of the device, per store. */
+  laterOpen: boolean;
+  onLaterToggle: () => void;
+  /** « Remettre à acheter », on a line « Pas urgent ». */
+  onBackToBuy: (line: ShoppingLineView) => void;
+  /** Lines just put back to buy: their background shows it a moment. */
+  arrived?: ReadonlySet<string>;
+  /** The store is in the mode « Ordonner » (one store at a time). */
+  ordering: boolean;
+  onOrder: () => void;
+  onDone: () => void;
+  onArrange: (after: Arrangement) => void;
+  onReset: () => void;
 };
 
 /**
- * The articles of one store: those to buy by label, then the taken ones
- * struck through under « Pris ». The name of the store stays at the top of
- * the screen on mobile; a card from 1024 px. A store where everything is
- * taken folds into one line, which opens it again.
+ * The articles of one store: those to buy in the order of the store (or A to
+ * Z), then « Pas urgent » under a dotted line, then the taken ones struck
+ * through under « Pris » (ticket #138). The name of the store stays at the
+ * top of the screen on mobile; a card from 1024 px. A store where nothing is
+ * left to buy, but what is « Pas urgent », folds into one line, which opens
+ * it again.
  */
 export function ShoppingSection({
   section,
@@ -50,29 +88,58 @@ export function ShoppingSection({
   onToggle,
   onCheck,
   onOptions,
+  laterOpen,
+  onLaterToggle,
+  onBackToBuy,
+  arrived,
+  ordering,
+  onOrder,
+  onDone,
+  onArrange,
+  onReset,
 }: ShoppingSectionProps) {
-  const toBuy = section.lines.filter(
-    (line) => !line.checked || settling.has(line.key),
+  // A line just checked stays a moment where it was, « Pas urgent » or not.
+  const [laterKeys, setLaterKeys] = useState<ReadonlySet<string>>(new Set());
+  const nowLater = new Set(
+    section.lines
+      .filter((line) =>
+        settling.has(line.key)
+          ? laterKeys.has(line.key)
+          : !line.checked && line.notUrgent,
+      )
+      .map((line) => line.key),
   );
-  const taken = section.lines.filter(
-    (line) => line.checked && !settling.has(line.key),
-  );
-  const done = toBuy.length === 0;
+  if (!sameKeys(nowLater, laterKeys)) setLaterKeys(nowLater);
+  const zoneOf = (line: ShoppingLineView) =>
+    nowLater.has(line.key)
+      ? "later"
+      : line.checked && !settling.has(line.key)
+        ? "taken"
+        : "toBuy";
+  const toBuy = section.lines.filter((line) => zoneOf(line) === "toBuy");
+  const later = section.lines.filter((line) => zoneOf(line) === "later");
+  const taken = section.lines.filter((line) => zoneOf(line) === "taken");
+  const done = toBuy.length === 0 && !ordering;
   const titleId = `magasin-${sectionKey(section)}`;
+  const laterId = `pas-urgent-${sectionKey(section)}`;
   const name = storeName(section.store);
-  const rows = (lines: ShoppingLineView[], label: string) => (
+  const rows = (lines: ShoppingLineView[], label: string, isLater = false) => (
     <ul aria-label={label} className="divide-y divide-border">
       {lines.map((line) => (
         <ShoppingRow
           key={line.key}
           line={line}
           justChecked={settling.has(line.key)}
+          later={isLater}
+          arrived={arrived?.has(line.key) ?? false}
           onCheck={(checked) => onCheck(line, checked)}
           onOptions={() => onOptions(line)}
+          onBackToBuy={() => onBackToBuy(line)}
         />
       ))}
     </ul>
   );
+  const canOrder = toBuy.length + later.length > 1;
 
   return (
     <section
@@ -80,60 +147,149 @@ export function ShoppingSection({
       className={cn(
         "mt-3 lg:mt-0 lg:mb-6 lg:break-inside-avoid lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:px-4 lg:pt-1 lg:pb-2 lg:shadow-sm",
         done && "lg:pb-1",
+        ordering && "lg:border-today-border",
       )}
     >
-      <h2
-        id={titleId}
+      <div
         className={cn(
           "sticky top-[env(safe-area-inset-top)] z-10 -mx-4 flex min-h-11 items-center justify-between gap-3 border-b border-border bg-background px-4 font-display text-[1.1875rem]/6 font-semibold",
           "lg:static lg:mx-0 lg:bg-transparent lg:px-0",
           done && !open && "lg:border-b-0",
+          ordering &&
+            "border-today-border bg-today lg:-mx-4 lg:-mt-1 lg:rounded-t-[calc(var(--radius)+3px)] lg:bg-today lg:px-4 lg:py-1",
         )}
       >
         {done ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={onToggle}
-            className="flex min-h-11 w-full items-center gap-3 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-          >
-            <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-              <Check
+          <h2 id={titleId} className="min-w-0 flex-1">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={onToggle}
+              className="flex min-h-11 w-full items-center gap-3 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                <Check
+                  aria-hidden="true"
+                  className="size-4.5 flex-none text-primary"
+                />
+                <span className="truncate">{name}</span>
+              </span>
+              <span className="ml-auto flex-none font-sans text-sm font-medium text-muted-foreground">
+                {later.length > 0
+                  ? notUrgentCountLabel(later.length)
+                  : allTakenLabel(taken.length)}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={cn(
+                  "size-4.5 flex-none text-muted-foreground transition-transform",
+                  open && "rotate-180",
+                )}
+              />
+            </button>
+          </h2>
+        ) : ordering ? (
+          <>
+            <h2 id={titleId} className="flex min-w-0 flex-1 items-center gap-2">
+              <ArrowUpDown
                 aria-hidden="true"
                 className="size-4.5 flex-none text-primary"
               />
-              <span className="truncate">{name}</span>
-            </span>
-            <span className="ml-auto flex-none font-sans text-sm font-medium text-muted-foreground">
-              {allTakenLabel(taken.length)}
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn(
-                "size-4.5 flex-none text-muted-foreground transition-transform",
-                open && "rotate-180",
-              )}
-            />
-          </button>
+              <span className="truncate">{orderingTitle(name)}</span>
+            </h2>
+            <Button
+              className={cn(BUTTON_PRIMARY, "min-w-24 flex-none font-sans")}
+              onClick={onDone}
+            >
+              {DONE_ACTION}
+            </Button>
+          </>
         ) : (
           <>
-            <span className="flex min-w-0 items-center gap-2">
-              <Store
-                aria-hidden="true"
-                className="size-4.5 flex-none text-muted-foreground"
-              />
-              <span className="truncate">{name}</span>
-            </span>
-            <span className="flex-none font-sans text-sm font-medium text-muted-foreground">
-              {toBuyLabel(toBuy.length)}
-            </span>
+            <h2
+              id={titleId}
+              className="flex min-w-0 flex-1 items-center justify-between gap-2"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Store
+                  aria-hidden="true"
+                  className="size-4.5 flex-none text-muted-foreground"
+                />
+                <span className="truncate">{name}</span>
+              </span>
+              <span className="flex-none font-sans text-sm font-medium text-muted-foreground">
+                {toBuyLabel(toBuy.length)}
+              </span>
+            </h2>
+            {canOrder ? (
+              <Button
+                variant="ghost"
+                aria-label={orderButtonLabel(name)}
+                className={cn(
+                  BUTTON,
+                  "-mr-2 flex-none gap-1.5 px-2 font-sans text-muted-foreground hover:text-foreground",
+                )}
+                onClick={onOrder}
+              >
+                <ArrowUpDown aria-hidden="true" />
+                {ORDER_ACTION}
+              </Button>
+            ) : null}
           </>
         )}
-      </h2>
+      </div>
 
-      {done ? null : rows(toBuy, `À acheter · ${name}`)}
+      {ordering ? (
+        <OrderingList
+          lines={section.lines}
+          name={name}
+          onArrange={onArrange}
+          onReset={onReset}
+        />
+      ) : (
+        <>
+          {done ? null : rows(toBuy, `À acheter · ${name}`)}
+          {later.length > 0 && (!done || open) ? (
+            <div className="mt-2 border-t border-dashed border-input">
+              <h3 className="font-[inherit]">
+                <button
+                  type="button"
+                  aria-expanded={laterOpen}
+                  aria-controls={laterId}
+                  onClick={onLaterToggle}
+                  className="grid min-h-11 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                >
+                  <span className="flex items-center gap-1.5 text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                    <ArrowDownToLine aria-hidden="true" className="size-4" />
+                    {laterLabel(later.length)}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "truncate text-sm text-muted-foreground",
+                      laterOpen && "invisible",
+                    )}
+                  >
+                    {laterPreview(later.map((line) => line.label))}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn(
+                      "size-4.5 text-muted-foreground transition-transform",
+                      laterOpen && "rotate-180",
+                    )}
+                  />
+                </button>
+              </h3>
+              <div id={laterId} hidden={!laterOpen}>
+                {laterOpen ? rows(later, `Pas urgent · ${name}`, true) : null}
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
 
-      {taken.length > 0 && (done ? open : !hideTaken) ? (
+      {!ordering && taken.length > 0 && (done ? open : !hideTaken) ? (
         <div>
           {done ? null : (
             <h3 className="mt-3 mb-1 text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
@@ -151,8 +307,13 @@ type ShoppingRowProps = {
   line: ShoppingLineView;
   /** Checked a moment ago: shown checked before the write is read back. */
   justChecked: boolean;
+  /** In « Pas urgent »: not struck through, with « Remettre à acheter ». */
+  later: boolean;
+  /** Just put back to buy: a background a moment (`.shoprow--new`). */
+  arrived: boolean;
   onCheck: (checked: boolean) => void;
   onOptions: () => void;
+  onBackToBuy: () => void;
 };
 
 /**
@@ -163,12 +324,21 @@ type ShoppingRowProps = {
 function ShoppingRow({
   line,
   justChecked,
+  later,
+  arrived,
   onCheck,
   onOptions,
+  onBackToBuy,
 }: ShoppingRowProps) {
   const state = justChecked ? true : checkState(line);
   return (
-    <li data-line={line.key} className="-mr-1.5 flex items-center">
+    <li
+      data-line={line.key}
+      className={cn(
+        "-mr-1.5 flex items-center transition-colors duration-700",
+        arrived && "-ml-2 rounded-lg bg-today pl-2",
+      )}
+    >
       <button
         type="button"
         role="checkbox"
@@ -194,6 +364,7 @@ function ShoppingRow({
           <span
             className={cn(
               "flex flex-wrap items-center gap-x-2 gap-y-0.5 font-medium",
+              later && "font-normal",
               state === true &&
                 "font-normal text-muted-foreground line-through",
             )}
@@ -221,6 +392,16 @@ function ShoppingRow({
           ))}
         </span>
       </button>
+      {later && state !== true ? (
+        <button
+          type="button"
+          aria-label={backToBuyLabel(line.label)}
+          onClick={onBackToBuy}
+          className={ICON_BUTTON}
+        >
+          <ArrowUpToLine aria-hidden="true" />
+        </button>
+      ) : null}
       <button
         type="button"
         aria-haspopup="dialog"
@@ -232,4 +413,8 @@ function ShoppingRow({
       </button>
     </li>
   );
+}
+
+function sameKeys(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((key) => b.has(key));
 }

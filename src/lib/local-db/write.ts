@@ -13,7 +13,7 @@ import {
   type Fields,
   type Rows,
 } from "@/lib/model/schema";
-import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
+import { TABLE_NAMES, gestureTimeOf, type TableName } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
 import { readCursor, refuseIfLocked } from "./meta";
@@ -167,6 +167,19 @@ export function write<Result>(
         (name) => !Object.is(after[name], before[name]),
       );
       if (changed.length === 0) return false;
+      // A new time of a last-gesture group sends the whole group: the server
+      // writes only what it receives, and the time alone would keep the
+      // value of an older gesture (ticket #138: marked « pas urgent » again,
+      // a place chosen again after the order went back to A to Z).
+      const times = new Set(
+        changed.filter((name) => gestureTimeOf(table, name) === name),
+      );
+      for (const name of Object.keys(after)) {
+        const time = gestureTimeOf(table, name);
+        if (time !== undefined && times.has(time) && !changed.includes(name)) {
+          changed.push(name);
+        }
+      }
       await rows(table).put(after);
       await enqueue(
         table,
