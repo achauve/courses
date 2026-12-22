@@ -515,7 +515,7 @@ describe("pending mutations replayed on the state of the server", () => {
     const storeId = newId();
     // Chosen here before the settings of the server have arrived: the
     // creation leaves the length empty.
-    await store.settings.setPlanLength(15);
+    await store.settings.setPlanLength(14);
     await applyPullResponse(db, {
       rows: {
         householdSettings: [
@@ -538,7 +538,7 @@ describe("pending mutations replayed on the state of the server", () => {
 
     // The store of the server, the length still waiting to be sent.
     expect(await db.householdSettings.get(householdSettingsId())).toMatchObject(
-      { defaultStoreId: storeId, defaultStoreChosenAt: NOW, planLength: 15 },
+      { defaultStoreId: storeId, defaultStoreChosenAt: NOW, planLength: 14 },
     );
   });
 

@@ -111,6 +111,27 @@ describe("ShoppingScreen", () => {
     ).toBeVisible();
   });
 
+  it("covers 14 days for a household that chose the 15 days offered before (ticket #152)", async () => {
+    const data = buildDemoData(TODAY);
+    await renderScreen({
+      ...data,
+      householdSettings: [
+        {
+          ...newRowDefaults(),
+          id: householdSettingsId(),
+          defaultStoreId: null,
+          defaultStoreChosenAt: null,
+          planLength: 15,
+          planLengthChosenAt: "2026-12-18T09:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(
+      await screen.findByText("Du sam. 19 décembre au ven. 1 janvier"),
+    ).toBeVisible();
+  });
+
   it("says what is left of a line checked in part, and checks the rest", async () => {
     const user = await renderScreen();
 

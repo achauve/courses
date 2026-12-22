@@ -150,7 +150,7 @@ export const dayAnchor = (date: CivilDate) => `jour-${date}`;
 /** A Monday: where a new week starts in a strip longer than seven days. */
 export const isMonday = (date: CivilDate) => atNoon(date).getUTCDay() === 1;
 
-/** « 15 jours » */
+/** « 14 jours » */
 export const planLengthLabel = (length: number) => `${length} jours`;
 
 /** Name of the button that opens the choice of the length of the period. */

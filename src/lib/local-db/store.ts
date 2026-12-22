@@ -23,7 +23,7 @@ import {
   type MealSlot,
 } from "@/lib/model/ids";
 import { normalizeLabel } from "@/lib/model/labels";
-import { planLengthOf, type PlanLength } from "@/lib/model/plan-length";
+import { DEFAULT_PLAN_LENGTH, type PlanLength } from "@/lib/model/plan-length";
 import { assignPositions } from "@/lib/model/positions";
 import {
   isNotUrgent,
@@ -686,7 +686,9 @@ export function createLocalStore(
         run(async (tx) => {
           const id = householdSettingsId();
           const current = await tx.get("householdSettings", id);
-          if (planLengthOf(current) === length) return;
+          // The stored length, not the one read: choosing 14 over a 15 of
+          // before writes 14 (ticket #152).
+          if ((current?.planLength ?? DEFAULT_PLAN_LENGTH) === length) return;
           const fields = { planLength: length, planLengthChosenAt: tx.now };
           if (current === undefined) {
             // The store left empty: the server keeps the household's.

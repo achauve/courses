@@ -10,18 +10,23 @@ import { householdSettingsSchema, newRowDefaults } from "./schema";
 import { householdSettingsId } from "./ids";
 
 describe("the length of the planned period (ticket #127)", () => {
-  it("offers 7, 10, 14 and 15 days, 7 without a choice", () => {
-    expect(PLAN_LENGTHS).toEqual([7, 10, 14, 15]);
+  it("offers 7, 10 and 14 days, 7 without a choice", () => {
+    expect(PLAN_LENGTHS).toEqual([7, 10, 14]);
     expect(DEFAULT_PLAN_LENGTH).toBe(7);
     expect(isPlanLength(14)).toBe(true);
     expect(isPlanLength(8)).toBe(false);
+    expect(isPlanLength(15)).toBe(false);
   });
 
   it("reads 7 without settings, without a choice, or for a length the screen does not offer", () => {
     expect(planLengthOf(undefined)).toBe(7);
     expect(planLengthOf({ planLength: null })).toBe(7);
     expect(planLengthOf({ planLength: 21 })).toBe(7);
-    expect(planLengthOf({ planLength: 15 })).toBe(15);
+    expect(planLengthOf({ planLength: 14 })).toBe(14);
+  });
+
+  it("reads 14 for the 15 days offered before (ticket #152)", () => {
+    expect(planLengthOf({ planLength: 15 })).toBe(14);
   });
 
   it("accepts on a row any whole number of days of a month, so a length added later is not refused", () => {
