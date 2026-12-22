@@ -182,6 +182,41 @@ describe("a device on the previous version", () => {
     });
   });
 
+  it("an up-to-date device checks a dish line put in « Sans magasin » by hand meanwhile, as a device of before (ticket #138)", async () => {
+    await defaultStore();
+    const mealId = await plannedDish();
+    const line = shoppingDish(mealId, false, null);
+    await alice.apply(
+      alice.create("shoppingDishes", line.id, {
+        ...line.fields,
+        storeOverridden: true,
+      }),
+    );
+
+    // Bob, offline, checks the line he never touched: his engine leaves
+    // `storeOverridden` out, at its added-later value (`toPushed`).
+    const { storeOverridden, ...sent } = shoppingDish(
+      mealId,
+      true,
+      at("10:10"),
+    ).fields;
+    expect(storeOverridden).toBe(false);
+    const response = await bob.push([
+      bob.create("shoppingDishes", line.id, sent, { at: at("10:10") }),
+    ]);
+
+    // No copy: the check joins the choice of « Sans magasin ».
+    expect(response.results).toEqual([
+      expect.objectContaining({ status: "applied" }),
+    ]);
+    expect(await readRow(database, "shoppingDishes", line.id)).toMatchObject({
+      checked: true,
+      storeId: null,
+      storeOverridden: true,
+      conflictKind: null,
+    });
+  });
+
   it("renames and moves the default store without erasing the choice", async () => {
     const storeId = await defaultStore();
     await bob.sync();
