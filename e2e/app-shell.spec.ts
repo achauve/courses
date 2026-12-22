@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
+import { press } from "./press";
 
 const screens = [
   { link: "Menus", path: "/", heading: "Menus" },
@@ -34,7 +35,7 @@ test("navigates between the four screens", async ({ page }) => {
       exact: true,
     });
 
-    await link.click();
+    await press(link);
 
     await expect(page).toHaveURL(screen.path);
     await expect(

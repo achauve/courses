@@ -5,6 +5,7 @@ import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 // The demo week starts on the day of the test, like the week view.
@@ -49,7 +50,7 @@ test("the demo week is shown from today", async ({ page }) => {
     ).toBeVisible();
   } else {
     // A pill scrolls to its day, under the strip that stays at the top.
-    await strip.getByRole("link").nth(6).click();
+    await press(strip.getByRole("link").nth(6));
     await expect(
       page.getByRole("region", { name: dayTitle(6) }),
     ).toBeInViewport();
@@ -71,10 +72,10 @@ test("a dish is taken out of a meal and put back, without network", async ({
     .getByRole("region", { name: "Dîner" });
   const gratin = tonight.getByRole("button", { name: /Gratin dauphinois/ });
 
-  await gratin.click();
+  await press(gratin);
   const sheet = page.getByRole("dialog", { name: "Gratin dauphinois" });
   await expect(sheet.getByText("Pommes de terre")).toBeVisible();
-  await sheet.getByRole("button", { name: "Retirer du dîner" }).click();
+  await press(sheet.getByRole("button", { name: "Retirer du dîner" }));
 
   await expect(sheet).toBeHidden();
   await expect(
@@ -84,7 +85,7 @@ test("a dish is taken out of a meal and put back, without network", async ({
   await expect(tonight.getByText("Rien de prévu")).toBeVisible();
   await expect(page.getByText("8 repas prévus")).toBeVisible();
 
-  await page.getByRole("button", { name: "Annuler" }).click();
+  await press(page.getByRole("button", { name: "Annuler" }));
   await expect(gratin).toBeVisible();
   await expect(page.getByText("9 repas prévus")).toBeVisible();
 
@@ -120,13 +121,14 @@ test("a longer period is chosen without network, and a shorter one keeps the mea
   await context.setOffline(true);
   await expect(page.getByText("9 repas prévus", { exact: true })).toBeVisible();
 
-  await page
-    .getByRole("button", { name: "Durée de la période : 7 jours" })
-    .click();
-  await page
-    .getByRole("dialog", { name: "Durée prévue" })
-    .getByRole("radio", { name: /^15 jours/ })
-    .click();
+  await press(
+    page.getByRole("button", { name: "Durée de la période : 7 jours" }),
+  );
+  await press(
+    page
+      .getByRole("dialog", { name: "Durée prévue" })
+      .getByRole("radio", { name: /^15 jours/ }),
+  );
 
   await expect(
     page.getByRole("heading", { level: 2, name: dayTitle(14) }),
@@ -139,7 +141,7 @@ test("a longer period is chosen without network, and a shorter one keeps the mea
     // The strip scrolls to its last day, and that day's pill leads to it.
     const strip = page.getByRole("navigation", { name: "Jours prévus" });
     await expect(strip.getByRole("link")).toHaveCount(15);
-    await strip.getByRole("link").nth(14).click();
+    await press(strip.getByRole("link").nth(14));
     await expect(
       page.getByRole("region", { name: dayTitle(14) }),
     ).toBeInViewport();
@@ -154,14 +156,14 @@ test("a longer period is chosen without network, and a shorter one keeps the mea
 
   // Back to seven: the meals beyond are kept, and said to be.
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Durée de la période : 15 jours" })
-    .click();
+  await press(
+    page.getByRole("button", { name: "Durée de la période : 15 jours" }),
+  );
   const seven = page
     .getByRole("dialog", { name: "Durée prévue" })
     .getByRole("radio", { name: /^7 jours/ });
   await expect(seven).toHaveAccessibleDescription(/restent enregistrés\.$/);
-  await seven.click();
+  await press(seven);
   await expect(
     page.getByRole("status").filter({ hasText: "restent enregistrés" }),
   ).toBeVisible();

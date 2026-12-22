@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const screens = [
@@ -90,9 +91,9 @@ test.describe("offline", () => {
     });
 
     for (const screen of [...screens.slice(1), screens[0]]) {
-      await navigation
-        .getByRole("link", { name: screen.link, exact: true })
-        .click();
+      await press(
+        navigation.getByRole("link", { name: screen.link, exact: true }),
+      );
       await expectScreen(page, screen);
     }
   });

@@ -11,6 +11,7 @@ import {
 } from "./auth";
 import { dishLine } from "./dish-line";
 import { readLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 /**
@@ -66,21 +67,22 @@ async function revokeSessions(memberId: string) {
 }
 
 async function addDish(page: Page, name: string) {
-  await page
-    .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
-    .filter({ visible: true })
-    .first()
-    .click();
+  await press(
+    page
+      .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
+      .filter({ visible: true })
+      .first(),
+  );
   const form = page.getByRole("dialog", { name: "Nouveau plat" });
   await form.getByRole("textbox", { name: "Nom" }).fill(name);
-  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
 /** Signs in again from the page of a refused session: same address. */
 async function signInAgain(page: Page, email: string) {
   const since = Date.now();
-  await page.getByRole("button", { name: "Recevoir mon code" }).click();
+  await press(page.getByRole("button", { name: "Recevoir mon code" }));
   await typeCode(page, codeOf(await waitForEmail(email, since)));
 }
 

@@ -5,6 +5,7 @@ import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const today = toCivilDate(new Date());
@@ -25,13 +26,13 @@ test("dishes are added to an empty meal, one of them created, without network", 
     .getByRole("region", { name: "Déjeuner" });
   await expect(lunch.getByText("Rien de prévu")).toBeVisible();
 
-  await page
-    .getByRole("button", { name: addDishLabel(tomorrow, "lunch") })
-    .click();
+  await press(
+    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
+  );
   const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
-  await picker.getByRole("checkbox", { name: /^Ratatouille/ }).click();
-  await picker.getByRole("checkbox", { name: /^Taboulé/ }).click();
-  await picker.getByRole("button", { name: "Ajouter 2 plats" }).click();
+  await press(picker.getByRole("checkbox", { name: /^Ratatouille/ }));
+  await press(picker.getByRole("checkbox", { name: /^Taboulé/ }));
+  await press(picker.getByRole("button", { name: "Ajouter 2 plats" }));
   await expect(picker).toBeHidden();
   await expect(
     lunch.getByRole("button", { name: /Ratatouille/ }),
@@ -39,22 +40,22 @@ test("dishes are added to an empty meal, one of them created, without network", 
   await expect(lunch.getByRole("button", { name: /Taboulé/ })).toBeVisible();
 
   // A dish that does not exist yet, created from the panel.
-  await page
-    .getByRole("button", { name: addDishLabel(tomorrow, "lunch") })
-    .click();
+  await press(
+    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
+  );
   await picker
     .getByRole("searchbox", { name: "Rechercher un plat" })
     .fill("tajine de poulet");
-  await picker
-    .getByRole("button", { name: /^Créer le plat « Tajine de poulet »/ })
-    .click();
+  await press(
+    picker.getByRole("button", { name: /^Créer le plat « Tajine de poulet »/ }),
+  );
   const form = page.getByRole("dialog", { name: "Nouveau plat" });
-  await form.getByRole("button", { name: "Créer et ajouter" }).click();
+  await press(form.getByRole("button", { name: "Créer et ajouter" }));
   await expect(form).toBeHidden();
   await expect(
     picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
   ).toContainText("Déjà au déjeuner");
-  await picker.getByRole("button", { name: "Fermer" }).click();
+  await press(picker.getByRole("button", { name: "Fermer" }));
 
   // Everything stays on the device.
   await page.reload();
@@ -76,13 +77,13 @@ test("a free text is noted in a meal, changed and taken out, without network", a
   const lunch = page
     .getByRole("region", { name: `${dayName(tomorrow)} ${dayDate(tomorrow)}` })
     .getByRole("region", { name: "Déjeuner" });
-  await page
-    .getByRole("button", { name: addDishLabel(tomorrow, "lunch") })
-    .click();
+  await press(
+    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
+  );
   const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
   const search = picker.getByRole("searchbox", { name: "Rechercher un plat" });
   await search.fill("tabou");
-  await picker.getByRole("checkbox", { name: /^Taboulé/ }).click();
+  await press(picker.getByRole("checkbox", { name: /^Taboulé/ }));
   // The demo history has a « Restaurant » three days ago.
   await search.fill("restau");
   await expect(
@@ -91,12 +92,14 @@ test("a free text is noted in a meal, changed and taken out, without network", a
       .getByRole("checkbox", { name: /^Restaurant/ }),
   ).toContainText("Déjà noté, sans plat");
   await search.fill("chez les parents");
-  await picker
-    .getByRole("checkbox", { name: /^Noter « chez les parents » tel quel/ })
-    .click();
-  await picker
-    .getByRole("button", { name: "Ajouter 1 plat et 1 texte libre" })
-    .click();
+  await press(
+    picker.getByRole("checkbox", {
+      name: /^Noter « chez les parents » tel quel/,
+    }),
+  );
+  await press(
+    picker.getByRole("button", { name: "Ajouter 1 plat et 1 texte libre" }),
+  );
   await expect(picker).toBeHidden();
 
   const note = lunch.getByRole("button", {
@@ -105,8 +108,8 @@ test("a free text is noted in a meal, changed and taken out, without network", a
   await expect(note).toHaveAttribute("aria-haspopup", "menu");
   await expect(lunch.getByRole("button", { name: /Taboulé/ })).toBeVisible();
 
-  await note.click();
-  await page.getByRole("menuitem", { name: "Modifier le texte" }).click();
+  await press(note);
+  await press(page.getByRole("menuitem", { name: "Modifier le texte" }));
   const field = lunch.getByRole("textbox", {
     name: "Modifier le texte libre « chez les parents »",
   });
@@ -117,13 +120,13 @@ test("a free text is noted in a meal, changed and taken out, without network", a
   });
   await expect(renamed).toBeFocused();
 
-  await renamed.click();
-  await page.getByRole("menuitem", { name: "Retirer du déjeuner" }).click();
+  await press(renamed);
+  await press(page.getByRole("menuitem", { name: "Retirer du déjeuner" }));
   await expect(
     page.getByText(/^« Chez les parents de Camille » retiré du déjeuner/),
   ).toBeVisible();
   await expect(renamed).toBeHidden();
-  await page.getByRole("button", { name: "Annuler" }).click();
+  await press(page.getByRole("button", { name: "Annuler" }));
   await expect(renamed).toBeVisible();
 
   // Everything stays on the device.
