@@ -3785,3 +3785,268 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
     bottom: 6rem;
   }
 }
+
+/* ==========================================================================
+ * Ticket #137 : « Pas urgent » et ordre des articles de la liste de courses
+ * ========================================================================== */
+
+/* En-tête d'un magasin : le nom et le compte à gauche, « Ordonner » à droite */
+.shopsection__heading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  font: inherit;
+}
+
+.shopsection__order {
+  flex: none;
+  margin-right: -0.5rem;
+  padding: 0 0.625rem;
+  font-family: var(--typeface-sans);
+  color: var(--muted-foreground);
+}
+
+.shopsection__order:hover {
+  color: var(--foreground);
+}
+
+.shopsection__done {
+  flex: none;
+  min-width: 6rem;
+  font-family: var(--typeface-sans);
+}
+
+/* Mode Ordonner : le magasin rangé se détache des autres */
+.shopsection--ordering .shopsection__title {
+  background: var(--today);
+  border-bottom-color: var(--today-border);
+}
+
+.shopsection--ordering .shopsection__name .icon {
+  color: var(--primary);
+}
+
+.shophint {
+  margin: 0.5rem 0 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.shophint--live {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+/* Ligne en mode Ordonner : elle ne se coche plus ; seule la poignée se saisit */
+.shoprow--order {
+  position: relative;
+  min-height: 3.5rem;
+  margin-right: -0.375rem;
+}
+
+.shoprow__body {
+  padding: 0.5rem 0;
+}
+
+.shoprow__grip {
+  flex: none;
+  color: var(--muted-foreground);
+  cursor: grab;
+  touch-action: none;
+}
+
+.shoprow--lifted {
+  z-index: 1;
+  margin-inline: -0.5rem -0.875rem;
+  padding-left: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--elevation-md);
+  transform: rotate(-1deg) scale(1.02);
+}
+
+.shoprow--lifted .shoprow__grip {
+  color: var(--primary);
+  cursor: grabbing;
+}
+
+/* Saisie au clavier : un contour, la ligne bouge avec les flèches */
+.shoprow--key {
+  margin-inline: -0.5rem -0.875rem;
+  padding-left: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--accent);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.shoprow--key .shoprow__grip {
+  color: var(--primary);
+}
+
+.shoprow--key + .shoprow,
+.shoprow + .shoprow--key {
+  border-top-color: transparent;
+}
+
+.shopmenu {
+  top: 3rem;
+  right: 0;
+  left: auto;
+  min-width: 13rem;
+}
+
+/* Ligne tout juste arrivée (ajoutée ou remise à acheter) : un fond qui s'éteint */
+.shoprow--new {
+  margin-left: -0.5rem;
+  padding-left: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--today);
+}
+
+/* « Pas urgent » : sous les articles à acheter, au-dessus des pris */
+.shoplater {
+  margin-top: 0.5rem;
+  border-top: 1px dashed var(--input);
+}
+
+.shoplater__head {
+  font: inherit;
+}
+
+.shoplater__toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.shoplater__title,
+.shoplater__label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1rem;
+  text-transform: uppercase;
+}
+
+.shoplater__title .icon,
+.shoplater__label .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.shoplater__preview {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shoplater__toggle > .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--muted-foreground);
+}
+
+.shoplater--open .shoplater__preview {
+  visibility: hidden;
+}
+
+.shoplater--open .shoplater__toggle > .icon {
+  transform: rotate(180deg);
+}
+
+/* Les articles pas urgents ne sont pas barrés : ils restent à acheter, plus tard */
+.shoplater .shopcheck__label {
+  font-weight: 400;
+}
+
+.shoplater__label {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--input);
+}
+
+/* Où l'article va tomber : la zone « Pas urgent », vide ou survolée */
+.dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px dashed var(--input);
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.dropzone .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.dropzone--over {
+  display: block;
+  text-align: left;
+  padding: 0.25rem 0.5rem 0.5rem;
+  border-color: var(--primary);
+  background: var(--today);
+}
+
+.dropzone--over .shoprow--lifted {
+  margin-inline: 0 -0.375rem;
+}
+
+.dropzone__text {
+  margin-top: 0.5rem;
+  text-align: center;
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.shopsection__reset {
+  margin-top: 0.25rem;
+  margin-left: -0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.sheet__note {
+  margin: 0.5rem 0 0.25rem;
+}
+
+@media (min-width: 64rem) {
+  .shopsection--ordering {
+    border-color: var(--today-border);
+  }
+
+  .shopsection--ordering .shopsection__title {
+    margin: -0.25rem -1rem 0;
+    padding: 0.25rem 1rem;
+    border-radius: calc(var(--radius) + 3px) calc(var(--radius) + 3px) 0 0;
+  }
+
+  /* À la souris, la poignée apparaît au survol de la ligne, puis se saisit */
+  .shoprow--order:hover {
+    background: var(--accent);
+  }
+}

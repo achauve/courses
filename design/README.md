@@ -15,7 +15,7 @@ Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance
 | [`mockups/categories.html`](mockups/categories.html) | La gestion des catégories. |
 | [`mockups/ajout-plat.html`](mockups/ajout-plat.html) | L'ajout d'un plat à un repas depuis la vue semaine, et le retrait. |
 | [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique. |
-| [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article. |
+| [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article ; « Pas urgent » et ordre des articles (ticket #137). |
 | [`mockups/magasins.html`](mockups/magasins.html) | La gestion des magasins et de leur ordre. |
 | [`mockups/historique.html`](mockups/historique.html) | L'historique des repas passés, en lecture. |
 | [`mockups/conflits.html`](mockups/conflits.html) | Proposition : la liste des conflits de synchronisation à trier. |
@@ -46,7 +46,7 @@ semaine.html?etat=hors-ligne
 | `categories.html` | `liste`, `edition`, `suppression` |
 | `ajout-plat.html` | `choix`, `recherche`, `aucun`, `libre`, `creation`, `detail`, `retire`, `texte`, `texte-retire`, `derniere` |
 | `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
-| `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` |
+| `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` ; ticket #137 : `article-urgent`, `pasurgent`, `pasurgent-ouvert`, `article-pasurgent`, `remis`, `ordre`, `ordre-glisser`, `ordre-menu`, `ordre-clavier`, `ordre-retenu`, `ajoute` |
 | `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `vide` |
 | `historique.html` | `liste`, `reprise`, `repris`, `vide` |
 | `conflits.html` | `liste`, `resolu`, `vide` |
@@ -251,6 +251,7 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Conflit (doublon), noms proches | `Copy` |
 | Mode Tableau : liste ou tableau, tri, lien de recette, erreur | `List`, `Table2`, `ArrowUpDown`, `ExternalLink`, `CircleAlert` |
 | Mode Tableau : ouvrir le panneau, nettoyer, fusionner (lot 2) | `PanelRightOpen`, `BrushCleaning`, `Merge` |
+| Liste de courses : ordonner, passer en pas urgent, remettre à acheter | `ArrowUpDown`, `ArrowDownToLine`, `ArrowUpToLine` |
 | Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
 | Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
 
@@ -526,6 +527,115 @@ Décision du client (ticket #52) : un repas peut contenir une ligne de texte lib
 
 Propositions par défaut, à valider (voir Questions) : un article ajouté à la main reste dans « Pris » jusqu'à la fin de la journée où il a été coché, puis quitte la liste ; un article venu d'un repas la quitte quand ce repas sort des sept jours. Le passage d'un article dans « Pris » se fait après une demi-seconde, avec une transition, pour que la liste ne saute pas sous le pouce.
 
+### « Pas urgent » et ordre des articles (ticket #137)
+
+Écrans `courses.html?vue=…` : `article-urgent`, `pasurgent`, `pasurgent-ouvert`, `article-pasurgent`, `remis`, `ordre`, `ordre-glisser`, `ordre-menu`, `ordre-clavier`, `ordre-retenu`, `ajoute`. Ce ticket remplace la proposition de la question 30 (ordre alphabétique) : l'ordre se choisit maintenant magasin par magasin.
+
+Décisions du client : tous les articles peuvent passer « Pas urgent », ceux ajoutés à la main comme ceux des repas ; l'ordre choisi est retenu pour le magasin, et un article qui y revient reprend sa place ; « Pas urgent » ne vaut que pour cette fois : un article pris qui revient plus tard arrive avec les articles à acheter.
+
+#### Une section de magasin, de haut en bas
+
+1. **En-tête** : le nom du magasin, « 9 à acheter » (les articles pas urgents n'y comptent pas) et le bouton **Ordonner** (`ArrowUpDown`, 44 px de haut). Sur mobile, l'en-tête reste collé en haut de l'écran, avec ce bouton.
+2. **Les articles à acheter**, dans l'ordre retenu pour ce magasin, ou par ordre alphabétique tant que rien n'a été rangé.
+3. **« Pas urgent · 3 »**, sous un trait pointillé. La section est **repliée** au départ, et son en-tête donne les noms en aperçu (« Moutarde, Sacs poubelle, Vinaigre de vin », coupé en fin de ligne). Un appui la déplie (`aria-expanded`). Elle reste comme on l'a laissée, sur cet appareil. Ses lignes se cochent comme les autres, ne sont ni barrées ni grisées (ce sont encore des articles à acheter), et portent un bouton **Remettre à acheter** (`ArrowUpToLine`, 44 × 44 px) avant le bouton « … ».
+4. **« Pris · 8 »**, comme avant : barrés, en bas, masqués par « Masquer les articles pris ». Ce réglage ne touche pas « Pas urgent ».
+
+Quand aucun article n'est pas urgent, la section **n'existe pas** : aucun en-tête vide dans chaque magasin. On y envoie un premier article de deux façons. La fiche de la ligne propose « Passer en pas urgent ». En mode Ordonner, une zone pointillée « Glissez ici ce qui peut attendre » attend sous les articles à acheter.
+
+Un magasin où rien ne reste à acheter, sinon des articles pas urgents, se replie comme une section où tout est pris. Il annonce « 1 pas urgent » au lieu de « Tout est pris · 13 ».
+
+#### Compter
+
+- **Sous le titre** : « 20 à acheter · 5 pas urgents · 21 pris ». « Pas urgents » disparaît à zéro. Chaque compte reste d'un seul tenant : sur mobile, la ligne ne se coupe qu'entre deux comptes.
+- **Pastille de l'onglet Courses** et de la barre latérale : les articles **à acheter** seulement (20). Un article pas urgent ne doit pas faire croire qu'il reste des courses à faire.
+- **Plus rien d'urgent, mais des articles pas urgents** (non maquetté) : l'état « Tout est pris » devient « Rien d'urgent », avec le texte « Il reste 5 articles pas urgents. » et le bouton « Voir les articles pas urgents », qui déplie leurs sections.
+
+#### Passer en pas urgent, remettre à acheter, sans mode
+
+- **Fiche d'un article** (bouton « … ») : la nouvelle action vient **en premier**, en bouton contour pleine largeur, au-dessus de « Pour » et du magasin. Pour un article à acheter : **Passer en pas urgent** (`ArrowDownToLine`), avec la note « L'article attend en bas du magasin, sans compter dans « à acheter ». Pour cette liste seulement. ». Pour un article pas urgent : **Remettre à acheter**, avec « Pas urgent pour cette liste seulement : la prochaine fois, l'article reviendra à acheter. ». Le sous-titre de la fiche dit « Supermarché · pas urgent ». « Supprimer l'article » (articles ajoutés à la main) reste en bas, où il est.
+- **Passer en pas urgent** ferme la fiche. L'article quitte la vue s'il tombe dans une section repliée, d'où le message temporaire « Moutarde passe en pas urgent, pour cette liste. » avec **Annuler**.
+- **Remettre à acheter** (bouton de la ligne ou de la fiche) : l'article reprend sa place dans l'ordre du magasin, et un fond `--today` le signale un instant. Pas de message : l'article reste visible.
+- **Cocher un article pas urgent** : il passe dans « Pris ». La mention « pas urgent » tombe avec l'achat : s'il revient sur une liste suivante, il arrive avec les articles à acheter.
+
+#### Ordonner un magasin
+
+Toucher une ligne la coche, et le doigt posé sur la liste la fait défiler. Le rangement est donc un **mode**, ouvert magasin par magasin, et non une poignée présente sur chaque ligne en permanence.
+
+- **Entrer** : « Ordonner » dans l'en-tête du magasin (`aria-label` « Ordonner les articles, Supermarché »). L'en-tête prend le fond `--today` et devient « Ordre · Supermarché », avec **Terminé** (bouton plein) à la place du compte. Un seul magasin à la fois : ouvrir « Ordonner » dans un autre magasin ferme le premier. Les autres magasins restent cochables.
+- **Dans le mode**, les lignes du magasin ne se cochent plus et perdent leur bouton « … ». Il reste le libellé, les plats et une **poignée** (`GripVertical`, 44 × 44 px, à droite, sous le pouce). Le doigt posé sur le texte fait défiler la page ; posé sur la poignée, il saisit la ligne tout de suite, sans appui long (`touch-action: none` sur la poignée seule). Une aide de deux lignes, affichée seulement dans ce mode : « Glissez un article par sa poignée, ou touchez-la pour le monter ou le descendre. Cet ordre sera repris à vos prochaines courses dans ce magasin. »
+- **Glisser** : la ligne se soulève (fond `--card`, ombre, légère inclinaison) et les autres s'écartent pour montrer où elle tombera. Près du haut ou du bas de l'écran, la page défile toute seule. Quand on passe le trait pointillé, la zone « Pas urgent » s'allume (bord `--primary`, fond `--today`) et dit **« Lâchez : « Vinaigre de vin » passe en pas urgent »**. L'inverse remet à acheter.
+- **Sans glisser** : un appui sur la poignée ouvre un menu (`aria-haspopup="menu"`) : **Monter**, **Descendre**, puis **Passer en pas urgent** ou **Remettre à acheter** selon la section. C'est le même geste que pour les ingrédients d'un plat et l'ordre des magasins.
+- **Les articles pris** sont cachés pendant le rangement : « Pris · 8 : cachés pendant le rangement, ils gardent leur place. » Un article décoché revient à sa place dans l'ordre.
+- **Revenir à l'ordre alphabétique** : lien en bas du magasin, en mode Ordonner seulement. Il agit tout de suite, avec un message « Ordre alphabétique pour Supermarché. » et **Annuler**.
+- **Sortir** : « Terminé ». Chaque déplacement est enregistré au moment où il est fait (il part à la synchro comme le reste). « Terminé » ne fait que sortir du mode, avec le message **« Ordre retenu pour Supermarché. »** et **Annuler**, qui défait tout le rangement de cette fois.
+
+**Clavier** (mobile avec clavier, ordinateur) : Tab va de poignée en poignée.
+
+| Touche | Effet |
+| --- | --- |
+| Entrée | Ouvre le menu de la poignée |
+| Espace | Saisit la ligne : contour `--ring`, fond `--accent` |
+| Flèche haut, flèche bas | Déplacent la ligne saisie d'une place. Sous la dernière ligne à acheter, elle passe en pas urgent ; au-dessus du premier article pas urgent, elle revient à acheter |
+| Début, Fin | Première ou dernière place de sa section |
+| Espace | Pose la ligne |
+| Échap | Annule et remet la ligne à sa place de départ |
+
+Chaque étape s'annonce dans une région `role="status"` : « « Pâtes » saisi, première place sur 11. Flèches pour déplacer, Espace pour poser, Échap pour annuler. », puis « Pâtes, 3e place sur 11. », « Vinaigre de vin passe en pas urgent. », « Pâtes posé, 3e place sur 11. ». L'aide affichée est reliée à chaque poignée par `aria-describedby`.
+
+**Ordinateur** : le même mode. À la souris, la ligne survolée prend le fond `--accent`, la poignée prend le curseur `grab` (`grabbing` pendant le glissement), et le glissement est celui du téléphone. Le clavier est le même.
+
+#### L'ordre retenu
+
+- **Un ordre par magasin, pour le foyer** : synchronisé, le même sur les deux téléphones.
+- **Comment on le comprend sans aide permanente** : la phrase de l'aide, en mode Ordonner seulement ; le message « Ordre retenu pour Supermarché. » à la sortie ; et surtout la liste suivante, qui arrive dans cet ordre. Hors du mode, rien n'indique qu'un ordre est retenu.
+- **Un article déjà rangé** qui revient dans ce magasin (une semaine plus tard, ou décoché) reprend sa place parmi les articles présents.
+- **Un article jamais vu dans ce magasin** arrive **à la fin des articles à acheter**, juste au-dessus de « Pas urgent », avec le fond `--today` un instant (`?vue=ajoute`). Cela vaut pour l'ajout à la main, l'import d'une liste (#136, dans l'ordre de la liste importée) et les futures suggestions sous le champ d'ajout.
+- **Un article déplacé vers un autre magasin** (fiche, « Magasin, pour cette fois ») prend sa place retenue dans le magasin d'arrivée, ou la fin de ses articles à acheter s'il n'y a jamais été. S'il était pas urgent, il le reste.
+
+#### Ce qui ne change pas
+
+- **Ligne cochée en partie** (`Œufs`, Magasin bio) : elle se range et passe en pas urgent comme une autre. Son détail (« Reste pour… ») la suit.
+- **Doublon né d'un conflit** (« Papier cadeau doré », `?vue=pasurgent`) : une ligne comme une autre, rangée à la fin si elle est nouvelle. Le doublon ne reprend pas la mention pas urgent de l'original.
+- **« Sans magasin »** a son propre ordre et sa propre section « Pas urgent », visibles dans `?vue=pasurgent`.
+- **Rien de neuf près du champ d'ajout** : « Ordonner » vit dans l'en-tête de chaque magasin. La ligne du champ et celle de « Masquer les articles pris » restent libres pour « Importer une liste » (#136) et pour les suggestions sous le champ.
+
+#### Variantes écartées
+
+- **Poignée permanente sur chaque ligne** : la ligne porte déjà la case, le bouton « … » et, en pas urgent, « Remettre à acheter ». Une quatrième cible sous le pouce, dans le magasin, multiplie les touches à côté. Et l'ordre se règle rarement : une fois par magasin, puis par retouches.
+- **Appui long sur la ligne pour la saisir** : il entre en conflit avec la case (un appui un peu long coche-t-il ?) et avec le défilement. Il ne se découvre pas, n'a pas d'équivalent au clavier, et iOS le réserve au menu contextuel.
+- **Balayer une ligne pour l'envoyer en pas urgent** : geste caché, qui se confond avec le retour arrière d'iOS et avec le défilement.
+- **Flèches monter / descendre sur chaque ligne** : trop de cibles, et 11 appuis pour amener un article du bas en haut.
+- **« Pas urgent » en une seule section pour tous les magasins**, en bas de la liste : le client veut une section par magasin, et c'est en magasin qu'on se demande si on le prend.
+- **Section « Pas urgent » toujours affichée, même vide** : un en-tête vide dans chaque magasin, pour une action occasionnelle.
+- **Pas urgent dépliée par défaut** : en magasin, d'une main, elle rallonge chaque section de ce qu'on a justement décidé de ne pas acheter.
+
+#### À valider
+
+| # | Question | Recommandation |
+| --- | --- | --- |
+| 1 | « Pas urgent » **repliée par défaut**, avec les noms en aperçu, puis laissée comme on l'a mise sur l'appareil ? Ou dépliée ? | Repliée. |
+| 2 | **Compteurs** : « 20 à acheter · 5 pas urgents · 21 pris » sous le titre, et la pastille ne compte que les 20 à acheter ? | Oui. |
+| 3 | **Ranger** par un mode « Ordonner », magasin par magasin, plutôt qu'une poignée toujours visible sur chaque ligne ? | Le mode. |
+| 4 | Les **articles pris** sont-ils cachés pendant le rangement, en gardant leur place ? | Oui. |
+| 5 | **L'ordre est-il celui du foyer** (synchronisé, le même sur les deux téléphones) ? Ou celui de chaque appareil ? | Celui du foyer. |
+| 6 | **« Revenir à l'ordre alphabétique »** en bas du magasin, en mode Ordonner, avec « Annuler » ? | Oui. |
+| 7 | Un article pas urgent **déplacé vers un autre magasin** reste-t-il pas urgent ? | Oui. |
+| 8 | Quand **plus rien n'est urgent**, l'état « Tout est pris » devient-il « Rien d'urgent », avec un accès aux articles pas urgents ? | Oui. |
+
+#### Ajouts au design system
+
+| Classe | Rôle |
+| --- | --- |
+| `.shopsection__heading`, `.shopsection__order`, `.shopsection__done` | En-tête d'un magasin : nom et compte, « Ordonner », « Terminé » |
+| `.shopsection--ordering` | Magasin en mode Ordonner : en-tête sur `--today` |
+| `.shophint`, `.shophint--live` | Aide du mode, annonce du clavier (`role="status"`) |
+| `.shoprow--order`, `.shoprow__body`, `.shoprow__grip` | Ligne en mode Ordonner : texte sans action, poignée de 44 px |
+| `.shoprow--lifted`, `.shoprow--key` | Ligne saisie au doigt ou à la souris ; saisie au clavier |
+| `.shopmenu` | Menu de la poignée, ancré à droite |
+| `.shoprow--new` | Ligne tout juste arrivée (ajoutée, remise à acheter) |
+| `.shoplater`, `.shoplater--open`, `.shoplater__toggle`, `.shoplater__preview`, `.shoplater__label` | Section « Pas urgent » : repliée avec aperçu, dépliée ; intitulé en mode Ordonner |
+| `.dropzone`, `.dropzone--over` | Zone « Pas urgent » vide, ou survolée pendant un glissement |
+
 ## Magasins
 
 [`magasins.html`](mockups/magasins.html), depuis la liste de courses (icône magasin sur mobile, bouton « Magasins » sur desktop).
@@ -622,6 +732,8 @@ Le compteur de conflits est global : il est maquetté sur les écrans Plats, Lis
 | `.storebtn`, `.storepick` | Bouton `ghost` (mobile) ou `outline` (desktop) ouvrant un `Drawer` sur mobile et un `Popover` sur desktop, avec un `RadioGroup` et un `Input` de création. Un `Select` natif ne convient pas : il ne permet pas de créer un magasin |
 | `.shopcheck` | `Checkbox` dont le libellé occupe toute la ligne, avec l'état `indeterminate` pour une ligne cochée en partie |
 | `.shopsection` | Titre collant propre à l'application ; section repliable : `Collapsible` |
+| `.shoplater` | `Collapsible`, déclencheur avec aperçu des noms |
+| `.shoprow--order`, `.shoprow__grip`, `.dropzone` | Tri vertical avec `dnd-kit` (capteurs pointeur sur la poignée seule, et clavier), deux conteneurs : à acheter, pas urgent ; menu de la poignée en `DropdownMenu` |
 | `.hmeal`, `.slotpick` | Lignes propres à l'application ; créneaux en `ToggleGroup` à choix unique |
 | `.conflict`, `.version` | `Card` |
 | `.ingredient` | Ligne propre à l'application ; glissement avec `dnd-kit` (tri vertical, capteurs pointeur et clavier) |
@@ -662,8 +774,10 @@ Autres états des nouveaux écrans :
 | Puce | Inactive, active (pleine et cochée), création (pointillés) |
 | Bouton | Normal, désactivé (`aria-disabled`, fond neutre) |
 | Ligne d'ingrédient | Normale, en cours de glissement, menu de déplacement ouvert, ligne d'ajout |
-| Article de la liste de courses | À acheter, pris (barré, grisé), coché en partie (tiret), déplacé, ajouté à la main, en attente d'envoi, doublon de conflit |
-| Section de la liste de courses | Ouverte, repliée (tout est pris) |
+| Article de la liste de courses | À acheter, pas urgent, pris (barré, grisé), coché en partie (tiret), déplacé, ajouté à la main, tout juste arrivé, en attente d'envoi, doublon de conflit |
+| Section de la liste de courses | Ouverte, repliée (tout est pris, ou seulement des pas urgents), en mode Ordonner |
+| Section « Pas urgent » | Absente (vide), repliée avec aperçu, dépliée ; en mode Ordonner : zone vide, zone survolée |
+| Ligne en mode Ordonner | Au repos, soulevée (doigt, souris), saisie au clavier, menu de la poignée ouvert |
 | Liste de courses | En cours, articles pris masqués, vide, tout est pris, hors ligne |
 | Magasins | Liste, renommage, glissement, menu de déplacement, suppression, aucun magasin |
 | Historique | Rempli (avec un plat supprimé), vide |
@@ -858,7 +972,7 @@ Chacune a une proposition par défaut, celle que suivent les maquettes.
 | 27 | **« Dernière fois préparé le… »** dans la recherche de plat ? | Oui, dans le choix d'un plat pour un repas (écran `ajout-plat.html?vue=derniere`). Pas dans l'écran Plats, qui sert à tenir le carnet. |
 | 28 | **Compteur « conflits à trier »** : où mène-t-il ? | À un écran qui les liste tous, avec trois choix par conflit : garder une version, garder l'autre, garder les deux (`conflits.html`). |
 | 29 | **Ligne cochée en partie** (un plat ajouté après coup) : comment la montrer ? | Une seule ligne, à acheter, avec un tiret et le détail. Variante : deux lignes, l'une prise, l'autre à acheter. |
-| 30 | **Ordre des articles dans un magasin** : alphabétique, ou dans l'ordre des rayons ? | Alphabétique. L'ordre des rayons demanderait de le saisir, magasin par magasin. |
+| 30 | **Ordre des articles dans un magasin** : alphabétique, ou dans l'ordre des rayons ? | Alphabétique. L'ordre des rayons demanderait de le saisir, magasin par magasin. Remplacé par le ticket #137 : l'ordre se choisit magasin par magasin. |
 | 31 | **Déplacer une ligne qui regroupe plusieurs plats** : tous les plats, ou un seul ? | Tous : la ligne se déplace entière. |
 | 32 | **Semaines de l'historique** : du lundi au dimanche, ou par tranches de sept jours comme le menu ? | Du lundi au dimanche : c'est un repère stable, alors que la période du menu glisse chaque jour. |
 | 33 | **Profondeur de l'historique** et recherche. | Tout est conservé ; les semaines se chargent à la demande. Pas de recherche pour l'instant. |
@@ -876,5 +990,7 @@ Chacune a une proposition par défaut, celle que suivent les maquettes.
 Ticket #52 : écrans touchés (semaine, ajout à un repas, historique, liste de courses) mesurés de la même façon sur 34 combinaisons aux deux largeurs, sans écart.
 
 Ticket #102 : `tableau.html` (16 écrans), `plats.html` et `plat.html` mesurés de la même façon à 375, 1024 et 1280 px, dans les deux thèmes, sur 174 combinaisons, sans écart. Rendu vérifié dans Chromium à 1024 et 1280 px. Le clavier est décrit, pas simulé : la maquette fige survol, focus et édition.
+
+Ticket #137 : les 19 écrans de `courses.html` mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 152 combinaisons, sans écart. Rendu vérifié dans Chromium à 390 et 1280 px. Contrastes des nouveaux couples (texte sur `--today`, sur `--accent`, contour `--ring`) au-dessus de 4,5:1 dans les deux thèmes. Glissement, défilement automatique et annonces du clavier sont décrits, pas simulés.
 
 Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.
