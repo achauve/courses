@@ -23,6 +23,7 @@ import {
   selectMeals,
   selectNoteUses,
   selectPlanLength,
+  selectRememberedItems,
   selectShoppingList,
   selectStores,
   selectStoreUses,
@@ -911,5 +912,44 @@ describe("shopping list", () => {
     expect(
       selectStoreUses(await readSnapshot(db)).dishesByStore[baker.id],
     ).toBe(2);
+  });
+});
+
+describe("selectRememberedItems (ticket #139)", () => {
+  it("counts a row not sent yet, without createdAt, as the most recent", async () => {
+    // Sent long ago, with the date the server gave it.
+    await db.shoppingItems.put({
+      ...newRowDefaults(),
+      id: newId(),
+      kind: "manual",
+      label: "Lessive",
+      mealDishId: null,
+      dishIngredientId: null,
+      storeId: storeNamed("Supermarché").id,
+      storeOverridden: false,
+      checked: true,
+      checkedAt: "2026-11-07T18:00:00.000Z",
+      createdAt: "2026-11-07T09:00:00.000Z",
+      updatedAt: "2026-11-07T18:00:00.000Z",
+    });
+    await store.shopping.addItem({
+      label: "lessive",
+      storeId: storeNamed("Marché").id,
+    });
+    await store.shopping.addItem({
+      label: "Lessive ",
+      storeId: storeNamed("Boulangerie").id,
+    });
+
+    const lessive = selectRememberedItems(await readSnapshot(db)).find(
+      (item) => item.key === "lessive",
+    );
+    expect(lessive).toEqual({
+      key: "lessive",
+      label: "Lessive",
+      search: "lessive",
+      storeId: storeNamed("Boulangerie").id,
+      count: 3,
+    });
   });
 });

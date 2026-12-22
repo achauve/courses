@@ -20,6 +20,7 @@ import {
 } from "react";
 
 import type { CivilDate } from "@/lib/model/dates";
+import type { RememberedItem } from "@/lib/model/item-memory";
 import type { PlanLength } from "@/lib/model/plan-length";
 import type { Store } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
@@ -67,6 +68,7 @@ import {
   selectShoppingList,
   selectDefaultStoreId,
   selectPlanLength,
+  selectRememberedItems,
   selectStores,
   selectStoreUses,
   selectUpcomingMeals,
@@ -306,6 +308,14 @@ export function useShoppingList(
     [from, length],
   );
   return useSnapshotQuery(select);
+}
+
+/**
+ * The articles ever typed by hand, to suggest while a new one is typed
+ * (ticket #139). `undefined` until the database has answered.
+ */
+export function useRememberedItems(): RememberedItem[] | undefined {
+  return useSnapshotQuery(selectRememberedItems);
 }
 
 /**

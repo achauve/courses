@@ -108,6 +108,8 @@ Magasin d'un article : celui de l'ingrédient par défaut ; un article déplacé
 
 Un article ajouté à la main et coché quitte la liste à la fin du jour où il a été coché (date locale de `checked_at`) : la ligne reste en base, `useShoppingList` ne la montre plus. Un article planifié, lui, quitte la liste avec son repas, quand la fenêtre avance.
 
+Ces lignes restées en base sont la mémoire des articles ajoutés à la main (#139) : rien n'est stocké en plus, et rien n'élague `shopping_items`, ni sur l'appareil ni sur le serveur. Après une déconnexion, ou sur un appareil neuf, la synchro repart du curseur 0 et rend tout l'historique. `selectRememberedItems` (`useRememberedItems`) les lit dans l'instantané : les articles manuels non supprimés, hors copies de conflit, réunis par `normalizeLabel`, chacun avec son écriture et son magasin les plus récents (`created_at` ; une ligne pas encore envoyée est la plus récente), les plus souvent ajoutés d'abord. `suggestItems` en tire au plus six pour la saisie, sans casse ni accents (`searchKey`) : début d'un mot d'abord, puis ailleurs, sauf les libellés encore à acheter dans la liste.
+
 ### Un plat sans ingrédient figure dans la liste sous son nom
 
 Un plat planifié qui n'a aucun ingrédient vivant (#91) donne une ligne à son nom : il reste à prévoir, même sans liste d'ingrédients (un plat acheté tout prêt, ou pas encore détaillé). Rien n'est écrit quand on l'ajoute à un repas : la ligne est calculée comme les autres.

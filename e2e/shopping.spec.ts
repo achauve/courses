@@ -48,7 +48,7 @@ test("the list is checked, completed and sorted in the shop, without network", a
   ).not.toBeChecked();
 
   // Added by hand, one after the other.
-  const field = page.getByRole("textbox", { name: "Nouvel article" });
+  const field = page.getByRole("combobox", { name: "Nouvel article" });
   await field.fill("Piles AAA");
   await field.press("Enter");
   await expect(field).toHaveValue("");
@@ -429,4 +429,70 @@ test("a list pasted as text goes to the store chosen, and « Annuler » takes it
   await page.reload();
   await expect(article("Farine")).toBeVisible();
   await expect(article("Œufs")).toBeVisible();
+});
+
+test("an article bought long ago is offered again while typing, and added to its store, without network (ticket #139)", async ({
+  page,
+  context,
+}) => {
+  const data = buildDemoData(today);
+  const supermarket = data.stores.find(
+    (store) => store.label === "Supermarché",
+  )!;
+  const long = addDays(today, -60);
+  const bought = (label: string, deletedAt: string | null = null) => ({
+    ...data.shoppingItems.find((item) => item.kind === "manual")!,
+    id: crypto.randomUUID(),
+    label,
+    storeId: supermarket.id,
+    checked: true,
+    checkedAt: `${long}T18:00:00.000Z`,
+    createdAt: `${long}T09:00:00.000Z`,
+    updatedAt: `${long}T18:00:00.000Z`,
+    deletedAt,
+    serverVersion: 1,
+  });
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, {
+    ...data,
+    shoppingItems: [
+      ...data.shoppingItems,
+      bought("Lessive"),
+      bought("Lesive", `${long}T09:01:00.000Z`),
+    ],
+  });
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  const field = page.getByRole("combobox", { name: "Nouvel article" });
+  const suggestions = page.getByRole("listbox", {
+    name: "Articles déjà ajoutés",
+  });
+  // Bought two months ago: out of the list.
+  await expect(page.getByRole("checkbox", { name: /^Lessive/ })).toHaveCount(0);
+
+  await press(field);
+  await field.fill("les");
+  // The article deleted by hand is not offered.
+  await expect(suggestions.getByRole("option")).toHaveText([
+    /^Lessive\s*Supermarché$/,
+  ]);
+  await press(
+    suggestions.getByRole("option", { name: "Lessive, Supermarché" }),
+  );
+
+  await expect(field).toHaveValue("");
+  await expect(field).toBeFocused();
+  await expect(suggestions).toHaveCount(0);
+  const toBuy = page.getByRole("list", { name: "À acheter · Supermarché" });
+  await expect(toBuy.getByRole("checkbox", { name: /^Lessive/ })).toHaveText(
+    /Ajouté à la main/,
+  );
+
+  // Now on the list: no longer offered.
+  await field.fill("les");
+  await expect(suggestions).toHaveCount(0);
+
+  await page.reload();
+  await expect(toBuy.getByRole("checkbox", { name: /^Lessive/ })).toBeVisible();
 });
