@@ -664,10 +664,17 @@ describe("two devices of the household", () => {
       await converge();
     }
 
-    it.each(ORDERS)(
-      "an article already in the state rows: the mark, the check and the move are all kept (%s)",
-      async (order) => {
-        const market = await plannedArticle(true);
+    // An article never touched has no state row: both devices create it,
+    // and the store it starts in says nothing of the move (ticket #148).
+    it.each(
+      ORDERS.flatMap((order) => [
+        ["already in the state rows", order, true] as const,
+        ["never touched", order, false] as const,
+      ]),
+    )(
+      "an article %s: the mark, the check and the move are all kept (%s)",
+      async (_, order, touched) => {
+        const market = await plannedArticle(touched);
         await offline(market, order);
 
         for (const device of [a, b]) {
@@ -693,10 +700,15 @@ describe("two devices of the household", () => {
       },
     );
 
-    it.each(ORDERS)(
-      "moved only: it stays « pas urgent » in the other store (decision 7, %s)",
-      async (order) => {
-        const market = await plannedArticle(true);
+    it.each(
+      ORDERS.flatMap((order) => [
+        [order, true] as const,
+        [order, false] as const,
+      ]),
+    )(
+      "moved only: it stays « pas urgent » in the other store (decision 7, %s, touched before: %s)",
+      async (order, touched) => {
+        const market = await plannedArticle(touched);
         a.time = at("10:00");
         await a.store.shopping.setNotUrgent(await capers(a), true);
         b.time = at("10:06");
@@ -721,32 +733,30 @@ describe("two devices of the household", () => {
       },
     );
 
-    // KNOWN LIMIT, kept on purpose (the rule of « check against move »,
-    // docs/sync.md): an article never touched has no state row; both
-    // devices create it, and the store columns of the creation made for the
-    // mark contest the move. A ticket of its own may change it.
     it.each(ORDERS)(
-      "an article never touched: a copy to sort for the store, as for check against move (%s)",
+      "an article never touched, checked on one and moved on the other: both kept, without copy (ticket #148, %s)",
       async (order) => {
         const market = await plannedArticle(false);
-        await offline(market, order);
+        a.time = at("10:00");
+        await a.store.shopping.setChecked(await capers(a), true);
+        b.time = at("10:02");
+        await b.store.shopping.moveToStore(await capers(b), market);
+        if (order === "A first") {
+          await a.sync();
+          await b.sync();
+        } else {
+          await b.sync();
+          await a.sync();
+        }
+        await converge();
 
         for (const device of [a, b]) {
-          expect(await countConflicts(device.db)).toBe(1);
-          const states = await device.db.shoppingItems.toArray();
-          expect(states).toHaveLength(2);
-          const [original] = states.filter((row) => row.conflictOf === null);
-          expect(original).toMatchObject({ checked: true });
-          if (order === "A first") {
-            // The mark is kept; the move went to the copy.
-            expect(original).toMatchObject({ notUrgent: true, storeId: null });
-          } else {
-            // The move is kept; the mark went to the copy, without it.
-            expect(original).toMatchObject({
-              notUrgent: null,
-              storeId: market,
-            });
-          }
+          expect(await device.db.shoppingItems.count()).toBe(1);
+          expect(await capers(device)).toMatchObject({
+            storeId: market,
+            checked: true,
+          });
+          expect(await countConflicts(device.db)).toBe(0);
         }
       },
     );
@@ -1047,9 +1057,10 @@ describe("sorting a conflict out, on two devices", () => {
     }
   });
 
-  it("sorts a dish without ingredient checked on one and moved on the other, like an ingredient", async () => {
+  it("sorts a dish without ingredient moved to two stores, like an ingredient (ticket #148)", async () => {
     const lasagna = await newDish(a, "Lasagnes");
     const market = await a.store.stores.create({ label: "Marché" });
+    const grocer = await a.store.stores.create({ label: "Primeur" });
     await a.store.meals.addDishes(DINNER, [lasagna]);
     await converge();
     const dishLine = async (device: Device) =>
@@ -1057,24 +1068,21 @@ describe("sorting a conflict out, on two devices", () => {
         (line) => line.label === "Lasagnes",
       )!;
 
-    // Both create the state of the line: the store of the second one goes
-    // to a copy to sort, as for an ingredient of a planned dish.
-    await a.store.shopping.setChecked(await dishLine(a), true);
-    await b.store.shopping.moveToStore(await dishLine(b), market);
+    // Both create the state of the line, each in another store: the store
+    // of the second one goes to a copy to sort, as for an ingredient.
+    await a.store.shopping.moveToStore(await dishLine(a), market);
+    await b.store.shopping.moveToStore(await dishLine(b), grocer);
     await converge();
 
     for (const device of [a, b]) {
       expect(await countConflicts(device.db)).toBe(1);
-      expect(await dishLine(device)).toMatchObject({
-        storeId: null,
-        checked: true,
-      });
+      expect(await dishLine(device)).toMatchObject({ storeId: market });
     }
     await sort(b, "keepOther");
     await converge();
     for (const device of [a, b]) {
       expect(await countConflicts(device.db)).toBe(0);
-      expect(await dishLine(device)).toMatchObject({ storeId: market });
+      expect(await dishLine(device)).toMatchObject({ storeId: grocer });
     }
   });
 });

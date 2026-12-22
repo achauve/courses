@@ -65,6 +65,14 @@ export interface TableDef {
    * detecting delete conflicts (ADR 0001, § 6.1).
    */
   ownedBy?: { table: string; column: string };
+  /**
+   * The state a row starts in, for columns of the "duplicate" policy: what a
+   * creation made for another gesture gives them (ticket #148). Taken whole:
+   * a creation that reaches an existing row with every one of them at that
+   * value (or left out) says nothing of them, and a creation journalled so
+   * wrote nothing of them. One of them set otherwise is a gesture.
+   */
+  startState?: Record<string, string | boolean | null>;
 }
 
 /**
@@ -233,6 +241,8 @@ export const TABLES = {
         leftOutOfCopy: true,
       },
     },
+    // Where the article goes as usual: its ingredient's store (ticket #148).
+    startState: { storeId: null, storeOverridden: false },
   },
   mealNotes: {
     sqlName: "meal_notes",
@@ -307,6 +317,10 @@ export const TABLES = {
         leftOutOfCopy: true,
       },
     },
+    // Where the dish goes as usual: its own store, else the default store of
+    // the household (ticket #148). A creation of before, or one that leaves
+    // `storeOverridden` at false (`withoutUnsetLateColumns`), leaves it out.
+    startState: { storeId: null, storeOverridden: false },
   },
   // Ticket #101: what the household sets once for the whole application.
   // One row, of a fixed identifier: two devices that choose at the same time
@@ -455,6 +469,44 @@ export function withoutUnsetLateColumns(
         !Object.is(value, columns[name].addedLater.value),
     ),
   );
+}
+
+/**
+ * Whether the fields hold the start state of the table (ticket #148): each
+ * of its columns left out or at its start value. False for a table without
+ * one.
+ */
+export function isStartState(
+  table: TableName,
+  fields: Record<string, unknown>,
+): boolean {
+  const start = (TABLES[table] as TableDef).startState;
+  if (start === undefined) return false;
+  return Object.entries(start).every(
+    ([name, value]) =>
+      !Object.hasOwn(fields, name) || Object.is(fields[name], value),
+  );
+}
+
+/** The columns of the start state of a table, if it has one. */
+export function startStateColumns(table: TableName): string[] {
+  return Object.keys((TABLES[table] as TableDef).startState ?? {});
+}
+
+/**
+ * The fields of a creation that reaches an existing row, without the
+ * columns of the start state when it gives them all at their start value
+ * (ticket #148): the state the row starts in, not a gesture, which says
+ * nothing of a store chosen elsewhere.
+ */
+export function withoutStartState(
+  table: TableName,
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!isStartState(table, fields)) return fields;
+  const kept = { ...fields };
+  for (const name of startStateColumns(table)) delete kept[name];
+  return kept;
 }
 
 /**
