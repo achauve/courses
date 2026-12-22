@@ -1541,6 +1541,33 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
       expect(await labelsOf(null)).toEqual(["Café", "Ail", "Riz", "Beurre"]);
     });
 
+    it("imported into an arranged store, goes after its last place in the order of the text", async () => {
+      await add(null, "Café", "Ail");
+      await timed.shopping.placeLines(null, ["Café", "Ail"]);
+      const queued = await countPendingMutations(db);
+      await timed.shopping.addItems(["Riz", "café", "Beurre", "riz"], null);
+      // Same label, same line: « café » joins « Café », the two « riz » too.
+      expect(
+        (await list()).lines.map((line) => [
+          line.labelKey,
+          line.sources.length,
+        ]),
+      ).toEqual([
+        ["café", 2],
+        ["ail", 1],
+        ["riz", 2],
+        ["beurre", 1],
+      ]);
+      // Four articles, two new places.
+      expect((await countPendingMutations(db)) - queued).toBe(6);
+    });
+
+    it("imported into a store never arranged, stays from A to Z", async () => {
+      await timed.shopping.addItems(["Riz", "Café"], null);
+      expect(await db.shoppingPlaces.count()).toBe(0);
+      expect(await labelsOf(null)).toEqual(["Café", "Riz"]);
+    });
+
     it("takes its place again when it has one", async () => {
       await add(null, "Café", "Ail", "Beurre");
       await timed.shopping.placeLines(null, ["Café", "Ail", "Beurre"]);
