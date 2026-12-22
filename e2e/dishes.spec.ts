@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const dishRows = (page: Page) =>
@@ -24,7 +25,7 @@ const ingredientLabels = (form: Locator) =>
     );
 
 async function openNewDishForm(page: Page, button: string) {
-  await page.getByRole("button", { name: button }).click();
+  await press(page.getByRole("button", { name: button }));
   const form = page.getByRole("dialog", { name: "Nouveau plat" });
   await expect(form.getByRole("textbox", { name: "Nom" })).toBeFocused();
   return form;
@@ -45,9 +46,9 @@ async function createStore(
   line: string,
   store: string,
 ) {
-  await form.getByRole("button", { name: `Magasin de ${line} :` }).click();
+  await press(form.getByRole("button", { name: `Magasin de ${line} :` }));
   await page.getByRole("textbox", { name: "Nouveau magasin" }).fill(store);
-  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await press(page.getByRole("button", { name: "Ajouter", exact: true }));
   await expect(
     form.getByRole("button", { name: `Magasin de ${line} : ${store}` }),
   ).toBeVisible();
@@ -69,15 +70,15 @@ const nextTick = (page: Page) =>
   page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 async function saveForm(page: Page, form: Locator) {
-  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
 /** A dish of the list opens straight in its form. */
 async function openEditForm(page: Page, name: string) {
-  await page
-    .getByRole("button", { name: `Modifier ${name}`, exact: true })
-    .click();
+  await press(
+    page.getByRole("button", { name: `Modifier ${name}`, exact: true }),
+  );
   const form = page.getByRole("dialog", { name: "Modifier le plat" });
   await expect(form).toBeVisible();
   return form;
@@ -120,7 +121,7 @@ async function dishJourney(page: Page) {
   ).toBeVisible();
   // The starting set has Rapide and Froid only: the household adds its own.
   const categories = form.getByRole("group", { name: "Catégories" });
-  await categories.getByRole("button", { name: "Nouvelle catégorie" }).click();
+  await press(categories.getByRole("button", { name: "Nouvelle catégorie" }));
   const category = categories.getByRole("textbox", {
     name: "Nom de la nouvelle catégorie",
   });
@@ -139,24 +140,22 @@ async function dishJourney(page: Page) {
   form = await openNewDishForm(page, "Nouveau plat");
   await form.getByRole("textbox", { name: "Nom" }).fill("Salade verte");
   await addIngredient(form, "Batavia");
-  await form
-    .getByRole("button", { name: "Magasin de Batavia : aucun" })
-    .click();
-  await page.getByRole("radio", { name: "Marché", exact: true }).click();
+  await press(form.getByRole("button", { name: "Magasin de Batavia : aucun" }));
+  await press(page.getByRole("radio", { name: "Marché", exact: true }));
   await expect(
     form.getByRole("button", { name: "Magasin de Batavia : Marché" }),
   ).toBeVisible();
-  await form.getByRole("button", { name: "Froid", exact: true }).click();
-  await form.getByRole("button", { name: "Rapide", exact: true }).click();
+  await press(form.getByRole("button", { name: "Froid", exact: true }));
+  await press(form.getByRole("button", { name: "Rapide", exact: true }));
   // A main by default; this one is a starter.
   const course = form.getByRole("group", { name: "Type" });
   await expect(course.getByRole("radio", { name: "Plat" })).toBeChecked();
-  await course.getByText("Entrée", { exact: true }).click();
+  await press(course.getByText("Entrée", { exact: true }));
   await expect(course.getByRole("radio", { name: "Entrée" })).toBeChecked();
   // The link of its recipe: only a web address.
   const recipe = form.getByRole("textbox", { name: "Lien de la recette" });
   await recipe.fill("javascript:alert(1)");
-  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
   await expect(form.getByRole("alert")).toHaveText(
     "Seules les adresses web en http:// ou https:// sont acceptées.",
   );
@@ -179,19 +178,19 @@ async function dishJourney(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Aucun plat nommé « tajine »" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Effacer la recherche" }).click();
+  await press(page.getByRole("button", { name: "Effacer la recherche" }));
   await expect(dishRows(page)).toHaveCount(2);
 
   // Find it by filter: one category at a time.
   const filter = page.getByRole("group", { name: "Filtrer par catégorie" });
-  await filter.getByRole("button", { name: "Au four", exact: true }).click();
+  await press(filter.getByRole("button", { name: "Au four", exact: true }));
   await expect(dishRows(page)).toHaveText([/^Gratin dauphinois/]);
-  await filter.getByRole("button", { name: "Froid", exact: true }).click();
+  await press(filter.getByRole("button", { name: "Froid", exact: true }));
   await expect(dishRows(page)).toHaveText([/^Salade verte/]);
   await expect(
     filter.getByRole("button", { name: "Au four", exact: true }),
   ).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("button", { name: "Tout afficher" }).click();
+  await press(page.getByRole("button", { name: "Tout afficher" }));
   await expect(dishRows(page)).toHaveCount(2);
 
   // And by course: the starter says so, the main does not.
@@ -200,13 +199,13 @@ async function dishJourney(page: Page) {
     /^Salade verte(?:Modification en attente d’envoi)?EntréeRapideFroid/,
   ]);
   const courses = page.getByRole("group", { name: "Filtrer par type" });
-  await courses.getByRole("button", { name: "Entrées", exact: true }).click();
+  await press(courses.getByRole("button", { name: "Entrées", exact: true }));
   await expect(dishRows(page)).toHaveText([/^Salade verte/]);
-  await courses.getByRole("button", { name: "Desserts", exact: true }).click();
+  await press(courses.getByRole("button", { name: "Desserts", exact: true }));
   await expect(
     page.getByRole("heading", { name: "Aucun plat parmi les desserts" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Tout afficher" }).click();
+  await press(page.getByRole("button", { name: "Tout afficher" }));
   await expect(dishRows(page)).toHaveCount(2);
 
   // Open it, in its form at once: ingredients and their store.
@@ -223,10 +222,10 @@ async function dishJourney(page: Page) {
   await form
     .getByRole("textbox", { name: "Ingrédient 3" })
     .fill("Crème entière");
-  await form.getByRole("button", { name: "Supprimer Lait" }).click();
+  await press(form.getByRole("button", { name: "Supprimer Lait" }));
   // With the menu of the handle…
-  await form.getByRole("button", { name: "Déplacer Ail" }).click();
-  await page.getByRole("menuitem", { name: "Monter" }).click();
+  await press(form.getByRole("button", { name: "Déplacer Ail" }));
+  await press(page.getByRole("menuitem", { name: "Monter" }));
   expect(await ingredientLabels(form)).toEqual([
     "Ail",
     "Pommes de terre",
@@ -263,17 +262,18 @@ async function dishJourney(page: Page) {
     "Magasin de Crème entière : Supermarché",
     "Magasin de Ail : Marché",
   ]);
-  await form.getByRole("button", { name: "Fermer sans enregistrer" }).click();
+  await press(form.getByRole("button", { name: "Fermer sans enregistrer" }));
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Leaving with changes asks first.
   form = await openEditForm(page, "Salade verte");
   await form.getByRole("textbox", { name: "Nom" }).fill("Salade composée");
-  await form.getByRole("button", { name: "Annuler" }).click();
-  await page
-    .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
-    .getByRole("button", { name: "Quitter" })
-    .click();
+  await press(form.getByRole("button", { name: "Annuler" }));
+  await press(
+    page
+      .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
+      .getByRole("button", { name: "Quitter" }),
+  );
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(dishRow(page, "Salade verte")).toBeVisible();
 
@@ -294,19 +294,19 @@ async function dishJourney(page: Page) {
   await expect(open).toHaveAttribute("href", "https://www.example.test/salade");
   await expect(open).toHaveAttribute("target", "_blank");
   await expect(open).toHaveAttribute("rel", "noopener noreferrer");
-  await form.getByRole("button", { name: "Fermer sans enregistrer" }).click();
+  await press(form.getByRole("button", { name: "Fermer sans enregistrer" }));
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Delete it, after a confirmation.
   form = await openEditForm(page, "Gratin de mamie");
-  await form.getByRole("button", { name: "Supprimer ce plat" }).click();
+  await press(form.getByRole("button", { name: "Supprimer ce plat" }));
   const question = page.getByRole("alertdialog", {
     name: "Supprimer « Gratin de mamie » ?",
   });
   await expect(question).toContainText(
     "Ce plat n’est prévu dans aucun repas à venir.",
   );
-  await question.getByRole("button", { name: "Supprimer" }).click();
+  await press(question.getByRole("button", { name: "Supprimer" }));
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(dishRows(page)).toHaveText([/^Salade verte/]);
   await expect(page.getByText("1 plat", { exact: true })).toBeVisible();
@@ -348,9 +348,11 @@ test("the link of a recipe opens in a new tab, out of the application", async ({
 
   const edit = await openEditForm(page, "Tajine");
   const popup = page.waitForEvent("popup");
-  await edit
-    .getByRole("link", { name: "Ouvrir la recette, dans un nouvel onglet" })
-    .click();
+  await press(
+    edit.getByRole("link", {
+      name: "Ouvrir la recette, dans un nouvel onglet",
+    }),
+  );
   const recipe = await popup;
   await recipe.waitForLoadState();
   expect(recipe.url()).toBe("https://recettes.example.test/tajine");
@@ -365,14 +367,14 @@ test("the form requires a name and keeps what was typed", async ({ page }) => {
   const form = await openNewDishForm(page, "Ajouter un premier plat");
   await addIngredient(form, "Potiron");
 
-  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
 
   await expect(form.getByRole("alert")).toHaveText("Donnez un nom au plat.");
   await expect(form.getByRole("textbox", { name: "Nom" })).toBeFocused();
   expect(await ingredientLabels(form)).toEqual(["Potiron"]);
 
   // Escape closes what is on top, one thing at a time: the store picker…
-  await form.getByRole("button", { name: "Magasin de Potiron :" }).click();
+  await press(form.getByRole("button", { name: "Magasin de Potiron :" }));
   // The picker is ready once the focus is on the store of the line.
   await expect(page.getByRole("radio", { name: "Sans magasin" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -391,10 +393,11 @@ test("the form requires a name and keeps what was typed", async ({ page }) => {
 
   // On the form itself, Escape asks before losing the ingredient.
   await page.keyboard.press("Escape");
-  await page
-    .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
-    .getByRole("button", { name: "Continuer la saisie" })
-    .click();
+  await press(
+    page
+      .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
+      .getByRole("button", { name: "Continuer la saisie" }),
+  );
   await expect(form).toBeVisible();
   expect(await ingredientLabels(form)).toEqual(["Potiron"]);
 });
