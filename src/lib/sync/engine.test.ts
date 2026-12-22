@@ -15,7 +15,7 @@ import { purgeDevice } from "@/lib/local-db/purge";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
 import { TEST_ACCOUNT, createTestDb } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
-import { conflictCopyId, newId } from "@/lib/model/ids";
+import { conflictCopyId, householdSettingsId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Dish } from "@/lib/model/schema";
 
 import { createSyncEngine, type SyncEngine, type SyncStatus } from "./engine";
@@ -444,6 +444,38 @@ describe("pending mutations replayed on the state of the server", () => {
     expect(await listPendingMutations(db)).toMatchObject([
       { rowId: storeId, baseVersion: 2, fields: { label: "Marché du samedi" } },
     ]);
+  });
+
+  it("keeps the household's other choice under a pending creation of the settings (ticket #127)", async () => {
+    const { applyPullResponse } = await import("./apply");
+    const storeId = newId();
+    // Chosen here before the settings of the server have arrived: the
+    // creation leaves the length empty.
+    await store.settings.setPlanLength(15);
+    await applyPullResponse(db, {
+      rows: {
+        householdSettings: [
+          {
+            ...newRowDefaults(),
+            id: householdSettingsId(),
+            defaultStoreId: storeId,
+            defaultStoreChosenAt: NOW,
+            planLength: 10,
+            planLengthChosenAt: "2026-12-19T09:00:00.000Z",
+            serverVersion: 4,
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+      },
+      cursor: 4,
+      hasMore: false,
+    });
+
+    // The store of the server, the length still waiting to be sent.
+    expect(await db.householdSettings.get(householdSettingsId())).toMatchObject(
+      { defaultStoreId: storeId, defaultStoreChosenAt: NOW, planLength: 15 },
+    );
   });
 
   it("keeps a pending deletion and a pending creation", async () => {

@@ -1,5 +1,5 @@
 /**
- * Taking a past meal up again in a meal of the next seven days: what is
+ * Taking a past meal up again in a meal of the planned period: what is
  * added, and what is not. Pure: the screen writes the result.
  */
 import type { MealItem } from "@/lib/local-db/hooks";

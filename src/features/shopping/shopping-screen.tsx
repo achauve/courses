@@ -26,10 +26,11 @@ import {
   type ShoppingLineView,
   useDeviceSetting,
   useLocalStore,
+  usePlanLength,
   useShoppingList,
   useStores,
 } from "@/lib/local-db/hooks";
-import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
+import { addDays, type CivilDate } from "@/lib/model/dates";
 
 import { AddItem } from "./add-item";
 import { ItemSheet } from "./item-sheet";
@@ -51,7 +52,7 @@ const HIDE_TAKEN = "shopping.hide-taken";
 const TITLE = "Liste de courses";
 
 /**
- * The shopping list of the seven days shown in the week: the ingredients of
+ * The shopping list of the planned period, as the Menus view shows it: the ingredients of
  * the meals, plus the articles added by hand, by store. Made to be checked
  * with one hand in the shop, with or without network.
  */
@@ -65,6 +66,7 @@ export function ShoppingScreen() {
 
 function ShoppingList({ today }: { today: CivilDate }) {
   const list = useShoppingList(today);
+  const planLength = usePlanLength();
   const stores = useStores();
   const localStore = useLocalStore();
   const [hideSetting, setHideSetting] = useDeviceSetting(HIDE_TAKEN);
@@ -232,12 +234,13 @@ function ShoppingList({ today }: { today: CivilDate }) {
   // The article put back shows up when the database has answered.
   useEffect(placeFocus, [list, placeFocus]);
 
-  const description = list ? (
-    <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
-      <span>{periodLabel(today, addDays(today, WEEK_LENGTH - 1))}</span>
-      <span>{listCountLabel(remaining, total)}</span>
-    </p>
-  ) : null;
+  const description =
+    list && planLength !== undefined ? (
+      <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
+        <span>{periodLabel(today, addDays(today, planLength - 1))}</span>
+        <span>{listCountLabel(remaining, total)}</span>
+      </p>
+    ) : null;
 
   // Waits for « Masquer les articles pris », so taken articles do not flash.
   const showList =
@@ -320,7 +323,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
             <Empty
               icon={<ShoppingBasket aria-hidden="true" className="size-6" />}
               title="Rien à acheter pour l’instant"
-              text="La liste se remplit toute seule avec les ingrédients des repas des sept prochains jours. Vous pouvez aussi y ajouter un article à la main."
+              text="La liste se remplit toute seule avec les ingrédients des repas de la période prévue. Vous pouvez aussi y ajouter un article à la main."
             >
               <Link
                 href="/"

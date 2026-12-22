@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { addDays } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
 import { conflictCopyId, newId } from "@/lib/model/ids";
 import {
@@ -21,6 +22,7 @@ import {
   selectMealUses,
   selectMeals,
   selectNoteUses,
+  selectPlanLength,
   selectShoppingList,
   selectStores,
   selectStoreUses,
@@ -652,6 +654,48 @@ describe("upcoming meals of a dish", () => {
       .map(({ date, slot }) => ({ date, slot }));
     expect(removed).toEqual(expect.arrayContaining(upcoming));
     expect(removed).toHaveLength(upcoming.length);
+  });
+});
+
+describe("the planned period (ticket #127)", () => {
+  it("lasts 7 days without a choice, then the length the household chose, for the meals and the list", async () => {
+    const later = addDays(START, 10);
+    const dish = dishNamed("Gratin dauphinois").id;
+    await store.meals.addDishes({ date: later, slot: "dinner" }, [dish]);
+    const gratin = data.dishIngredients.filter(
+      (line) => line.dishId === dish,
+    ).length;
+    const plannedOn = (list: ReturnType<typeof selectShoppingList>) =>
+      list.lines
+        .flatMap((line) => line.sources)
+        .filter((source) => source.kind === "planned" && source.date === later)
+        .length;
+
+    let snapshot = await readSnapshot(db);
+    expect(selectPlanLength(snapshot)).toBe(7);
+    expect(selectMeals(snapshot, START)).toHaveLength(7);
+    expect(plannedOn(selectShoppingList(snapshot, START))).toBe(0);
+
+    await store.settings.setPlanLength(15);
+    snapshot = await readSnapshot(db);
+    expect(selectPlanLength(snapshot)).toBe(15);
+    const days = selectMeals(snapshot, START);
+    expect(days.map((day) => day.date)).toEqual(
+      Array.from({ length: 15 }, (_, index) => addDays(START, index)),
+    );
+    expect(plannedOn(selectShoppingList(snapshot, START))).toBe(gratin);
+    // A length given still wins: the meal picker reads one day.
+    expect(selectMeals(snapshot, later, 1)).toHaveLength(1);
+
+    // Shorter again: the meal is kept, out of the period and the list.
+    await store.settings.setPlanLength(7);
+    snapshot = await readSnapshot(db);
+    expect(plannedOn(selectShoppingList(snapshot, START))).toBe(0);
+    expect(
+      snapshot.mealDishes.some(
+        (row) => row.date === later && row.deletedAt === null,
+      ),
+    ).toBe(true);
   });
 });
 

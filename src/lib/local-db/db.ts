@@ -258,5 +258,38 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Ticket #127: the length of the planned period, in the settings. The row
+  // of before, and a creation of it still queued, have none (7) until the
+  // reading of the server again gives them the household's.
+  db.version(11)
+    .stores({})
+    .upgrade(async (transaction) => {
+      await transaction
+        .table<Rows["householdSettings"]>("householdSettings")
+        .toCollection()
+        .modify((row) => {
+          row.planLength ??= null;
+          row.planLengthChosenAt ??= null;
+        });
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (
+            mutation.table === "householdSettings" &&
+            mutation.type === "create"
+          ) {
+            mutation.fields = {
+              planLength: null,
+              planLengthChosenAt: null,
+              ...mutation.fields,
+            };
+          }
+        });
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

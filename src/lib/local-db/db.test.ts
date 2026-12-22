@@ -2,7 +2,7 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildDemoData } from "@/lib/model/demo-data";
-import { shoppingDishId } from "@/lib/model/ids";
+import { householdSettingsId, shoppingDishId } from "@/lib/model/ids";
 import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import { ROW_SCHEMAS } from "@/lib/model/schema";
 import { buildShoppingList } from "@/lib/model/shopping-list";
@@ -556,6 +556,67 @@ describe("the store of a dish (version 10)", () => {
     });
     expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
+  });
+});
+
+describe("the length of the period (version 11)", () => {
+  it("gives no length to the settings and their creation of before, and reads the server again", async () => {
+    const v10 = new Dexie(db.name);
+    v10.version(1).stores(firstStores());
+    v10.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v10.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v10.version(4).stores({});
+    v10.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v10.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    v10.version(7).stores({});
+    v10.version(8).stores({});
+    v10.version(9).stores({
+      householdSettings: `${dexieStores().householdSettings}, conflictKind`,
+    });
+    v10.version(10).stores({});
+    const settings = householdSettingsId();
+    const store = "00000000-0000-4000-8000-0000000000c1";
+    await v10.table("householdSettings").add({
+      ...synced3,
+      id: settings,
+      defaultStoreId: store,
+      defaultStoreChosenAt: NOW,
+    });
+    await v10.table(MUTATIONS_STORE).add({
+      id: crypto.randomUUID(),
+      batchId: crypto.randomUUID(),
+      table: "householdSettings",
+      rowId: settings,
+      type: "create",
+      fields: { defaultStoreId: store, defaultStoreChosenAt: NOW },
+      baseVersion: 0,
+      knownVersion: 3,
+      actedAt: NOW,
+    });
+    await v10.table(META_STORE).put({ key: "cursor", value: 3 });
+    v10.close();
+
+    const row = await db.householdSettings.get(settings);
+    expect(row).toMatchObject({
+      defaultStoreId: store,
+      planLength: null,
+      planLengthChosenAt: null,
+    });
+    expect(ROW_SCHEMAS.householdSettings.safeParse(row).success).toBe(true);
+    // The creation now says nothing of the length: the server keeps its own.
+    const [create] = await db.mutations.toArray();
+    expect(create.fields).toEqual({
+      planLength: null,
+      planLengthChosenAt: null,
+      defaultStoreId: store,
+      defaultStoreChosenAt: NOW,
+    });
+    expect(await readPullFrom(db)).toBe(0);
   });
 });
 

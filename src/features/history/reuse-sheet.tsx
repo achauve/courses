@@ -50,7 +50,7 @@ type ReuseSheetProps = {
 
 /**
  * A past meal: its dishes and free texts, each dish opening its card, and
- * how to take the meal up again in a meal of the seven days of the week view
+ * how to take the meal up again in a meal of the planned period of the Menus view
  * (design: `historique.html?vue=reprise`).
  */
 export function ReuseSheet({

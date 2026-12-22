@@ -28,6 +28,8 @@ import {
   TABLE_NAMES,
   allColumns,
   conflictPolicy,
+  gestureTimeColumns,
+  gestureTimeOf,
   type ColumnDef,
   type TableDef,
   type TableName,
@@ -70,16 +72,6 @@ const MARKER_COLUMNS = [
   "conflictBy",
   "conflictAt",
 ];
-
-/**
- * Column that holds the time of the last gesture, for the tables that have
- * "last-gesture-wins" columns.
- */
-const GESTURE_TIME_COLUMN: Partial<Record<TableName, string>> = {
-  shoppingItems: "checkedAt",
-  shoppingDishes: "checkedAt",
-  householdSettings: "defaultStoreChosenAt",
-};
 
 export interface PushInput {
   session: Session;
@@ -258,7 +250,13 @@ async function reviveParent(
 
 /**
  * What the mutation changes in the row, once the "last gesture wins" columns
- * are settled: they are written only if this gesture is the most recent one.
+ * are settled. They come in groups, each with the column that holds the time
+ * of its gesture (`gestureTime` in the catalogue), and each group is settled
+ * on its own: written only if this gesture is the most recent one of the
+ * group. The time written is always that of the gesture (the time the
+ * device gave, else the time of the mutation, never later than the clock of
+ * the server): no column of a group is ever written without its time. A
+ * creation of a row that exists leaves out the groups it gives empty.
  */
 function resolveChanges(
   context: Context,
@@ -268,31 +266,71 @@ function resolveChanges(
 ): Fields {
   const columns = allColumns(mutation.table);
   const changes: Fields = {};
-  const gesture: string[] = [];
+  const groups = new Map<string, string[]>();
   for (const [name, value] of Object.entries(wanted)) {
-    if (conflictPolicy(mutation.table, name) === "last-gesture-wins") {
-      gesture.push(name);
+    const timeColumn = gestureTimeOf(mutation.table, name);
+    if (timeColumn !== undefined) {
+      groups.set(timeColumn, [...(groups.get(timeColumn) ?? []), name]);
+    } else if (conflictPolicy(mutation.table, name) === "last-gesture-wins") {
+      // A column of no group: never written (the catalogue tests rule it out).
+      continue;
     } else if (!sameValue(columns[name]!, current[name], value)) {
       changes[name] = value;
     }
   }
-  const timeColumn = GESTURE_TIME_COLUMN[mutation.table];
-  if (gesture.length === 0 || timeColumn === undefined) return changes;
-
-  const incoming = clamp(
-    context,
-    (wanted[timeColumn] as string | null | undefined) ?? mutation.actedAt,
-  );
-  const latest = current[timeColumn] as string | null;
-  // At the same time, the gesture that arrives last wins.
-  if (latest !== null && Date.parse(incoming) < Date.parse(latest)) {
-    return changes;
-  }
-  for (const name of gesture) {
-    const value = name === timeColumn ? incoming : wanted[name];
-    if (!sameValue(columns[name]!, current[name], value)) changes[name] = value;
+  for (const [timeColumn, names] of groups) {
+    // A creation sends every column: a group it gives empty, values and time
+    // all null, says nothing of it (a device that set only the other group).
+    if (
+      mutation.type === "create" &&
+      [...names, timeColumn].every((name) => wanted[name] == null)
+    ) {
+      continue;
+    }
+    const incoming = clamp(
+      context,
+      (wanted[timeColumn] as string | null | undefined) ?? mutation.actedAt,
+    );
+    const latest = current[timeColumn] as string | null;
+    // At the same time, the gesture that arrives last wins.
+    if (latest !== null && Date.parse(incoming) < Date.parse(latest)) continue;
+    for (const name of new Set([...names, timeColumn])) {
+      const value = name === timeColumn ? incoming : wanted[name];
+      if (!sameValue(columns[name]!, current[name], value)) {
+        changes[name] = value;
+      }
+    }
   }
   return changes;
+}
+
+/**
+ * The time of each gesture group a creation sets: the time the device gave,
+ * never later than the clock of the server, or the time of the mutation when
+ * the device left it out while setting a column of the group. A time given
+ * as null is kept: the state the row starts in, not a gesture (an article
+ * not checked yet).
+ */
+function gestureTimesOfCreation(
+  context: Context,
+  mutation: PushedMutation,
+  fields: Fields,
+): void {
+  for (const timeColumn of gestureTimeColumns(mutation.table)) {
+    const time = fields[timeColumn];
+    if (typeof time === "string") {
+      fields[timeColumn] = clamp(context, time);
+    } else if (
+      !Object.hasOwn(mutation.fields, timeColumn) &&
+      Object.keys(mutation.fields).some(
+        (name) =>
+          name !== timeColumn &&
+          gestureTimeOf(mutation.table, name) === timeColumn,
+      )
+    ) {
+      fields[timeColumn] = clamp(context, mutation.actedAt);
+    }
+  }
 }
 
 const NOTHING_WRITTEN = { writtenRowId: null, serverVersion: null } as const;
@@ -303,10 +341,7 @@ async function applyCreation(
   mutation: PushedMutation,
 ): Promise<Outcome> {
   const fields = createdFields(mutation);
-  const timeColumn = GESTURE_TIME_COLUMN[mutation.table];
-  if (timeColumn !== undefined && typeof fields[timeColumn] === "string") {
-    fields[timeColumn] = clamp(context, fields[timeColumn]);
-  }
+  gestureTimesOfCreation(context, mutation, fields);
   const row = validate(mutation.table, {
     ...newRowDefaults(),
     ...fields,

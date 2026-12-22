@@ -15,7 +15,12 @@ import {
 } from "@/lib/local-db/meta";
 import type { Mutation } from "@/lib/local-db/mutations";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
-import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
+import {
+  gestureTimeColumns,
+  gestureTimeOf,
+  TABLE_NAMES,
+  type TableName,
+} from "@/lib/model/tables";
 
 import type { PullResponse, PushResponse, RowRef } from "./protocol";
 
@@ -68,6 +73,27 @@ async function storeServerRows(
   return affected;
 }
 
+/**
+ * The fields of a creation that reaches an existing row, without the gesture
+ * groups it leaves entirely empty: as on the server (`push.ts`), they say
+ * nothing, so the row keeps its choice (ticket #127).
+ */
+function withoutEmptyGroups(
+  table: TableName,
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  const kept = { ...fields };
+  for (const time of gestureTimeColumns(table)) {
+    const group = Object.keys(fields).filter(
+      (name) => gestureTimeOf(table, name) === time,
+    );
+    if (group.length > 0 && group.every((name) => fields[name] == null)) {
+      for (const name of group) delete kept[name];
+    }
+  }
+  return kept;
+}
+
 /** Applies one pending mutation to the local row it aims at. */
 async function replay(db: LocalDb, mutation: Mutation): Promise<void> {
   const table = rowsOf(db, mutation.table);
@@ -81,7 +107,11 @@ async function replay(db: LocalDb, mutation: Mutation): Promise<void> {
             id: mutation.rowId,
           } as AnyRow)
         : // Created on the other side too: wanting it is wanting it alive.
-          { ...row, ...mutation.fields, deletedAt: null },
+          {
+            ...row,
+            ...withoutEmptyGroups(mutation.table, mutation.fields),
+            deletedAt: null,
+          },
     );
     return;
   }

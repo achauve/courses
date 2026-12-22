@@ -16,6 +16,7 @@ import {
   shoppingDishId,
 } from "./ids";
 import { COURSES } from "./courses";
+import { MAX_PLAN_LENGTH } from "./plan-length";
 import { isRecipeUrl, RECIPE_URL_MAX_LENGTH } from "./recipe-url";
 import type { TableName } from "./tables";
 
@@ -374,6 +375,14 @@ export const householdSettingsFieldsSchema = z.object({
   defaultStoreId: idSchema.nullable(),
   /** When the default store was last chosen, on the device. */
   defaultStoreChosenAt: timestampSchema.nullable(),
+  /**
+   * Days of the planned period (ticket #127). Any whole number of days of a
+   * month is accepted, not only the ones the screen offers: a length added
+   * later must not make a device of before refuse the row.
+   */
+  planLength: z.number().int().min(1).max(MAX_PLAN_LENGTH).nullable(),
+  /** When the length of the period was last chosen, on the device. */
+  planLengthChosenAt: timestampSchema.nullable(),
 });
 
 export const householdSettingsSchema = z

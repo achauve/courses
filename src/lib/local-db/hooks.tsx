@@ -19,7 +19,8 @@ import {
   type ReactNode,
 } from "react";
 
-import { WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
+import type { CivilDate } from "@/lib/model/dates";
+import type { PlanLength } from "@/lib/model/plan-length";
 import type { Store } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
 
@@ -65,6 +66,7 @@ import {
   selectNoteUses,
   selectShoppingList,
   selectDefaultStoreId,
+  selectPlanLength,
   selectStores,
   selectStoreUses,
   selectUpcomingMeals,
@@ -162,6 +164,11 @@ export function useDefaultStoreId(): string | null | undefined {
   return useSnapshotQuery(selectDefaultStoreId);
 }
 
+/** How many days the planned period lasts. See `selectPlanLength`. */
+export function usePlanLength(): PlanLength | undefined {
+  return useSnapshotQuery(selectPlanLength);
+}
+
 /** The ingredients of the dishes counted by store. See `StoreUses`. */
 export function useStoreUses(): StoreUses | undefined {
   return useSnapshotQuery(selectStoreUses);
@@ -195,10 +202,13 @@ export function useDish(
   return useSnapshotQuery(select);
 }
 
-/** The meals of the `length` days starting at `from`, one entry per day. */
+/**
+ * The meals of the `length` days starting at `from`, one entry per day;
+ * without `length`, those of the planned period of the household.
+ */
 export function useMeals(
   from: CivilDate,
-  length = WEEK_LENGTH,
+  length?: number,
 ): DayMeals[] | undefined {
   const select = useCallback(
     (snapshot: Snapshot) => selectMeals(snapshot, from, length),
@@ -283,10 +293,13 @@ export function useNoteUses(today: CivilDate): NoteUse[] | undefined {
   return useSnapshotQuery(select);
 }
 
-/** The shopping list of the `length` days starting at `from`, by store. */
+/**
+ * The shopping list of the `length` days starting at `from`, by store;
+ * without `length`, that of the planned period of the household.
+ */
 export function useShoppingList(
   from: CivilDate,
-  length = WEEK_LENGTH,
+  length?: number,
 ): ShoppingListView | undefined {
   const select = useCallback(
     (snapshot: Snapshot) => selectShoppingList(snapshot, from, length),

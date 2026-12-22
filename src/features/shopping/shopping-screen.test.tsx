@@ -90,6 +90,27 @@ describe("ShoppingScreen", () => {
     ).toHaveAttribute("aria-haspopup", "dialog");
   });
 
+  it("covers the period the household chose (ticket #127)", async () => {
+    const data = buildDemoData(TODAY);
+    await renderScreen({
+      ...data,
+      householdSettings: [
+        {
+          ...newRowDefaults(),
+          id: householdSettingsId(),
+          defaultStoreId: null,
+          defaultStoreChosenAt: null,
+          planLength: 14,
+          planLengthChosenAt: "2026-12-18T09:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(
+      await screen.findByText("Du sam. 19 décembre au ven. 1 janvier"),
+    ).toBeVisible();
+  });
+
   it("says what is left of a line checked in part, and checks the rest", async () => {
     const user = await renderScreen();
 
@@ -337,6 +358,8 @@ describe("ShoppingScreen", () => {
           id: householdSettingsId(),
           defaultStoreId: market.id,
           defaultStoreChosenAt: "2026-12-18T09:00:00.000Z",
+          planLength: null,
+          planLengthChosenAt: null,
         },
       ],
     });

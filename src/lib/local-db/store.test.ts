@@ -1011,6 +1011,8 @@ describe("the default store (ticket #101)", () => {
     expect(row).toMatchObject({
       defaultStoreId: market,
       defaultStoreChosenAt: NOW,
+      planLength: null,
+      planLengthChosenAt: null,
     });
     expect(ROW_SCHEMAS.householdSettings.parse(row)).toEqual(row);
 
@@ -1025,6 +1027,68 @@ describe("the default store (ticket #101)", () => {
       ["create", market],
       ["update", grocer],
       ["update", null],
+    ]);
+  });
+});
+
+describe("the length of the planned period (ticket #127)", () => {
+  const settingsId = householdSettingsId();
+
+  it("is chosen and changed in the one row of the settings, with the time of each gesture", async () => {
+    const before = await countPendingMutations(db);
+    // Seven without a choice: choosing it writes nothing.
+    await store.settings.setPlanLength(7);
+    expect(await db.householdSettings.count()).toBe(0);
+
+    await store.settings.setPlanLength(15);
+    const row = await db.householdSettings.get(settingsId);
+    expect(row).toMatchObject({
+      defaultStoreId: null,
+      defaultStoreChosenAt: null,
+      planLength: 15,
+      planLengthChosenAt: NOW,
+    });
+    expect(ROW_SCHEMAS.householdSettings.parse(row)).toEqual(row);
+
+    await store.settings.setPlanLength(15);
+    const later = "2026-12-21T08:00:00.000Z";
+    await createLocalStore(db, {
+      now: () => new Date(later),
+    }).settings.setPlanLength(7);
+    const queued = (await mutations()).slice(before);
+    expect(queued.map((m) => [m.type, m.fields])).toEqual([
+      [
+        "create",
+        {
+          defaultStoreId: null,
+          defaultStoreChosenAt: null,
+          planLength: 15,
+          planLengthChosenAt: NOW,
+        },
+      ],
+      ["update", { planLength: 7, planLengthChosenAt: later }],
+    ]);
+  });
+
+  it("is not touched by the choice of the default store, nor the other way round", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    await store.settings.setPlanLength(10);
+    const later = createLocalStore(db, {
+      now: () => new Date("2026-12-21T08:00:00.000Z"),
+    });
+    await later.stores.setDefault(market);
+    await later.settings.setPlanLength(14);
+
+    expect(await db.householdSettings.get(settingsId)).toMatchObject({
+      defaultStoreId: market,
+      planLength: 14,
+    });
+    const updates = (await mutations()).filter(
+      (m) => m.table === "householdSettings" && m.type === "update",
+    );
+    expect(updates.map((m) => Object.keys(m.fields).sort())).toEqual([
+      ["defaultStoreChosenAt", "defaultStoreId"],
+      ["planLength", "planLengthChosenAt"],
     ]);
   });
 });

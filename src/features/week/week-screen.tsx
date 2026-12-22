@@ -13,7 +13,7 @@ import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
 import { DishDetail } from "@/features/dishes/dish-detail";
 import { DishFormPanel } from "@/features/dishes/dish-form-panel";
 import { ToBuyBadge } from "@/features/shopping/to-buy-badge";
-import { useLocalStore, useMeals } from "@/lib/local-db/hooks";
+import { useLocalStore, useMeals, usePlanLength } from "@/lib/local-db/hooks";
 import {
   countPlannedMeals,
   type DayMeals,
@@ -21,9 +21,11 @@ import {
   type MealNote,
   type MealRef,
 } from "@/lib/local-db/hooks";
-import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
+import { addDays, type CivilDate } from "@/lib/model/dates";
+import type { PlanLength } from "@/lib/model/plan-length";
 
 import { MealPicker } from "./meal-picker";
+import { PlanLengthControl } from "./plan-length";
 import { useToday } from "./use-today";
 import { WeekDay } from "./week-day";
 import { WeekStrip } from "./week-strip";
@@ -43,9 +45,10 @@ type Panel =
   | { kind: "form"; dishId: string };
 
 /**
- * The meals of the seven days starting today: a strip of days and a card
- * per day on mobile, a table from 1024 px. Each day has its two meals, lunch
- * and dinner, planned or not.
+ * The meals of the planned period, from today: 7 days unless the household
+ * chose more (ticket #127). A strip of days and a card per day on mobile, a
+ * table from 1024 px. Each day has its two meals, lunch and dinner, planned
+ * or not.
  */
 export function WeekScreen() {
   const today = useToday();
@@ -57,6 +60,7 @@ export function WeekScreen() {
 
 function Week({ today }: { today: CivilDate }) {
   const days = useMeals(today);
+  const planLength = usePlanLength();
   const store = useLocalStore();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [picker, setPicker] = useState<MealRef | null>(null);
@@ -105,12 +109,33 @@ function Week({ today }: { today: CivilDate }) {
     });
   };
 
-  const description = days ? (
-    <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
-      <span>{periodLabel(today, addDays(today, WEEK_LENGTH - 1))}</span>
-      <span>{plannedMealsLabel(countPlannedMeals(days))}</span>
-    </p>
-  ) : null;
+  const choosePlanLength = (length: PlanLength, kept: string | null) => {
+    store.settings.setPlanLength(length).then(
+      () => {
+        if (kept !== null) notify(kept);
+      },
+      () => notify("La durée n’a pas pu être changée. Réessayez."),
+    );
+  };
+
+  const description =
+    days && planLength !== undefined ? (
+      // Phone: the dates, then the length and the count below them.
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="basis-full lg:basis-auto">
+          {periodLabel(today, addDays(today, days.length - 1))}
+        </span>
+        <PlanLengthControl
+          today={today}
+          length={planLength}
+          days={days}
+          onChoose={choosePlanLength}
+        />
+        <span className="lg:before:mr-2 lg:before:content-['·']">
+          {plannedMealsLabel(countPlannedMeals(days))}
+        </span>
+      </p>
+    ) : null;
 
   const detail = panel?.kind === "detail" ? panel : null;
   const detailEntry =

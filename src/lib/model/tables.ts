@@ -9,7 +9,14 @@
 import { DEFAULT_COURSE } from "./courses";
 
 export type ColumnType =
-  "uuid" | "text" | "boolean" | "date" | "timestamp" | "double" | "bigint";
+  | "uuid"
+  | "text"
+  | "boolean"
+  | "date"
+  | "timestamp"
+  | "double"
+  | "bigint"
+  | "integer";
 
 /**
  * What happens when two devices change the same field concurrently
@@ -28,6 +35,12 @@ export interface ColumnDef {
   indexed?: boolean;
   /** Defaults to "duplicate". */
   conflict?: ConflictPolicy;
+  /**
+   * For a "last-gesture-wins" column: the timestamp column that holds the
+   * time of its gesture, itself for that column. The columns that name the
+   * same one form a group, settled on its own (ticket #127).
+   */
+  gestureTime?: string;
   /**
    * Added after devices were in use: a creation sent by a device older than
    * the column leaves it out, and the column then takes `value` (the default
@@ -182,11 +195,13 @@ export const TABLES = {
         type: "boolean",
         nullable: false,
         conflict: "last-gesture-wins",
+        gestureTime: "checkedAt",
       },
       checkedAt: {
         type: "timestamp",
         nullable: true,
         conflict: "last-gesture-wins",
+        gestureTime: "checkedAt",
       },
     },
   },
@@ -231,11 +246,13 @@ export const TABLES = {
         type: "boolean",
         nullable: false,
         conflict: "last-gesture-wins",
+        gestureTime: "checkedAt",
       },
       checkedAt: {
         type: "timestamp",
         nullable: true,
         conflict: "last-gesture-wins",
+        gestureTime: "checkedAt",
       },
     },
   },
@@ -252,12 +269,34 @@ export const TABLES = {
         nullable: true,
         references: "stores",
         conflict: "last-gesture-wins",
+        gestureTime: "defaultStoreChosenAt",
       },
       /** When the default store was last chosen, on the device. */
       defaultStoreChosenAt: {
         type: "timestamp",
         nullable: true,
         conflict: "last-gesture-wins",
+        gestureTime: "defaultStoreChosenAt",
+      },
+      /**
+       * How many days the planned period lasts, from today (ticket #127):
+       * the Menus view and the shopping list. Null, or a value the screen
+       * does not offer: 7 (`planLengthOf`).
+       */
+      planLength: {
+        type: "integer",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "planLengthChosenAt",
+        addedLater: { value: null },
+      },
+      /** When the length of the period was last chosen, on the device. */
+      planLengthChosenAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "planLengthChosenAt",
+        addedLater: { value: null },
       },
     },
   },
@@ -278,6 +317,25 @@ export function conflictPolicy(
   column: string,
 ): ConflictPolicy {
   return allColumns(table)[column]?.conflict ?? "duplicate";
+}
+
+/**
+ * The timestamp column that holds the time of the gesture of a
+ * "last-gesture-wins" column; undefined for any other column.
+ */
+export function gestureTimeOf(
+  table: TableName,
+  column: string,
+): string | undefined {
+  const def = allColumns(table)[column];
+  return def?.conflict === "last-gesture-wins" ? def.gestureTime : undefined;
+}
+
+/** The timestamp columns of the gesture groups of a table. */
+export function gestureTimeColumns(table: TableName): string[] {
+  return Object.entries(allColumns(table))
+    .filter(([name, def]) => def.gestureTime === name)
+    .map(([name]) => name);
 }
 
 /** Postgres name of a column: `defaultStoreId` becomes `default_store_id`. */

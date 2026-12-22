@@ -20,6 +20,7 @@ import {
   shoppingDishId,
   type MealSlot,
 } from "@/lib/model/ids";
+import { planLengthOf, type PlanLength } from "@/lib/model/plan-length";
 import { assignPositions } from "@/lib/model/positions";
 import type { ShoppingLineSource } from "@/lib/model/shopping-list";
 import type {
@@ -140,6 +141,14 @@ export interface LocalStore {
      * no line is written.
      */
     setDefault(id: string | null): Promise<void>;
+  };
+  settings: {
+    /**
+     * Chooses how many days the planned period lasts, for both devices
+     * (ticket #127). The list stays computed: no line is written, and no
+     * meal is deleted when the period gets shorter.
+     */
+    setPlanLength(length: PlanLength): Promise<void>;
   };
   dishes: {
     /**
@@ -437,11 +446,36 @@ export function createLocalStore(
             defaultStoreChosenAt: tx.now,
           };
           if (current === undefined) {
+            // The length left empty: the server keeps the household's.
             if (storeId !== null)
-              await tx.create("householdSettings", id, fields);
+              await tx.create("householdSettings", id, {
+                ...fields,
+                planLength: null,
+                planLengthChosenAt: null,
+              });
             return;
           }
           if (current.defaultStoreId === storeId) return;
+          await tx.update("householdSettings", id, fields);
+        }),
+    },
+
+    settings: {
+      setPlanLength: (length) =>
+        run(async (tx) => {
+          const id = householdSettingsId();
+          const current = await tx.get("householdSettings", id);
+          if (planLengthOf(current) === length) return;
+          const fields = { planLength: length, planLengthChosenAt: tx.now };
+          if (current === undefined) {
+            // The store left empty: the server keeps the household's.
+            await tx.create("householdSettings", id, {
+              defaultStoreId: null,
+              defaultStoreChosenAt: null,
+              ...fields,
+            });
+            return;
+          }
           await tx.update("householdSettings", id, fields);
         }),
     },
