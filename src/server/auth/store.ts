@@ -178,7 +178,8 @@ export async function createChallenge(
   db: Db,
   input: {
     id: string;
-    memberId: string;
+    /** None for an address without account (ticket #114). */
+    memberId: string | null;
     linkHash: string;
     codeHash: string;
     attempts: number;
@@ -205,10 +206,6 @@ export async function createChallenge(
   );
 }
 
-export async function deleteChallenge(db: Db, id: string): Promise<void> {
-  await db.query(`delete from auth_challenges where id = $1`, [id]);
-}
-
 /**
  * Spends one try of the code of a challenge still open, and gives what is
  * needed to check it. Null: no such challenge, used, expired or out of tries.
@@ -218,12 +215,12 @@ export async function spendCodeAttempt(
   id: string,
   now: Date,
 ): Promise<{
-  memberId: string;
+  memberId: string | null;
   codeHash: string;
   attemptsLeft: number;
 } | null> {
   const { rows } = await db.query<{
-    member_id: string;
+    member_id: string | null;
     code_hash: string;
     attempts_left: number;
   }>(
@@ -243,7 +240,11 @@ export async function spendCodeAttempt(
       };
 }
 
-/** Marks a challenge used. Null when it was already, or no longer holds. */
+/**
+ * Marks a challenge used, and gives its member. Null when it was already,
+ * no longer holds, or has no member (an address without account): never a
+ * session then.
+ */
 export async function consumeChallenge(
   db: Db,
   where: { id: string } | { linkHash: string },
@@ -251,7 +252,7 @@ export async function consumeChallenge(
 ): Promise<string | null> {
   const [column, value] =
     "id" in where ? ["id", where.id] : ["link_hash", where.linkHash];
-  const { rows } = await db.query<{ member_id: string }>(
+  const { rows } = await db.query<{ member_id: string | null }>(
     `update auth_challenges set consumed_at = $2
      where ${column} = $1 and consumed_at is null and expires_at > $2
      returning member_id`,
