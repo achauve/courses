@@ -19,6 +19,7 @@ import {
   gestureTimeColumns,
   gestureTimeOf,
   TABLE_NAMES,
+  withoutUnsetLateColumns,
   type TableName,
 } from "@/lib/model/tables";
 
@@ -112,7 +113,12 @@ async function replay(db: LocalDb, mutation: Mutation): Promise<void> {
         : // Created on the other side too: wanting it is wanting it alive.
           {
             ...row,
-            ...withoutEmptyGroups(mutation.table, mutation.fields),
+            // What the server receives of it (`toPushed`), so that the row
+            // shows what the server will make of it.
+            ...withoutEmptyGroups(
+              mutation.table,
+              withoutUnsetLateColumns(mutation.table, mutation.fields),
+            ),
             deletedAt: null,
           },
     );

@@ -619,6 +619,139 @@ describe("two devices of the household", () => {
     }
   });
 
+  describe("« pas urgent » on one, check then move on the other, offline (ticket #138)", () => {
+    const ORDERS = ["A first", "B first"] as const;
+    const at = (time: string) => `2026-12-18T${time}:00.000Z`;
+
+    /** A planned ingredient, in the list of both devices. */
+    async function plannedArticle(touched: boolean) {
+      const dish = await a.store.dishes.save({
+        name: "Plat",
+        categoryIds: [],
+        ingredients: [{ label: "Câpres", defaultStoreId: null }],
+      });
+      await a.store.meals.addDishes(DINNER, [dish]);
+      const market = await a.store.stores.create({ label: "Marché" });
+      if (touched) {
+        // Checked then unchecked once: its state row exists everywhere.
+        a.time = at("09:00");
+        await a.store.shopping.setChecked(await capers(a), true);
+        a.time = at("09:01");
+        await a.store.shopping.setChecked(await capers(a), false);
+      }
+      await converge();
+      return market;
+    }
+    const capers = async (device: Device) =>
+      (await lineList(device)).find((line) => line.labelKey === "câpres")!;
+    const lineList = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines;
+
+    async function offline(market: string, order: (typeof ORDERS)[number]) {
+      a.time = at("10:00");
+      await a.store.shopping.setNotUrgent(await capers(a), true);
+      b.time = at("10:05");
+      await b.store.shopping.setChecked(await capers(b), true);
+      b.time = at("10:06");
+      await b.store.shopping.moveToStore(await capers(b), market);
+      if (order === "A first") {
+        await a.sync();
+        await b.sync();
+      } else {
+        await b.sync();
+        await a.sync();
+      }
+      await converge();
+    }
+
+    it.each(ORDERS)(
+      "an article already in the state rows: the mark, the check and the move are all kept (%s)",
+      async (order) => {
+        const market = await plannedArticle(true);
+        await offline(market, order);
+
+        for (const device of [a, b]) {
+          const states = await device.db.shoppingItems.toArray();
+          expect(states).toHaveLength(1);
+          expect(states[0]).toMatchObject({
+            checked: true,
+            checkedAt: at("10:05"),
+            storeId: market,
+            storeOverridden: true,
+            notUrgent: true,
+            notUrgentAt: at("10:00"),
+            conflictKind: null,
+          });
+          // Bought after being marked: the mark has fallen, as it should.
+          expect(await capers(device)).toMatchObject({
+            storeId: market,
+            checked: true,
+            notUrgent: false,
+          });
+          expect(await countConflicts(device.db)).toBe(0);
+        }
+      },
+    );
+
+    it.each(ORDERS)(
+      "moved only: it stays « pas urgent » in the other store (decision 7, %s)",
+      async (order) => {
+        const market = await plannedArticle(true);
+        a.time = at("10:00");
+        await a.store.shopping.setNotUrgent(await capers(a), true);
+        b.time = at("10:06");
+        await b.store.shopping.moveToStore(await capers(b), market);
+        if (order === "A first") {
+          await a.sync();
+          await b.sync();
+        } else {
+          await b.sync();
+          await a.sync();
+        }
+        await converge();
+
+        for (const device of [a, b]) {
+          expect(await capers(device)).toMatchObject({
+            storeId: market,
+            checked: false,
+            notUrgent: true,
+          });
+          expect(await countConflicts(device.db)).toBe(0);
+        }
+      },
+    );
+
+    // KNOWN LIMIT, kept on purpose (the rule of « check against move »,
+    // docs/sync.md): an article never touched has no state row; both
+    // devices create it, and the store columns of the creation made for the
+    // mark contest the move. A ticket of its own may change it.
+    it.each(ORDERS)(
+      "an article never touched: a copy to sort for the store, as for check against move (%s)",
+      async (order) => {
+        const market = await plannedArticle(false);
+        await offline(market, order);
+
+        for (const device of [a, b]) {
+          expect(await countConflicts(device.db)).toBe(1);
+          const states = await device.db.shoppingItems.toArray();
+          expect(states).toHaveLength(2);
+          const [original] = states.filter((row) => row.conflictOf === null);
+          expect(original).toMatchObject({ checked: true });
+          if (order === "A first") {
+            // The mark is kept; the move went to the copy.
+            expect(original).toMatchObject({ notUrgent: true, storeId: null });
+          } else {
+            // The move is kept; the mark went to the copy, without it.
+            expect(original).toMatchObject({
+              notUrgent: null,
+              storeId: market,
+            });
+          }
+        }
+      },
+    );
+  });
+
   it("show a dish without ingredient in the list, checked on one and then moved on the other", async () => {
     const lasagna = await newDish(a, "Lasagnes");
     const market = await a.store.stores.create({ label: "Marché" });

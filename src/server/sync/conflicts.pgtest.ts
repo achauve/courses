@@ -1953,6 +1953,38 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
     },
   );
 
+  it("never writes « pas urgent » without the time of its gesture", async () => {
+    const dishId = newId();
+    const ingredientId = newId();
+    const meal = mealDish("2026-12-26", "lunch", dishId);
+    await a.apply(
+      a.create("dishes", dishId, fields.dish(`Plat ${newId()}`)),
+      a.create(
+        "dishIngredients",
+        ingredientId,
+        fields.ingredient(dishId, "Ail"),
+      ),
+      a.create("mealDishes", meal.id, meal.fields),
+    );
+    const item = plannedItem(meal.id, ingredientId, false, null);
+    const untimed = { ...item.fields, notUrgent: true, notUrgentAt: null };
+
+    // A new row: refused.
+    const refused = await a.push([a.create("shoppingItems", item.id, untimed)]);
+    expect(statuses(refused)).toEqual(["rejected"]);
+
+    // An existing row: the group says nothing, the row keeps no mark.
+    await b.apply(b.create("shoppingItems", item.id, item.fields));
+    const response = await a.push([
+      a.create("shoppingItems", item.id, untimed),
+    ]);
+    expect(statuses(response)).toEqual(["applied"]);
+    expect(await readRow(database, "shoppingItems", item.id)).toMatchObject({
+      notUrgent: null,
+      notUrgentAt: null,
+    });
+  });
+
   it("brings back to the clock of the server the time a store went back to A to Z", async () => {
     const storeId = await newStore();
     const orderId = shoppingOrderId(storeId);

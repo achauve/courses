@@ -437,6 +437,27 @@ export function gestureTimeOf(
 }
 
 /**
+ * The fields of a creation without the columns added later that it leaves at
+ * their added-later value (ticket #138). The server fills them the same in a
+ * new row; in an existing row a column left out is no wish, and a gesture
+ * group left out entirely says nothing. A server of the previous version,
+ * after a rollback, never receives a column it does not know.
+ */
+export function withoutUnsetLateColumns(
+  table: TableName,
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  const columns: Record<string, ColumnDef> = TABLES[table].columns;
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([name, value]) =>
+        columns[name]?.addedLater === undefined ||
+        !Object.is(value, columns[name].addedLater.value),
+    ),
+  );
+}
+
+/**
  * The columns a copy flagged as a conflict starts without (ticket #138):
  * each set to null.
  */

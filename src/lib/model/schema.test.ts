@@ -404,6 +404,30 @@ describe("shopping item", () => {
     ).toEqual(["storeOverridden"]);
   });
 
+  it("refuses « pas urgent » without the time of its gesture (ticket #138)", () => {
+    expect(
+      shoppingItemSchema.safeParse({
+        ...planned,
+        notUrgent: true,
+        notUrgentAt: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      shoppingItemSchema.safeParse({
+        ...planned,
+        notUrgent: false,
+        notUrgentAt: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      shoppingItemSchema.safeParse({
+        ...planned,
+        notUrgent: true,
+        notUrgentAt: NOW,
+      }).success,
+    ).toBe(true);
+  });
+
   it("accepts the state of a planned ingredient", () => {
     expect(shoppingItemSchema.safeParse(planned).success).toBe(true);
     expect(

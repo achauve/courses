@@ -11,6 +11,7 @@ import {
   storeAccount,
 } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
+import { readSnapshot, selectShoppingList } from "@/lib/local-db/queries";
 import { purgeDevice } from "@/lib/local-db/purge";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
 import { TEST_ACCOUNT, createTestDb } from "@/lib/local-db/testing";
@@ -222,36 +223,61 @@ describe("a sync", () => {
     expect(await listPendingMutations(db)).toEqual([]);
   });
 
-  it("leaves out of a creation the columns added later that it gives empty (ticket #138)", async () => {
-    const id = await store.shopping.addItem({ label: "Sel", storeId: null });
-    expect((await listPendingMutations(db))[0].fields).toMatchObject({
-      notUrgent: null,
-      notUrgentAt: null,
+  it("sends ordinary creations a server of the previous version takes, after a rollback (ticket #138)", async () => {
+    // Columns the server of before #138 does not know.
+    const unknownBefore = ["notUrgent", "notUrgentAt"];
+    const salt = await store.shopping.addItem({ label: "Sel", storeId: null });
+    const withIngredient = await store.dishes.save({
+      name: "Plat",
+      categoryIds: [],
+      ingredients: [
+        { label: "Câpres", defaultStoreId: null },
+        { label: "Ail", defaultStoreId: null },
+      ],
     });
+    const without = await store.dishes.save({
+      name: "Plat sans ingrédient",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await store.meals.addDishes({ date: "2026-12-21", slot: "lunch" }, [
+      withIngredient,
+      without,
+    ]);
+    const lines = selectShoppingList(
+      await readSnapshot(db),
+      "2026-12-21",
+    ).lines;
+    const line = (label: string) => lines.find((item) => item.label === label)!;
+    const market = await store.stores.create({ label: "Marché" });
+    await store.shopping.setChecked(line("Câpres"), true);
+    await store.shopping.setChecked(line("Plat sans ingrédient"), true);
+    await store.shopping.moveToStore(line("Ail"), market);
+    // Queued locally with the two columns, empty.
+    expect(
+      (await listPendingMutations(db)).find((m) => m.rowId === salt)!.fields,
+    ).toMatchObject({ notUrgent: null, notUrgentAt: null });
 
     await engine.sync();
 
-    // A server of the previous version, after a rollback, takes it.
-    expect(server.pushes[0]!.mutations).toMatchObject([
-      {
-        rowId: id,
-        type: "create",
-        fields: {
-          kind: "manual",
-          label: "Sel",
-          mealDishId: null,
-          dishIngredientId: null,
-          storeId: null,
-          storeOverridden: false,
-          checked: false,
-          checkedAt: null,
-        },
-      },
+    const creations = server.pushes
+      .flatMap((push) => push.mutations)
+      .filter(
+        (mutation) =>
+          (mutation as { type: string }).type === "create" &&
+          ["shoppingItems", "shoppingDishes"].includes(
+            (mutation as { table: string }).table,
+          ),
+      ) as unknown as { table: string; fields: Record<string, unknown> }[];
+    expect(creations.map((mutation) => mutation.table).sort()).toEqual([
+      "shoppingDishes",
+      "shoppingItems",
+      "shoppingItems",
+      "shoppingItems",
     ]);
-    const fields = (server.pushes[0]!.mutations[0] as { fields: object })
-      .fields;
-    expect(fields).not.toHaveProperty("notUrgent");
-    expect(fields).not.toHaveProperty("notUrgentAt");
+    for (const { fields } of creations) {
+      for (const name of unknownBefore) expect(fields).not.toHaveProperty(name);
+    }
   });
 
   it("stores the rows of the server and remembers how far it has read", async () => {
