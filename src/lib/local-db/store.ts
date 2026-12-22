@@ -144,7 +144,7 @@ export interface LocalStore {
   };
   settings: {
     /**
-     * Chooses how many days the planned period lasts, for both devices
+     * Chooses how many days the planned period lasts, for every device
      * (ticket #127). The list stays computed: no line is written, and no
      * meal is deleted when the period gets shorter.
      */

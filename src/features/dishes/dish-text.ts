@@ -68,7 +68,8 @@ export function formatConflictDate(at: string, timeZone?: string): string {
  * that keeps a set-aside version, "Conflit · suppression par Alex, …" for a
  * row whose deletion was refused. `null` for a row without conflict.
  *
- * `author` is the first name of the other person: unknown before the first
+ * `author` is the first name of the member who made the other version (or
+ * the deletion), whoever it is: unknown before the first
  * synchronisation, the date then stands alone.
  */
 export function conflictLabel(

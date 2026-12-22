@@ -1,7 +1,7 @@
 /**
  * The length of the planned period (ticket #127): how many days, from today,
  * the Menus view shows and the shopping list covers. The household chooses
- * it once for both devices (`householdSettings.planLength`).
+ * it once for every device (`householdSettings.planLength`).
  */
 import { WEEK_LENGTH } from "./dates";
 
