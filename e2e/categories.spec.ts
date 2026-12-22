@@ -16,7 +16,7 @@ const carriers = (label: string) =>
     .map((link) => data.dishes.find((dish) => dish.id === link.dishId)!.name);
 
 const categoryRows = (page: Page) =>
-  page.getByRole("list", { name: "Catégories du foyer" }).getByRole("listitem");
+  page.getByRole("list", { name: "Catégories" }).getByRole("listitem");
 
 test("categories are created, renamed and deleted from the dishes, without network", async ({
   page,

@@ -48,10 +48,10 @@ import { CodeInput } from "./code-input";
 import {
   CODE_EXPIRED,
   CODE_SENT_SUFFIX,
+  NOTHING_RECEIVED,
   INVALID_EMAIL,
   IPHONE_NOTE,
   LINK_EXPIRED,
-  NOT_ALLOWED,
   PRIVATE_NOTE,
   SIGN_OUT_SYNC_TIMEOUT,
   UNAVAILABLE,
@@ -204,13 +204,11 @@ export function SignInScreen() {
       return;
     }
     const error =
-      result.reason === "notAllowed"
-        ? NOT_ALLOWED
-        : result.reason === "invalidEmail"
-          ? INVALID_EMAIL
-          : result.reason === "tooManyRequests"
-            ? tooManyRequestsMessage(result.retryAfter)
-            : UNAVAILABLE;
+      result.reason === "invalidEmail"
+        ? INVALID_EMAIL
+        : result.reason === "tooManyRequests"
+          ? tooManyRequestsMessage(result.retryAfter)
+          : UNAVAILABLE;
     if (step.kind === "code") {
       setStep({ ...step, error: { kind: "message", text: error } });
     } else {
@@ -611,8 +609,8 @@ function CodeStep({
         title="Consultez votre messagerie"
         text={
           <>
-            Nous avons envoyé un code à 6&nbsp;chiffres à{" "}
-            <strong>{step.email}</strong>. {CODE_SENT_SUFFIX}
+            Si un compte existe pour <strong>{step.email}</strong>, un code à
+            six&nbsp;chiffres vient de lui être envoyé. {CODE_SENT_SUFFIX}
           </>
         }
       />
@@ -670,6 +668,7 @@ function CodeStep({
         <Info aria-hidden="true" className="mt-px size-5 flex-none" />
         <p>{IPHONE_NOTE}</p>
       </div>
+      <p className="text-sm text-muted-foreground">{NOTHING_RECEIVED}</p>
       <div className="flex flex-wrap justify-between gap-x-4">
         {expired ? null : (
           <button

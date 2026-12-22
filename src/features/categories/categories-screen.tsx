@@ -97,7 +97,7 @@ export function CategoriesScreen() {
 
           {categories.length > 0 ? (
             <ul
-              aria-label="Catégories du foyer"
+              aria-label="Catégories"
               className="mt-4 overflow-hidden rounded-xl border border-border bg-card"
             >
               {categories.map((category) => (

@@ -27,6 +27,10 @@ export const RESEND_DELAY_SECONDS = 60;
 export const AUTH_ERRORS = {
   invalidRequest: "invalid_request",
   invalidEmail: "invalid_email",
+  /**
+   * No longer sent (ticket #114): every address gets the same answer. Kept
+   * for a server of the previous version.
+   */
   notAllowed: "not_allowed",
   tooManyRequests: "too_many_requests",
   invalidCode: "invalid_code",

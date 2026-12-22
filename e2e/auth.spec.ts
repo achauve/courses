@@ -240,7 +240,7 @@ test("refuses a wrong code, then an expired one", async ({
   ).toBe(401);
 });
 
-test("tells an address that is not allowed, and sends it nothing", async ({
+test("answers an address without account as any other, and sends it nothing", async ({
   page,
 }, testInfo) => {
   const intruder = `intrus-${testInfo.project.name}-${Date.now()}@example.test`;
@@ -250,9 +250,30 @@ test("tells an address that is not allowed, and sends it nothing", async ({
   await page.getByLabel("Adresse e-mail").fill(intruder);
   await page.getByRole("button", { name: "Recevoir mon code" }).click();
 
-  await expect(page.getByRole("main").getByRole("alert")).toHaveText(
-    "Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer.",
+  // The step of the code, with the words any address gets (ticket #114).
+  await expect(
+    page.getByRole("heading", { name: "Consultez votre messagerie" }),
+  ).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(
+    `Si un compte existe pour ${intruder}, un code à six chiffres vient de lui être envoyé.`,
   );
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+
+  // A code typed is refused as a wrong one.
+  await typeCode(page, "000000");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "il vous reste 2 essais",
+  );
+
+  // Back to the address in one gesture, to correct it.
+  await page.getByRole("button", { name: "Changer d'adresse" }).click();
   await expect(page.getByLabel("Adresse e-mail")).toHaveValue(intruder);
+
+  // An email for a member, asked after: once it is there, none went to the
+  // address without account.
+  await askForCode(page, memberOf(testInfo).email);
   expect(await emailCount(intruder, since)).toBe(0);
+  await withDatabase(async (client) => {
+    await client.query("delete from auth_challenges where member_id is null");
+  });
 });

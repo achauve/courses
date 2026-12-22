@@ -1,8 +1,6 @@
 /** Texts of the sign-in screen (design/README.md, « Connexion »). */
 import { CODE_VALIDITY_MINUTES } from "@/lib/auth/protocol";
 
-export const NOT_ALLOWED =
-  "Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer.";
 export const INVALID_EMAIL =
   "Saisissez une adresse e-mail complète, par exemple prenom@exemple.fr.";
 export const UNAVAILABLE =
@@ -26,7 +24,7 @@ export function unsentChangesWarning(count: number): string {
 export const IPHONE_NOTE =
   "Sur iPhone, le lien reçu par e-mail s'ouvre dans Safari, pas dans l'application installée. Pour vous connecter ici, saisissez le code.";
 export const PRIVATE_NOTE =
-  "Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.";
+  "Application privée. Pas de mot de passe, pas d'inscription.";
 
 /** « Code incorrect. Vérifiez les six chiffres : il vous reste 2 essais. » */
 export function invalidCodeMessage(attemptsLeft: number): string {
@@ -50,6 +48,14 @@ export function tooManyRequestsMessage(retryAfter: number): string {
 }
 
 export const CODE_SENT_SUFFIX = `Il est valable ${CODE_VALIDITY_MINUTES}\u00a0minutes.`;
+
+/**
+ * Under the code: the same for every address (ticket #114), so the page
+ * never says whether one has an account. Someone who mistyped their own
+ * address sees no error: this tells them where to look.
+ */
+export const NOTHING_RECEIVED =
+  "Rien reçu\u00a0? Vérifiez l'adresse ci-dessus et vos courriers indésirables, ou changez d'adresse.";
 
 /** « Vos 2 modifications », « Votre modification », « Vos modifications ». */
 export function pendingChangesSubject(count: number): string {

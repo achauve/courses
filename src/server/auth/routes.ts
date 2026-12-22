@@ -3,11 +3,15 @@
  *   - request: an address asks for an email with a link and a code;
  *   - verify: the code (or the link) opens a session;
  *   - sign out: the session ends, on the server too.
- * The refusal of an address is said plainly (the household chose it, see
- * design/README.md); the pace of requests is limited by address and by
- * origin, counted the same way whether the address is allowed or not.
+ * Nothing tells an address without account from one with an account
+ * (ticket #114): the same pace, counted before the address is looked at; the
+ * same answer; a challenge all the same, whose code is never sent, so that
+ * its tries run out like a wrong code; and the email leaves after the
+ * answer, so that its time says nothing either.
  */
 import { randomUUID } from "node:crypto";
+
+import { after } from "next/server";
 
 import type { ClientBase } from "pg";
 
@@ -43,7 +47,6 @@ import {
   consumeChallenge,
   createChallenge,
   createSession,
-  deleteChallenge,
   forgetOldRecords,
   revokeSession,
   spendCodeAttempt,
@@ -71,6 +74,11 @@ export interface AuthRoutesOptions {
   send?: (config: AuthConfig) => SendMail;
   now?: () => Date;
   limits?: PaceLimits;
+  /**
+   * Runs a task once the answer has left: `after` of Next.js in a route
+   * handler. Tests run it themselves.
+   */
+  defer?: (task: () => Promise<void>) => void;
 }
 
 export const DEFAULT_LIMITS: PaceLimits = {
@@ -108,6 +116,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     options.send ?? ((config: AuthConfig) => transportFor(config.transport));
   const now = options.now ?? (() => new Date());
   const limits = options.limits ?? DEFAULT_LIMITS;
+  const defer = options.defer ?? after;
 
   function config(): AuthConfig | null {
     try {
@@ -165,7 +174,9 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       const member = findMemberByEmail(settings, address);
       const challengeId = randomUUID();
       const token = newToken();
-      const code = newCode();
+      // Without account, a code nobody has: a token, never six digits, so
+      // that no code typed can match it.
+      const code = member === undefined ? newToken() : newCode();
       const expiresAt = new Date(at.getTime() + CODE_VALIDITY_MINUTES * 60_000);
 
       await db.query("begin");
@@ -175,10 +186,10 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         await forgetOldRecords(db, at);
         // Counted before the address is looked at: the same pace for all.
         wait = await takeRequestTurn(db, keys, at, limits);
-        if (wait === 0 && member !== undefined) {
+        if (wait === 0) {
           await createChallenge(db, {
             id: challengeId,
-            memberId: member.id,
+            memberId: member?.id ?? null,
             linkHash: hashToken(token),
             codeHash: hashCode(settings.secret, challengeId, code),
             attempts: CODE_ATTEMPTS,
@@ -199,31 +210,29 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
           { "Retry-After": String(wait) },
         );
       }
-      // Refused: nothing is created, nothing leaves.
-      if (member === undefined) {
-        return answer(403, { error: AUTH_ERRORS.notAllowed });
-      }
-
-      // The fragment never reaches a server: no token in any access log.
-      const origin = settings.appUrl ?? new URL(request.url).origin;
-      const link = `${origin}/connexion#jeton=${token}`;
-      try {
-        await send(settings)(
-          signInMessage({
-            to: member.email,
-            code,
-            link,
-            validMinutes: CODE_VALIDITY_MINUTES,
-          }),
-        );
-      } catch (error) {
-        await deleteChallenge(db, challengeId);
-        console.error(
-          error instanceof MailError
-            ? error.message
-            : "Sign-in: the email could not be sent",
-        );
-        return unavailable();
+      if (member !== undefined) {
+        // The fragment never reaches a server: no token in any access log.
+        const origin = settings.appUrl ?? new URL(request.url).origin;
+        const message = signInMessage({
+          to: member.email,
+          code,
+          link: `${origin}/connexion#jeton=${token}`,
+          validMinutes: CODE_VALIDITY_MINUTES,
+        });
+        const transport = send(settings);
+        // After the answer. A failure cannot be shown any more: « Renvoyer »
+        // makes up for it. Its log names the failure, never the address.
+        defer(async () => {
+          try {
+            await transport(message);
+          } catch (error) {
+            console.error(
+              error instanceof MailError
+                ? `Sign-in: ${error.message}`
+                : `Sign-in: the email could not be sent (${error instanceof Error ? error.name : "unknown"})`,
+            );
+          }
+        });
       }
       return answer(200, {
         challengeId,
@@ -269,13 +278,12 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       }
       if (memberId === null) return expired();
 
-      // Taken out of the environment since the email left: no session.
+      // Taken out of the environment since the email left: no session, and
+      // the answer of a code that no longer holds.
       const member = settings.members.find(
         (candidate) => candidate.id === memberId,
       );
-      if (member === undefined) {
-        return answer(403, { error: AUTH_ERRORS.notAllowed });
-      }
+      if (member === undefined) return expired();
 
       const token = newToken();
       await createSession(db, {
