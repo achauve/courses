@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -50,6 +51,12 @@ import {
   removedMessage,
 } from "./shopping-text";
 import { useShoppingOrder } from "./use-shopping-order";
+import {
+  listCounts,
+  NOTHING_URGENT_TITLE,
+  nothingUrgentText,
+  SHOW_NOT_URGENT,
+} from "./order-text";
 
 /** Where the stores are managed (#28). */
 export const STORES_PATH = "/courses/magasins";
@@ -122,6 +129,9 @@ function ShoppingList({ today }: { today: CivilDate }) {
 
   const total = list?.lines.length ?? 0;
   const remaining = list?.remainingCount ?? 0;
+  const notUrgent = list?.notUrgentCount ?? 0;
+  // Nothing urgent left: « Tout est pris », or « Rien d'urgent » while
+  // articles « pas urgent » wait (ticket #138).
   const allTaken = total > 0 && remaining === 0 && settling.size === 0;
   const hideTaken = hideSetting === "1" && !reviewing;
   const sheetLine = list?.lines.find((line) => line.key === sheet) ?? null;
@@ -278,7 +288,23 @@ function ShoppingList({ today }: { today: CivilDate }) {
     list && planLength !== undefined ? (
       <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
         <span>{periodLabel(today, addDays(today, planLength - 1))}</span>
-        <span>{listCountLabel(remaining, total)}</span>
+        {notUrgent > 0 ? (
+          // Each count in one piece: the line breaks only between two.
+          <span>
+            {listCounts(
+              remaining,
+              notUrgent,
+              total - remaining - notUrgent,
+            ).map((count, index) => (
+              <Fragment key={count}>
+                {index > 0 ? " · " : null}
+                <span className="whitespace-nowrap">{count}</span>
+              </Fragment>
+            ))}
+          </span>
+        ) : (
+          <span>{listCountLabel(remaining, total)}</span>
+        )}
       </p>
     ) : null;
 
@@ -388,7 +414,30 @@ function ShoppingList({ today }: { today: CivilDate }) {
             </Empty>
           ) : null}
 
-          {allTaken && !reviewing ? (
+          {allTaken && !reviewing && notUrgent > 0 ? (
+            <Empty
+              icon={<Check aria-hidden="true" className="size-6" />}
+              title={NOTHING_URGENT_TITLE}
+              text={nothingUrgentText(notUrgent)}
+            >
+              <Button
+                variant="outline"
+                className={cn(BUTTON_OUTLINE, "mt-3")}
+                onClick={() => {
+                  order.openLater(
+                    list.sections
+                      .filter((item) => item.lines.some((l) => l.notUrgent))
+                      .map(sectionKey),
+                  );
+                  setReviewing(true);
+                }}
+              >
+                {SHOW_NOT_URGENT}
+              </Button>
+            </Empty>
+          ) : null}
+
+          {allTaken && !reviewing && notUrgent === 0 ? (
             <Empty
               icon={<Check aria-hidden="true" className="size-6" />}
               title="Tout est pris"

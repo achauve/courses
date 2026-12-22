@@ -716,6 +716,18 @@ describe("shopping list", () => {
     expect(list.remainingCount).toBeLessThan(list.lines.length);
   });
 
+  it("counts « pas urgent » apart from the articles to buy (ticket #138)", async () => {
+    const before = selectShoppingList(await readSnapshot(db), START);
+    const line = before.lines.find((candidate) => !candidate.checked)!;
+
+    await store.shopping.setNotUrgent(line, true);
+    const after = selectShoppingList(await readSnapshot(db), START);
+
+    // The badge of the Courses tab counts the articles to buy only.
+    expect(after.remainingCount).toBe(before.remainingCount - 1);
+    expect(after.notUrgentCount).toBe(1);
+  });
+
   it("follows a check made through the store", async () => {
     const before = selectShoppingList(await readSnapshot(db), START);
     const line = before.lines.find(
@@ -929,6 +941,8 @@ describe("selectRememberedItems (ticket #139)", () => {
       storeOverridden: false,
       checked: true,
       checkedAt: "2026-11-07T18:00:00.000Z",
+      notUrgent: null,
+      notUrgentAt: null,
       createdAt: "2026-11-07T09:00:00.000Z",
       updatedAt: "2026-11-07T18:00:00.000Z",
     });

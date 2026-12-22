@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalDb } from "@/lib/local-db/db";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
 import { seedLocalDb } from "@/lib/local-db/seed";
+import { readSnapshot, selectShoppingList } from "@/lib/local-db/queries";
+import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { buildDemoData } from "@/lib/model/demo-data";
 
@@ -106,6 +108,51 @@ describe("« Pas urgent » (ticket #138)", () => {
     await user.click(screen.getByRole("button", { name: "Annuler" }));
     await waitFor(() => expect(later("Supermarché")).toBeNull());
     expect(labels(toBuy("Supermarché"))).toContain("papier toilette");
+  });
+
+  it("counts it apart, under the title", async () => {
+    const { user } = await renderScreen();
+    expect(screen.getByText("32 à acheter · 1 pris")).toBeVisible();
+
+    await markNotUrgent(user, "Papier toilette");
+
+    // Each count in a piece of its own.
+    const counts = await screen.findByText(
+      (_, element) =>
+        element?.tagName === "SPAN" &&
+        element.textContent === "31 à acheter · 1 pas urgent · 1 pris",
+    );
+    expect(
+      [...counts.querySelectorAll(".whitespace-nowrap")].map(
+        (count) => count.textContent,
+      ),
+    ).toEqual(["31 à acheter", "1 pas urgent", "1 pris"]);
+  });
+
+  it("says « Rien d’urgent » when only articles « pas urgent » are left, and shows them", async () => {
+    await seedLocalDb(db, buildDemoData(TODAY));
+    const store = createLocalStore(db);
+    for (const item of selectShoppingList(await readSnapshot(db), TODAY)
+      .lines) {
+      if (!item.checked) await store.shopping.setNotUrgent(item, true);
+    }
+    const user = userEvent.setup();
+    show();
+
+    expect(
+      await screen.findByRole("heading", { name: "Rien d’urgent" }),
+    ).toBeVisible();
+    expect(screen.getByText("Il reste 32 articles pas urgents.")).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", { name: "Voir les articles pas urgents" }),
+    );
+    await waitFor(() =>
+      expect(later("Supermarché")).toHaveAttribute("aria-expanded", "true"),
+    );
+    expect(
+      screen.getByRole("list", { name: "Pas urgent · Supermarché" }),
+    ).toBeVisible();
   });
 
   it("stays unfolded on this device, store by store", async () => {
