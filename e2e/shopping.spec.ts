@@ -6,6 +6,7 @@ import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const today = toCivilDate(new Date());
@@ -101,6 +102,40 @@ test("the list is checked, completed and sorted in the shop, without network", a
   await expect(
     section("Boulangerie").getByRole("button", { name: /Tout est pris · 2/ }),
   ).toBeVisible();
+});
+
+test("an article typed by hand is deleted at once, and « Annuler » puts it back, without network", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  const toBuy = page.getByRole("list", { name: "À acheter · Supermarché" });
+  const article = toBuy.getByRole("checkbox", { name: /^Papier toilette/ });
+  await expect(article).toBeVisible();
+
+  // No confirmation (#123).
+  await press(
+    page.getByRole("button", { name: "Options pour Papier toilette" }),
+  );
+  await press(page.getByRole("button", { name: "Supprimer l’article" }));
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(article).toHaveCount(0);
+  await expect(
+    page.getByText("« Papier toilette » supprimé de la liste."),
+  ).toBeVisible();
+
+  await press(page.getByRole("button", { name: "Annuler" }));
+  await expect(article).toBeVisible();
+  await expect(article).not.toBeChecked();
+  await expect(article).toBeFocused();
+
+  // Kept on the device: a reload shows it.
+  await page.reload();
+  await expect(article).toBeVisible();
 });
 
 test("a dish without ingredient is on the list under its name while it is planned, without network", async ({

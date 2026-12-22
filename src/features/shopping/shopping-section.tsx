@@ -168,7 +168,7 @@ function ShoppingRow({
 }: ShoppingRowProps) {
   const state = justChecked ? true : checkState(line);
   return (
-    <li className="-mr-1.5 flex items-center">
+    <li data-line={line.key} className="-mr-1.5 flex items-center">
       <button
         type="button"
         role="checkbox"

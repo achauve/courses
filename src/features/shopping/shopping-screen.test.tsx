@@ -395,15 +395,88 @@ describe("ShoppingScreen", () => {
     await user.click(
       await screen.findByRole("button", { name: "Supprimer l’article" }),
     );
-    const confirm = await screen.findByRole("alertdialog");
-    await user.click(
-      within(confirm).getByRole("button", { name: "Supprimer" }),
-    );
+    // At once, without asking (ticket #123).
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     await waitFor(() =>
       expect(
         screen.queryByRole("checkbox", { name: /^Papier toilette/ }),
       ).not.toBeInTheDocument(),
     );
+    // Announced as the other messages.
+    expect(
+      await screen.findByText(
+        "« Papier toilette recyclé » supprimé de la liste.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getByText("« Papier toilette recyclé » supprimé de la liste.")
+        .closest("[aria-live]"),
+    ).toHaveAttribute("aria-live", "polite");
+    // The deletion leaves with the next sync, as any other.
+    const item = (await readDataset(db)).shoppingItems.find(
+      (row) => row.label === "Papier toilette recyclé",
+    );
+    expect(item?.deletedAt).not.toBeNull();
+    expect(
+      (await db.mutations.toArray())
+        .filter((mutation) => mutation.rowId === item?.id)
+        .map((mutation) => mutation.type),
+    ).toContain("delete");
+
+    // The message has the focus; once it is gone, the focus is back in the
+    // list, on the article that took the place of the deleted one.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Annuler" })).toHaveFocus(),
+    );
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByText("« Papier toilette recyclé » supprimé de la liste."),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute("role", "checkbox"),
+    );
+    expect(toBuy("Supermarché")).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+  });
+
+  it("puts a deleted article back as it was with « Annuler »", async () => {
+    const user = await renderScreen();
+
+    await user.click(
+      screen.getByRole("button", { name: "Options pour Baguette" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Supprimer l’article" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: /^Baguette/ }),
+      ).not.toBeInTheDocument(),
+    );
+    // Announced as the other messages.
+    expect(
+      await screen.findByText("« Baguette » supprimé de la liste."),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getByText("« Baguette » supprimé de la liste.")
+        .closest("[aria-live]"),
+    ).toHaveAttribute("aria-live", "polite");
+
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    // Same store, still taken, and the focus on it.
+    const baguette = await screen.findByRole("checkbox", {
+      name: /^Baguette/,
+    });
+    expect(taken("Boulangerie")).toContainElement(baguette);
+    expect(baguette).toBeChecked();
+    await waitFor(() => expect(baguette).toHaveFocus());
+    const row = (await readDataset(db)).shoppingItems.find(
+      (item) => item.label === "Baguette",
+    );
+    expect(row).toMatchObject({ deletedAt: null, checked: true });
   });
 
   it("explains where the list comes from when it is empty", async () => {
