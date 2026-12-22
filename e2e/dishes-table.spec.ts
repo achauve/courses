@@ -5,6 +5,7 @@ import { buildDemoData } from "../src/lib/model/demo-data";
 import { newId } from "../src/lib/model/ids";
 
 import { fillLocalDb } from "./local-db";
+import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const data = buildDemoData(toCivilDate(new Date()));
@@ -25,7 +26,7 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
   await page.goto("/plats");
 
   const switcher = page.getByRole("group", { name: "Affichage des plats" });
-  await switcher.getByRole("button", { name: "Tableau" }).click();
+  await press(switcher.getByRole("button", { name: "Tableau" }));
   await expect(grid(page)).toBeVisible();
   await expect(names(page)).toHaveCount(data.dishes.length);
   await expect(names(page).first()).toHaveText("Curry de lentilles");
@@ -39,16 +40,16 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
 
   // Sorted by name the other way round, then by type.
   const nameHeader = grid(page).getByRole("columnheader", { name: "Nom" });
-  await nameHeader.getByRole("button").click();
+  await press(nameHeader.getByRole("button"));
   await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
   await expect(names(page).first()).toHaveText("Taboulé");
-  await nameHeader.getByRole("button").click();
+  await press(nameHeader.getByRole("button"));
   await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
 
   // The search narrows the table.
   await page.getByRole("searchbox", { name: "Rechercher un plat" }).fill("q");
   await expect(names(page)).toHaveText(["Quiche lorraine"]);
-  await page.getByRole("button", { name: "Effacer la recherche" }).click();
+  await press(page.getByRole("button", { name: "Effacer la recherche" }));
   await expect(names(page)).toHaveCount(data.dishes.length);
 
   // One stop of Tab, then the arrows; Enter on the ingredients opens the
@@ -111,10 +112,11 @@ test("the cleanup filters narrow the table, gather the close names and go off wi
   await fillLocalDb(page, notebook);
   await context.setOffline(true);
   await page.goto("/plats");
-  await page
-    .getByRole("group", { name: "Affichage des plats" })
-    .getByRole("button", { name: "Tableau" })
-    .click();
+  await press(
+    page
+      .getByRole("group", { name: "Affichage des plats" })
+      .getByRole("button", { name: "Tableau" }),
+  );
 
   const cleanup = page.getByRole("group", { name: "À nettoyer" });
   const filter = (name: string) =>
@@ -130,14 +132,14 @@ test("the cleanup filters narrow the table, gather the close names and go off wi
   );
 
   // One filter, recalled on the result line.
-  await filter("Sans catégorie").click();
+  await press(filter("Sans catégorie"));
   await expect(dishes).toHaveText(["Gratin dauphinois de mamie", "Taboulés"]);
   await expect(resultLine).toContainText(
     `2 plats sur ${total} · Sans catégorie`,
   );
 
   // « Noms proches »: the groups under their titles, without sort.
-  await filter("Noms proches").click();
+  await press(filter("Noms proches"));
   await expect(filter("Sans catégorie")).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -168,22 +170,24 @@ test("the cleanup filters narrow the table, gather the close names and go off wi
   await expect(
     page.getByText("Aucun des plats trouvés n’a un nom proche d’un autre."),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Voir tous les plats" }).click();
+  await press(page.getByRole("button", { name: "Voir tous les plats" }));
   await expect(dishes).toHaveCount(total);
 
   // Back to the list, the filter goes off.
-  await filter("Jamais planifié").click();
+  await press(filter("Jamais planifié"));
   await expect(dishes).toHaveCount(3);
-  await page
-    .getByRole("group", { name: "Affichage des plats" })
-    .getByRole("button", { name: "Liste" })
-    .click();
+  await press(
+    page
+      .getByRole("group", { name: "Affichage des plats" })
+      .getByRole("button", { name: "Liste" }),
+  );
   await expect(cleanup).toBeHidden();
   await expect(resultLine).toBeHidden();
-  await page
-    .getByRole("group", { name: "Affichage des plats" })
-    .getByRole("button", { name: "Tableau" })
-    .click();
+  await press(
+    page
+      .getByRole("group", { name: "Affichage des plats" })
+      .getByRole("button", { name: "Tableau" }),
+  );
   await expect(filter("Jamais planifié")).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -201,10 +205,11 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await fillLocalDb(page, data);
   await context.setOffline(true);
   await page.goto("/plats");
-  await page
-    .getByRole("group", { name: "Affichage des plats" })
-    .getByRole("button", { name: "Tableau" })
-    .click();
+  await press(
+    page
+      .getByRole("group", { name: "Affichage des plats" })
+      .getByRole("button", { name: "Tableau" }),
+  );
 
   const row = (name: string) =>
     grid(page).getByRole("row").filter({ hasText: name });
@@ -212,9 +217,10 @@ test("the cells of the table are corrected in place, with the keyboard and the m
     name: /^Quiche lorraine/,
   });
 
-  // The name, by typing on the cell: Tab saves and goes to the type.
+  // A click of the mouse on a cell is what is tested here (#117): `click()`
+  // on the cells, `press` for the rest.
+  // The name, in one click: Tab saves and goes to the type.
   await quiche.click();
-  await page.keyboard.press("F2");
   const field = quiche.getByRole("textbox", { name: "Nom" });
   await expect(field).toBeFocused();
   await page.keyboard.type(" aux poireaux");
@@ -232,14 +238,14 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await page.keyboard.press("Enter");
   const list = course.getByRole("listbox", { name: /^Type de/ });
   await expect(list).toBeFocused();
-  await list.getByRole("option", { name: "Entrée" }).click();
+  await press(list.getByRole("option", { name: "Entrée" }));
   await expect(list).toBeHidden();
   await expect(course).toHaveText("Entrée");
   await expect(course).toBeFocused();
 
   // A name refused: the reason under the cell, Escape gives it back. The
   // field is looked for in the grid: emptied, it no longer names its row.
-  await renamed.dblclick();
+  await renamed.click();
   await grid(page).getByRole("textbox", { name: "Nom" }).fill("");
   await page.keyboard.press("Enter");
   await expect(grid(page).getByRole("alert")).toHaveText(
@@ -248,18 +254,39 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await page.keyboard.press("Escape");
   await expect(renamed).toContainText("Quiche lorraine aux poireaux");
 
-  // A link added by typing on the empty cell of the recipe.
+  // A link added in one click on the empty cell of the recipe.
   const recipe = row("Quiche lorraine aux poireaux")
     .getByRole("gridcell")
     .nth(4);
   await recipe.click();
   await page.keyboard.type("cuisine.example/quiche");
   await page.keyboard.press("Enter");
-  await expect(
-    recipe.getByRole("link", {
-      name: "Recette sur cuisine.example, dans un nouvel onglet",
+  const link = recipe.getByRole("link", {
+    name: "Recette sur cuisine.example, dans un nouvel onglet",
+  });
+  await expect(link).toBeVisible();
+
+  // Its icon opens the recipe; a click on the rest of the cell edits it. No
+  // real address: the page of the recipe is played by the test.
+  await page.context().route("https://cuisine.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<title>Quiche</title>",
     }),
-  ).toBeVisible();
+  );
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  await (await popup).close();
+  await expect(recipe.getByRole("textbox")).toHaveCount(0);
+  await recipe.getByText("cuisine.example").click();
+  await expect(
+    recipe.getByRole("textbox", { name: "Lien de la recette" }),
+  ).toBeFocused();
+  // Another cell in one click: the link is left as it was, the list opens.
+  await course.click();
+  await expect(course.getByRole("listbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(course.getByRole("listbox")).toHaveCount(0);
 
   // Written in the local database: the form finds it, and so does a reload.
   await page.reload();
@@ -267,10 +294,7 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await expect(
     row("Quiche lorraine aux poireaux").getByRole("gridcell").nth(1),
   ).toHaveText("Entrée");
-  await row("Quiche lorraine aux poireaux")
-    .getByRole("gridcell")
-    .nth(3)
-    .click();
+  await press(row("Quiche lorraine aux poireaux").getByRole("gridcell").nth(3));
   const form = page.getByRole("dialog", { name: "Modifier le plat" });
   await expect(form.getByRole("textbox", { name: "Nom" })).toHaveValue(
     "Quiche lorraine aux poireaux",
@@ -290,10 +314,11 @@ test("dishes checked in the table change and go together, then come back with «
   await fillLocalDb(page, data);
   await context.setOffline(true);
   await page.goto("/plats");
-  await page
-    .getByRole("group", { name: "Affichage des plats" })
-    .getByRole("button", { name: "Tableau" })
-    .click();
+  await press(
+    page
+      .getByRole("group", { name: "Affichage des plats" })
+      .getByRole("button", { name: "Tableau" }),
+  );
   await expect(names(page)).toHaveCount(data.dishes.length);
 
   const box = (dish: string) =>
@@ -308,7 +333,7 @@ test("dishes checked in the table change and go together, then come back with «
   const bar = page.getByRole("group", { name: /^Actions sur/ });
   const toast = page.getByRole("status").filter({ hasText: "Annuler" });
 
-  // Three dishes in a row, with Shift.
+  // Three dishes in a row, with Shift: clicks of the mouse.
   await box("Mousse au chocolat").click();
   await box("Pâtes à la carbonara").click({ modifiers: ["Shift"] });
   await expect(bar).toHaveAccessibleName(
@@ -320,33 +345,33 @@ test("dishes checked in the table change and go together, then come back with «
   );
 
   // A category for the three, at once; then back.
-  await bar.getByRole("button", { name: "Ajouter une catégorie" }).click();
+  await press(bar.getByRole("button", { name: "Ajouter une catégorie" }));
   const menu = page.getByRole("menu", { name: "Ajouter une catégorie" });
   await expect(menu.getByRole("menuitem", { name: /^Rapide/ })).toContainText(
     "Déjà sur 2",
   );
-  await menu.getByRole("menuitem", { name: /^Au four/ }).click();
+  await press(menu.getByRole("menuitem", { name: /^Au four/ }));
   await expect(toast).toContainText("« Au four » ajoutée à 3 plats.");
   await expect(row("Mousse au chocolat")).toContainText("Au four");
   await expect(bar).toHaveAccessibleName(
     "Actions sur les 3 plats sélectionnés",
   );
-  await toast.getByRole("button", { name: "Annuler" }).click();
+  await press(toast.getByRole("button", { name: "Annuler" }));
   await expect(row("Mousse au chocolat")).not.toContainText("Au four");
 
   // Deleted together, after the question, then back with their meals.
-  await bar.getByRole("button", { name: "Supprimer" }).click();
+  await press(bar.getByRole("button", { name: "Supprimer" }));
   const dialog = page.getByRole("alertdialog", {
     name: "Supprimer 3 plats ?",
   });
   await expect(dialog).toContainText(
     "seront retirés des repas à venir où ils sont prévus",
   );
-  await dialog.getByRole("button", { name: "Supprimer les 3 plats" }).click();
+  await press(dialog.getByRole("button", { name: "Supprimer les 3 plats" }));
   await expect(toast).toContainText("3 plats supprimés.");
   await expect(names(page)).toHaveCount(data.dishes.length - 3);
   await expect(bar).toBeHidden();
-  await toast.getByRole("button", { name: "Annuler" }).click();
+  await press(toast.getByRole("button", { name: "Annuler" }));
   await expect(names(page)).toHaveCount(data.dishes.length);
 
   // Still on the device after a reload: written to the local database.

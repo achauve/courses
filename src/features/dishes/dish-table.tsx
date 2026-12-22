@@ -16,6 +16,7 @@ import {
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -94,8 +95,8 @@ export interface DishTableColumn {
   /** Computed from the meals: `aria-readonly`, whatever later tickets edit. */
   readOnly?: boolean;
   /**
-   * What edits the cell in place (`DishCellEditor`): Enter, F2, a double
-   * click, or a click on the cell already active open it.
+   * What edits the cell in place (`DishCellEditor`): a click, Enter, F2, or
+   * a letter typed for the name and the link, open it.
    */
   edit?: DishCellEditorKind;
   /**
@@ -249,25 +250,25 @@ export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
         );
       }
       return (
-        <a
-          href={dish.recipeUrl!}
-          target="_blank"
-          rel="noopener noreferrer"
-          // The cell holds the focus, and Enter edits it: the link opens
-          // with the mouse.
-          tabIndex={-1}
-          title={dish.recipeUrl!}
-          aria-label={`Recette sur ${host}, dans un nouvel onglet`}
-          className="inline-flex max-w-full items-center gap-1.5 hover:underline"
-        >
-          <ExternalLink
-            aria-hidden="true"
-            className="size-3.5 flex-none text-muted-foreground"
-          />
+        <span className="flex max-w-full items-center" title={dish.recipeUrl!}>
+          {/* Only the icon opens the recipe: a click on the rest of the cell
+              edits the link. */}
+          <a
+            href={dish.recipeUrl!}
+            target="_blank"
+            rel="noopener noreferrer"
+            // The cell holds the focus, and Enter edits it: the link opens
+            // with the mouse.
+            tabIndex={-1}
+            aria-label={`Recette sur ${host}, dans un nouvel onglet`}
+            className="-my-1 -ml-1.5 grid size-7 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <ExternalLink aria-hidden="true" className="size-3.5" />
+          </a>
           {/* At 1024 px, « Lien »; the site from 1280 px. */}
           <span className="truncate xl:hidden">Lien</span>
           <span className="hidden truncate xl:inline">{host}</span>
-        </a>
+        </span>
       );
     },
   },
@@ -503,6 +504,11 @@ export function DishTable({
       `[data-cell="${cellKey(cell.row, cell.column)}"]`,
     ) ?? null;
 
+  // A button of the mouse is down on the table; the dish to sort again once
+  // it is released.
+  const pressing = useRef(false);
+  const releaseAfterPress = useRef<string | null>(null);
+
   // Whatever takes the focus in the table (a key, a click) becomes the active
   // cell, so that Tab comes back to it. Leaving the row of a dish changed
   // here sorts it again.
@@ -511,8 +517,32 @@ export function DishTable({
     if (cell === null) return;
     const dishId = cell.row === 0 ? null : (rows[cell.row - 1]?.id ?? null);
     setActive({ dishId, column: cell.column, row: cell.row });
-    if (held !== null && held.id !== dishId) setHeld(null);
+    if (held === null || held.id === dishId) return;
+    // A press of the mouse sorts again once released: the rows do not move
+    // under the pointer between the press and the release, which would send
+    // the click to another cell, or to none.
+    if (pressing.current) releaseAfterPress.current = held.id;
+    else setHeld(null);
   };
+
+  useEffect(() => {
+    const release = () => {
+      pressing.current = false;
+      const id = releaseAfterPress.current;
+      if (id === null) return;
+      releaseAfterPress.current = null;
+      // After the click that ends the press, dispatched in this same task.
+      setTimeout(() =>
+        setHeld((current) => (current?.id === id ? null : current)),
+      );
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+    };
+  }, []);
 
   const onBlur = (event: FocusEvent<HTMLTableElement>) => {
     // Another window is not leaving the table.
@@ -522,9 +552,9 @@ export function DishTable({
 
   // The rows keep the same handlers, so that they render again only when
   // their dish changes; they read the values of the time.
-  const latest = useRef({ columns, onOpen, rows, store, toggle });
+  const latest = useRef({ columns, editing, onOpen, rows, store, toggle });
   useLayoutEffect(() => {
-    latest.current = { columns, onOpen, rows, store, toggle };
+    latest.current = { columns, editing, onOpen, rows, store, toggle };
   });
 
   const notify = useCallback((message: string, onUndo?: () => void) => {
@@ -680,11 +710,31 @@ export function DishTable({
     cellElement(to)?.focus();
   };
 
-  // A click on the cell already active edits it, as in a spreadsheet: it was
-  // active if it had the focus before the button went down.
-  const wasActive = useRef(false);
-  const onCellPointerDown = useCallback((event: MouseEvent<HTMLElement>) => {
-    wasActive.current = document.activeElement === event.currentTarget;
+  // One click edits a cell. A press on the cell being edited closes its
+  // editor (the focus leaves it) and its click opens nothing again.
+  const pressedWhileEditing = useRef(false);
+  // The second click of the double click that opened an editor does nothing:
+  // it neither selects a word of the field, nor closes the list, nor picks
+  // the option the list, brought into view, has put under the pointer.
+  const openedByClick = useRef<string | null>(null);
+  const swallowClick = useRef(false);
+  const onCellMouseDown = useCallback(
+    (dish: DishView, column: number, event: MouseEvent<HTMLElement>) => {
+      const { editing: current } = latest.current;
+      const here = current?.dishId === dish.id && current.column === column;
+      pressedWhileEditing.current = here;
+      const opener = openedByClick.current === `${dish.id}:${column}`;
+      openedByClick.current = null;
+      swallowClick.current = here && opener && event.detail > 1;
+      if (swallowClick.current) event.preventDefault();
+    },
+    [],
+  );
+
+  const onCellClickCapture = useCallback((event: MouseEvent<HTMLElement>) => {
+    if (!swallowClick.current) return;
+    swallowClick.current = false;
+    event.stopPropagation();
   }, []);
 
   const onCellClick = useCallback(
@@ -693,7 +743,9 @@ export function DishTable({
       // The link opens by itself; what an editor holds is its own.
       if (target.closest("a, [data-cell-editor]")) return;
       if (latest.current.columns[column]?.edit !== undefined) {
-        if (wasActive.current) startEdit(dish, column);
+        if (pressedWhileEditing.current) return;
+        openedByClick.current = `${dish.id}:${column}`;
+        startEdit(dish, column);
         return;
       }
       act(dish, column, event.shiftKey);
@@ -701,23 +753,15 @@ export function DishTable({
     [act, startEdit],
   );
 
-  const onCellDoubleClick = useCallback(
-    (dish: DishView, column: number, event: MouseEvent<HTMLElement>) => {
-      if ((event.target as Element).closest("a, [data-cell-editor]")) return;
-      startEdit(dish, column);
-    },
-    [startEdit],
-  );
-
   const handlers = useMemo(
     () => ({
-      onCellPointerDown,
+      onCellMouseDown,
+      onCellClickCapture,
       onCellClick,
-      onCellDoubleClick,
       onCommit: commit,
       onEditEnd: endEdit,
     }),
-    [onCellPointerDown, onCellClick, onCellDoubleClick, commit, endEdit],
+    [onCellMouseDown, onCellClickCapture, onCellClick, commit, endEdit],
   );
 
   /** A dish at `row` of the grid; `ariaRowIndex` counts the group titles. */
@@ -754,6 +798,9 @@ export function DishTable({
         onFocus={onFocus}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
+        onPointerDownCapture={() => {
+          pressing.current = true;
+        }}
         className="mt-3 w-full table-fixed border-separate border-spacing-0 rounded-xl border border-border bg-card text-sm/5 shadow-sm"
       >
         <colgroup>
@@ -895,9 +942,9 @@ type DishTableRowProps = {
   editingColumn: number | null;
   typed: string | undefined;
   handlers: {
-    onCellPointerDown: (event: MouseEvent<HTMLElement>) => void;
+    onCellMouseDown: CellHandler;
+    onCellClickCapture: (event: MouseEvent<HTMLElement>) => void;
     onCellClick: CellHandler;
-    onCellDoubleClick: CellHandler;
     onCommit: (dish: DishView, changes: DishChanges) => Promise<void>;
     onEditEnd: (dishId: string, column: number, end: EditEnd) => void;
   };
@@ -958,17 +1005,17 @@ const DishTableRow = memo(function DishTableRow({
                 ? editingHere
                 : undefined
             }
-            onPointerDown={
-              edit !== undefined ? handlers.onCellPointerDown : undefined
+            onMouseDown={
+              edit !== undefined
+                ? (event) => handlers.onCellMouseDown(dish, index, event)
+                : undefined
+            }
+            onClickCapture={
+              edit !== undefined ? handlers.onCellClickCapture : undefined
             }
             onClick={
               column.action || edit
                 ? (event) => handlers.onCellClick(dish, index, event)
-                : undefined
-            }
-            onDoubleClick={
-              edit
-                ? (event) => handlers.onCellDoubleClick(dish, index, event)
                 : undefined
             }
             className={cn(
