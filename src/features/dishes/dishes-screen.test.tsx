@@ -200,7 +200,7 @@ describe("the list of dishes", () => {
     await user.click(chip("Au four"));
     expect(
       await screen.findByRole("heading", {
-        name: "Aucun plat dans « Froid » et « Au four »",
+        name: "Aucun plat dans «\u00a0Froid\u00a0» et «\u00a0Au four\u00a0»",
       }),
     ).toBeVisible();
     expect(
@@ -283,7 +283,7 @@ describe("the list of dishes", () => {
     );
     expect(
       await screen.findByRole("heading", {
-        name: "Aucun plat parmi les entrées de « Rapide »",
+        name: "Aucun plat parmi les entrées de «\u00a0Rapide\u00a0»",
       }),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Tout afficher" }));
@@ -299,12 +299,14 @@ describe("the list of dishes", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "Aucun plat nommé « tajine »",
+        name: "Aucun plat nommé «\u00a0tajine\u00a0»",
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Plats" })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Créer « Tajine »" }));
+    await user.click(
+      screen.getByRole("button", { name: "Créer «\u00a0Tajine\u00a0»" }),
+    );
     const form = await screen.findByRole("dialog", { name: "Nouveau plat" });
     expect(within(form).getByRole("textbox", { name: "Nom" })).toHaveValue(
       "Tajine",
@@ -995,7 +997,7 @@ describe("the form of a dish", () => {
       within(form).getByRole("button", { name: "Supprimer ce plat" }),
     );
     const question = await screen.findByRole("alertdialog", {
-      name: "Supprimer « Gratin dauphinois » ?",
+      name: "Supprimer «\u00a0Gratin dauphinois\u00a0» ?",
     });
     expect(question).toHaveTextContent(
       /Ce plat est prévu au dîner de \p{L}+ \d+ : il sera retiré de ce repas\. Les repas déjà passés gardent sa trace dans l’historique\./u,
@@ -1045,7 +1047,7 @@ describe("the form of a dish", () => {
 
     expect(
       await screen.findByRole("alertdialog", {
-        name: "Supprimer « Taboulé » ?",
+        name: "Supprimer «\u00a0Taboulé\u00a0» ?",
       }),
     ).toHaveTextContent("Ce plat n’est prévu dans aucun repas à venir.");
   });

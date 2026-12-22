@@ -2,6 +2,7 @@
 import type { ConflictKind, UpcomingMeal } from "@/lib/local-db/hooks";
 import { COURSE_FILTER_LABELS, type Course } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
+import { quoted } from "@/lib/quote";
 
 export function ingredientCountLabel(count: number): string {
   if (count === 0) return "Aucun ingrédient";
@@ -130,7 +131,7 @@ export function filterScope(
       : `parmi les ${COURSE_FILTER_LABELS[course].toLowerCase()}`;
   if (categories.length === 0) return among ?? "";
   const named = new Intl.ListFormat("fr-FR", { type: "conjunction" }).format(
-    categories.map((category) => `« ${category.label} »`),
+    categories.map((category) => quoted(category.label)),
   );
   return among === null ? `dans ${named}` : `${among} de ${named}`;
 }
@@ -158,7 +159,7 @@ export function noDishTitle(
 ): string {
   return [
     "Aucun plat",
-    query === "" ? null : `nommé « ${query} »`,
+    query === "" ? null : `nommé ${quoted(query)}`,
     filterScope(categories, course) || null,
   ]
     .filter((part) => part !== null)

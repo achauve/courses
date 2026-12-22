@@ -352,7 +352,7 @@ describe("the table of dishes", () => {
     await user.click(screen.getByRole("button", { name: "Au four" }));
     expect(
       await screen.findByRole("heading", {
-        name: "Aucun plat parmi les desserts de « Au four »",
+        name: "Aucun plat parmi les desserts de «\u00a0Au four\u00a0»",
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("grid")).toBeNull();

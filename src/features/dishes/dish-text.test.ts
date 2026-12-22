@@ -43,27 +43,29 @@ describe("the title of an empty filtered list", () => {
   });
 
   it("names one, two or three categories, all required (ticket #154)", () => {
-    expect(noDishTitle("", [quick], null)).toBe("Aucun plat dans « Rapide »");
+    expect(noDishTitle("", [quick], null)).toBe(
+      "Aucun plat dans «\u00a0Rapide\u00a0»",
+    );
     expect(noDishTitle("", [quick, cold], null)).toBe(
-      "Aucun plat dans « Rapide » et « Froid »",
+      "Aucun plat dans «\u00a0Rapide\u00a0» et «\u00a0Froid\u00a0»",
     );
     expect(noDishTitle("", [quick, cold, baked], null)).toBe(
-      "Aucun plat dans « Rapide », « Froid » et « Au four »",
+      "Aucun plat dans «\u00a0Rapide\u00a0», «\u00a0Froid\u00a0» et «\u00a0Au four\u00a0»",
     );
   });
 
   it("names the categories after the course and the search", () => {
     expect(noDishTitle("", [quick], "dessert")).toBe(
-      "Aucun plat parmi les desserts de « Rapide »",
+      "Aucun plat parmi les desserts de «\u00a0Rapide\u00a0»",
     );
     expect(noDishTitle("", [quick, cold], "dessert")).toBe(
-      "Aucun plat parmi les desserts de « Rapide » et « Froid »",
+      "Aucun plat parmi les desserts de «\u00a0Rapide\u00a0» et «\u00a0Froid\u00a0»",
     );
     expect(noDishTitle("", [quick, cold, baked], "starter")).toBe(
-      "Aucun plat parmi les entrées de « Rapide », « Froid » et « Au four »",
+      "Aucun plat parmi les entrées de «\u00a0Rapide\u00a0», «\u00a0Froid\u00a0» et «\u00a0Au four\u00a0»",
     );
     expect(noDishTitle("gratin", [quick, cold], null)).toBe(
-      "Aucun plat nommé « gratin » dans « Rapide » et « Froid »",
+      "Aucun plat nommé «\u00a0gratin\u00a0» dans «\u00a0Rapide\u00a0» et «\u00a0Froid\u00a0»",
     );
   });
 

@@ -26,6 +26,7 @@ import { householdSettingsId } from "@/lib/model/ids";
 import { dishLineStore } from "@/lib/model/shopping-list";
 import type { Rows } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
+import { quoted } from "@/lib/quote";
 
 type AnyRow = Rows[TableName];
 
@@ -514,8 +515,6 @@ function linkOf(table: TableName, row: AnyRow) {
   }
   return null;
 }
-
-const quoted = (text: string) => `« ${text} »`;
 
 export const keyOf = (conflict: Pick<Conflict, "table" | "row">) =>
   conflictKey(conflict.table, conflict.row.id);

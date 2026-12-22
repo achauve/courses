@@ -137,7 +137,7 @@ describe("counts and sheet", () => {
     ).toBe("Magasin bio · 2 plats");
     expect(mealLabel("2026-12-23", "dinner")).toBe("Dîner de mercredi 23");
     expect(movedMessage("Œufs", { label: "Marché" })).toBe(
-      "« Œufs » déplacé vers Marché, pour cette fois.",
+      "«\u00a0Œufs\u00a0» déplacé vers Marché, pour cette fois.",
     );
   });
 });

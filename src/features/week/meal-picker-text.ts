@@ -6,6 +6,7 @@ import type { NoteUse } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 import { searchKey } from "@/lib/model/labels";
+import { quoted } from "@/lib/quote";
 
 import { dayDate, dayName, dayNoun, SLOT_NOUN } from "./week-text";
 
@@ -45,20 +46,21 @@ export function addButtonLabel(dishes: number, notes = 0): string {
 }
 
 /** Title of the gestures offered for what was typed: « Avec « restau » ». */
-export const withQueryTitle = (query: string) => `Avec « ${query} »`;
+export const withQueryTitle = (query: string) => `Avec ${quoted(query)}`;
 
 /** « Créer le plat « Restau » » */
-export const createDishLabel = (name: string) => `Créer le plat « ${name} »`;
+export const createDishLabel = (name: string) =>
+  `Créer le plat ${quoted(name)}`;
 export const CREATE_DISH_HINT =
   "Avec ses ingrédients, pour la liste de courses";
 
 /** « Noter « restau » tel quel »: the text is kept as typed. */
-export const noteAsIsLabel = (text: string) => `Noter « ${text} » tel quel`;
+export const noteAsIsLabel = (text: string) => `Noter ${quoted(text)} tel quel`;
 export const NOTE_HINT = "Sans plat : rien n’est ajouté à la liste de courses";
 
 /** No dish matches, but free texts already written do. */
 export const noDishContains = (query: string) =>
-  `Aucun plat ne contient « ${query} ».`;
+  `Aucun plat ne contient ${quoted(query)}.`;
 
 /** The empty state when no dish has the name searched. */
 export const NO_DISH_TEXT =

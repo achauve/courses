@@ -5,6 +5,7 @@
 import type { DayMeals } from "@/lib/local-db/hooks";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
+import { quoted } from "@/lib/quote";
 
 /** The two meals of a day, always shown, always in this order. */
 export const SLOTS: readonly MealSlot[] = ["lunch", "dinner"];
@@ -135,14 +136,14 @@ export const noteRemovedMessage = (
   label: string,
   date: CivilDate,
   slot: MealSlot,
-) => `« ${label} » retiré du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
+) => `${quoted(label)} retiré du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
 
 /** Read after the text of a free text entry, by screen readers only. */
 export const FREE_TEXT_MENTION = "(texte libre, sans plat)";
 
 /** Name of the field that changes a free text in place. */
 export const editNoteLabel = (label: string) =>
-  `Modifier le texte libre « ${label} »`;
+  `Modifier le texte libre ${quoted(label)}`;
 
 /** Anchor of a day, the target of its pill in the week strip. */
 export const dayAnchor = (date: CivilDate) => `jour-${date}`;

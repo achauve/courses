@@ -6,6 +6,7 @@ import type { ShoppingLine, ShoppingLineView } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+import { quoted } from "@/lib/quote";
 
 import { dayNoun, dayNumber, SLOT_NOUN, SLOT_TITLE } from "../week/week-text";
 
@@ -119,7 +120,7 @@ export function lineMeta(line: ShoppingLineView): string[] {
 
 /** After deleting an article: « « Piles » supprimé de la liste. » */
 export const removedMessage = (label: string) =>
-  `« ${label} » supprimé de la liste.`;
+  `${quoted(label)} supprimé de la liste.`;
 
 /** Under the title: « 23 à acheter · 22 pris ». */
 export function listCountLabel(remaining: number, total: number): string {
@@ -168,7 +169,7 @@ export const mealLabel = (date: CivilDate, slot: MealSlot) =>
 
 /** The toast after a move: « « Œufs » déplacé vers Marché, pour cette fois. » */
 export const movedMessage = (label: string, store: { label: string } | null) =>
-  `« ${label} » déplacé ${store ? `vers ${store.label}` : "hors magasin"}, pour cette fois.`;
+  `${quoted(label)} déplacé ${store ? `vers ${store.label}` : "hors magasin"}, pour cette fois.`;
 
 const plural = (count: number, one: string, many: string) =>
   count === 1 ? `1 ${one}` : `${count} ${many}`;

@@ -1,6 +1,7 @@
 /** Wording of the categories screen, kept apart from the components. */
 import type { CategoryView } from "@/lib/local-db/hooks";
 import { normalizeLabel } from "@/lib/model/labels";
+import { quoted } from "@/lib/quote";
 
 /** "Aucun plat", "1 plat", "4 plats": the dishes that carry a category. */
 export function carriedByLabel(count: number): string {
@@ -9,7 +10,7 @@ export function carriedByLabel(count: number): string {
 }
 
 export function deletionTitle(label: string): string {
-  return `Supprimer la catégorie « ${label} » ?`;
+  return `Supprimer la catégorie ${quoted(label)} ?`;
 }
 
 /** What deleting a category entails: never the deletion of a dish. */

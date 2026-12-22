@@ -123,7 +123,9 @@ test("a free text is noted in a meal, changed and taken out, without network", a
   await press(renamed);
   await press(page.getByRole("menuitem", { name: "Retirer du déjeuner" }));
   await expect(
-    page.getByText(/^« Chez les parents de Camille » retiré du déjeuner/),
+    page.getByText(
+      /^«\u00a0Chez les parents de Camille\u00a0» retiré du déjeuner/,
+    ),
   ).toBeVisible();
   await expect(renamed).toBeHidden();
   await press(page.getByRole("button", { name: "Annuler" }));

@@ -268,7 +268,7 @@ describe("the categories screen", () => {
 
     await user.click(screen.getByRole("button", { name: "Supprimer Rapide" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Supprimer la catégorie « Rapide » ?",
+      name: "Supprimer la catégorie «\u00a0Rapide\u00a0» ?",
     });
     expect(dialog).toHaveAccessibleDescription(
       `Elle sera retirée des ${count} plats qui la portent. Les plats eux-mêmes ne sont pas supprimés.`,
@@ -280,7 +280,7 @@ describe("the categories screen", () => {
     await user.click(
       within(
         await screen.findByRole("alertdialog", {
-          name: "Supprimer la catégorie « Rapide » ?",
+          name: "Supprimer la catégorie «\u00a0Rapide\u00a0» ?",
         }),
       ).getByRole("button", { name: "Supprimer" }),
     );

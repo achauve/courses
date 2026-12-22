@@ -3,6 +3,8 @@
  * (ticket #138), as `design/README.md` gives them (ticket #137).
  */
 
+import { quoted } from "@/lib/quote";
+
 const plural = (count: number, one: string, many: string) =>
   count === 1 ? one : many;
 
@@ -38,8 +40,7 @@ export const backToBuyLabel = (label: string) =>
 
 export const NOT_URGENT_ACTION = "Passer en pas urgent";
 export const BACK_TO_BUY_ACTION = "Remettre à acheter";
-export const NOT_URGENT_NOTE =
-  "L’article attend en bas du magasin, sans compter dans « à acheter ». Pour cette liste seulement.";
+export const NOT_URGENT_NOTE = `L’article attend en bas du magasin, sans compter dans ${quoted("à acheter")}. Pour cette liste seulement.`;
 export const BACK_TO_BUY_NOTE =
   "Pas urgent pour cette liste seulement : la prochaine fois, l’article reviendra à acheter.";
 
@@ -67,7 +68,7 @@ export const MOVE_UP = "Monter";
 export const MOVE_DOWN = "Descendre";
 export const DROPZONE_TEXT = "Glissez ici ce qui peut attendre";
 export const dropzoneOverText = (label: string) =>
-  `Lâchez : « ${label} » passe en pas urgent`;
+  `Lâchez : ${quoted(label)} passe en pas urgent`;
 export const takenHiddenNote = (count: number) =>
   `Pris · ${count} : cachés pendant le rangement, ils gardent leur place.`;
 export const RESET_ACTION = "Revenir à l’ordre alphabétique";
@@ -86,7 +87,7 @@ const placeText = (place: number, total: number) =>
 /** What the `role="status"` region says, step by step. */
 export const announce = {
   grabbed: (label: string, place: number, total: number) =>
-    `« ${label} » saisi, ${placeText(place, total)}. Flèches pour déplacer, Espace pour poser, Échap pour annuler.`,
+    `${quoted(label)} saisi, ${placeText(place, total)}. Flèches pour déplacer, Espace pour poser, Échap pour annuler.`,
   moved: (label: string, place: number, total: number) =>
     `${label}, ${placeText(place, total)}.`,
   notUrgent: (label: string) => `${label} passe en pas urgent.`,

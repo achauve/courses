@@ -23,6 +23,7 @@ import { useSyncStatus } from "@/lib/sync-status";
 import { useIsDesktop } from "@/lib/use-media-query";
 
 import { useToday } from "@/features/week/use-today";
+import { quoted } from "@/lib/quote";
 
 import { CategoryFilter, CourseFilter, DishSearchField } from "./dish-filters";
 import { selectedCountLabel } from "./bulk-text";
@@ -236,7 +237,7 @@ export function DishesScreen() {
                 onClick={() => newDish(capitalize(query))}
               >
                 <Plus aria-hidden="true" />
-                Créer « {capitalize(query)} »
+                Créer {quoted(capitalize(query))}
               </Button>
             </EmptyState>
           ) : (
