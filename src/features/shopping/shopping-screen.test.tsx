@@ -175,7 +175,7 @@ describe("ShoppingScreen", () => {
 
   it("adds articles by hand one after the other, in the last store used", async () => {
     const user = await renderScreen();
-    const field = screen.getByRole("textbox", { name: "Nouvel article" });
+    const field = screen.getByRole("combobox", { name: "Nouvel article" });
 
     // Emptied as soon as it is sent: Enter again adds nothing more.
     await user.type(field, "Piles AAA{Enter}{Enter}");
@@ -504,6 +504,194 @@ describe("ShoppingScreen", () => {
     expect(row).toMatchObject({ deletedAt: null, checked: true });
   });
 
+  describe("the articles added by hand before (ticket #139)", () => {
+    /** The demo data, with articles bought long ago and a store deleted. */
+    function withHistory(): Dataset {
+      const data = buildDemoData(TODAY);
+      const storeOf = (label: string) =>
+        data.stores.find((store) => store.label === label)!.id;
+      const closed = {
+        ...newRowDefaults(),
+        id: newId(),
+        label: "Épicerie fermée",
+        position: 9,
+        deletedAt: "2026-10-01T09:00:00.000Z",
+      };
+      const bought = (
+        label: string,
+        storeId: string | null,
+        day: string,
+        fields: Partial<Dataset["shoppingItems"][number]> = {},
+      ) => ({
+        ...newRowDefaults(),
+        id: newId(),
+        kind: "manual" as const,
+        label,
+        mealDishId: null,
+        dishIngredientId: null,
+        storeId,
+        storeOverridden: false,
+        checked: true,
+        checkedAt: `${day}T18:00:00.000Z`,
+        createdAt: `${day}T09:00:00.000Z`,
+        updatedAt: `${day}T18:00:00.000Z`,
+        ...fields,
+      });
+      return {
+        ...data,
+        stores: [...data.stores, closed],
+        shoppingItems: [
+          ...data.shoppingItems,
+          bought("lessive", storeOf("Marché"), "2025-02-03"),
+          bought("Lessive", storeOf("Supermarché"), "2026-11-07"),
+          bought("Levure boulangère", closed.id, "2026-09-12"),
+          // Deleted by hand: a typing error, not offered.
+          bought("Lesive", null, "2026-11-07", {
+            deletedAt: "2026-11-07T09:01:00.000Z",
+          }),
+        ],
+      };
+    }
+
+    const suggestions = () =>
+      screen.queryByRole("listbox", { name: "Articles déjà ajoutés" });
+
+    it("offers them while typing, chosen with the arrows and Enter", async () => {
+      const user = await renderScreen(withHistory());
+      const field = screen.getByRole("combobox", { name: "Nouvel article" });
+      expect(field).toHaveAttribute("aria-expanded", "false");
+
+      await user.type(field, "le");
+      const list = await screen.findByRole("listbox", {
+        name: "Articles déjà ajoutés",
+      });
+      // One article for two writings; neither the deleted one nor
+      // « Papier toilette », still to buy; a deleted store is none.
+      const options = within(list).getAllByRole("option");
+      expect(
+        options.map((option) => option.getAttribute("aria-label")),
+      ).toEqual(["Lessive, Supermarché", "Levure boulangère, sans magasin"]);
+      expect(field).toHaveAttribute("aria-expanded", "true");
+      expect(field).toHaveAttribute("aria-controls", list.id);
+      // Said by the screen readers.
+      expect(screen.getByText("2 suggestions")).toHaveAttribute(
+        "role",
+        "status",
+      );
+
+      await user.keyboard("{ArrowDown}{ArrowDown}");
+      expect(field).toHaveAttribute("aria-activedescendant", options[1]!.id);
+      expect(options[1]).toHaveAttribute("aria-selected", "true");
+      await user.keyboard("{ArrowUp}");
+      expect(field).toHaveAttribute("aria-activedescendant", options[0]!.id);
+      await user.keyboard("{Enter}");
+
+      expect(field).toHaveValue("");
+      expect(field).toHaveFocus();
+      expect(
+        await within(section("Supermarché")).findByRole("checkbox", {
+          name: /^Lessive/,
+        }),
+      ).toHaveTextContent("Ajouté à la main");
+      // Still to buy now: no longer offered.
+      await user.type(field, "less");
+      expect(suggestions()).not.toBeInTheDocument();
+      expect(field).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("closes with Escape, and opens again with the down arrow", async () => {
+      const user = await renderScreen(withHistory());
+      const field = screen.getByRole("combobox", { name: "Nouvel article" });
+
+      await user.type(field, "lev");
+      expect(await screen.findByRole("option")).toHaveAccessibleName(
+        "Levure boulangère, sans magasin",
+      );
+      await user.keyboard("{Escape}");
+      expect(suggestions()).not.toBeInTheDocument();
+      expect(field).toHaveValue("lev");
+
+      await user.keyboard("{ArrowDown}");
+      expect(field).toHaveAttribute(
+        "aria-activedescendant",
+        screen.getByRole("option").id,
+      );
+      // Enter with no suggestion chosen adds the text typed.
+      await user.keyboard("{ArrowUp}{Enter}");
+      expect(
+        await within(section("Sans magasin")).findByRole("checkbox", {
+          name: /^lev/,
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("adds the text typed on Enter, not the suggestion under the pointer", async () => {
+      const user = await renderScreen(withHistory());
+      const field = screen.getByRole("combobox", { name: "Nouvel article" });
+
+      await user.type(field, "less");
+      const option = await screen.findByRole("option", {
+        name: "Lessive, Supermarché",
+      });
+      await user.hover(option);
+      expect(option).toHaveAttribute("aria-selected", "false");
+      expect(field).not.toHaveAttribute("aria-activedescendant");
+      await user.keyboard("{Enter}");
+
+      expect(
+        await within(section("Sans magasin")).findByRole("checkbox", {
+          name: /^less/,
+        }),
+      ).toBeInTheDocument();
+      const { shoppingItems } = await readDataset(db);
+      expect(
+        shoppingItems.filter((item) => item.label === "less"),
+      ).toMatchObject([{ storeId: null }]);
+      // Only the two old ones: the suggestion was not added.
+      expect(
+        shoppingItems.filter((item) => item.label?.toLowerCase() === "lessive"),
+      ).toHaveLength(2);
+    });
+
+    it("adds a suggestion pressed to the store just chosen", async () => {
+      const user = await renderScreen(withHistory());
+      const field = screen.getByRole("combobox", { name: "Nouvel article" });
+
+      await user.click(
+        screen.getByRole("button", {
+          name: "Magasin du nouvel article : aucun",
+        }),
+      );
+      await user.click(await screen.findByRole("radio", { name: "Marché" }));
+      await user.type(field, "less");
+      await user.click(
+        await screen.findByRole("option", { name: "Lessive, Marché" }),
+      );
+
+      expect(field).toHaveValue("");
+      expect(field).toHaveFocus();
+      expect(
+        await within(section("Marché")).findByRole("checkbox", {
+          name: /^Lessive/,
+        }),
+      ).toBeInTheDocument();
+      const { shoppingItems } = await readDataset(db);
+      expect(
+        shoppingItems.filter(
+          (item) => item.label === "Lessive" && item.createdAt === null,
+        ),
+      ).toHaveLength(1);
+
+      // The next one goes back to its own store.
+      await user.type(field, "lev");
+      expect(
+        await screen.findByRole("option", {
+          name: "Levure boulangère, sans magasin",
+        }),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe("a list pasted as text (ticket #136)", () => {
     const PASTED = [
       "- [ ] Farine",
@@ -605,7 +793,7 @@ describe("ShoppingScreen", () => {
       expect(line(taken("Boulangerie")!, "Baguette")).toBeChecked();
       await waitFor(() =>
         expect(
-          screen.getByRole("textbox", { name: "Nouvel article" }),
+          screen.getByRole("combobox", { name: "Nouvel article" }),
         ).toHaveFocus(),
       );
     });
@@ -658,7 +846,7 @@ describe("ShoppingScreen", () => {
     ).toHaveAttribute("href", "/");
     expect(screen.getByText("Rien à acheter")).toBeInTheDocument();
     expect(
-      screen.getByRole("textbox", { name: "Nouvel article" }),
+      screen.getByRole("combobox", { name: "Nouvel article" }),
     ).toBeInTheDocument();
   });
 });

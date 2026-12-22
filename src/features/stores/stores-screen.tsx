@@ -709,9 +709,9 @@ function DefaultStoreChoice({
         Magasin par défaut
       </h2>
       <p id={textId} className="mt-1 text-sm text-muted-foreground">
-        Les plats sans ingrédient se rangent dans ce magasin, sur les deux
-        appareils. Les articles et les ingrédients sans magasin restent dans «
-        Sans magasin ».
+        Les plats sans ingrédient se rangent dans ce magasin, sur tous les
+        appareils du foyer. Les articles et les ingrédients sans magasin restent
+        dans « Sans magasin ».
       </p>
       <div
         role="radiogroup"

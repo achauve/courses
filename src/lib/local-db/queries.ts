@@ -11,6 +11,7 @@ import { toCivilDate, windowDates, type CivilDate } from "@/lib/model/dates";
 import { householdSettingsId, type MealSlot } from "@/lib/model/ids";
 import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import { courseRank, type Course } from "@/lib/model/courses";
+import { rememberItems, type RememberedItem } from "@/lib/model/item-memory";
 import { normalizeLabel, searchKey } from "@/lib/model/labels";
 import { planLengthOf, type PlanLength } from "@/lib/model/plan-length";
 import type {
@@ -801,4 +802,20 @@ export function selectShoppingList(
     sections,
     remainingCount: lines.filter((line) => !line.checked).length,
   };
+}
+
+/** Time order of the rows not sent yet: after every row the server has. */
+const UNSENT = Number.MAX_SAFE_INTEGER / 2;
+
+/**
+ * The articles ever typed by hand, merged by label, the most often added
+ * first, then the most recent (ticket #139): see `rememberItems`. A row not
+ * sent yet is newer than every row sent, in the order of the queue.
+ */
+export function selectRememberedItems(snapshot: Snapshot): RememberedItem[] {
+  return rememberItems(snapshot.shoppingItems, (item) =>
+    item.createdAt !== null
+      ? Date.parse(item.createdAt)
+      : UNSENT + (snapshot.pending.get(item.id) ?? 0),
+  );
 }

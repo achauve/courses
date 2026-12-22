@@ -73,7 +73,7 @@ Cet échec montre que le contrôle des variables fonctionne : la version précé
 
 ## Étape 2 : créer la base Neon, depuis Vercel
 
-Vercel propose Neon dans sa Marketplace : la base est créée et facturée depuis votre compte Vercel (l'offre gratuite suffit pour un foyer de deux personnes), et les adresses de connexion sont ajoutées toutes seules au projet.
+Vercel propose Neon dans sa Marketplace : la base est créée et facturée depuis votre compte Vercel (l'offre gratuite suffit pour un foyer), et les adresses de connexion sont ajoutées toutes seules au projet.
 
 1. Dans votre projet Vercel : onglet **Storage**, puis **Create Database** (ou **Marketplace**) et choisissez **Neon**, **Install**.
 2. Choisissez **Create New Neon Account**, puis votre équipe Vercel.
@@ -127,11 +127,8 @@ Projet Vercel : **Settings → Environment Variables**. Pour **chaque** variable
 | ----------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                | Ajoutée par Neon (étape 2). **Rien à saisir.**                                                        | `postgres://…-pooler….example.test/…`             |                                                                                                                                                               |
 | `DATABASE_URL_UNPOOLED`       | Ajoutée par Neon (étape 2). **Rien à saisir.**                                                        | `postgres://….example.test/…`                     | Obligatoire : sans elle, le déploiement échoue avant le build.                                                                                                |
-| `AUTH_MEMBER_1_EMAIL`         | L'adresse de la première personne du foyer.                                                           | `camille@example.test`                            | Les deux seules adresses qui peuvent se connecter.                                                                                                            |
-| `AUTH_MEMBER_1_NAME`          | Son prénom, tel qu'il s'affiche (mentions de conflit, etc.).                                          | `Camille`                                          | **Chacun garde son numéro pour toujours** : le numéro est l'identité du compte. Ne pas échanger les deux personnes.                                           |
-| `AUTH_MEMBER_2_EMAIL`         | L'adresse de la seconde personne.                                                                     | `alex@example.test`                               |                                                                                                                                                               |
-| `AUTH_MEMBER_2_NAME`          | Son prénom.                                                                                           | `Alex`                                             |                                                                                                                                                               |
-| `AUTH_SECRET`                 | **Vous le fabriquez** : dans un terminal, `openssl rand -base64 32`. Copiez le résultat dans Vercel **et** dans votre gestionnaire de mots de passe. | `(32 caractères au moins, au hasard)` | Type **Secret**. Ne le changez pas sans raison : cela invalide les codes en cours et les sessions ouvertes (les deux personnes devraient se reconnecter).       |
+| `AUTH_MEMBERS` | **La liste des personnes du foyer** : une table adresse → prénom, en JSON sur une ligne. Collez-la telle quelle, sans guillemets autour. | `{"camille@example.test":"Camille","alex@example.test":"Alex"}` | Les seules adresses qui peuvent se connecter. Pour ajouter ou retirer quelqu'un : voir « Ajouter un membre de la famille ». |
+| `AUTH_SECRET`                 | **Vous le fabriquez** : dans un terminal, `openssl rand -base64 32`. Copiez le résultat dans Vercel **et** dans votre gestionnaire de mots de passe. | `(32 caractères au moins, au hasard)` | Type **Secret**. Ne le changez pas sans raison : il sert aussi à calculer le compte de chaque personne. Le changer invalide les codes en cours et donne un nouveau compte à tout le monde : chaque appareil demande **une fois** un code, sans rien perdre (voir « Ajouter un membre de la famille »).       |
 | `AUTH_MAIL_FROM`              | L'expéditeur : un nom, puis une adresse **du domaine vérifié** à l'étape 4.                           | `Menus & courses <connexion@mail.example.test>`   | L'adresse doit être sur `mail.example.test`, sinon Resend refuse l'envoi.                                                                                      |
 | `RESEND_API_KEY`              | La clé créée à l'étape 4.                                                                             | `re_fake_key`                                      | Type **Secret**.                                                                                                                                              |
 | `APP_URL`                     | L'adresse de l'application, en `https`, **sans** barre oblique finale.                                | `https://courses.example.test`                    | Le lien de l'e-mail pointe dessus.                                                                                                                            |
@@ -290,6 +287,49 @@ Le statut n'est « réussi » que si le job s'est terminé **en succès** : un j
 | Vous voulez cesser de retenir les mises en ligne                 | Vercel, **Settings → Build and Deployment → Deployment Checks**, supprimez les deux contrôles : Vercel ne retient plus les mises en ligne.                                     |
 
 **Si un job ou un statut change de nom**, les contrôles de Vercel ne le retrouvent plus et retiennent alors **toutes** les mises en ligne : mettez à jour les contrôles dans Vercel dans la foulée (ou supprimez-les le temps de la PR).
+
+## Ajouter un membre de la famille
+
+Les personnes qui peuvent se connecter sont toutes dans **une seule variable**, `AUTH_MEMBERS` : une table qui donne, pour chaque adresse, le prénom affiché. Tout le monde a les mêmes droits : mêmes menus, mêmes plats, même liste ; chacun peut tout modifier et supprimer. Le compte d'une personne est attaché à son **adresse** : l'ordre de la table et le prénom n'y changent rien.
+
+**La valeur à saisir**, sur une seule ligne (valeurs fictives) :
+
+```text
+{"camille@example.test":"Camille","alex@example.test":"Alex","sam@example.test":"Sam"}
+```
+
+- Chaque entrée est `"adresse":"prénom"`, entre guillemets droits `"`, séparée de la suivante par une virgule ; pas de virgule après la dernière.
+- **Pas de guillemets ni d'apostrophes autour** de la table : Vercel enregistre la valeur telle que vous la tapez, et des guillemets autour la feraient refuser.
+- Un éditeur de texte qui transforme `"` en guillemets typographiques (`“ ”`) rend la valeur illisible : tapez-la ou collez-la directement dans Vercel.
+
+**Ajouter quelqu'un :**
+
+1. Vercel, **Settings → Environment Variables**, la variable `AUTH_MEMBERS` (environnement **Production**), **⋯ → Edit**.
+2. Ajoutez son entrée à la fin, après une virgule : `,"sam@example.test":"Sam"` juste avant le `}` final. Enregistrez.
+3. **Refaites un déploiement** : la variable n'est lue qu'au déploiement suivant. **Deployments**, le dernier déploiement de production, **⋯ → Redeploy**.
+4. La personne ouvre l'application, saisit son adresse et reçoit son code.
+
+Si la valeur est mal formée (JSON invalide, adresse invalide, prénom vide ou de plus de 60 caractères, deux fois la même adresse, plus de 50 personnes), **le déploiement échoue** : le journal de build dit quoi et à quelle position (« entry 3 »), sans jamais recopier une adresse, et la version en ligne reste en place. Corrigez, puis redéployez.
+
+**Retirer quelqu'un :** enlevez son entrée (et la virgule qui la précède), enregistrez, refaites un déploiement. Ses sessions sont refusées : son appareil se verrouille, **sans rien effacer**, et son adresse ne reçoit plus de code. Si vous la remettez plus tard, elle retrouve le même compte, et son appareil se déverrouille.
+
+**Changer le prénom de quelqu'un :** modifiez son prénom dans la table et redéployez. C'est le même compte ; le nouveau prénom s'affiche partout à la synchronisation suivante.
+
+**Changer `AUTH_SECRET`** (étape 5) : le compte de chacun est calculé avec cette clé. Après le changement et le redéploiement, chaque appareil se verrouille une fois sans rien effacer, demande un code pour la même adresse, puis envoie ce qui attendait. Les anciens conflits gardent le prénom de leur auteur.
+
+**Changer l'adresse de quelqu'un :** c'est un **nouveau compte** pour l'application (ses anciens conflits gardent son prénom). Dans l'ordre :
+
+1. Sur chacun de ses appareils, vérifiez qu'elle est **synchronisée** : l'indicateur de synchronisation dit « À jour », sans modification en attente.
+2. Remplacez l'adresse dans la table, enregistrez, redéployez.
+3. Sur chacun de ses appareils, elle se **déconnecte** (cela efface l'appareil ; l'écran prévient s'il restait des modifications en attente), puis se connecte avec la nouvelle adresse. Les menus, plats et listes reviennent du serveur.
+
+**Au premier passage à `AUTH_MEMBERS`** (ticket #135), les anciennes variables `AUTH_MEMBER_1_EMAIL`, `AUTH_MEMBER_1_NAME`, `AUTH_MEMBER_2_EMAIL` et `AUTH_MEMBER_2_NAME` ne sont plus lues :
+
+1. **Avant la fusion**, créez `AUTH_MEMBERS` (Production) avec les deux adresses actuelles. La version en ligne l'ignore ; ne supprimez pas encore les anciennes variables.
+2. Après la fusion et son déploiement, chaque appareil demande **une fois** un code : il se verrouille sans rien effacer, accepte la même adresse, et envoie ensuite ce qui attendait. Rien n'est perdu.
+3. Supprimez ensuite les quatre anciennes variables, quand vous voulez : le journal de build les signale tant qu'elles existent. Pas besoin de redéployer pour cela.
+
+Si `AUTH_MEMBERS` manque au déploiement, celui-ci échoue en la nommant, et l'ancienne version reste en ligne : créez-la, puis redéployez.
 
 ## Revenir en arrière
 

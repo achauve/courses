@@ -30,7 +30,7 @@ import {
 /**
  * The length of the planned period (ticket #127), next to its dates: a
  * discreet « 7 jours », a pill of the accent colour when longer, so that a
- * longer period does not go unnoticed. It opens the choice, for both devices.
+ * longer period does not go unnoticed. It opens the choice, for every device of the household.
  */
 export function PlanLengthControl({
   today,
@@ -79,7 +79,7 @@ export function PlanLengthControl({
             <SheetTitle id={titleId}>Durée prévue</SheetTitle>
             <SheetDescription>
               Les menus et la liste de courses couvrent ces jours à partir
-              d’aujourd’hui, sur les deux appareils.
+              d’aujourd’hui, sur tous les appareils du foyer.
             </SheetDescription>
           </SheetHeader>
           <SheetBody>

@@ -1,24 +1,27 @@
 /**
- * Sign-in as the end-to-end tests run it: two fake members, and an email
+ * Sign-in as the end-to-end tests run it: four fake members in AUTH_MEMBERS, an email
  * transport that writes to a local folder instead of sending anything.
  */
+import { randomBytes } from "node:crypto";
+
 export const E2E_OUTBOX = ".mail-outbox/e2e";
 
 /** One member per browser project: the two never ask for the same address. */
 export const E2E_MEMBERS = {
-  chromium: {
-    slot: "1",
-    email: "camille@example.test",
-    displayName: "Camille",
-  },
-  "mobile-safari": {
-    slot: "2",
-    email: "alex@example.test",
-    displayName: "Alex",
-  },
+  chromium: { email: "camille@example.test", displayName: "Camille" },
+  "mobile-safari": { email: "alex@example.test", displayName: "Alex" },
 } as const;
 
 export type E2EBrowser = keyof typeof E2E_MEMBERS;
+
+/**
+ * A third and a fourth member, one per browser (ticket #135): the family of
+ * the household, not only its first two.
+ */
+export const E2E_FAMILY_MEMBERS = {
+  chromium: { email: "sam@example.test", displayName: "Sam" },
+  "mobile-safari": { email: "noa@example.test", displayName: "Noa" },
+} as const satisfies Record<E2EBrowser, unknown>;
 
 /**
  * The browser of a project: each browser has three (see
@@ -40,11 +43,26 @@ export const signedInDevice = (browser: E2EBrowser) =>
 /** The tests that sign in for real: one at a time per browser. */
 export const SIGN_IN_SPECS = /\/(auth|lock)\.spec\.ts$/;
 
+/**
+ * A secret drawn for this run only. Drawn once, by the process that reads
+ * the configuration first, and inherited by the workers it starts: the tests
+ * compute the accounts (`memberId`) with the key the server holds.
+ */
+process.env.E2E_AUTH_SECRET ??= randomBytes(32).toString("base64url");
+export const E2E_SECRET = process.env.E2E_AUTH_SECRET;
+
 export const E2E_ENV: Record<string, string> = {
-  AUTH_MEMBER_1_EMAIL: E2E_MEMBERS.chromium.email,
-  AUTH_MEMBER_1_NAME: E2E_MEMBERS.chromium.displayName,
-  AUTH_MEMBER_2_EMAIL: E2E_MEMBERS["mobile-safari"].email,
-  AUTH_MEMBER_2_NAME: E2E_MEMBERS["mobile-safari"].displayName,
+  AUTH_MEMBERS: JSON.stringify(
+    Object.fromEntries(
+      [
+        E2E_MEMBERS.chromium,
+        E2E_MEMBERS["mobile-safari"],
+        E2E_FAMILY_MEMBERS.chromium,
+        E2E_FAMILY_MEMBERS["mobile-safari"],
+      ].map((member) => [member.email, member.displayName]),
+    ),
+  ),
+  AUTH_SECRET: E2E_SECRET,
   AUTH_MAIL_TRANSPORT: "capture",
   AUTH_MAIL_OUTBOX: E2E_OUTBOX,
 };

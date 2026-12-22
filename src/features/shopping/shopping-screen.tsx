@@ -307,7 +307,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
 
       {list && stores ? (
         <>
-          <AddItem stores={stores} />
+          <AddItem stores={stores} lines={list.lines} />
           <Button
             variant="ghost"
             className={cn(

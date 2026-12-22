@@ -4,6 +4,7 @@ import {
   askForCode,
   codeOf,
   emailCount,
+  familyMemberOf,
   linkOf,
   memberOf,
   resetSignIn,
@@ -205,6 +206,58 @@ test("offline, asks before losing the changes that could not leave", async ({
   expect(
     (await page.request.post("/api/sync/pull", { data: pull })).status(),
   ).toBe(401);
+});
+
+test("signs in a third or fourth member of the family, who reads and writes as the first two (ticket #135)", async ({
+  page,
+}, testInfo) => {
+  const member = familyMemberOf(testInfo);
+  await resetSignIn(member.id);
+  const dishName = `Taboulé ${testInfo.project.name} ${Date.now()}`;
+
+  await page.goto("/");
+  await expect(page).toHaveURL("/connexion");
+  const email = await askForCode(page, member.email);
+  await typeCode(page, codeOf(email));
+
+  // Signed in under the identity of its own number, the data of the
+  // household received.
+  await expect(page).toHaveURL("/");
+  await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
+  await expect(
+    page.getByRole("link", { name: `Compte de ${member.displayName}` }).first(),
+  ).toBeVisible();
+  const pulled = await page.request.post("/api/sync/pull", { data: pull });
+  expect(pulled.status()).toBe(200);
+  expect((await pulled.json()).members).toContainEqual({
+    id: member.id,
+    displayName: member.displayName,
+  });
+  expect(member.id).not.toBe(memberOf(testInfo).id);
+
+  await page.goto("/plats");
+  await press(
+    page
+      .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
+      .filter({ visible: true })
+      .first(),
+  );
+  const form = page.getByRole("dialog", { name: "Nouveau plat" });
+  await form.getByRole("textbox", { name: "Nom" }).fill(dishName);
+  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect
+    .poll(() =>
+      withDatabase(
+        async (client) =>
+          (
+            await client.query("select 1 from dishes where name = $1", [
+              dishName,
+            ])
+          ).rowCount,
+      ),
+    )
+    .toBe(1);
 });
 
 test("signs in with the link of the email", async ({ page }, testInfo) => {
