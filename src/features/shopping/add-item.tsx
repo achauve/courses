@@ -75,6 +75,8 @@ export function AddItem({
   const [storeChosen, setStoreChosen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  // The option Enter adds: moved by the arrows only. A pointer resting where
+  // the list opens must not change what Enter adds.
   const [active, setActive] = useState<number | null>(null);
 
   const listed = useMemo(
@@ -226,10 +228,9 @@ export function AddItem({
                 role="option"
                 aria-selected={current && index === active}
                 aria-label={suggestionName(item.label, itemStore)}
-                onPointerEnter={() => setActive(index)}
                 onClick={() => choose(item)}
                 className={cn(
-                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-1.5",
+                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 py-1.5 hover:bg-accent",
                   current && index === active && "bg-accent",
                 )}
               >

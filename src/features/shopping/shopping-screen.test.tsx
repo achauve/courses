@@ -625,6 +625,34 @@ describe("ShoppingScreen", () => {
       ).toBeInTheDocument();
     });
 
+    it("adds the text typed on Enter, not the suggestion under the pointer", async () => {
+      const user = await renderScreen(withHistory());
+      const field = screen.getByRole("combobox", { name: "Nouvel article" });
+
+      await user.type(field, "less");
+      const option = await screen.findByRole("option", {
+        name: "Lessive, Supermarché",
+      });
+      await user.hover(option);
+      expect(option).toHaveAttribute("aria-selected", "false");
+      expect(field).not.toHaveAttribute("aria-activedescendant");
+      await user.keyboard("{Enter}");
+
+      expect(
+        await within(section("Sans magasin")).findByRole("checkbox", {
+          name: /^less/,
+        }),
+      ).toBeInTheDocument();
+      const { shoppingItems } = await readDataset(db);
+      expect(
+        shoppingItems.filter((item) => item.label === "less"),
+      ).toMatchObject([{ storeId: null }]);
+      // Only the two old ones: the suggestion was not added.
+      expect(
+        shoppingItems.filter((item) => item.label?.toLowerCase() === "lessive"),
+      ).toHaveLength(2);
+    });
+
     it("adds a suggestion pressed to the store just chosen", async () => {
       const user = await renderScreen(withHistory());
       const field = screen.getByRole("combobox", { name: "Nouvel article" });
