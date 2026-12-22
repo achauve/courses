@@ -5,7 +5,7 @@ import { useId } from "react";
 import type { DishView } from "@/lib/local-db/hooks";
 
 import { ConflictFlag, PendingMark } from "./dish-badges";
-import { ingredientCountLabel } from "./dish-text";
+import { dishIngredientsLabel } from "./dish-text";
 import { DishTags, hasDishTags } from "./dish-tags";
 
 const COLUMNS =
@@ -114,7 +114,7 @@ function DishRow({ dish, first, showPending, onOpen }: DishRowProps) {
             {dish.conflictKind === "edit" && dish.ingredients.length === 0
               ? // A copy holds the dish alone: its lines stay on the other.
                 "Le nom seul, sans ses ingrédients"
-              : ingredientCountLabel(dish.ingredients.length)}
+              : dishIngredientsLabel(dish)}
           </span>
         </span>
         <ChevronRight

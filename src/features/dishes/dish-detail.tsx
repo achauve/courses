@@ -22,6 +22,7 @@ import { CategoryTags } from "@/features/categories/category-tag";
 
 import { ConflictFlag, ConflictNote } from "./dish-badges";
 import { CourseTag } from "./dish-tags";
+import { dishIngredientsLabel } from "./dish-text";
 import { RecipeLink } from "./recipe-link";
 
 type DishDetailProps = {
@@ -119,7 +120,7 @@ export function DishDetail({
                 </ul>
               ) : (
                 <p className="py-2.5 text-sm text-muted-foreground">
-                  Aucun ingrédient
+                  {dishIngredientsLabel(dish)}
                 </p>
               )}
             </SheetBody>

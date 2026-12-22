@@ -1,7 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { Check, CircleAlert, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Store as StoreIcon,
+  Trash2,
+} from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -121,7 +127,8 @@ export function DishForm({
   const [errors, setErrors] = useState<DishFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [picker, setPicker] = useState<{
-    target: StoreTarget;
+    /** A line, the adding line, or the dish itself (ticket #124). */
+    target: StoreTarget | "dish";
     anchor: HTMLElement;
   } | null>(null);
   /** What leaving the form leads to, while the household is asked. */
@@ -144,6 +151,8 @@ export function DishForm({
   const recipeUrlErrorId = useId();
   const categoriesHintId = useId();
   const ingredientsHintId = useId();
+  const dishStoreLabelId = useId();
+  const dishStoreHintId = useId();
 
   const update = (change: (current: DishFormValues) => DishFormValues) =>
     setValues(change);
@@ -180,7 +189,7 @@ export function DishForm({
   }
 
   const pickerLine =
-    picker && picker.target !== "draft"
+    picker && picker.target !== "draft" && picker.target !== "dish"
       ? values.lines.find(
           (line) => line.key === (picker.target as { key: string }).key,
         )
@@ -190,12 +199,20 @@ export function DishForm({
     if (!picker) return;
     const { target } = picker;
     update((current) =>
-      target === "draft"
-        ? { ...current, draftStoreId: storeId }
-        : updateLine(current, target.key, { storeId }),
+      target === "dish"
+        ? { ...current, storeId }
+        : target === "draft"
+          ? { ...current, draftStoreId: storeId }
+          : updateLine(current, target.key, { storeId }),
     );
     setPicker(null);
   }
+
+  // The store of the dish is offered while it has no ingredient: a line
+  // typed and not yet added counts as one.
+  const withoutIngredient =
+    values.lines.length === 0 && values.draftLabel.trim() === "";
+  const dishStore = stores.find((store) => store.id === values.storeId) ?? null;
 
   // The lines show the name of their store: wait for the stores, so that no
   // line reads "Sans magasin" for an instant.
@@ -481,6 +498,52 @@ export function DishForm({
               />
             </div>
 
+            {withoutIngredient ? (
+              <div
+                role="group"
+                aria-labelledby={dishStoreLabelId}
+                aria-describedby={dishStoreHintId}
+                className="flex flex-col gap-1.5"
+              >
+                <span id={dishStoreLabelId} className="text-sm font-semibold">
+                  Magasin du plat
+                </span>
+                <span
+                  id={dishStoreHintId}
+                  className="text-sm text-muted-foreground"
+                >
+                  Sans ingrédient, le plat lui-même figure dans la liste de
+                  courses, rangé dans ce magasin. Sans magasin choisi, il va
+                  dans le magasin par défaut.
+                </span>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={`Magasin du plat : ${dishStore?.label ?? "aucun"}`}
+                  onClick={(event) =>
+                    setPicker({ target: "dish", anchor: event.currentTarget })
+                  }
+                  className={cn(
+                    FIELD,
+                    "flex items-center gap-2 text-left lg:max-w-80",
+                    dishStore === null && "text-muted-foreground",
+                  )}
+                >
+                  <StoreIcon
+                    aria-hidden="true"
+                    className="size-4 flex-none text-muted-foreground"
+                  />
+                  <span className="truncate">
+                    {dishStore?.label ?? "Aucun"}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="ml-auto size-4 flex-none text-muted-foreground"
+                  />
+                </button>
+              </div>
+            ) : null}
+
             {dish ? (
               <div className="border-t border-border pt-4">
                 <Button
@@ -524,14 +587,18 @@ export function DishForm({
           <StorePicker
             anchor={picker.anchor}
             ingredient={
-              picker.target === "draft"
-                ? values.draftLabel.trim() || null
-                : pickerLine?.label.trim() || "cet ingrédient"
+              picker.target === "dish"
+                ? values.name.trim() || "ce plat"
+                : picker.target === "draft"
+                  ? values.draftLabel.trim() || null
+                  : pickerLine?.label.trim() || "cet ingrédient"
             }
             value={
-              picker.target === "draft"
-                ? draftStoreId(values)
-                : (pickerLine?.storeId ?? null)
+              picker.target === "dish"
+                ? values.storeId
+                : picker.target === "draft"
+                  ? draftStoreId(values)
+                  : (pickerLine?.storeId ?? null)
             }
             stores={stores}
             onSelect={selectStore}

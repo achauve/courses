@@ -232,5 +232,31 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Version 10: the usual store of a dish without ingredient (ticket #124,
+  // no index). The same as version 7: the dishes and the creations of before
+  // have none until the reading of the server again gives them theirs.
+  // Saving a dish unchanged sends no store: none is reset on the server.
+  db.version(10)
+    .stores({})
+    .upgrade(async (transaction) => {
+      await transaction
+        .table<Rows["dishes"]>("dishes")
+        .toCollection()
+        .modify((row) => {
+          row.defaultStoreId ??= null;
+        });
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (mutation.table === "dishes" && mutation.type === "create") {
+            mutation.fields = { defaultStoreId: null, ...mutation.fields };
+          }
+        });
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

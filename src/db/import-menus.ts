@@ -425,6 +425,7 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
       name,
       recipeUrl: null,
       course: "main",
+      defaultStoreId: null,
     });
   }
 

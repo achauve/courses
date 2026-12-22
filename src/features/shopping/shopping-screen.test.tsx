@@ -243,6 +243,7 @@ describe("ShoppingScreen", () => {
       name: "Lasagnes",
       recipeUrl: null,
       course: "main" as const,
+      defaultStoreId: null,
     };
     const planned = mealDishId(TODAY, "dinner", lasagna.id);
     const user = await renderScreen({
@@ -315,6 +316,7 @@ describe("ShoppingScreen", () => {
       name: "Lasagnes",
       recipeUrl: null,
       course: "main" as const,
+      defaultStoreId: null,
     };
     const user = await renderScreen({
       ...data,
@@ -353,7 +355,7 @@ describe("ShoppingScreen", () => {
       within(sheet).getByRole("radio", { name: /^Marché/ }),
     ).toHaveTextContent("habituel");
     expect(sheet).toHaveTextContent(
-      "Le magasin habituel d’un plat sans ingrédient est le magasin par défaut, choisi dans l’écran Magasins.",
+      "Pour changer le magasin habituel, choisissez-le dans le plat ; sans magasin choisi, c’est le magasin par défaut de l’écran Magasins.",
     );
     await user.click(
       within(sheet).getByRole("radio", { name: "Sans magasin" }),

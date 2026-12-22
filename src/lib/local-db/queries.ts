@@ -29,6 +29,7 @@ import type {
 } from "@/lib/model/schema";
 import {
   buildShoppingList,
+  dishUsualStore,
   type ShoppingLine,
 } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
@@ -55,6 +56,11 @@ export interface IngredientView extends DishIngredient {
 }
 
 export interface DishView extends Dish {
+  /**
+   * The store chosen for the dish, used while it has no ingredient (ticket
+   * #124). Null without one, or when that store has been deleted.
+   */
+  defaultStore: Store | null;
   /** Sorted by label. */
   categories: Category[];
   /** In display order. */
@@ -237,6 +243,10 @@ function dishViews(snapshot: Snapshot): Map<string, DishView> {
       dish.id,
       {
         ...dish,
+        defaultStore:
+          dish.defaultStoreId === null
+            ? null
+            : (stores.get(dish.defaultStoreId) ?? null),
         categories: [],
         ingredients: [],
         pending: snapshot.pending.has(dish.id),
@@ -472,11 +482,17 @@ export interface StoreUses {
   byStore: Record<string, number>;
   /** Ingredients without store, or whose store was deleted. */
   none: number;
+  /**
+   * Dishes without ingredient by their store (ticket #124); a store no such
+   * dish has is absent.
+   */
+  dishesByStore: Record<string, number>;
 }
 
 /**
  * The ingredients of the live dishes, counted by store: what the stores
- * screen shows, and what goes « Sans magasin » when a store is deleted.
+ * screen shows, and what goes « Sans magasin » when a store is deleted;
+ * the same for the dishes without ingredient that have a store.
  */
 export function selectStoreUses(snapshot: Snapshot): StoreUses {
   const liveDishes = new Set(
@@ -496,7 +512,20 @@ export function selectStoreUses(snapshot: Snapshot): StoreUses {
       none += 1;
     }
   }
-  return { byStore, none };
+  const withIngredients = new Set(
+    snapshot.dishIngredients.filter(isLive).map((line) => line.dishId),
+  );
+  const dishesByStore: Record<string, number> = {};
+  for (const dish of snapshot.dishes) {
+    const storeId = dish.defaultStoreId;
+    // A conflict copy is in no meal: nothing of it goes to the list.
+    if (!isLive(dish) || dish.conflictOf !== null) continue;
+    if (withIngredients.has(dish.id)) continue;
+    if (storeId !== null && liveStores.has(storeId)) {
+      dishesByStore[storeId] = (dishesByStore[storeId] ?? 0) + 1;
+    }
+  }
+  return { byStore, none, dishesByStore };
 }
 
 /**
@@ -657,13 +686,13 @@ interface LineContext {
   stores: Store[];
   /** Usual store of each ingredient line, by identifier. */
   usualStores: Map<string, string | null>;
-  /** Usual store of a dish without ingredient: the default one. */
-  defaultStoreId: string | null;
+  /** Usual store of a dish without ingredient, by dish (`dishUsualStore`). */
+  dishStores: Map<string, string | null>;
   items: Map<string, ShoppingItem>;
 }
 
 function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
-  const { pending, stores, usualStores, defaultStoreId, items } = context;
+  const { pending, stores, usualStores, dishStores, items } = context;
   let usualStoreId: string | null | undefined;
   let movedFrom: ShoppingLineView["movedFrom"] = null;
   let manualItem: ShoppingItem | null = null;
@@ -672,10 +701,9 @@ function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
       manualItem ??= items.get(source.itemId) ?? null;
       continue;
     }
-    // A dish has no store of its own: it goes to the default one.
     const usual =
       source.kind === "dish"
-        ? defaultStoreId
+        ? (dishStores.get(source.dishId) ?? null)
         : (usualStores.get(source.dishIngredientId) ?? null);
     usualStoreId ??= usual;
     if (movedFrom === null && usual !== line.storeId) {
@@ -712,7 +740,10 @@ export function selectShoppingList(
 
   const built = buildShoppingList(
     {
-      dishes: snapshot.dishes.filter(isLive),
+      dishes: snapshot.dishes.filter(isLive).map((dish) => ({
+        ...dish,
+        defaultStoreId: liveStore(dish.defaultStoreId),
+      })),
       dishIngredients: snapshot.dishIngredients.map((line) => ({
         ...line,
         defaultStoreId: liveStore(line.defaultStoreId),
@@ -739,7 +770,12 @@ export function selectShoppingList(
         liveStore(row.defaultStoreId),
       ]),
     ),
-    defaultStoreId,
+    dishStores: new Map(
+      snapshot.dishes.map((dish) => [
+        dish.id,
+        dishUsualStore(liveStore(dish.defaultStoreId), defaultStoreId),
+      ]),
+    ),
     items: new Map(snapshot.shoppingItems.map((item) => [item.id, item])),
   };
   const lines = built.map((line) => lineView(line, context));

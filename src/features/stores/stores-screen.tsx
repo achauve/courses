@@ -182,7 +182,17 @@ export function StoresScreen() {
         }}
         title={deleting ? deletionTitle(deleting.label) : ""}
         description={
-          deleting ? deletionText(uses?.byStore[deleting.id] ?? 0) : ""
+          deleting
+            ? deletionText(
+                uses?.byStore[deleting.id] ?? 0,
+                uses?.dishesByStore[deleting.id] ?? 0,
+                // Where its dishes without ingredient go then.
+                stores?.find(
+                  (store) =>
+                    store.id === defaultStoreId && store.id !== deleting.id,
+                )?.label ?? null,
+              )
+            : ""
         }
         confirmLabel="Supprimer"
         destructive

@@ -27,6 +27,13 @@ export interface DishFormValues {
   recipeUrl: string;
   /** The link the dish had when the form opened. */
   savedRecipeUrl: string | null;
+  /**
+   * Store of the dish, chosen while it has no ingredient (ticket #124).
+   * A deleted store reads as none.
+   */
+  storeId: string | null;
+  /** The store the form showed when it opened. */
+  savedStoreId: string | null;
   categoryIds: string[];
   lines: IngredientLine[];
   /** Text typed in the line that adds an ingredient. */
@@ -54,6 +61,8 @@ export function initialDishFormValues(
     course: dish?.course ?? DEFAULT_COURSE,
     recipeUrl: dish?.recipeUrl ?? "",
     savedRecipeUrl: dish?.recipeUrl ?? null,
+    storeId: dish?.defaultStore?.id ?? null,
+    savedStoreId: dish?.defaultStore?.id ?? null,
     categoryIds: dish?.categories.map((category) => category.id) ?? [],
     lines:
       dish?.ingredients.map((ingredient) => ({
@@ -146,6 +155,11 @@ export function toDishInput(values: DishFormValues, id?: string): DishInput {
     name: values.name.trim(),
     course: values.course,
     recipeUrl: recipeUrlOf(values),
+    // Left as the form showed it, the store of the dish is not written: a
+    // store deleted then put back is the dish's again.
+    ...(values.storeId === values.savedStoreId
+      ? {}
+      : { defaultStoreId: values.storeId }),
     categoryIds: values.categoryIds,
     ingredients: lines
       .map((line) => ({

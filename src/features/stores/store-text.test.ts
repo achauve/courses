@@ -35,6 +35,20 @@ describe("store wording", () => {
     expect(deletionText(0)).toMatch(/^Aucun ingrédient ne le porte\./);
   });
 
+  it("says where the dishes without ingredient of a deleted store go (ticket #124)", () => {
+    expect(deletionText(3, 2, "Supermarché")).toBe(
+      "Ses 3 ingrédients passeront « Sans magasin », dans vos plats comme dans la liste de courses. Ses 2 plats sans ingrédient iront dans le magasin par défaut, « Supermarché ». Aucun plat ni ingrédient n’est supprimé.",
+    );
+    expect(deletionText(3, 1, null)).toContain(
+      " Son plat sans ingrédient ira « Sans magasin ». ",
+    );
+    expect(deletionText(0, 1, "Marché")).toBe(
+      "Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront « Sans magasin ». Son plat sans ingrédient ira dans le magasin par défaut, « Marché ». Aucun plat ni ingrédient n’est supprimé.",
+    );
+    // No such dish: the sentence is not there.
+    expect(deletionText(3, 0, "Marché")).not.toContain("plat sans ingrédient");
+  });
+
   it("refuses an empty name or the name of another store", () => {
     expect(storeLabelError("  ", stores)).toBe(NAME_MISSING);
     expect(storeLabelError(" marché ", stores)).toBe(NAME_TAKEN);

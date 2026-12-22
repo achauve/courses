@@ -78,6 +78,11 @@ export interface DishInput {
   /** Starter, main or dessert. Left out, a new dish is a main and a change
    * keeps the course the dish has. */
   course?: Course;
+  /**
+   * Usual store of the dish when it has no ingredient (ticket #124); null:
+   * none. Left out, a change keeps the store the dish has.
+   */
+  defaultStoreId?: string | null;
   categoryIds: string[];
   /** Every line of the dish, in display order. */
   ingredients: DishIngredientInput[];
@@ -268,9 +273,26 @@ async function defaultStoreOf(tx: WriteContext): Promise<string | null> {
 }
 
 /**
+ * Usual store of a dish without ingredient: its own if it is still there
+ * (ticket #124), else the default store of the household.
+ */
+async function usualStoreOf(
+  tx: WriteContext,
+  dishId: string,
+): Promise<string | null> {
+  const dish = await tx.get("dishes", dishId);
+  const own = dish?.defaultStoreId ?? null;
+  if (own !== null) {
+    const store = await tx.get("stores", own);
+    if (store !== undefined && store.deletedAt === null) return own;
+  }
+  return defaultStoreOf(tx);
+}
+
+/**
  * Creates the state of a planned dish without ingredient in the list, or
  * changes the existing one (ticket #91): same rules as a planned item. Put
- * back in its usual store, the default one, it follows that store again
+ * back in its usual store (`usualStoreOf`), it follows that store again
  * (ticket #101); put anywhere else, « Sans magasin » included, it stays.
  */
 async function writeDishItem(
@@ -284,7 +306,7 @@ async function writeDishItem(
   if ("checked" in changes) {
     wanted = { checked: changes.checked, checkedAt: tx.now };
   } else {
-    const usual = changes.storeId === (await defaultStoreOf(tx));
+    const usual = changes.storeId === (await usualStoreOf(tx, source.dishId));
     wanted = usual
       ? { storeId: null, storeOverridden: false }
       : { storeId: changes.storeId, storeOverridden: true };
@@ -433,6 +455,7 @@ export function createLocalStore(
               name: input.name,
               recipeUrl: input.recipeUrl ?? null,
               course: input.course ?? DEFAULT_COURSE,
+              defaultStoreId: input.defaultStoreId ?? null,
             });
           } else {
             await tx.update("dishes", id, {
@@ -441,6 +464,9 @@ export function createLocalStore(
                 ? {}
                 : { recipeUrl: input.recipeUrl }),
               ...(input.course === undefined ? {} : { course: input.course }),
+              ...(input.defaultStoreId === undefined
+                ? {}
+                : { defaultStoreId: input.defaultStoreId }),
             });
           }
 

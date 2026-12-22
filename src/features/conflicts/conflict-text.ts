@@ -365,12 +365,18 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
     }
     case "shoppingDishes": {
       const item = row as Rows["shoppingDishes"];
+      const liveStore = (id: string | null | undefined) =>
+        id != null && lookup.get("stores", id)?.deletedAt === null ? id : null;
+      const dishId = lookup.get("mealDishes", item.mealDishId)?.dishId;
       const store = lookup.get(
         "stores",
         dishLineStore(
           item,
-          lookup.get("householdSettings", householdSettingsId())
-            ?.defaultStoreId ?? null,
+          liveStore(dishId && lookup.get("dishes", dishId)?.defaultStoreId),
+          liveStore(
+            lookup.get("householdSettings", householdSettingsId())
+              ?.defaultStoreId,
+          ),
         ),
       );
       return `${store?.deletedAt === null ? store.label : "Sans magasin"} · ${
@@ -409,16 +415,31 @@ function recipeNote(dish: Rows["dishes"]): string {
  * and their link, when they differ on it. Null when they differ on neither.
  */
 function dishNotes(
+  lookup: Lookup,
   original: Rows["dishes"],
   copy: Rows["dishes"],
 ): { inPlace: string; aside: string } | null {
   const notes = (dish: Rows["dishes"]) => [
     ...(original.course === copy.course ? [] : [COURSE_LABELS[dish.course]]),
     ...(original.recipeUrl === copy.recipeUrl ? [] : [recipeNote(dish)]),
+    ...(original.defaultStoreId === copy.defaultStoreId
+      ? []
+      : [storeNote(lookup, dish)]),
   ];
   const inPlace = notes(original);
   if (inPlace.length === 0) return null;
   return { inPlace: inPlace.join(" · "), aside: notes(copy).join(" · ") };
+}
+
+/**
+ * The store of a dish version (ticket #124), when the two versions differ
+ * on it: the store of the dish while it has no ingredient.
+ */
+function storeNote(lookup: Lookup, dish: Rows["dishes"]): string {
+  const store = lookup.get("stores", dish.defaultStoreId);
+  return store?.deletedAt === null
+    ? `Magasin du plat : ${store.label}`
+    : "Sans magasin du plat";
 }
 
 function withNote(meta: string | null, note: string): string {
@@ -572,11 +593,15 @@ export function describeConflict(
   let inPlaceMeta = metaOf(lookup, table, original);
   let asideMeta = aside.meta;
   if (table === "dishes") {
-    const notes = dishNotes(original as Rows["dishes"], row as Rows["dishes"]);
+    const notes = dishNotes(
+      lookup,
+      original as Rows["dishes"],
+      row as Rows["dishes"],
+    );
     if (notes !== null) {
       inPlaceMeta = withNote(inPlaceMeta, notes.inPlace);
       asideMeta = withNote(
-        "Le nom, le type et le lien seuls : ingrédients et repas restent sur l’autre version",
+        "Le nom, le type, le lien et le magasin seuls : ingrédients et repas restent sur l’autre version",
         notes.aside,
       );
     }

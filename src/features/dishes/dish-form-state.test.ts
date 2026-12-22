@@ -22,6 +22,8 @@ function form(overrides: Partial<DishFormValues> = {}): DishFormValues {
     course: "main",
     recipeUrl: "",
     savedRecipeUrl: null,
+    storeId: null,
+    savedStoreId: null,
     categoryIds: [],
     lines: [
       { key: "a", id: "ingredient-a", label: "Pommes de terre", storeId: "s1" },
@@ -43,6 +45,8 @@ describe("initialDishFormValues", () => {
       course: "main",
       recipeUrl: "",
       savedRecipeUrl: null,
+      storeId: null,
+      savedStoreId: null,
       categoryIds: [],
       lines: [],
       draftLabel: "",
