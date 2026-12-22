@@ -34,6 +34,7 @@ import { DEFAULT_SORT, type DishSort } from "./dish-table-sort";
 import {
   capitalize,
   noDishTitle,
+  noFilteredDishText,
   categoryCountLabel,
   dishCountLabel,
   resultCountLabel,
@@ -56,7 +57,7 @@ type Panel = { dishId: string | null; name?: string };
  */
 export function DishesScreen() {
   const [search, setSearch] = useState("");
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [categoryIds, setCategoryIds] = useState<readonly string[]>([]);
   const [course, setCourse] = useState<Course | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sort, setSort] = useState<DishSort>(DEFAULT_SORT);
@@ -69,9 +70,15 @@ export function DishesScreen() {
   const uses = useMealUses(tableMode ? today : null);
 
   const categories = useCategories();
-  // A category deleted meanwhile (here or on another device) filters nothing.
-  const category = categories?.find((item) => item.id === categoryId) ?? null;
-  const list = useDishes({ search, categoryId: category?.id, course });
+  // The categories checked, all required (ticket #154), in the order of the
+  // chips. One deleted meanwhile (here or on another device) filters nothing,
+  // and leaves the filter at the next change.
+  const chosen = useMemo(
+    () => categories?.filter((item) => categoryIds.includes(item.id)) ?? [],
+    [categories, categoryIds],
+  );
+  const chosenIds = useMemo(() => chosen.map((item) => item.id), [chosen]);
+  const list = useDishes({ search, categoryIds: chosenIds, course });
   const syncStatus = useSyncStatus();
   const shown = list?.dishes ?? NO_DISHES;
 
@@ -97,11 +104,11 @@ export function DishesScreen() {
   const loaded = list !== undefined && categories !== undefined;
   const isEmpty = loaded && list.total === 0;
   const query = search.trim();
-  const narrowed = query !== "" || category !== null || course !== null;
+  const narrowed = query !== "" || chosen.length > 0 || course !== null;
 
   const showAll = () => {
     setSearch("");
-    setCategoryId(null);
+    setCategoryIds([]);
     setCourse(null);
   };
   const newDish = (name?: string) => setPanel({ dishId: null, name });
@@ -170,8 +177,9 @@ export function DishesScreen() {
             </div>
             <CategoryFilter
               categories={categories}
-              value={category?.id ?? null}
-              onChange={setCategoryId}
+              value={chosenIds}
+              onChange={setCategoryIds}
+              multiple
               className="lg:mx-0 lg:flex-wrap lg:gap-y-0 lg:overflow-visible lg:px-0"
             />
             <CourseFilter
@@ -220,7 +228,7 @@ export function DishesScreen() {
           ) : query !== "" ? (
             <EmptyState
               icon={<Search aria-hidden="true" />}
-              title={noDishTitle(query, category, course)}
+              title={noDishTitle(query, chosen, course)}
               text="Vérifiez l’orthographe, ou ajoutez-le à vos plats."
             >
               <Button
@@ -234,14 +242,8 @@ export function DishesScreen() {
           ) : (
             <EmptyState
               icon={<Search aria-hidden="true" />}
-              title={noDishTitle("", category, course)}
-              text={
-                category === null
-                  ? "Les plats de ce type s’afficheront ici."
-                  : course === null
-                    ? "Les plats rangés dans cette catégorie s’afficheront ici."
-                    : "Les plats de ce type rangés dans cette catégorie s’afficheront ici."
-              }
+              title={noDishTitle("", chosen, course)}
+              text={noFilteredDishText(chosen.length, course !== null)}
             >
               <Button
                 variant="outline"

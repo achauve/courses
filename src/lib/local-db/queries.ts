@@ -69,8 +69,8 @@ export interface DishView extends Dish {
 export interface DishFilter {
   /** Text typed in the search field: matches the name, accents ignored. */
   search?: string;
-  /** Keeps the dishes of this category only. */
-  categoryId?: string | null;
+  /** Keeps the dishes that have every one of these categories (ticket #154). */
+  categoryIds?: readonly string[];
   /** Keeps the dishes of this course only. */
   course?: Course | null;
 }
@@ -303,14 +303,15 @@ export function selectDish(snapshot: Snapshot, id: string): DishView | null {
 /** Search by name, filters by category and by course, combined. */
 export function filterDishes(
   dishes: DishView[],
-  { search = "", categoryId = null, course = null }: DishFilter = {},
+  { search = "", categoryIds = [], course = null }: DishFilter = {},
 ): DishView[] {
   const wanted = searchKey(search);
   return dishes.filter(
     (dish) =>
       (wanted === "" || searchKey(dish.name).includes(wanted)) &&
-      (categoryId === null ||
-        dish.categories.some((category) => category.id === categoryId)) &&
+      categoryIds.every((id) =>
+        dish.categories.some((category) => category.id === id),
+      ) &&
       (course === null || dish.course === course),
   );
 }

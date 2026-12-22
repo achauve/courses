@@ -65,6 +65,19 @@ test("the table of dishes shows from 1024 px, is sorted and gone through with th
   await press(page.getByRole("button", { name: "Effacer la recherche" }));
   await expect(names(page)).toHaveCount(data.dishes.length);
 
+  // So do two categories, a dish needing both (ticket #154).
+  const filter = page.getByRole("group", { name: "Filtrer par catégorie" });
+  await press(filter.getByRole("button", { name: "Froid", exact: true }));
+  await expect(names(page)).toHaveText([
+    "Mousse au chocolat",
+    "Salade niçoise",
+    "Taboulé",
+  ]);
+  await press(filter.getByRole("button", { name: "Rapide", exact: true }));
+  await expect(names(page)).toHaveText(["Salade niçoise"]);
+  await press(filter.getByRole("button", { name: "Tous", exact: true }));
+  await expect(names(page)).toHaveCount(data.dishes.length);
+
   // One stop of Tab, then the arrows; Enter on the ingredients opens the
   // panel, Escape gives the focus back to the cell.
   await page.getByRole("button", { name: "Desserts" }).focus();
