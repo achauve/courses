@@ -15,13 +15,13 @@ import {
 
 export type RequestResult =
   | ({ ok: true } & SignInRequested)
-  | { ok: false; reason: "notAllowed" | "invalidEmail" | "unavailable" }
+  | { ok: false; reason: "invalidEmail" | "unavailable" }
   | { ok: false; reason: "tooManyRequests"; retryAfter: number };
 
 export type VerifyResult =
   | ({ ok: true } & SignedIn)
   | { ok: false; reason: "invalidCode"; attemptsLeft: number }
-  | { ok: false; reason: "expired" | "notAllowed" | "unavailable" };
+  | { ok: false; reason: "expired" | "unavailable" };
 
 async function post(
   path: string,
@@ -58,8 +58,6 @@ export async function requestSignIn(
   }
   const error = errorOf(response.json);
   switch (error?.error) {
-    case AUTH_ERRORS.notAllowed:
-      return { ok: false, reason: "notAllowed" };
     case AUTH_ERRORS.invalidEmail:
       return { ok: false, reason: "invalidEmail" };
     case AUTH_ERRORS.tooManyRequests:
@@ -93,10 +91,10 @@ export async function verifySignIn(
         reason: "invalidCode",
         attemptsLeft: error.attemptsLeft ?? 0,
       };
+    // A server of the previous version: a member taken out since the email.
     case AUTH_ERRORS.expired:
-      return { ok: false, reason: "expired" };
     case AUTH_ERRORS.notAllowed:
-      return { ok: false, reason: "notAllowed" };
+      return { ok: false, reason: "expired" };
     default:
       return { ok: false, reason: "unavailable" };
   }

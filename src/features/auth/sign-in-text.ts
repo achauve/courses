@@ -1,9 +1,6 @@
 /** Texts of the sign-in screen (design/README.md, « Connexion »). */
 import { CODE_VALIDITY_MINUTES } from "@/lib/auth/protocol";
 
-// Says nothing of who uses the application, nor of how many addresses may
-// (ticket #114): the sign-in page is public.
-export const NOT_ALLOWED = "Cette adresse n'est pas autorisée.";
 export const INVALID_EMAIL =
   "Saisissez une adresse e-mail complète, par exemple prenom@exemple.fr.";
 export const UNAVAILABLE =
@@ -51,6 +48,14 @@ export function tooManyRequestsMessage(retryAfter: number): string {
 }
 
 export const CODE_SENT_SUFFIX = `Il est valable ${CODE_VALIDITY_MINUTES}\u00a0minutes.`;
+
+/**
+ * Under the code: the same for every address (ticket #114), so the page
+ * never says whether one has an account. Someone who mistyped their own
+ * address sees no error: this tells them where to look.
+ */
+export const NOTHING_RECEIVED =
+  "Rien reçu\u00a0? Vérifiez l'adresse ci-dessus et vos courriers indésirables, ou changez d'adresse.";
 
 /** « Vos 2 modifications », « Votre modification », « Vos modifications ». */
 export function pendingChangesSubject(count: number): string {

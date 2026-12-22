@@ -81,27 +81,55 @@ async function askForCode(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("the address", () => {
-  it("is refused plainly, saying nothing of who may sign in", async () => {
-    answers["/api/auth/request"] = json(403, { error: "not_allowed" });
+  it("leads to the code whatever the address, saying nothing of who may sign in", async () => {
+    // The server answers the same for an address without account (#114).
+    answers["/api/auth/request"] = json(200, {
+      challengeId: CHALLENGE,
+      expiresAt: "2026-12-20T10:10:00.000Z",
+      resendAfter: 60,
+    });
     const user = renderScreen();
-
-    const field = await screen.findByLabelText("Adresse e-mail");
-    await user.type(field, "intrus@example.test");
-    await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
-
-    // That sentence and nothing more (ticket #114).
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /^Cette adresse n'est pas autorisée\.$/,
-    );
-    expect(document.body).not.toHaveTextContent(/foyer|adresses? du/i);
     expect(
-      screen.getByText(
+      await screen.findByText(
         "Application privée. Pas de mot de passe, pas d'inscription.",
       ),
     ).toBeVisible();
-    expect(field).toHaveAttribute("aria-invalid", "true");
-    // The field stays filled, to be corrected.
-    expect(field).toHaveValue("intrus@example.test");
+
+    await user.type(
+      await screen.findByLabelText("Adresse e-mail"),
+      "intrus@example.test",
+    );
+    await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
+
+    const heading = await screen.findByRole("heading", {
+      name: "Consultez votre messagerie",
+    });
+    expect(heading.parentElement).toHaveTextContent(
+      "Si un compte existe pour intrus@example.test, un code à six chiffres vient de lui être envoyé. Il est valable 10 minutes.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.body).not.toHaveTextContent(
+      /foyer|autorisée|adresses? du/i,
+    );
+    // Someone who mistyped their own address: where to look, and back in one
+    // gesture.
+    expect(screen.getByText(/^Rien reçu/)).toHaveTextContent(
+      "Vérifiez l'adresse ci-dessus et vos courriers indésirables, ou changez d'adresse.",
+    );
+    await user.click(screen.getByRole("button", { name: "Changer d'adresse" }));
+    expect(await screen.findByLabelText("Adresse e-mail")).toHaveValue(
+      "intrus@example.test",
+    );
+  });
+
+  it("treats a refusal from a server of the previous version as unavailable", async () => {
+    answers["/api/auth/request"] = json(403, { error: "not_allowed" });
+    const user = renderScreen();
+    await user.type(await screen.findByLabelText("Adresse e-mail"), "a@b.fr");
+    await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Envoi impossible pour le moment.",
+    );
   });
 
   it("says when to try again, and when the network is missing", async () => {
