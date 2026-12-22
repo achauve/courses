@@ -15,11 +15,18 @@ import {
 } from "vitest";
 
 import type { TestDatabase } from "@/db/testing";
-import { SYNC_SCHEMA_VERSION } from "@/lib/sync/protocol";
+import { deterministicId, newId } from "@/lib/model/ids";
+import { SYNC_SCHEMA_VERSION, type PushedMutation } from "@/lib/sync/protocol";
 import { createSyncRoutes, type SyncRoutes } from "@/server/sync/http";
-import { openSyncDatabase } from "@/server/sync/testing";
+import { fields, openSyncDatabase } from "@/server/sync/testing";
 
-import { memberId, type AuthConfig } from "./config";
+import {
+  AuthConfigError,
+  memberId,
+  readAuthConfig,
+  readMembersOnly,
+  type AuthConfig,
+} from "./config";
 import { MailError, type MailMessage, type SendMail } from "./mail";
 import { DEFAULT_LIMITS, createAuthRoutes, type AuthRoutes } from "./routes";
 import { requireSession } from "./session";
@@ -27,6 +34,10 @@ import { hashCode, hashToken } from "./tokens";
 
 const ORIGIN = "http://localhost:3000";
 const CAMILLE = "camille@example.test";
+const ALEX = "alex@example.test";
+const SECRET = "test-secret-".padEnd(40, "x");
+/** The account of an address. */
+const idOf = (email: string) => memberId(email, SECRET);
 const INTRUDER = "intrus@example.test";
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -38,6 +49,8 @@ let clock: Date;
 let outbox: MailMessage[];
 let send: SendMail;
 let config: AuthConfig;
+/** How the routes read the configuration: `config`, unless a test says. */
+let readConfig: () => AuthConfig;
 let ip: number;
 /** The emails leaving after the answer (`after` in a route handler). */
 let deferred: Promise<void>[];
@@ -48,7 +61,7 @@ beforeAll(async () => {
   database = await openSyncDatabase();
   auth = createAuthRoutes({
     connect,
-    readConfig: () => config,
+    readConfig: () => readConfig(),
     send: () => send,
     now: () => clock,
     defer: (task) => {
@@ -70,6 +83,7 @@ afterAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 beforeEach(async () => {
@@ -84,13 +98,14 @@ beforeEach(async () => {
   };
   config = {
     members: [
-      { id: memberId("1"), email: CAMILLE, displayName: "Camille" },
-      { id: memberId("2"), email: "alex@example.test", displayName: "Alex" },
+      { id: idOf(CAMILLE), email: CAMILLE, displayName: "Camille" },
+      { id: idOf(ALEX), email: ALEX, displayName: "Alex" },
     ],
-    secret: "test-secret-".padEnd(40, "x"),
+    secret: SECRET,
     appUrl: "https://courses.example",
     transport: { kind: "capture", outbox: "unused" },
   };
+  readConfig = () => config;
   // Each test comes from its own network address.
   ip = (ip ?? 0) + 1;
 });
@@ -239,7 +254,7 @@ describe("signing in with the code", () => {
     expect(pulled.headers.get("set-cookie")).toContain(cookie);
     const { members } = await pulled.json();
     expect(members).toContainEqual({
-      id: memberId("1"),
+      id: idOf(CAMILLE),
       displayName: "Camille",
     });
   });
@@ -375,7 +390,7 @@ describe("an address without account (ticket #114)", () => {
       "select member_id from auth_challenges order by created_at, member_id",
     );
     expect(rows.map((row) => row.member_id).sort()).toEqual([
-      memberId("1"),
+      idOf(CAMILLE),
       null,
     ]);
     expect(await storedText()).not.toContain("intrus");
@@ -663,5 +678,472 @@ it("keeps the default pace", () => {
     perAddressPerHour: 5,
     perAddressPerDay: 10,
     perOriginPerHour: 20,
+  });
+});
+
+/** A mutation as a device sends it. */
+function mutation(
+  input: Pick<PushedMutation, "table" | "rowId" | "type" | "fields"> &
+    Partial<PushedMutation>,
+): PushedMutation {
+  return {
+    id: newId(),
+    baseVersion: 0,
+    knownVersion: 0,
+    actedAt: clock.toISOString(),
+    ...input,
+  };
+}
+
+async function pushAs(
+  cookie: string,
+  deviceId: string,
+  mutations: PushedMutation[],
+): Promise<{ status: number; results: string[] }> {
+  const response = await sync.push(
+    post(
+      "/api/sync/push",
+      { schemaVersion: SYNC_SCHEMA_VERSION, deviceId, mutations },
+      { cookie },
+    ),
+  );
+  if (response.status !== 200) return { status: response.status, results: [] };
+  const { results } = (await response.json()) as {
+    results: { status: string }[];
+  };
+  return { status: 200, results: results.map((result) => result.status) };
+}
+
+async function versionOf(dishId: string): Promise<number> {
+  const { rows } = await database.client.query<{ server_version: string }>(
+    "select server_version from dishes where id = $1",
+    [dishId],
+  );
+  return Number(rows[0]!.server_version);
+}
+
+async function signInAs(email: string): Promise<string> {
+  const { body } = await ask(email);
+  const signedIn = await verify({
+    challengeId: body.challengeId,
+    code: codeOf(outbox.at(-1)!),
+  });
+  expect(signedIn.status).toBe(200);
+  later(2 * MINUTE);
+  return signedIn.cookie!.split(";")[0]!;
+}
+
+describe("the members of the family, in AUTH_MEMBERS (ticket #135)", () => {
+  const SAM = "sam@example.test";
+  const NOA = "noa@example.test";
+
+  beforeEach(() => {
+    // Read as the server reads it.
+    config = {
+      ...config,
+      members: readAuthConfig({
+        NODE_ENV: "test",
+        AUTH_SECRET: SECRET,
+        AUTH_MEMBERS: JSON.stringify({
+          [CAMILLE]: "Camille",
+          [ALEX]: "Alex",
+          [SAM]: "Sam",
+          [NOA]: "Noa",
+        }),
+      }).members,
+    };
+  });
+
+  it("signs in a third and a fourth member, each under the account of its address", async () => {
+    const sam = await signInAs(SAM);
+    const noa = await signInAs(NOA);
+    const camille = await signInAs(CAMILLE);
+
+    for (const cookie of [sam, noa, camille]) {
+      expect((await pull(cookie)).status).toBe(200);
+    }
+    const { rows } = await database.client.query<{ member_id: string }>(
+      "select member_id from auth_sessions order by created_at",
+    );
+    expect(rows.map((row) => row.member_id)).toEqual([
+      idOf(SAM),
+      idOf(NOA),
+      idOf(CAMILLE),
+    ]);
+    // Every device can name the author of a conflict, whoever it is.
+    const { members } = await (await pull(camille)).json();
+    expect(members).toEqual(
+      expect.arrayContaining([
+        { id: idOf(CAMILLE), displayName: "Camille" },
+        { id: idOf(SAM), displayName: "Sam" },
+        { id: idOf(NOA), displayName: "Noa" },
+      ]),
+    );
+  });
+
+  it("lets a third and a fourth member write as the first two", async () => {
+    const sam = await signInAs(SAM);
+    const noa = await signInAs(NOA);
+    const dishId = newId();
+
+    expect(
+      await pushAs(sam, newId(), [
+        mutation({
+          table: "dishes",
+          rowId: dishId,
+          type: "create",
+          fields: fields.dish("Taboulé"),
+        }),
+      ]),
+    ).toEqual({ status: 200, results: ["applied"] });
+    expect(
+      await pushAs(noa, newId(), [
+        mutation({
+          table: "dishes",
+          rowId: dishId,
+          type: "update",
+          fields: { name: "Taboulé libanais" },
+          baseVersion: await versionOf(dishId),
+          knownVersion: await versionOf(dishId),
+        }),
+      ]),
+    ).toEqual({ status: 200, results: ["applied"] });
+  });
+
+  it("answers an address taken out of the table as an address without account, and ends its session", async () => {
+    const cookie = await signInAs(SAM);
+    outbox = [];
+    config = {
+      ...config,
+      members: config.members.filter((member) => member.email !== SAM),
+    };
+
+    // Its device locks at its next sync, and keeps what it holds (#116).
+    expect((await pull(cookie)).status).toBe(401);
+    // Its address now gets what any address without account gets, and the
+    // others keep signing in.
+    const taken = await shapeOf(await askFor(SAM));
+    const member = await shapeOf(await askFor(NOA));
+    expect(taken).toEqual(member);
+    expect(outbox.map((message) => message.to)).toEqual([NOA]);
+  });
+
+  it("gives back the same account to an address taken out then put back", async () => {
+    const before = await signInAs(SAM);
+    const members = config.members;
+    config = { ...config, members: members.filter((m) => m.email !== SAM) };
+    expect((await pull(before)).status).toBe(401);
+    config = { ...config, members };
+
+    // The session was refused, not ended: it holds again.
+    expect((await pull(before)).status).toBe(200);
+    const again = await signInAs(SAM);
+    const { rows } = await database.client.query<{ member_id: string }>(
+      "select distinct member_id from auth_sessions",
+    );
+    expect(rows).toEqual([{ member_id: idOf(SAM) }]);
+    expect((await pull(again)).status).toBe(200);
+  });
+});
+
+describe("a variable of the members that cannot be read (ticket #135)", () => {
+  const BROKEN = {
+    NODE_ENV: "production",
+    AUTH_SECRET: SECRET,
+    AUTH_MEMBERS: '{"camille@example.test": "Camille",',
+  };
+
+  it("answers 503 to sign-in, and names the variable in the log without its content", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    readConfig = () => readAuthConfig(BROKEN);
+
+    const response = await askFor(CAMILLE);
+
+    expect(response.status).toBe(503);
+    expect(outbox).toEqual([]);
+    const logged = JSON.stringify(error.mock.calls);
+    expect(logged).toContain("AUTH_MEMBERS is not valid JSON");
+    expect(logged).not.toContain("camille");
+    expect(logged).not.toContain("Camille");
+  });
+
+  it("does not lock the devices: the guard, reading the environment itself, answers that the service is unavailable, not 401", async () => {
+    const cookie = await signInAs(CAMILLE);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // The guard as the application calls it: no members given, read from
+    // the environment.
+    const guarded = createSyncRoutes(connect, (request) =>
+      requireSession(request, { db: database.client, now: clock }),
+    );
+    const pullWith = () =>
+      guarded.pull(
+        post(
+          "/api/sync/pull",
+          { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 },
+          { cookie },
+        ),
+      );
+    vi.stubEnv("AUTH_SECRET", SECRET);
+
+    // Read from the environment, the members give the accounts the routes
+    // gave: the session holds.
+    vi.stubEnv(
+      "AUTH_MEMBERS",
+      JSON.stringify({ [ALEX]: "Alex", [CAMILLE]: "Camille" }),
+    );
+    expect((await pullWith()).status).toBe(200);
+
+    // Unreadable: unavailable, neither open nor refused.
+    vi.stubEnv("AUTH_MEMBERS", BROKEN.AUTH_MEMBERS);
+    expect((await pullWith()).status).toBe(503);
+    vi.stubEnv("AUTH_MEMBERS", "");
+    expect((await pullWith()).status).toBe(503);
+  });
+});
+
+describe("a change of AUTH_SECRET (ticket #135)", () => {
+  it("gives everyone a new account and loses nothing: one refusal, a code with the same address, the waiting changes applied, the old conflicts still named", async () => {
+    const before = readAuthConfig({
+      NODE_ENV: "test",
+      AUTH_SECRET: SECRET,
+      AUTH_MEMBERS: JSON.stringify({ [CAMILLE]: "Camille", [ALEX]: "Alex" }),
+    });
+    config = before;
+    const phone = newId();
+    const camille = await signInAs(CAMILLE);
+    const alex = await signInAs(ALEX);
+    const dishId = newId();
+    await pushAs(camille, phone, [
+      mutation({
+        table: "dishes",
+        rowId: dishId,
+        type: "create",
+        fields: fields.dish("Gratin"),
+      }),
+    ]);
+    const created = await versionOf(dishId);
+    await pushAs(camille, phone, [
+      mutation({
+        table: "dishes",
+        rowId: dishId,
+        type: "update",
+        fields: { name: "Gratin dauphinois" },
+        baseVersion: created,
+        knownVersion: created,
+      }),
+    ]);
+    // A conflict in the name of Alex, under the account of the old secret.
+    expect(
+      await pushAs(alex, newId(), [
+        mutation({
+          table: "dishes",
+          rowId: dishId,
+          type: "update",
+          fields: { name: "Gratin savoyard" },
+          baseVersion: created,
+          knownVersion: created,
+        }),
+      ]),
+    ).toEqual({ status: 200, results: ["conflict"] });
+    const renamed = await versionOf(dishId);
+    const waiting = [
+      mutation({
+        table: "dishes",
+        rowId: dishId,
+        type: "update",
+        fields: { name: "Gratin du dimanche" },
+        baseVersion: renamed,
+        knownVersion: renamed,
+      }),
+    ];
+
+    // The new secret.
+    const NEW_SECRET = "another-test-secret-".padEnd(40, "y");
+    config = readAuthConfig({
+      NODE_ENV: "test",
+      AUTH_SECRET: NEW_SECRET,
+      AUTH_MEMBERS: JSON.stringify({ [CAMILLE]: "Camille", [ALEX]: "Alex" }),
+    });
+    const oldAlex = before.members.find((member) => member.email === ALEX)!.id;
+    expect(config.members.map((member) => member.id)).not.toContain(oldAlex);
+
+    expect((await pull(camille)).status).toBe(401);
+    expect((await pushAs(camille, phone, waiting)).status).toBe(401);
+    const after = await signInAs(CAMILLE);
+    expect(await pushAs(after, phone, waiting)).toEqual({
+      status: 200,
+      results: ["applied"],
+    });
+    const { rows } = await database.client.query<{
+      name: string;
+      conflict_by: string | null;
+    }>(
+      "select name, conflict_by from dishes where id = $1 or conflict_of = $1 order by name",
+      [dishId],
+    );
+    expect(rows).toEqual([
+      { name: "Gratin du dimanche", conflict_by: null },
+      { name: "Gratin savoyard", conflict_by: oldAlex },
+    ]);
+    const { members } = await (await pull(after)).json();
+    expect(members).toContainEqual({ id: oldAlex, displayName: "Alex" });
+  });
+});
+
+describe("the two accounts of before, at the switch to AUTH_MEMBERS (ticket #135)", () => {
+  // What the previous version computed: one account per number.
+  const LEGACY = {
+    camille: deterministicId("member", "1"),
+    alex: deterministicId("member", "2"),
+  };
+
+  it("lose nothing: one refusal, a code with the same address, the waiting changes applied, the old conflicts still named", async () => {
+    expect(LEGACY).toEqual({
+      camille: "cd03fef5-0e72-593d-b28e-df9095dddf44",
+      alex: "6f28a9c1-41e2-5915-9160-563979b534ff",
+    });
+    // The previous version: members by number.
+    config = {
+      ...config,
+      members: [
+        { id: LEGACY.camille, email: CAMILLE, displayName: "Camille" },
+        { id: LEGACY.alex, email: ALEX, displayName: "Alex" },
+      ],
+    };
+    const phone = newId();
+    const laptop = newId();
+    const camille = await signInAs(CAMILLE);
+    const alex = await signInAs(ALEX);
+    const dishId = newId();
+    await pushAs(camille, phone, [
+      mutation({
+        table: "dishes",
+        rowId: dishId,
+        type: "create",
+        fields: fields.dish("Gratin"),
+      }),
+    ]);
+    const created = await versionOf(dishId);
+    // A conflict recorded before the switch, in the name of Alex.
+    await pushAs(camille, phone, [
+      mutation({
+        table: "dishes",
+        rowId: dishId,
+        type: "update",
+        fields: { name: "Gratin dauphinois" },
+        baseVersion: created,
+        knownVersion: created,
+      }),
+    ]);
+    expect(
+      await pushAs(alex, laptop, [
+        mutation({
+          table: "dishes",
+          rowId: dishId,
+          type: "update",
+          fields: { name: "Gratin savoyard" },
+          baseVersion: created,
+          knownVersion: created,
+        }),
+      ]),
+    ).toEqual({ status: 200, results: ["conflict"] });
+
+    // Changes made on the phone before the switch, not sent yet; the first
+    // one was sent, but its answer was lost.
+    const renamed = await versionOf(dishId);
+    const lost = mutation({
+      table: "dishes",
+      rowId: dishId,
+      type: "update",
+      fields: { name: "Gratin du dimanche" },
+      baseVersion: renamed,
+      knownVersion: renamed,
+    });
+    expect(await pushAs(camille, phone, [lost])).toEqual({
+      status: 200,
+      results: ["applied"],
+    });
+    const otherDish = newId();
+    const waiting = [
+      lost,
+      mutation({
+        table: "dishes",
+        rowId: dishId,
+        type: "update",
+        fields: { recipeUrl: "https://recettes.example.test/gratin" },
+        baseVersion: renamed,
+        knownVersion: renamed,
+      }),
+      mutation({
+        table: "dishes",
+        rowId: otherDish,
+        type: "create",
+        fields: fields.dish("Soupe"),
+      }),
+    ];
+
+    // The switch: the members in AUTH_MEMBERS.
+    config = {
+      ...config,
+      members: readAuthConfig({
+        NODE_ENV: "test",
+        AUTH_SECRET: SECRET,
+        AUTH_MEMBERS: JSON.stringify({ [ALEX]: "Alex", [CAMILLE]: "Camille" }),
+      }).members,
+    };
+    expect(config.members.map((member) => member.id)).not.toContain(
+      LEGACY.camille,
+    );
+
+    // The session of before is refused: the device locks, keeping it all.
+    expect((await pull(camille)).status).toBe(401);
+    expect((await pushAs(camille, phone, waiting)).status).toBe(401);
+    // A code with the same address opens the account of the address.
+    const after = await signInAs(CAMILLE);
+    const { rows } = await database.client.query<{ member_id: string }>(
+      "select member_id from auth_sessions where revoked_at is null order by created_at desc limit 1",
+    );
+    expect(rows[0]!.member_id).toBe(idOf(CAMILLE));
+
+    // What waited leaves: neither refused, nor in conflict with itself, the
+    // change already applied not applied twice.
+    expect(await pushAs(after, phone, waiting)).toEqual({
+      status: 200,
+      results: ["applied", "applied", "applied"],
+    });
+    const { rows: dishes } = await database.client.query<{
+      id: string;
+      name: string;
+      recipe_url: string | null;
+      conflict_of: string | null;
+      conflict_by: string | null;
+    }>(
+      "select id, name, recipe_url, conflict_of, conflict_by from dishes where id = any($1) or conflict_of = $2 order by name",
+      [[dishId, otherDish], dishId],
+    );
+    expect(dishes).toEqual([
+      {
+        id: dishId,
+        name: "Gratin du dimanche",
+        recipe_url: "https://recettes.example.test/gratin",
+        conflict_of: null,
+        conflict_by: null,
+      },
+      expect.objectContaining({
+        name: "Gratin savoyard",
+        conflict_of: dishId,
+        conflict_by: LEGACY.alex,
+      }),
+      expect.objectContaining({ id: otherDish, name: "Soupe" }),
+    ]);
+
+    // The conflict of before still names its author on every device.
+    const { members } = await (await pull(after)).json();
+    expect(members).toEqual(
+      expect.arrayContaining([
+        { id: LEGACY.alex, displayName: "Alex" },
+        { id: idOf(CAMILLE), displayName: "Camille" },
+      ]),
+    );
   });
 });

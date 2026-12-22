@@ -6,7 +6,13 @@ import { Client } from "pg";
 
 import { memberId } from "../src/server/auth/config";
 
-import { E2E_MEMBERS, E2E_OUTBOX, browserOf } from "./auth-env";
+import {
+  E2E_FAMILY_MEMBERS,
+  E2E_MEMBERS,
+  E2E_OUTBOX,
+  E2E_SECRET,
+  browserOf,
+} from "./auth-env";
 import { press } from "./press";
 
 export interface CapturedEmail {
@@ -19,7 +25,13 @@ export interface CapturedEmail {
 /** The member of the browser of this project. */
 export function memberOf(testInfo: TestInfo) {
   const member = E2E_MEMBERS[browserOf(testInfo.project.name)];
-  return { ...member, id: memberId(member.slot) };
+  return { ...member, id: memberId(member.email, E2E_SECRET) };
+}
+
+/** The third or fourth member, for the browser of this project (#135). */
+export function familyMemberOf(testInfo: TestInfo) {
+  const member = E2E_FAMILY_MEMBERS[browserOf(testInfo.project.name)];
+  return { ...member, id: memberId(member.email, E2E_SECRET) };
 }
 
 /** Emails captured for an address since `since`, oldest first. */

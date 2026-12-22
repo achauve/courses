@@ -185,7 +185,7 @@ Une vérification périodique qui ne trouve rien à envoyer depuis l'état « à
 - `useConflictCount()` : le compteur global, affiché par la coque à côté de l'état de synchro (`ConflictCounter`). Il lit un index, pas les tables.
 - `useConflicts()` : la liste, la plus récente d'abord. Chaque entrée donne `table`, `kind` (`edit` ou `delete`), `row` (la ligne qui porte la mention), `original` (pour une copie, la ligne d'origine ; `null` sinon), `by` (compte de l'auteur), `byName` (son prénom, `null` tant qu'aucun pull ne l'a donné) et `at` (heure de son geste).
 
-Le prénom à afficher dans la mention vient de la session qui synchronise (`displayName`, voir `members` plus haut) : `useMemberNames()` le donne pour n'importe quelle ligne (`conflictBy`), `useConflicts()` le joint à chaque conflit. Les comptes sont les deux membres déclarés dans l'environnement (`AUTH_MEMBER_1_NAME`, etc., voir [auth.md](auth.md)) : il n'y a pas de table des comptes, et `members` garde le prénom de chacun, écrit à chaque connexion et à chaque pull.
+Le prénom à afficher dans la mention vient de la session qui synchronise (`displayName`, voir `members` plus haut) : `useMemberNames()` le donne pour n'importe quelle ligne (`conflictBy`), `useConflicts()` le joint à chaque conflit. Les comptes sont les membres déclarés dans `AUTH_MEMBERS`, un par adresse (voir [auth.md](auth.md)) : il n'y a pas de table des comptes, et `members` garde le prénom de chacun, écrit à chaque connexion et à chaque pull.
 
 ### Trier un conflit
 

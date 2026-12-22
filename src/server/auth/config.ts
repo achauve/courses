@@ -1,15 +1,17 @@
 /**
  * Configuration of sign-in, read from the environment at every request: the
- * two members of the household, the secret, and how emails leave. Nothing of
+ * members of the household, the secret, and how emails leave. Nothing of
  * it is in the repository; `.env.example` lists the names with fake values.
  */
 import { randomBytes } from "node:crypto";
 
-import { deterministicId } from "@/lib/model/ids";
+import { emailSchema } from "@/lib/auth/protocol";
 
-/** A member of the household: one of the two allowed addresses. */
+import { memberIdHash } from "./tokens";
+
+/** A member of the household: one of the allowed addresses. */
 export interface Member {
-  /** Identifier of the account, stable while the slot number stays. */
+  /** Identifier of the account, computed from its address (`memberId`). */
   id: string;
   /** Normalised address: trimmed, lower case. */
   email: string;
@@ -23,19 +25,30 @@ export type MailTransportConfig =
 
 export interface AuthConfig {
   members: Member[];
-  /** Key of the hashes of codes, addresses and origins. */
+  /** Key of the hashes of codes, addresses, origins and accounts. */
   secret: string;
   /** Origin the link of the email points to; null: the origin of the request. */
   appUrl: string | null;
   transport: MailTransportConfig;
 }
 
-export const MEMBER_SLOTS = ["1", "2"] as const;
+/**
+ * Bounds of `AUTH_MEMBERS`, for safety rather than for the family: far above
+ * a household, low enough that a wrong value cannot weigh on every request.
+ */
+export const MAX_MEMBERS = 50;
+export const MAX_NAME_LENGTH = 60;
+
+/**
+ * The variables of the members before ticket #135, one pair per number. They
+ * are no longer read; the production build names them so that they get
+ * deleted.
+ */
+export const LEGACY_MEMBER_VARIABLE = /^AUTH_MEMBER_.+_(EMAIL|NAME)$/;
 
 /** Names of the environment variables, as `.env.example` documents them. */
 export const AUTH_ENV = {
-  memberEmail: (slot: string) => `AUTH_MEMBER_${slot}_EMAIL`,
-  memberName: (slot: string) => `AUTH_MEMBER_${slot}_NAME`,
+  members: "AUTH_MEMBERS",
   secret: "AUTH_SECRET",
   appUrl: "APP_URL",
   transport: "AUTH_MAIL_TRANSPORT",
@@ -60,9 +73,17 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/** Identifier of the member of a slot. */
-export function memberId(slot: string): string {
-  return deterministicId("member", slot);
+/**
+ * Identifier of the account of an address: the one place where it is
+ * computed. A hash of the normalised address keyed with `AUTH_SECRET`
+ * (decision of the client, ticket #135; `memberIdHash`): the same person keeps
+ * the same account whatever the order of `AUTH_MEMBERS`, two addresses never
+ * share one, and nothing unkeyed of an address is ever stored or sent to the
+ * devices. Changing the secret gives everyone a new account: each device then
+ * asks for a code once, and loses nothing.
+ */
+export function memberId(email: string, secret: string): string {
+  return memberIdHash(secret, normalizeEmail(email));
 }
 
 type Env = Record<string, string | undefined>;
@@ -91,35 +112,112 @@ function readSecret(env: Env, problems: string[]): string {
   return holder.coursesAuthSecret;
 }
 
-function readMembers(env: Env, problems: string[]): Member[] {
-  const members: Member[] = [];
-  for (const slot of MEMBER_SLOTS) {
-    const email = env[AUTH_ENV.memberEmail(slot)]?.trim() ?? "";
-    const name = env[AUTH_ENV.memberName(slot)]?.trim() ?? "";
-    if (email === "" && name === "") continue;
-    if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
-      problems.push(`${AUTH_ENV.memberEmail(slot)} is not an email address`);
+/**
+ * The keys of a JSON object, as they are written, in order: `JSON.parse`
+ * keeps the last of two equal keys without a word, and an address given twice
+ * must be refused, not silently dropped. Called on a text that parsed into an
+ * object.
+ */
+export function objectKeysOf(text: string): string[] {
+  const keys: string[] = [];
+  let depth = 0;
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index]!;
+    if (char === '"') {
+      let end = index + 1;
+      while (text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      if (depth === 1) {
+        let next = end + 1;
+        while (/\s/.test(text[next] ?? "")) next += 1;
+        if (text[next] === ":") {
+          keys.push(JSON.parse(text.slice(index, end + 1)) as string);
+        }
+      }
+      index = end + 1;
       continue;
     }
-    if (name === "") {
-      problems.push(`${AUTH_ENV.memberName(slot)} is missing`);
-      continue;
-    }
-    members.push({
-      id: memberId(slot),
-      email: normalizeEmail(email),
-      displayName: name,
-    });
+    if (char === "{" || char === "[") depth += 1;
+    if (char === "}" || char === "]") depth -= 1;
+    index += 1;
   }
-  if (members.length === 0) {
-    problems.push(
-      `no member: set ${AUTH_ENV.memberEmail("1")} and ${AUTH_ENV.memberName("1")}`,
+  return keys;
+}
+
+/**
+ * `AUTH_MEMBERS`: a JSON object, address to first name. A problem names an
+ * entry by its position and never quotes a value, nor the message of
+ * `JSON.parse`, which copies a piece of the text.
+ */
+function readMembers(env: Env, secret: string, problems: string[]): Member[] {
+  const name = AUTH_ENV.members;
+  const text = env[name]?.trim() ?? "";
+  if (text === "") {
+    const legacy = Object.keys(env).some((variable) =>
+      LEGACY_MEMBER_VARIABLE.test(variable),
     );
+    problems.push(
+      legacy
+        ? `${name} is missing (the AUTH_MEMBER_<n>_EMAIL and _NAME variables are no longer read)`
+        : `${name} is missing`,
+    );
+    return [];
   }
-  const emails = members.map((member) => member.email);
-  if (new Set(emails).size !== emails.length) {
-    problems.push("the two members have the same address");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    problems.push(`${name} is not valid JSON`);
+    return [];
   }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    problems.push(`${name} must be a JSON object: { "address": "first name" }`);
+    return [];
+  }
+  const values = parsed as Record<string, unknown>;
+  const keys = objectKeysOf(text);
+  if (keys.length === 0) {
+    problems.push(`${name} holds no member`);
+    return [];
+  }
+  if (keys.length > MAX_MEMBERS) {
+    problems.push(`${name} holds more than ${MAX_MEMBERS} members`);
+    return [];
+  }
+
+  const members: Member[] = [];
+  const positions = new Map<string, number>();
+  keys.forEach((key, index) => {
+    const position = index + 1;
+    const email = normalizeEmail(key);
+    const first = positions.get(email);
+    if (first !== undefined) {
+      problems.push(`${name}, entries ${first} and ${position}: same address`);
+      return;
+    }
+    positions.set(email, position);
+    if (!emailSchema.safeParse(email).success) {
+      problems.push(`${name}, entry ${position}: not an email address`);
+      return;
+    }
+    const value = values[key];
+    if (typeof value !== "string") {
+      problems.push(`${name}, entry ${position}: the first name is not a text`);
+      return;
+    }
+    const displayName = value.trim();
+    if (displayName === "") {
+      problems.push(`${name}, entry ${position}: the first name is empty`);
+      return;
+    }
+    if (displayName.length > MAX_NAME_LENGTH) {
+      problems.push(
+        `${name}, entry ${position}: the first name is longer than ${MAX_NAME_LENGTH} characters`,
+      );
+      return;
+    }
+    members.push({ id: memberId(email, secret), email, displayName });
+  });
   return members;
 }
 
@@ -192,17 +290,29 @@ function readAppUrl(
 /** Reads and checks the configuration, or throws `AuthConfigError`. */
 export function readAuthConfig(env: Env = process.env): AuthConfig {
   const problems: string[] = [];
-  const members = readMembers(env, problems);
   const secret = readSecret(env, problems);
+  const members = readMembers(env, secret, problems);
   const transport = readTransport(env, problems);
   const appUrl = readAppUrl(env, transport, problems);
   if (problems.length > 0) throw new AuthConfigError(problems);
   return { members, secret, appUrl, transport };
 }
 
-/** The members alone, for the guard: a session needs nothing else. */
+/**
+ * The members alone, for the guard: their accounts need the secret, nothing
+ * else. A wrong entry leaves the others signed in. A missing or short secret,
+ * or a variable that gives no member at all (missing, not JSON, no valid
+ * entry), throws `AuthConfigError`: the service is unavailable, which opens
+ * nothing and never locks a device, rather than every session refused, which
+ * would lock them all.
+ */
 export function readMembersOnly(env: Env = process.env): Member[] {
-  return readMembers(env, []);
+  const problems: string[] = [];
+  const secret = readSecret(env, problems);
+  if (problems.length > 0) throw new AuthConfigError(problems);
+  const members = readMembers(env, secret, problems);
+  if (members.length === 0) throw new AuthConfigError(problems);
+  return members;
 }
 
 export function findMemberByEmail(

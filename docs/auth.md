@@ -6,7 +6,7 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 
 | Chemin | Rôle |
 |---|---|
-| `src/server/auth/config.ts` | Configuration lue dans l'environnement à chaque requête : les deux membres, le secret, le transport des e-mails. |
+| `src/server/auth/config.ts` | Configuration lue dans l'environnement à chaque requête : les membres (`AUTH_MEMBERS`), le secret, le transport des e-mails. |
 | `src/server/auth/routes.ts` | Les trois routes : demande d'un e-mail, vérification du code ou du lien, déconnexion. |
 | `src/server/auth/session.ts` | `requireSession`, le garde unique des routes de données, et le renouvellement du cookie. |
 | `src/server/auth/tokens.ts` | Tirage et hachage des jetons et des codes. |
@@ -28,15 +28,31 @@ Aucune adresse, aucune clé, aucun secret dans le dépôt : tout vient de l'envi
 
 | Variable | Rôle | Obligatoire |
 |---|---|---|
-| `AUTH_MEMBER_1_EMAIL`, `AUTH_MEMBER_1_NAME` | Adresse et prénom du premier membre. | Au moins un membre. |
-| `AUTH_MEMBER_2_EMAIL`, `AUTH_MEMBER_2_NAME` | Adresse et prénom du second. | — |
-| `AUTH_SECRET` | Clé des hachages des codes, des adresses et des origines. 32 caractères au moins. | En production. Ailleurs, tiré au démarrage s'il manque. |
+| `AUTH_MEMBERS` | Les membres : un objet JSON sur une ligne, adresse → prénom, par exemple `{"camille@example.test":"Camille","alex@example.test":"Alex"}` (#135). | Oui, au moins un membre. |
+| `AUTH_SECRET` | Clé des hachages des codes, des adresses et des origines, et des comptes des membres. 32 caractères au moins. | En production. Ailleurs, tiré au démarrage s'il manque : à fixer dans `.env.local`, sinon chaque redémarrage change les comptes. |
 | `AUTH_MAIL_TRANSPORT` | `resend` (par défaut en production) ou `capture` (par défaut ailleurs). | — |
 | `AUTH_MAIL_OUTBOX` | Dossier où `capture` écrit les e-mails (par défaut `.mail-outbox`, non versionné). | — |
 | `RESEND_API_KEY`, `AUTH_MAIL_FROM` | Clé de l'API de Resend et expéditeur. | Avec `resend`. |
 | `APP_URL` | Adresse de l'application vers laquelle pointe le lien de l'e-mail, en `https` avec `resend`. | En production et avec `resend`. |
 
-Le numéro du membre est l'identité du compte (`memberId("1")`) : c'est lui qui signe les écritures et les conflits. Changer l'adresse d'un numéro garde son historique ; échanger deux numéros échange les comptes. Retirer une adresse de l'environnement ferme ses sessions à la requête suivante.
+**Les membres (#135).** `AUTH_MEMBERS` contient toute la famille : 50 adresses au plus (une borne de sécurité, pas une limite pour un foyer), un prénom de 1 à 60 caractères. Tous les membres ont les mêmes droits ; il n'y a ni rôle, ni invitation, ni compte en base. La configuration est refusée pour :
+
+- une variable absente, vide, qui n'est pas du JSON, ou qui n'est pas un objet ;
+- une adresse mal formée, un prénom qui n'est pas un texte, vide ou trop long ;
+- deux clés qui sont la même adresse une fois normalisées (espaces, casse), y compris deux clés identiques, que `JSON.parse` garderait sans rien dire (`objectKeysOf` lit les clés dans le texte) ;
+- plus de 50 entrées.
+
+Un message désigne une entrée par sa position (« `AUTH_MEMBERS, entry 3: not an email address` »), jamais par son adresse, et ne recopie jamais le message de `JSON.parse`, qui cite un morceau du texte. En production, un refus fait échouer le déploiement, la version en ligne restant en place. Les anciennes variables `AUTH_MEMBER_<n>_EMAIL` et `_NAME` ne sont plus lues ; le build de production les nomme dans un avertissement (sans leur valeur) tant qu'elles existent.
+
+**L'identité d'un compte** se calcule à partir de son adresse normalisée, en un seul endroit : `memberId(adresse, secret)` (`config.ts`), qui appelle `memberIdHash` (`tokens.ts`). C'est une empreinte de l'adresse **avec la clé `AUTH_SECRET`** (décision du client, #135) : HMAC-SHA-256 dans le contexte `member`, distinct du contexte `address` des défis (#114), si bien qu'une même adresse n'a jamais la même valeur aux deux endroits. Les 128 premiers bits forment un UUID de version 8 (RFC 9562), valide pour les colonnes qui portent un compte (`member_id`, `user_id`, `conflict_by`, `members.id`). Sans la clé, elle ne dit rien de l'adresse. C'est elle qui signe les sessions, les écritures et les conflits. Elle ne dépend ni de l'ordre de la table ni du prénom : changer un prénom garde le compte, et le nouveau prénom s'affiche partout à la synchro suivante. Changer l'adresse d'une personne lui donne un nouveau compte ; ses anciens conflits gardent son prénom (table `members`). Retirer une adresse refuse ses sessions à la requête suivante : son appareil se verrouille sans rien vider (#116), et son adresse est traitée comme une adresse sans compte. La remettre redonne le même compte, et ses sessions tiennent de nouveau.
+
+Le garde lit les membres et la clé, sans le reste de la configuration (`readMembersOnly`). Une clé absente ou trop courte, ou une variable qui ne donne aucun membre (absente, illisible, aucune entrée valide), n'ouvre rien et ne refuse pas non plus les sessions une à une : le garde lève `AuthConfigError`, et la synchro répond `503`, qui ne verrouille aucun appareil. Une entrée fausse parmi d'autres ne retire que cette personne.
+
+**Changer `AUTH_SECRET`** donne un nouveau compte à tout le monde, en plus d'invalider les codes en cours : chaque session est refusée une fois, chaque appareil se verrouille sans rien vider, accepte la même adresse, et envoie ensuite ses modifications en attente. Les conflits déjà enregistrés gardent le prénom de leur auteur (table `members`). Un test le prouve (`routes.pgtest.ts`, « a change of AUTH_SECRET »). En développement, une clé vide est tirée à chaque démarrage : chaque redémarrage fait alors ce changement ; il suffit de fixer `AUTH_SECRET` dans `.env.local` pour l'éviter.
+
+**Passage aux comptes par adresse.** Avant #135, l'identité venait du numéro de la variable (`AUTH_MEMBER_1_…`). Au premier déploiement qui lit `AUTH_MEMBERS`, les sessions ouvertes sous l'ancienne identité sont refusées une fois : chaque appareil se verrouille sans rien vider, accepte la même adresse (il compare l'adresse du compte, pas son identifiant), et envoie ses modifications en attente sous la nouvelle identité. Elles ne sont ni refusées ni mises en conflit avec elles-mêmes : la règle de conflit compare les appareils, pas les comptes. Les conflits déjà enregistrés gardent le prénom de leur auteur, parce que `members` garde les lignes des anciens identifiants. Un test le prouve (`routes.pgtest.ts`, « the two accounts of before »).
+
+**Rythme des demandes.** Les limites par adresse ne dépendent pas du nombre de membres. La limite par origine (20 demandes par heure depuis une même adresse réseau) vaut pour toute la famille connectée au même réseau, alors qu'une session dure 90 jours : elle reste telle quelle.
 
 Une configuration incomplète ne plante pas le serveur. Les routes de connexion répondent `503`, et le journal donne le nom des variables en cause, jamais leur valeur. Sur un build de production, `capture` n'est accepté que si `APP_URL` désigne la machine locale (`localhost`, hors de tout hébergeur) : c'est le cas des tests de bout en bout.
 
@@ -63,7 +79,7 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Usage unique | Le code et le lien d'un même e-mail se consomment ensemble, en une seule requête : deux vérifications simultanées n'ouvrent qu'une session | `consumeChallenge` |
 | Rythme des demandes, par adresse | 1 par minute, 5 par heure, 10 par jour | `DEFAULT_LIMITS` |
 | Rythme des demandes, par origine | 20 par heure, toutes adresses confondues | `DEFAULT_LIMITS` |
-| Stockage | Jeton du lien et jeton de session : SHA-256 (256 bits aléatoires). Code, adresse et adresse réseau : HMAC-SHA-256 avec `AUTH_SECRET`. Rien en clair. | `tokens.ts` |
+| Stockage | Jeton du lien et jeton de session : SHA-256 (256 bits aléatoires). Code, adresse, adresse réseau et compte d'un membre : HMAC-SHA-256 avec `AUTH_SECRET`, chacun dans son propre contexte. Rien en clair, et aucune empreinte sans clé d'une adresse. | `tokens.ts` |
 | Cookie | `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale, et toujours chez l'hébergeur (`VERCEL_ENV`) | `cookies.ts` |
 | Origine | Les trois routes refusent une requête venue d'un autre site (`Origin` contre l'hôte) | `isSameOrigin` |
 | Lien de l'e-mail | Construit sur `APP_URL`, obligatoire en production : jamais sur l'en-tête `Host` de la requête, sauf avec `capture` en développement | `readAppUrl` |
@@ -98,7 +114,7 @@ Limite connue : en épuisant le rythme d'une adresse (10 demandes), quelqu'un qu
 
 ## Le garde
 
-`requireSession(request)` lit le cookie, cherche le hachage du jeton parmi les sessions ni expirées ni révoquées, vérifie que le membre est toujours dans l'environnement, et renvoie `{ userId, displayName }`. Sinon il lève `UnauthenticatedError` (la route répond `401`). Une base injoignable n'est pas un refus : la route répond `503`.
+`requireSession(request)` lit le cookie, cherche le hachage du jeton parmi les sessions ni expirées ni révoquées, vérifie que le membre est toujours dans `AUTH_MEMBERS`, et renvoie `{ userId, displayName }`. Sinon il lève `UnauthenticatedError` (la route répond `401`). Une base injoignable n'est pas un refus : la route répond `503`.
 
 L'identité `DEV_SESSION` ne subsiste que pour les tests automatisés : elle n'est acceptée que dans Vitest (`NODE_ENV=test` et `VITEST` ; un build Next.js force `production`, `next dev` force `development`), jamais chez l'hébergeur (`VERCEL_ENV`), **et** si le test la demande (`AUTH_TEST_IDENTITY=dev`). En développement, on se connecte comme en production, avec le transport `capture`. Les tests des routes de synchro passent l'identité voulue au garde (`createSyncRoutes(connect, guard)`).
 
@@ -163,7 +179,7 @@ La base est vidée plutôt que supprimée : supprimer attend que les autres ongl
 
 - `pnpm dev` : remplir `.env.local` d'après `.env.example`. Les e-mails sont écrits dans `.mail-outbox/`, un fichier JSON par e-mail ; le code est dans `subject`, le lien dans `text`. Rien n'est envoyé.
 - `pnpm test` et `pnpm test:db` n'envoient rien non plus : les routes reçoivent un transport en mémoire. `src/server/auth/routes.pgtest.ts` couvre chaque règle du tableau ci-dessus.
-- `pnpm test:e2e` démarre le build avec deux membres factices, le transport `capture` dans `.mail-outbox/e2e` (`e2e/auth-env.ts`), `APP_URL` sur la machine locale et un `AUTH_SECRET` tiré pour l'occasion. Chaque navigateur a trois projets Playwright (`playwright.config.ts`) :
+- `pnpm test:e2e` démarre le build avec quatre membres factices dans `AUTH_MEMBERS`, un `AUTH_SECRET` tiré pour l'occasion et partagé avec les processus des tests, le transport `capture` dans `.mail-outbox/e2e` (`e2e/auth-env.ts`), et `APP_URL` sur la machine locale. Chaque navigateur a trois projets Playwright (`playwright.config.ts`) :
   - `<navigateur>-device` enregistre un appareil connecté (`e2e/device.setup.ts`) : le compte du membre dans `meta`, rien d'autre ;
   - `<navigateur>` part de cet appareil pour tous les tests, synchro coupée comme sans réseau (`e2e/fixtures.ts`, qui remplace `@playwright/test` dans les imports). Pas de session, rien de partagé sur le serveur entre les tests, et un appareil qui reste utilisable. **Un nouveau fichier de test importe `test` et `expect` de `./fixtures`** : sinon la première synchro reçoit `401` et l'appareil se verrouille ;
   - `<navigateur>-sign-in` exécute `e2e/auth.spec.ts` et `e2e/lock.spec.ts`, qui se connectent pour de vrai et lisent le code dans `.mail-outbox/e2e`, un test à la fois (`workers: 1`). Chaque test commence par oublier les demandes précédentes (`resetSignIn`) : à tout moment ne comptent que celles du test en cours dans chaque navigateur, au plus une par adresse (un test qui redemande pour la même adresse oublie d'abord les demandes) et quatre par origine (deux par test au plus, celui de l'adresse sans compte ; les deux navigateurs sont une seule origine, faute de `x-real-ip`), loin des limites, relances comprises. Ces tests ont besoin de `DATABASE_URL` (base migrée) ; les autres non.
