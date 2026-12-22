@@ -45,6 +45,37 @@ export function keyedHash(
     .digest("hex");
 }
 
+/**
+ * Identifier of the account of an address (ticket #135): a keyed hash of the
+ * normalised address, in its own context (`member`, apart from the `address`
+ * of the challenges, so that an address never has the same value in both
+ * places), shaped as a UUID for the columns that hold an account. The first
+ * 128 bits of the HMAC, with the version set to 8 (a UUID whose content is
+ * custom, RFC 9562) and the variant to the one of RFC 9562.
+ *
+ * Without the secret, it tells nothing of the address; another secret gives
+ * another identifier to everyone.
+ */
+export function memberIdHash(
+  secret: string,
+  normalizedAddress: string,
+): string {
+  const bytes = Buffer.from(
+    keyedHash(secret, "member", normalizedAddress).slice(0, 32),
+    "hex",
+  );
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
 /** Hash of the code of a challenge: bound to it, so a code fits no other. */
 export function hashCode(
   secret: string,

@@ -37,6 +37,11 @@ export const BOB: Session = {
   userId: "b0b00000-0000-4000-8000-000000000002",
   displayName: "Bob",
 };
+/** A third member of the household (ticket #135). */
+export const SAM: Session = {
+  userId: "5a500000-0000-4000-8000-000000000003",
+  displayName: "Sam",
+};
 
 /** A time of the test day, on the clock of a device. */
 export function at(time: string): string {

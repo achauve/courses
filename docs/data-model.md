@@ -133,7 +133,7 @@ Le foyer choisit, dans l'écran Magasins, un magasin par défaut, ou aucun (#101
 
 Le foyer choisit, depuis la vue Menus, sur combien de jours il prévoit : 7, 10, 14 ou 15 jours à partir d'aujourd'hui (#127). Sans choix, 7 jours.
 
-- **Un réglage du foyer.** `plan_length` sur l'unique ligne de `household_settings`, à côté du magasin par défaut, avec son propre horodatage `plan_length_chosen_at` : la même durée sur les deux appareils, le dernier geste gagne, sans copie ni mention, indépendamment du magasin par défaut. `planLengthOf` (`src/lib/model/plan-length.ts`) est la seule lecture : 7 sans ligne, sans choix, ou pour une durée que l'écran ne propose pas. La base et Zod acceptent de 1 à 31 jours, pour qu'une durée ajoutée plus tard ne fasse pas refuser la ligne par cette version.
+- **Un réglage du foyer.** `plan_length` sur l'unique ligne de `household_settings`, à côté du magasin par défaut, avec son propre horodatage `plan_length_chosen_at` : la même durée sur tous les appareils du foyer, le dernier geste gagne, sans copie ni mention, indépendamment du magasin par défaut. `planLengthOf` (`src/lib/model/plan-length.ts`) est la seule lecture : 7 sans ligne, sans choix, ou pour une durée que l'écran ne propose pas. La base et Zod acceptent de 1 à 31 jours, pour qu'une durée ajoutée plus tard ne fasse pas refuser la ligne par cette version.
 - **Ce qui suit la durée.** La vue Menus (liste des jours, bande des jours, en-tête), la liste de courses et son en-tête, la pastille de l'onglet Courses, et « Réutiliser » depuis l'historique (les jours où reprendre un repas) : ils lisent `useMeals(today)` ou `useShoppingList(today)` sans durée.
 - **Ce qui reste à 7 jours ou à 1 jour.** Le découpage de l'historique en semaines du lundi au dimanche (`useHistory`), et le choix des plats d'un repas, qui lit un seul jour (`useMeals(date, 1)`).
 - **Raccourcir ne supprime rien.** Les repas prévus au-delà de la nouvelle durée restent en base, hors de la vue et de la liste ; ils reviennent si la durée s'allonge, et passent dans l'historique une fois leur jour passé. Le panneau le dit sous chaque durée plus courte (« 3 repas prévus après le … restent enregistrés. »), puis le message temporaire le redit, sans confirmation.
@@ -271,7 +271,7 @@ L'envoi de la file, l'application des lignes reçues et le rejeu des mutations e
 
 - **Écran « Conflits à trier »** : les données sont prêtes (`useConflicts`, voir [sync.md](sync.md)), l'écran reste à faire.
 - **Entrées libres dans l'historique** (#16) : la vue Menus lit `items` depuis #54 ; l'historique, pas encore écrit, devra faire de même.
-- **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère. Les comptes sont les deux membres déclarés dans l'environnement (voir [auth.md](auth.md)), sans table à eux.
+- **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère. Les comptes sont les membres déclarés dans `AUTH_MEMBERS`, un par adresse (voir [auth.md](auth.md)), sans table à eux.
 - **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)).
 - **Liste de courses** : aucune écriture ne rend son magasin habituel à un article déplacé (`store_overridden` reste vrai, même quand on le remet dans son magasin d'origine).
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.

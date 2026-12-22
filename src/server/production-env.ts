@@ -9,7 +9,11 @@
  */
 import { isPooledUrl } from "@/db/connection";
 
-import { AuthConfigError, readAuthConfig } from "./auth/config";
+import {
+  AuthConfigError,
+  LEGACY_MEMBER_VARIABLE,
+  readAuthConfig,
+} from "./auth/config";
 
 type Env = Record<string, string | undefined>;
 
@@ -57,6 +61,15 @@ export function checkProductionEnvironment(env: Env): ProductionCheck {
   } catch (error) {
     if (!(error instanceof AuthConfigError)) throw error;
     problems.push(...error.problems);
+  }
+  // The members by number, before AUTH_MEMBERS (#135): ignored, to delete.
+  const legacy = Object.keys(env)
+    .filter((name) => LEGACY_MEMBER_VARIABLE.test(name))
+    .sort();
+  if (legacy.length > 0) {
+    warnings.push(
+      `${legacy.join(", ")}: no longer read since AUTH_MEMBERS, can be deleted`,
+    );
   }
 
   const pooled = readUrl(env, "DATABASE_URL", problems);
