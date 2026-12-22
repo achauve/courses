@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dishCategoryId, mealDishId } from "@/lib/model/ids";
 
 import type { LocalDb } from "./db";
-import { DeviceSignedOutError, markSignedOut } from "./meta";
+import { DeviceLockedError, markSignedOut } from "./meta";
 import { listPendingMutations } from "./mutations";
 import { createLocalStore, type LocalStore } from "./store";
 import { createTestDb } from "./testing";
@@ -228,9 +228,9 @@ describe("a signed-out device", () => {
 
     await expect(
       store.dishes.addCategory([salad], quick),
-    ).rejects.toBeInstanceOf(DeviceSignedOutError);
+    ).rejects.toBeInstanceOf(DeviceLockedError);
     await expect(store.dishes.undo(added.changes)).rejects.toBeInstanceOf(
-      DeviceSignedOutError,
+      DeviceLockedError,
     );
     expect(await mutations()).toEqual([]);
   });

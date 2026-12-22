@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // A private application: it must not be listed by search engines.
 test.describe("search engines", () => {

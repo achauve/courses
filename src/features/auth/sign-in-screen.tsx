@@ -30,14 +30,11 @@ import {
   verifySignIn,
   type VerifyResult,
 } from "@/lib/auth/client";
-import {
-  CODE_LENGTH,
-  SESSION_EXPIRED_QUERY,
-  type VerifyRequest,
-} from "@/lib/auth/protocol";
+import { CODE_LENGTH, type VerifyRequest } from "@/lib/auth/protocol";
 import {
   useAccount,
   useAccountRecorder,
+  useDeviceLock,
   usePendingChangeCount,
   useSignedOut,
 } from "@/lib/local-db/hooks";
@@ -49,9 +46,12 @@ import {
   CODE_EXPIRED,
   CODE_SENT_SUFFIX,
   NOTHING_RECEIVED,
+  NOTHING_RECEIVED_FOR_ACCOUNT,
   INVALID_EMAIL,
   IPHONE_NOTE,
   LINK_EXPIRED,
+  OTHER_ACCOUNT,
+  OTHER_ACCOUNT_NOTE,
   PRIVATE_NOTE,
   SIGN_OUT_SYNC_TIMEOUT,
   UNAVAILABLE,
@@ -120,7 +120,9 @@ function useLocation(): { hash: string; search: string } | null {
  * Sign-in, outside the navigation of the application (design/mockups/
  * connexion.html): the address, then the six-digit code of the email. The
  * link of the email lands here too. Signed in, the same page shows the
- * account and how to sign out.
+ * account and how to sign out. It is the only page a locked device shows
+ * (ticket #116): once the server refused the session, it asks for a code
+ * for the address of the account only.
  */
 export function SignInScreen() {
   const router = useRouter();
@@ -129,11 +131,12 @@ export function SignInScreen() {
   const syncNow = useSyncNow();
   const syncAndWait = useSyncAndWait();
   const signedOut = useSignedOut();
+  const lock = useDeviceLock();
   const pendingCount = usePendingChangeCount() ?? 0;
   const location = useLocation();
   const hashToken = location ? LINK_TOKEN.exec(location.hash)?.[1] : undefined;
-  const sessionExpired =
-    location?.search.includes(SESSION_EXPIRED_QUERY) ?? false;
+  // The session refused: the address of the account, and nothing else.
+  const reconnecting = lock === "sessionRefused" && account !== null;
 
   const [step, setStep] = useState<Step>({ kind: "start" });
   const [email, setEmail] = useState<string | null>(null);
@@ -145,9 +148,37 @@ export function SignInScreen() {
   const [checkingLink, setCheckingLink] = useState(false);
   const checkedTokens = useRef(new Set<string>());
 
-  const address = email ?? account?.email ?? "";
+  const address = reconnecting
+    ? (account?.email ?? "")
+    : (email ?? account?.email ?? "");
 
-  async function signedIn(result: Extract<VerifyResult, { ok: true }>) {
+  // Signed in again in another tab: this one opens the application again.
+  const lastLock = useRef(lock);
+  useEffect(() => {
+    const before = lastLock.current;
+    lastLock.current = lock;
+    if (before !== undefined && before !== "open" && lock === "open") {
+      router.replace("/");
+    }
+  }, [lock, router]);
+
+  /**
+   * Records the account, and opens the application. False, and nothing
+   * recorded, for another account than the one of the device: the changes
+   * waiting here are its own, and would leave under the other name. The
+   * session the server just opened for it is ended at once.
+   */
+  async function signedIn(
+    result: Extract<VerifyResult, { ok: true }>,
+  ): Promise<boolean> {
+    const current = await recorder.readAccount();
+    if (
+      current !== null &&
+      current.email.toLowerCase() !== result.email.toLowerCase()
+    ) {
+      await signOut();
+      return false;
+    }
     await recorder.signedIn({
       email: result.email,
       displayName: result.displayName,
@@ -159,6 +190,7 @@ export function SignInScreen() {
     setEmail(null);
     setCode("");
     router.replace("/");
+    return true;
   }
 
   // The link of the email: its token is in the fragment, which no server
@@ -176,7 +208,9 @@ export function SignInScreen() {
       const result = await verifySignIn({ token: hashToken });
       setCheckingLink(false);
       if (result.ok) {
-        await signedIn(result);
+        if (!(await signedIn(result))) {
+          setStep({ kind: "link", error: OTHER_ACCOUNT });
+        }
       } else {
         setStep({
           kind: "link",
@@ -226,7 +260,9 @@ export function SignInScreen() {
     const result = await verifySignIn(request);
     setBusy(false);
     if (result.ok) {
-      await signedIn(result);
+      if (!(await signedIn(result))) {
+        setStep({ ...step, error: { kind: "message", text: OTHER_ACCOUNT } });
+      }
       return;
     }
     let error: CodeError;
@@ -301,6 +337,7 @@ export function SignInScreen() {
     location === null ||
     account === undefined ||
     signedOut === undefined ||
+    lock === undefined ||
     waitingForLink
   ) {
     return (
@@ -327,13 +364,17 @@ export function SignInScreen() {
         }}
         onSubmit={submitCode}
         onResend={() => askForCode(step.email)}
-        onChangeAddress={() => setStep({ kind: "email", error: null })}
+        onChangeAddress={
+          reconnecting
+            ? undefined
+            : () => setStep({ kind: "email", error: null })
+        }
       />
     );
   }
 
   const showAccount =
-    account?.signedIn === true && !sessionExpired && step.kind === "start";
+    lock === "open" && account?.signedIn === true && step.kind === "start";
   if (showAccount) {
     return (
       <Shell>
@@ -386,8 +427,6 @@ export function SignInScreen() {
   }
 
   const emptied = step.kind === "signedOut" || signedOut !== null;
-  const reconnecting =
-    !emptied && account !== null && (sessionExpired || account.signedIn);
   const error =
     step.kind === "email" || step.kind === "link" ? step.error : null;
 
@@ -396,9 +435,14 @@ export function SignInScreen() {
       <Heading
         title={reconnecting ? "Reconnectez-vous" : "Connexion"}
         text={
-          reconnecting
-            ? "Votre session a expiré. Recevez un nouveau code pour reprendre la synchronisation."
-            : "Saisissez votre adresse e-mail : vous recevrez un lien et un code de connexion."
+          reconnecting ? (
+            <>
+              Votre session a expiré. Recevez un nouveau code à{" "}
+              <strong>{address}</strong> pour rouvrir l&apos;application.
+            </>
+          ) : (
+            "Saisissez votre adresse e-mail : vous recevrez un lien et un code de connexion."
+          )
         }
       />
       {emptied ? (
@@ -409,37 +453,71 @@ export function SignInScreen() {
       ) : reconnecting ? (
         <Banner title="Rien n'est perdu.">
           {pendingChangesSubject(pendingCount)}{" "}
-          {pendingCount > 1 ? "restent enregistrées" : "reste enregistrée"} sur
-          cet appareil et {pendingCount > 1 ? "partiront" : "partira"} dès votre
-          reconnexion.
+          {pendingCount === 1 ? "reste enregistrée" : "restent enregistrées"}{" "}
+          sur cet appareil et {pendingCount === 1 ? "partira" : "partiront"} dès
+          votre reconnexion.
         </Banner>
       ) : null}
-      <EmailForm
-        value={address}
-        error={error}
-        busy={busy}
-        onChange={(next) => {
-          setEmail(next);
-          if (error !== null) setStep({ kind: "email", error: null });
-        }}
-        onSubmit={() => askForCode(address)}
-      >
-        {reconnecting ? (
-          <Link
-            href="/"
-            className={cn(
-              BUTTON_OUTLINE,
-              buttonLayout,
-              "border-transparent bg-transparent text-primary hover:bg-accent",
-            )}
+      {reconnecting ? (
+        <>
+          <form
+            noValidate
+            className="flex flex-col gap-4"
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault();
+              void askForCode(address);
+            }}
           >
-            Plus tard, continuer sans synchroniser
-          </Link>
-        ) : null}
-      </EmailForm>
-      <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-        {PRIVATE_NOTE}
-      </p>
+            {error !== null ? <FieldError>{error}</FieldError> : null}
+            <Button
+              type="submit"
+              className={cn(BUTTON_PRIMARY, "w-full")}
+              disabled={busy}
+            >
+              <Mail aria-hidden="true" />
+              Recevoir mon code
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className={cn(BUTTON_OUTLINE, "w-full")}
+              disabled={busy}
+              onClick={leave}
+            >
+              <LogOut aria-hidden="true" />
+              Se déconnecter
+            </Button>
+          </form>
+          <p className="border-t border-border pt-4 text-sm text-muted-foreground">
+            {OTHER_ACCOUNT_NOTE}
+          </p>
+          <ConfirmDialog
+            open={unsent !== null}
+            onCancel={() => setUnsent(null)}
+            onConfirm={() => void purge()}
+            title="Perdre les modifications non envoyées ?"
+            description={unsentChangesWarning(unsent ?? 0)}
+            confirmLabel="Se déconnecter quand même"
+            destructive
+          />
+        </>
+      ) : (
+        <>
+          <EmailForm
+            value={address}
+            error={error}
+            busy={busy}
+            onChange={(next) => {
+              setEmail(next);
+              if (error !== null) setStep({ kind: "email", error: null });
+            }}
+            onSubmit={() => askForCode(address)}
+          />
+          <p className="border-t border-border pt-4 text-sm text-muted-foreground">
+            {PRIVATE_NOTE}
+          </p>
+        </>
+      )}
     </Shell>
   );
 }
@@ -589,7 +667,8 @@ function CodeStep({
   onCode: (code: string) => void;
   onSubmit: (code: string) => void;
   onResend: () => void;
-  onChangeAddress: () => void;
+  /** None when the address is the one of the account. */
+  onChangeAddress?: () => void;
 }) {
   const id = useId();
   const wait = useSecondsUntil(step.resendAt);
@@ -668,7 +747,11 @@ function CodeStep({
         <Info aria-hidden="true" className="mt-px size-5 flex-none" />
         <p>{IPHONE_NOTE}</p>
       </div>
-      <p className="text-sm text-muted-foreground">{NOTHING_RECEIVED}</p>
+      <p className="text-sm text-muted-foreground">
+        {onChangeAddress === undefined
+          ? NOTHING_RECEIVED_FOR_ACCOUNT
+          : NOTHING_RECEIVED}
+      </p>
       <div className="flex flex-wrap justify-between gap-x-4">
         {expired ? null : (
           <button
@@ -685,9 +768,11 @@ function CodeStep({
               : "Renvoyer un code"}
           </button>
         )}
-        <button type="button" className={linkClass} onClick={onChangeAddress}>
-          Changer d&apos;adresse
-        </button>
+        {onChangeAddress === undefined ? null : (
+          <button type="button" className={linkClass} onClick={onChangeAddress}>
+            Changer d&apos;adresse
+          </button>
+        )}
       </div>
     </Shell>
   );

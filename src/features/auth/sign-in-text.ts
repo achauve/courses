@@ -54,6 +54,25 @@ export const CODE_SENT_SUFFIX = `Il est valable ${CODE_VALIDITY_MINUTES}\u00a0mi
  * never says whether one has an account. Someone who mistyped their own
  * address sees no error: this tells them where to look.
  */
+/** The same, when the address is the one of the account (ticket #116). */
+export const NOTHING_RECEIVED_FOR_ACCOUNT =
+  "Rien reçu\u00a0? Vérifiez vos courriers indésirables, ou renvoyez un code.";
+
+/**
+ * Once the session is refused, the address is the one of the account: the
+ * changes waiting on the device are this member's, and must not leave under
+ * the name of the other one.
+ */
+/**
+ * A code or a link of another account, on a device that holds one: its
+ * changes would leave under the other name (ticket #116).
+ */
+export const OTHER_ACCOUNT =
+  "Ce code est celui d'un autre compte. Pour l'utiliser, déconnectez-vous d'abord\u00a0: cela efface cet appareil.";
+
+export const OTHER_ACCOUNT_NOTE =
+  "Pour utiliser un autre compte, déconnectez-vous\u00a0: cela efface cet appareil.";
+
 export const NOTHING_RECEIVED =
   "Rien reçu\u00a0? Vérifiez l'adresse ci-dessus et vos courriers indésirables, ou changez d'adresse.";
 

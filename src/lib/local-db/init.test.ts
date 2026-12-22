@@ -8,7 +8,7 @@ import { newRowDefaults } from "@/lib/model/schema";
 import { ROW_SCHEMAS } from "@/lib/model/schema";
 
 import { createLocalDb, type LocalDb } from "./db";
-import { installInitialData, loadDemoData } from "./init";
+import { installInitialData } from "./init";
 import { countPendingMutations } from "./mutations";
 import { createLocalStore } from "./store";
 import { createTestDb } from "./testing";
@@ -97,27 +97,5 @@ describe("next launches", () => {
         .sort(),
     ).toEqual(["Froid", "Long", "Normal", "Rapide"]);
     expect(await countPendingMutations(db)).toBe(0);
-  });
-});
-
-describe("demo data", () => {
-  it("fills an empty database without queuing anything", async () => {
-    expect(await loadDemoData(db)).toBe(true);
-
-    expect(await db.dishes.count()).toBe(11);
-    expect(await db.stores.count()).toBe(3);
-    expect(await db.categories.count()).toBe(4);
-    expect(await countPendingMutations(db)).toBe(0);
-  });
-
-  it("does nothing once there is a dish", async () => {
-    await createLocalStore(db).dishes.save({
-      name: "Dahl",
-      categoryIds: [],
-      ingredients: [],
-    });
-
-    expect(await loadDemoData(db)).toBe(false);
-    expect(await db.dishes.count()).toBe(1);
   });
 });

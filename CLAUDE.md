@@ -40,7 +40,7 @@ pnpm lint && pnpm typecheck && pnpm format:check && pnpm test && pnpm build
 
 ```text
 design/                     Design system et maquettes : référence visuelle, tokens dans mockups/tokens.css
-e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; service-worker.ts attend le service worker avant un test hors ligne, local-db.ts écrit des données dans IndexedDB
+e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; fixtures.ts (appareil connecté, synchro coupée) à importer à la place de @playwright/test, device.setup.ts l'enregistre ; service-worker.ts attend le service worker avant un test hors ligne, local-db.ts écrit des données dans IndexedDB
 public/icons/               Icônes de l'application installée, générées par scripts/generate-icons.mjs
 scripts/                    Scripts Node : build du service worker, génération des icônes, build de Vercel (vercel-build.ts)
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
@@ -48,7 +48,7 @@ src/app/(app)/              Routes rendues dans la coque : / (Semaine), /plats, 
 src/app/api/sync/           Routes de synchronisation `push` et `pull` (POST)
 src/app/api/auth/           Routes de connexion `request`, `verify` et `logout` (POST)
 src/app/connexion/          Page de connexion, hors de la coque
-src/components/app-shell/   Coque : AppShell, Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator, ConflictCounter
+src/components/app-shell/   Coque : AppShell, SignInGate (verrou), Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator, ConflictCounter
 src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
 src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`, et composants du design écrits à la main : Sheet (panneau), ConfirmDialog (confirmation), Chip (pastille à bascule), UndoToast (message temporaire « Annuler ») ; styles.ts : classes des boutons de 44 px et des champs du design
 src/features/<domaine>/     Écrans : composants client rendus par les pages de src/app/(app)/
@@ -101,10 +101,10 @@ Décrite dans `docs/sync.md`, d'après l'ADR (§ 6.2).
 - Toute route qui lit ou écrit des données passe d'abord par `requireSession` (`src/server/auth/session.ts`), avant de lire la requête ou d'ouvrir la base. Ne pas l'assouplir, ne pas le contourner : l'identité de développement n'existe que pour Vitest.
 - Rien n'est écrasé ni supprimé par une mutation périmée : la règle de conflit est dans `src/server/sync/push.ts`, et chaque ligne du tableau de cas de l'ADR a son test dans `src/server/sync/conflicts.pgtest.ts`. Toute modification de la règle passe par ces tests.
 - L'état local est l'état du serveur sur lequel les mutations en attente sont rejouées. Ce qui vient du serveur entre par `src/lib/sync/apply.ts`, jamais par `write` : cela ne doit pas créer de mutation.
-- Un échec de synchro ne vide jamais la file de mutations.
+- Un échec de synchro ne vide jamais la file de mutations, et un verrouillage non plus.
 - Trier un conflit passe par `resolveConflict` (`src/lib/local-db/resolve.ts`) : une écriture ordinaire, jamais une mention posée par l'appareil.
 - Changer le protocole de façon incompatible : augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION` (`src/lib/sync/protocol.ts`).
-- En développement, la synchro a besoin de `DATABASE_URL` dans `.env.local`, de `pnpm db:migrate` et de `pnpm db:seed`, et d'une connexion (membres dans `.env.local`, d'après `.env.example`).
+- En développement, l'application a besoin de `DATABASE_URL` dans `.env.local`, de `pnpm db:migrate` et de `pnpm db:seed`, et d'une connexion (membres dans `.env.local`, d'après `.env.example`) : sans connexion, elle reste verrouillée, et les données de démonstration n'arrivent que par la synchro.
 
 ## Connexion
 
@@ -113,8 +113,9 @@ Décrite dans `docs/auth.md`.
 - Aucune adresse réelle, aucune clé, aucun secret dans le dépôt, les tests ou les journaux : tout vient de l'environnement, documenté avec des valeurs factices dans `.env.example`.
 - Aucun e-mail réel en développement ni en test : transport `capture` (dossier `.mail-outbox/`). Aucun test n'appelle l'API de Resend.
 - Les jetons, codes et adresses ne sont stockés que hachés (`src/server/auth/tokens.ts`). Toute modification des règles de la connexion passe par `src/server/auth/routes.pgtest.ts`.
-- `pnpm test:e2e` a besoin de `DATABASE_URL` (base migrée) pour `e2e/auth.spec.ts`.
-- Se déconnecter vide l'appareil (`purgeDevice`) ; une session expirée ne vide rien. Toute nouvelle transaction qui écrit dans la base locale commence par `refuseIfSignedOut`, sur une portée qui inclut `meta`.
+- L'application est verrouillée tant que l'appareil n'est pas connecté (`readDeviceLock`, `SignInGate`) : seule `/connexion` s'affiche. Seul un `401` de nos routes avec `{ "error": "unauthenticated" }` verrouille un appareil connecté ; une panne réseau, un `503` ou un `401` au corps inattendu ne verrouillent jamais. Le verrou ne vide rien et ne chiffre rien.
+- Se déconnecter vide l'appareil (`purgeDevice`) ; une session refusée ne vide rien. Toute nouvelle transaction qui écrit dans la base locale commence par `refuseIfLocked`, sur une portée qui inclut `meta`.
+- `pnpm test:e2e` a besoin de `DATABASE_URL` (base migrée) pour `e2e/auth.spec.ts` et `e2e/lock.spec.ts`, qui se connectent pour de vrai, un test à la fois (projets `-sign-in`). Tout autre fichier `e2e/*.spec.ts` importe `test` et `expect` de `./fixtures` : un appareil connecté dont la synchro est coupée.
 
 ## Déploiement
 

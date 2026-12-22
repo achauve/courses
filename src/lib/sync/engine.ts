@@ -14,10 +14,12 @@ import type { z } from "zod";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import {
-  DeviceSignedOutError,
-  readPullFrom,
+  DeviceLockedError,
+  markSessionRefused,
   readDeviceId,
-  readSignedOut,
+  readDeviceLock,
+  readPullFrom,
+  readSignedInAt,
 } from "@/lib/local-db/meta";
 import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
 
@@ -37,15 +39,17 @@ import {
  * - "syncing": a sync is running.
  * - "offline": the server cannot be reached; changes wait on the device.
  * - "error": the server answered that it cannot sync.
- * - "signedOut": the server no longer recognises this device; changes wait
- *   until the user signs in again.
+ * - "locked": the device is locked (see `readDeviceLock`): never signed in,
+ *   signed out, or its session refused by the server. Nothing is asked of
+ *   the server until the next sign-in; the application shows the sign-in
+ *   page only.
  */
 export const SYNC_STATUSES = [
   "synced",
   "syncing",
   "offline",
   "error",
-  "signedOut",
+  "locked",
 ] as const;
 
 export type SyncStatus = (typeof SYNC_STATUSES)[number];
@@ -104,11 +108,19 @@ const SYNC_LOCK_NAME = "courses-sync";
 /** A sync that stops, with the state it leaves. */
 class SyncStop extends Error {
   constructor(
-    readonly status: Exclude<SyncStatus, "synced" | "syncing">,
+    readonly status: Exclude<SyncStatus, "synced" | "syncing" | "locked">,
     readonly failure: SyncFailure | null = null,
   ) {
     super(`Sync stopped: ${status}`);
     this.name = "SyncStop";
+  }
+}
+
+/** The server of the application refused the session (`requireSession`). */
+class SessionRefused extends Error {
+  constructor() {
+    super("Sync stopped: the session was refused");
+    this.name = "SessionRefused";
   }
 }
 
@@ -162,10 +174,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // No answer at all: no network, or a server that cannot be reached.
       throw new SyncStop("offline");
     }
-    if (response.status === 401) throw new SyncStop("signedOut");
     const payload: unknown = await response.json().catch(() => undefined);
+    const code = (payload as { error?: unknown } | undefined)?.error;
+    // Only the refusal of our own routes locks the device. A 401 of anything
+    // else on the way (a proxy, the portal of a public network, a page of
+    // the host) is a failure like any other: a device in a shop without a
+    // real connection must stay usable.
+    if (response.status === 401 && code === SYNC_ERRORS.unauthenticated) {
+      throw new SessionRefused();
+    }
     if (!response.ok) {
-      const code = (payload as { error?: unknown } | undefined)?.error;
       throw new SyncStop(
         "error",
         code === SYNC_ERRORS.clientTooOld ? "outdated" : "server",
@@ -222,12 +240,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   async function runOnce(): Promise<void> {
-    // Signed out on this device: nothing is asked of the server until the
-    // next sign-in, even if the cookie of the session still opens it.
-    if ((await readSignedOut(db)) !== null) {
-      setState({ status: "signedOut", failure: null });
+    // Locked: nothing is asked of the server until the next sign-in, even
+    // if the cookie of a signed-out device still opens its session.
+    if ((await readDeviceLock(db)) !== "open") {
+      setState({ status: "locked", failure: null });
       return;
     }
+    // Which sign-in this sync speaks for: a refusal of the cookie of a
+    // previous one does not lock the device again.
+    const signedInAt = await readSignedInAt(db);
     if (!isOnline()) {
       setState({ status: "offline", failure: null });
       return;
@@ -248,9 +269,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         lastSyncedAt: now().toISOString(),
       });
     } catch (error) {
-      // Signed out while syncing: the answer of the server was dropped.
-      if (error instanceof DeviceSignedOutError) {
-        setState({ status: "signedOut", failure: null });
+      // Locked while syncing: the answer of the server was dropped.
+      if (error instanceof DeviceLockedError) {
+        setState({ status: "locked", failure: null });
+        return;
+      }
+      // The device locks; the queue and the data stay, nothing is erased.
+      if (error instanceof SessionRefused) {
+        const marked = await markSessionRefused(db, signedInAt, now());
+        // Not marked: locked meanwhile (another tab, signing out), or
+        // signed in again, and the next sync uses the new session.
+        const locked = marked || (await readDeviceLock(db)) !== "open";
+        setState(
+          locked
+            ? { status: "locked", failure: null }
+            : { status: "error", failure: "server" },
+        );
         return;
       }
       if (!(error instanceof SyncStop)) {
@@ -311,7 +345,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       timer = setInterval(() => {
         // Only the user can end these two states: asking again changes
         // nothing. The other triggers still try.
-        if (state.status === "signedOut" || state.failure === "outdated") {
+        if (state.status === "locked" || state.failure === "outdated") {
           return;
         }
         void sync();
@@ -354,6 +388,23 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       queue.unsubscribe();
       clearTimeout(writeTimer);
     });
+
+    // The device locks or opens again from another tab, or from the sign-in
+    // page: a lock stops the syncs, an opening sends what waited.
+    let lastLock: string | undefined;
+    const lock = liveQuery(() => readDeviceLock(db)).subscribe({
+      next: (current) => {
+        const before = lastLock;
+        lastLock = current;
+        if (before === undefined || before === current) return;
+        if (current === "open") void sync();
+        else setState({ status: "locked", failure: null });
+      },
+      error: (error: unknown) => {
+        console.error("Sync cannot watch the lock of the device", error);
+      },
+    });
+    stops.push(() => lock.unsubscribe());
 
     if (isVisible()) startPolling();
     void sync();

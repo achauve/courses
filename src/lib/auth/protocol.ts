@@ -11,10 +11,8 @@ export const AUTH_PATHS = {
   signOut: "/api/auth/logout",
 } as const;
 
-/** The sign-in page, and the same when the session expired. */
+/** The sign-in page: the only one a locked device shows (ticket #116). */
 export const SIGN_IN_PAGE = "/connexion";
-export const SESSION_EXPIRED_QUERY = "session=expiree";
-export const SESSION_EXPIRED_PAGE = `${SIGN_IN_PAGE}?${SESSION_EXPIRED_QUERY}`;
 
 /** How long a code and its link hold. */
 export const CODE_VALIDITY_MINUTES = 10;

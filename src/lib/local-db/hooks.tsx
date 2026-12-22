@@ -38,10 +38,12 @@ import {
   readAccount,
   readDeviceSetting,
   readMemberNames,
+  readDeviceLock,
   readSignedOut,
   storeAccount,
   storeDeviceSetting,
   type Account,
+  type DeviceLock,
   type SignedOut,
 } from "./meta";
 import { countPendingChanges } from "./mutations";
@@ -359,6 +361,22 @@ export function useDeviceSetting(
 }
 
 /**
+ * Whether the application opens on this device, live (see
+ * `readDeviceLock`): `undefined` until the database has answered.
+ */
+export function useDeviceLock(): DeviceLock | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => readDeviceLock(db), [db]);
+  return useLiveQuery(query);
+}
+
+/** Reads now (not live) whether the application opens on this device. */
+export function useReadDeviceLock(): () => Promise<DeviceLock> {
+  const db = useLocalDb();
+  return useCallback(() => readDeviceLock(db), [db]);
+}
+
+/**
  * Whether the device was signed out (and emptied) since the last sign-in:
  * `null` if not, `undefined` until the database has answered.
  */
@@ -368,15 +386,11 @@ export function useSignedOut(): SignedOut | null | undefined {
   return useLiveQuery(query);
 }
 
-/** Reads now (not live) whether the device is signed out. */
-export function useReadSignedOut(): () => Promise<SignedOut | null> {
-  const db = useLocalDb();
-  return useCallback(() => readSignedOut(db), [db]);
-}
-
 /** What the sign-in screen records on this device. */
 export function useAccountRecorder(): {
   signedIn: (account: Omit<Account, "signedIn">) => Promise<void>;
+  /** The account of the device, read now (not live). */
+  readAccount: () => Promise<Account | null>;
   /** Changes still waiting to leave, read now (not live). */
   countPendingChanges: () => Promise<number>;
   /** Empties the device (see ./purge). */
@@ -388,6 +402,7 @@ export function useAccountRecorder(): {
   return useMemo(
     () => ({
       signedIn: (account) => storeAccount(db, { ...account, signedIn: true }),
+      readAccount: () => readAccount(db),
       countPendingChanges: () => countPendingChanges(db),
       purge: (options) => purgeDevice(db, options),
       sessionRevoked: () => markSessionRevoked(db),
@@ -486,7 +501,7 @@ export type {
   MealRef,
   ShoppingLineRef,
 } from "./store";
-export type { Account, SignedOut } from "./meta";
+export type { Account, DeviceLock, SignedOut } from "./meta";
 export type { Conflict } from "./conflicts";
 export { conflictKey } from "./conflicts";
 export { resolutionChoices } from "./resolve";

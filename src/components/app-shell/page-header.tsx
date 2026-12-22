@@ -7,7 +7,6 @@ import { useSyncState } from "@/lib/sync-status";
 
 import { AccountLink } from "./account-link";
 import { ConflictCounter } from "./conflict-counter";
-import { SignInBanner } from "./sign-in-banner";
 import { SyncStatusIndicator } from "./sync-status-indicator";
 
 type PageHeaderProps = {
@@ -53,7 +52,6 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
           <AccountLink variant="compact" />
         </div>
       </header>
-      <SignInBanner />
       <PwaNotices />
     </>
   );

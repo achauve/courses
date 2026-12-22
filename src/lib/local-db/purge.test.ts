@@ -8,7 +8,7 @@ import { TABLE_NAMES } from "@/lib/model/tables";
 import { createLocalDb, type LocalDb } from "./db";
 import {
   advanceCursor,
-  DeviceSignedOutError,
+  DeviceLockedError,
   markSessionRevoked,
   readAccount,
   readCursor,
@@ -120,7 +120,7 @@ describe("after the purge, nothing is written again", () => {
     const store = createLocalStore(otherTab, { now: () => new Date(NOW) });
 
     await expect(store.stores.create({ label: "Primeur" })).rejects.toThrow(
-      DeviceSignedOutError,
+      DeviceLockedError,
     );
 
     expect(await db.stores.count()).toBe(0);
@@ -147,7 +147,7 @@ describe("after the purge, nothing is written again", () => {
     };
 
     await expect(applyPullResponse(otherTab, answer)).rejects.toThrow(
-      DeviceSignedOutError,
+      DeviceLockedError,
     );
 
     expect(await db.stores.count()).toBe(0);
@@ -157,11 +157,11 @@ describe("after the purge, nothing is written again", () => {
   it("drops a push answer that arrives afterwards", async () => {
     await expect(
       applyPushResponse(otherTab, [], { results: [], rows: {}, missing: [] }),
-    ).rejects.toThrow(DeviceSignedOutError);
+    ).rejects.toThrow(DeviceLockedError);
   });
 
   it("creates no device identifier", async () => {
-    await expect(readDeviceId(otherTab)).rejects.toThrow(DeviceSignedOutError);
+    await expect(readDeviceId(otherTab)).rejects.toThrow(DeviceLockedError);
     expect(await db.meta.count()).toBe(1);
   });
 });

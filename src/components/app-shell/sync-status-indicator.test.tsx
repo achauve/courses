@@ -10,7 +10,8 @@ const ANNOUNCEMENTS: Record<SyncStatus, string> = {
   syncing: "Synchronisation en cours",
   offline: "Hors ligne",
   error: "Synchronisation impossible",
-  signedOut: "Reconnexion requise pour synchroniser",
+  // The shell closes at once when locked: nothing of its own to say.
+  locked: "Synchronisation en cours",
 };
 
 const LABELS: Record<SyncStatus, string> = {
@@ -18,7 +19,7 @@ const LABELS: Record<SyncStatus, string> = {
   syncing: "Synchronisation…",
   offline: "Hors ligne",
   error: "Synchronisation impossible",
-  signedOut: "Reconnexion requise",
+  locked: "Synchronisation…",
 };
 
 describe.each(["compact", "row"] as const)("%s variant", (variant) => {
@@ -83,7 +84,7 @@ describe("with changes waiting to be sent", () => {
     );
   });
 
-  test.each(["syncing", "offline", "error", "signedOut"] as const)(
+  test.each(["syncing", "offline", "error", "locked"] as const)(
     "keeps the %s display, which has priority",
     (status) => {
       render(

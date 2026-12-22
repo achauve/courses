@@ -7,11 +7,13 @@ import {
   advanceCursor,
   readCursor,
   readDeviceId,
+  readDeviceLock,
+  storeAccount,
 } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
 import { purgeDevice } from "@/lib/local-db/purge";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
-import { createTestDb } from "@/lib/local-db/testing";
+import { TEST_ACCOUNT, createTestDb } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
 import { conflictCopyId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Dish } from "@/lib/model/schema";
@@ -50,7 +52,9 @@ interface PushBody {
   mutations: PushedMutation[];
 }
 
-type Handler<Body, Answer> = (body: Body) => Answer | Response;
+type Handler<Body, Answer> = (
+  body: Body,
+) => Answer | Response | Promise<Answer | Response>;
 
 /** A server played by the test: it records the requests it receives. */
 class FakeServer {
@@ -70,8 +74,9 @@ class FakeServer {
     const path = String(input);
     const body = JSON.parse(String(init?.body)) as never;
     this.requests.push({ path, body });
-    const answer =
-      path === SYNC_PATHS.push ? this.onPush(body) : this.onPull(body);
+    const answer = await (path === SYNC_PATHS.push
+      ? this.onPush(body)
+      : this.onPull(body));
     return answer instanceof Response ? answer : Response.json(answer);
   });
 
@@ -97,9 +102,11 @@ let online: boolean;
 let engine: SyncEngine;
 let stop: (() => void) | undefined;
 
-function createEngine(options: { pollInterval?: number } = {}): SyncEngine {
+function createEngine(
+  options: { pollInterval?: number; db?: LocalDb } = {},
+): SyncEngine {
   return createSyncEngine({
-    db,
+    db: options.db ?? db,
     fetch: server.fetch,
     isOnline: () => online,
     now: () => new Date(NOW),
@@ -671,7 +678,7 @@ describe("when a sync cannot be done", () => {
     expect(await listPendingMutations(db)).toHaveLength(1);
   });
 
-  it("asks to sign in again when the server no longer knows the device, and keeps the queue", async () => {
+  it("locks the device when the server refuses the session, and keeps the queue", async () => {
     await withOnePendingChange();
     server.onPush = () => refusal(401, "unauthenticated");
     const [pending] = await listPendingMutations(db);
@@ -679,15 +686,19 @@ describe("when a sync cannot be done", () => {
     await engine.sync();
 
     expect(engine.getState()).toMatchObject({
-      status: "signedOut",
+      status: "locked",
       failure: null,
       lastSyncedAt: null,
     });
+    expect(await readDeviceLock(db)).toBe("sessionRefused");
     expect(await listPendingMutations(db)).toEqual([pending]);
-    // Nothing is asked after a refusal.
+    // Nothing is asked after a refusal, nor while the device is locked.
     expect(server.pulls).toBe(0);
+    await engine.sync();
+    expect(server.pushes).toHaveLength(1);
 
     // Once signed in again, the same queue leaves, from where it stopped.
+    await storeAccount(db, TEST_ACCOUNT, new Date(NOW));
     server.onPush = ({ mutations }) => ({
       results: mutations.map(({ id }) => ({ id, status: "applied" })),
       rows: {},
@@ -702,12 +713,73 @@ describe("when a sync cannot be done", () => {
     expect(await listPendingMutations(db)).toEqual([]);
   });
 
-  it("asks to sign in again on a refused pull too", async () => {
+  it("locks the device on a refused pull too", async () => {
     server.onPull = () => refusal(401, "unauthenticated");
 
     await engine.sync();
 
-    expect(engine.getState().status).toBe("signedOut");
+    expect(engine.getState().status).toBe("locked");
+    expect(await readDeviceLock(db)).toBe("sessionRefused");
+  });
+
+  it.each([
+    [
+      "a 401 of something else on the way",
+      () => new Response("<html>Portail Wi-Fi</html>", { status: 401 }),
+    ],
+    [
+      "a 401 with another error",
+      () => Response.json({ error: "who knows" }, { status: 401 }),
+    ],
+    ["a 503", () => refusal(503, "unavailable")],
+    ["an answer that is not JSON", () => new Response("", { status: 502 })],
+  ])(
+    "never locks the device on %s: it is a failure, the device stays usable",
+    async (_name, answer) => {
+      await withOnePendingChange();
+      server.onPush = answer;
+
+      await engine.sync();
+
+      expect(engine.getState()).toMatchObject({
+        status: "error",
+        failure: "server",
+      });
+      expect(await readDeviceLock(db)).toBe("open");
+      await expect(
+        store.categories.create({ label: "En magasin" }),
+      ).resolves.toBeDefined();
+      expect(await listPendingMutations(db)).toHaveLength(2);
+    },
+  );
+
+  it("never locks the device offline, nor when the request fails", async () => {
+    await withOnePendingChange();
+    online = false;
+    await engine.sync();
+    expect(engine.getState().status).toBe("offline");
+
+    online = true;
+    server.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("offline");
+    expect(await readDeviceLock(db)).toBe("open");
+    expect(await listPendingMutations(db)).toHaveLength(1);
+  });
+
+  it("does not lock the device again for a refusal of the previous sign-in", async () => {
+    await storeAccount(db, TEST_ACCOUNT, new Date("2026-12-20T09:00:00Z"));
+    server.onPull = async () => {
+      // Signed in again in another tab while the old cookie was refused.
+      await storeAccount(db, TEST_ACCOUNT, new Date("2026-12-20T09:30:00Z"));
+      return refusal(401, "unauthenticated");
+    };
+
+    await engine.sync();
+
+    expect(await readDeviceLock(db)).toBe("open");
+    expect(engine.getState().status).not.toBe("locked");
   });
 
   it("says that the application is too old, without losing the queue", async () => {
@@ -789,14 +861,26 @@ describe("when a sync cannot be done", () => {
   });
 });
 
-describe("on a device signed out", () => {
+describe("on a locked device", () => {
   it("asks nothing of the server, whatever the session cookie", async () => {
     await purgeDevice(db, { revocationPending: true });
 
     await engine.sync();
 
     expect(server.requests).toEqual([]);
-    expect(engine.getState().status).toBe("signedOut");
+    expect(engine.getState().status).toBe("locked");
+  });
+
+  it("asks nothing of the server before the first sign-in", async () => {
+    const fresh = createTestDb({ signedIn: false });
+    try {
+      const locked = createEngine({ db: fresh });
+      await locked.sync();
+      expect(server.requests).toEqual([]);
+      expect(locked.getState().status).toBe("locked");
+    } finally {
+      await fresh.delete();
+    }
   });
 
   it("drops the answer of a pull that was on its way", async () => {
@@ -812,7 +896,7 @@ describe("on a device signed out", () => {
 
     await engine.sync();
 
-    expect(engine.getState().status).toBe("signedOut");
+    expect(engine.getState().status).toBe("locked");
     expect(await db.dishes.count()).toBe(0);
     expect(await readCursor(db)).toBe(0);
   });
@@ -926,11 +1010,29 @@ describe("what triggers a sync", () => {
     );
   });
 
-  it("no regular check while signing in again is required", async () => {
+  it("sends what waited as soon as another tab signs in again", async () => {
+    await store.categories.create({ label: "En attente" });
+    server.onPush = () => refusal(401, "unauthenticated");
+    engine = createEngine({ pollInterval: 60_000 });
+    stop = engine.start();
+    await vi.waitFor(() => expect(engine.getState().status).toBe("locked"));
+    server.onPush = ({ mutations }) => ({
+      results: mutations.map(({ id }) => ({ id, status: "applied" })),
+      rows: {},
+      missing: [],
+    });
+
+    await storeAccount(db, TEST_ACCOUNT, new Date(NOW));
+
+    await vi.waitFor(() => expect(engine.getState().status).toBe("synced"));
+    expect(await listPendingMutations(db)).toEqual([]);
+  });
+
+  it("no regular check while the device is locked", async () => {
     server.onPull = () => refusal(401, "unauthenticated");
     engine = createEngine({ pollInterval: 15 });
     stop = engine.start();
-    await vi.waitFor(() => expect(engine.getState().status).toBe("signedOut"));
+    await vi.waitFor(() => expect(engine.getState().status).toBe("locked"));
 
     const asked = pulls();
     await new Promise((resolve) => setTimeout(resolve, 80));

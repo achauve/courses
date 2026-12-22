@@ -1,5 +1,5 @@
 import { createLocalDb, type LocalDb } from "./db";
-import { installInitialData, loadDemoData } from "./init";
+import { installInitialData } from "./init";
 
 let instance: LocalDb | undefined;
 
@@ -12,16 +12,9 @@ let instance: LocalDb | undefined;
 export function getLocalDb(): LocalDb {
   if (instance === undefined) {
     const db = createLocalDb();
+    // Nothing else before the first sign-in (ticket #116): in development
+    // too, the demo data comes from the server (`pnpm db:seed`) by sync.
     installInitialData(db);
-    // The server render of a client component passes here without IndexedDB.
-    if (
-      process.env.NODE_ENV === "development" &&
-      typeof indexedDB !== "undefined"
-    ) {
-      loadDemoData(db).catch((error: unknown) => {
-        console.error("Could not load the demo data", error);
-      });
-    }
     instance = db;
   }
   return instance;

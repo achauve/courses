@@ -10,7 +10,7 @@ import type { LocalDb } from "@/lib/local-db/db";
 import {
   advanceCursor,
   advanceRereading,
-  refuseIfSignedOut,
+  refuseIfLocked,
   storeMembers,
 } from "@/lib/local-db/meta";
 import type { Mutation } from "@/lib/local-db/mutations";
@@ -117,7 +117,7 @@ export function applyPushResponse(
 ): Promise<number> {
   return db.transaction("rw", syncStores(db), async () => {
     // Signed out while the request was on its way: the answer is dropped.
-    await refuseIfSignedOut(db);
+    await refuseIfLocked(db);
     const sentById = new Map(sent.map((mutation) => [mutation.id, mutation]));
     const processed = response.results.filter((result) =>
       sentById.has(result.id),
@@ -162,7 +162,7 @@ export function applyPullResponse(
   response: PullResponse,
 ): Promise<void> {
   return db.transaction("rw", syncStores(db), async () => {
-    await refuseIfSignedOut(db);
+    await refuseIfLocked(db);
     const affected = await storeServerRows(db, response.rows);
     await replayPending(db, affected);
     await advanceCursor(db, response.cursor);

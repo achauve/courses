@@ -71,8 +71,9 @@ export async function advanceCursor(
  */
 export function readDeviceId(db: LocalDb): Promise<string> {
   return db.transaction("rw", db.meta, async () => {
-    // A sync that began before signing out creates no identifier after it.
-    await refuseIfSignedOut(db);
+    // A sync that began before the device locked creates no identifier
+    // after it.
+    await refuseIfLocked(db);
     const entry = await db.meta.get(DEVICE_ID);
     if (typeof entry?.value === "string") return entry.value;
     const deviceId = newId();
@@ -113,6 +114,9 @@ export async function storeMembers(
 
 const ACCOUNT = "account";
 const SIGNED_OUT = "signedOut";
+const SESSION_REFUSED = "sessionRefused";
+/** When this device last signed in: tells a sign-in from the next one. */
+const SIGNED_IN_AT = "signedInAt";
 
 /**
  * Who signed in on this device, as the server named them. The session itself
@@ -143,17 +147,26 @@ export async function readAccount(db: LocalDb): Promise<Account | null> {
 }
 
 /**
- * Signed in: the account is stored, and the device is no longer signed out,
- * so writes and syncs are allowed again.
+ * Signed in: the account is stored, and the device is neither signed out
+ * nor refused any more, so it opens, and writes and syncs again.
  */
 export async function storeAccount(
   db: LocalDb,
   account: Account,
+  now: Date = new Date(),
 ): Promise<void> {
   await db.transaction("rw", db.meta, async () => {
     await db.meta.put({ key: ACCOUNT, value: account });
+    await db.meta.put({ key: SIGNED_IN_AT, value: now.toISOString() });
     await db.meta.delete(SIGNED_OUT);
+    await db.meta.delete(SESSION_REFUSED);
   });
+}
+
+/** When this device last signed in, or null (before #116, or never). */
+export async function readSignedInAt(db: LocalDb): Promise<string | null> {
+  const entry = await db.meta.get(SIGNED_IN_AT);
+  return typeof entry?.value === "string" ? entry.value : null;
 }
 
 /**
@@ -177,20 +190,69 @@ export async function readSignedOut(db: LocalDb): Promise<SignedOut | null> {
     : null;
 }
 
-/** A write refused because the device was signed out meanwhile. */
-export class DeviceSignedOutError extends Error {
-  constructor() {
-    super("This device was signed out: nothing more is written");
-    this.name = "DeviceSignedOutError";
+/**
+ * Whether the application opens on this device (ticket #116):
+ * - "open": signed in, and the server has not refused the session. Offline
+ *   or with the server down, the device stays open;
+ * - "neverSignedIn": no account on this device;
+ * - "signedOut": signed out, and emptied (see ./purge);
+ * - "sessionRefused": the server refused the session. The data and the
+ *   queue stay, out of sight, until the next sign-in sends them.
+ * Anything but "open" shows the sign-in page only, and refuses every write.
+ */
+export type DeviceLock =
+  "open" | "neverSignedIn" | "signedOut" | "sessionRefused";
+
+export async function readDeviceLock(db: LocalDb): Promise<DeviceLock> {
+  const [account, signedOut, refused] = await db.meta.bulkGet([
+    ACCOUNT,
+    SIGNED_OUT,
+    SESSION_REFUSED,
+  ]);
+  if (signedOut !== undefined) return "signedOut";
+  if (!isAccount(account?.value)) return "neverSignedIn";
+  if (refused !== undefined) return "sessionRefused";
+  return "open";
+}
+
+/** A write refused because the device is locked, or locked meanwhile. */
+export class DeviceLockedError extends Error {
+  constructor(readonly lock: Exclude<DeviceLock, "open">) {
+    super(`This device is locked (${lock}): nothing is written`);
+    this.name = "DeviceLockedError";
   }
 }
 
 /**
- * Throws `DeviceSignedOutError` if the device is signed out. Call it first,
- * inside a transaction that covers `db.meta`.
+ * Throws `DeviceLockedError` unless the device is open. Call it first,
+ * inside a transaction that covers `db.meta`: a write then either passes
+ * before the device locks or finds it locked.
  */
-export async function refuseIfSignedOut(db: LocalDb): Promise<void> {
-  if ((await readSignedOut(db)) !== null) throw new DeviceSignedOutError();
+export async function refuseIfLocked(db: LocalDb): Promise<void> {
+  const lock = await readDeviceLock(db);
+  if (lock !== "open") throw new DeviceLockedError(lock);
+}
+
+/**
+ * The server refused the session of this device: it locks, and nothing is
+ * erased. Ignored when the device signed in again since `signedInAt` (a
+ * request sent with the previous cookie answered after the new sign-in),
+ * or when there is no account to refuse.
+ */
+export async function markSessionRefused(
+  db: LocalDb,
+  signedInAt: string | null,
+  now: Date = new Date(),
+): Promise<boolean> {
+  return db.transaction("rw", db.meta, async () => {
+    if ((await readDeviceLock(db)) !== "open") return false;
+    if ((await readSignedInAt(db)) !== signedInAt) return false;
+    await db.meta.put({
+      key: SESSION_REFUSED,
+      value: { at: now.toISOString() },
+    });
+    return true;
+  });
 }
 
 export async function markSignedOut(
@@ -226,7 +288,7 @@ export async function readDeviceSetting(
 
 /**
  * Sets a setting of this device; `null` forgets it. Refused once the device
- * is signed out (`DeviceSignedOutError`), like any other write.
+ * is locked (`DeviceLockedError`), like any other write.
  */
 export async function storeDeviceSetting(
   db: LocalDb,
@@ -234,7 +296,7 @@ export async function storeDeviceSetting(
   value: string | null,
 ): Promise<void> {
   await db.transaction("rw", db.meta, async () => {
-    await refuseIfSignedOut(db);
+    await refuseIfLocked(db);
     if (value === null) await db.meta.delete(SETTING + key);
     else await db.meta.put({ key: SETTING + key, value });
   });

@@ -136,18 +136,6 @@ describe("Sidebar", () => {
     );
   });
 
-  test("says when signing in again is required", () => {
-    render(
-      <SyncEngineProvider engine={idleSyncEngine({ status: "signedOut" })}>
-        <Sidebar />
-      </SyncEngineProvider>,
-    );
-
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Reconnexion requise pour synchroniser",
-    );
-  });
-
   test("shows the number of conflicts to sort, and nothing without one", async () => {
     const db = createTestDb();
     render(

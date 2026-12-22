@@ -6,7 +6,7 @@ import { Client } from "pg";
 
 import { memberId } from "../src/server/auth/config";
 
-import { E2E_MEMBERS, E2E_OUTBOX } from "./auth-env";
+import { E2E_MEMBERS, E2E_OUTBOX, browserOf } from "./auth-env";
 
 export interface CapturedEmail {
   to: string;
@@ -15,11 +15,9 @@ export interface CapturedEmail {
   capturedAt: string;
 }
 
-/** The member of this browser project. */
+/** The member of the browser of this project. */
 export function memberOf(testInfo: TestInfo) {
-  const member = E2E_MEMBERS[testInfo.project.name as keyof typeof E2E_MEMBERS];
-  if (member === undefined)
-    throw new Error(`No member for ${testInfo.project.name}`);
+  const member = E2E_MEMBERS[browserOf(testInfo.project.name)];
   return { ...member, id: memberId(member.slot) };
 }
 

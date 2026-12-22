@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 import { dayDate, dayName } from "../src/features/week/week-text";
 import { addDays, toCivilDate } from "../src/lib/model/dates";

@@ -16,7 +16,7 @@ import {
 import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
-import { readCursor, refuseIfSignedOut } from "./meta";
+import { readCursor, refuseIfLocked } from "./meta";
 import type { MutationType } from "./mutations";
 
 /**
@@ -193,7 +193,7 @@ export function write<Result>(
     // itself is an async function: do not replace it with a plain arrow.
     async () => {
       // A form left open in another tab writes nothing once signed out.
-      await refuseIfSignedOut(db);
+      await refuseIfLocked(db);
       return gesture(context);
     },
   );
