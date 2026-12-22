@@ -87,7 +87,18 @@ test("categories are created, renamed and deleted from the dishes, without netwo
 
   // Back to the dishes: renamed everywhere, the deleted one gone, no dish lost.
   await page.getByRole("link", { name: "Plats", exact: true }).first().click();
-  const dishes = page.getByRole("list", { name: "Plats" }).getByRole("button");
+  // The list on a phone, the table from 1024 px: one line per dish.
+  const dishes = page
+    .getByRole("list", { name: "Plats" })
+    .getByRole("button")
+    .or(
+      page
+        .getByRole("grid", { name: "Plats" })
+        .getByRole("row")
+        .filter({
+          has: page.getByRole("rowheader"),
+        }),
+    );
   await expect(dishes).toHaveCount(data.dishes.length);
   await expect(
     dishes.filter({ hasText: oven[0] }).getByText("Gratins"),

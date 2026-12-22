@@ -2,7 +2,6 @@ import { expect, test, type Page } from "./fixtures";
 
 import { toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
-import { newId } from "../src/lib/model/ids";
 
 import { fillLocalDb } from "./local-db";
 import { press } from "./press";
@@ -13,7 +12,7 @@ const data = buildDemoData(toCivilDate(new Date()));
 const grid = (page: Page) => page.getByRole("grid", { name: "Plats" });
 const names = (page: Page) => grid(page).getByRole("rowheader");
 
-test("the table of dishes is chosen, sorted and gone through with the keyboard, without network", async ({
+test("the table of dishes shows from 1024 px, is sorted and gone through with the keyboard, without network", async ({
   page,
   context,
 }) => {
@@ -25,18 +24,32 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
   await context.setOffline(true);
   await page.goto("/plats");
 
-  const switcher = page.getByRole("group", { name: "Affichage des plats" });
-  await press(switcher.getByRole("button", { name: "Tableau" }));
+  // The table where there is room for it, with no switch.
   await expect(grid(page)).toBeVisible();
   await expect(names(page)).toHaveCount(data.dishes.length);
   await expect(names(page).first()).toHaveText("Curry de lentilles");
-
-  // The choice stays on the device.
-  await page.reload();
-  await expect(grid(page)).toBeVisible();
   await expect(
-    switcher.getByRole("button", { name: "Tableau" }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("group", { name: "Affichage des plats" }),
+  ).toHaveCount(0);
+
+  // Narrower, the list, without a reload; wider again, the table.
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 1023, height: viewport.height });
+  await expect(page.getByRole("list", { name: "Plats" })).toBeVisible();
+  await expect(grid(page)).toHaveCount(0);
+  // At 1024 px, sidebar included, the table has its room: nothing scrolls
+  // sideways.
+  await page.setViewportSize({ width: 1024, height: viewport.height });
+  await expect(grid(page)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+  expect(
+    await grid(page).evaluate((table) => table.scrollWidth - table.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.setViewportSize(viewport);
 
   // Sorted by name the other way round, then by type.
   const nameHeader = grid(page).getByRole("columnheader", { name: "Nom" });
@@ -54,10 +67,7 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
 
   // One stop of Tab, then the arrows; Enter on the ingredients opens the
   // panel, Escape gives the focus back to the cell.
-  await page
-    .getByRole("group", { name: "À nettoyer" })
-    .getByRole("button", { name: /^Noms proches/ })
-    .focus();
+  await page.getByRole("button", { name: "Desserts" }).focus();
   await page.keyboard.press("Tab");
   await expect(nameHeader.getByRole("button")).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -81,7 +91,6 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
     "Gratin dauphinois",
   );
   // On the right of the screen, on its whole height, once it has slid in.
-  const viewport = page.viewportSize()!;
   await expect
     .poll(async () => {
       const box = (await form.boundingBox())!;
@@ -94,107 +103,6 @@ test("the table of dishes is chosen, sorted and gone through with the keyboard, 
   await expect(ingredients).toBeFocused();
 });
 
-test("the cleanup filters narrow the table, gather the close names and go off with the list, without network", async ({
-  page,
-  context,
-}) => {
-  test.skip(page.viewportSize()!.width < 1024, "From 1024 px only");
-
-  // Two dishes typed in a hurry: no category, no ingredient, no meal, and a
-  // name close to a demo dish.
-  const notebook = buildDemoData(toCivilDate(new Date()));
-  for (const name of ["Gratin dauphinois de mamie", "Taboulés"]) {
-    notebook.dishes.push({ ...notebook.dishes[0]!, id: newId(), name });
-  }
-  const total = notebook.dishes.length;
-
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, notebook);
-  await context.setOffline(true);
-  await page.goto("/plats");
-  await press(
-    page
-      .getByRole("group", { name: "Affichage des plats" })
-      .getByRole("button", { name: "Tableau" }),
-  );
-
-  const cleanup = page.getByRole("group", { name: "À nettoyer" });
-  const filter = (name: string) =>
-    cleanup.getByRole("button", { name: new RegExp(`^${name} : `) });
-  const dishes = names(page).filter({ hasNotText: /^Noms proches de/ });
-  const resultLine = page.getByRole("status").filter({ hasText: " sur " });
-
-  await expect(filter("Sans catégorie")).toHaveAccessibleName(
-    "Sans catégorie : 2 plats",
-  );
-  await expect(filter("Jamais planifié")).toHaveAccessibleName(
-    "Jamais planifié : 3 plats",
-  );
-
-  // One filter, recalled on the result line.
-  await press(filter("Sans catégorie"));
-  await expect(dishes).toHaveText(["Gratin dauphinois de mamie", "Taboulés"]);
-  await expect(resultLine).toContainText(
-    `2 plats sur ${total} · Sans catégorie`,
-  );
-
-  // « Noms proches »: the groups under their titles, without sort.
-  await press(filter("Noms proches"));
-  await expect(filter("Sans catégorie")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
-  await expect(
-    grid(page).getByRole("rowheader", { name: /^Noms proches de/ }),
-  ).toHaveText([
-    "Noms proches de « Gratin dauphinois »",
-    "Noms proches de « Taboulé »",
-  ]);
-  await expect(dishes).toHaveText([
-    "Gratin dauphinois",
-    "Gratin dauphinois de mamie",
-    "Taboulé",
-    "Taboulés",
-  ]);
-  await expect(
-    grid(page).getByRole("columnheader", { name: "Nom" }).getByRole("button"),
-  ).toHaveCount(0);
-
-  // With a search, nothing left to clean.
-  await page
-    .getByRole("searchbox", { name: "Rechercher un plat" })
-    .fill("quiche");
-  await expect(
-    page.getByRole("heading", { name: "Rien à nettoyer" }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Aucun des plats trouvés n’a un nom proche d’un autre."),
-  ).toBeVisible();
-  await press(page.getByRole("button", { name: "Voir tous les plats" }));
-  await expect(dishes).toHaveCount(total);
-
-  // Back to the list, the filter goes off.
-  await press(filter("Jamais planifié"));
-  await expect(dishes).toHaveCount(3);
-  await press(
-    page
-      .getByRole("group", { name: "Affichage des plats" })
-      .getByRole("button", { name: "Liste" }),
-  );
-  await expect(cleanup).toBeHidden();
-  await expect(resultLine).toBeHidden();
-  await press(
-    page
-      .getByRole("group", { name: "Affichage des plats" })
-      .getByRole("button", { name: "Tableau" }),
-  );
-  await expect(filter("Jamais planifié")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
-  await expect(dishes).toHaveCount(total);
-});
-
 test("the cells of the table are corrected in place, with the keyboard and the mouse, without network", async ({
   page,
   context,
@@ -205,11 +113,6 @@ test("the cells of the table are corrected in place, with the keyboard and the m
   await fillLocalDb(page, data);
   await context.setOffline(true);
   await page.goto("/plats");
-  await press(
-    page
-      .getByRole("group", { name: "Affichage des plats" })
-      .getByRole("button", { name: "Tableau" }),
-  );
 
   const row = (name: string) =>
     grid(page).getByRole("row").filter({ hasText: name });
@@ -314,11 +217,6 @@ test("dishes checked in the table change and go together, then come back with «
   await fillLocalDb(page, data);
   await context.setOffline(true);
   await page.goto("/plats");
-  await press(
-    page
-      .getByRole("group", { name: "Affichage des plats" })
-      .getByRole("button", { name: "Tableau" }),
-  );
   await expect(names(page)).toHaveCount(data.dishes.length);
 
   const box = (dish: string) =>

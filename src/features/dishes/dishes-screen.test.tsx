@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import { storeMembers } from "@/lib/local-db/meta";
@@ -13,6 +13,7 @@ import { newId } from "@/lib/model/ids";
 import type { Dataset } from "@/lib/model/schema";
 import { SyncEngineProvider } from "@/lib/sync/hooks";
 import { idleSyncEngine } from "@/lib/sync/testing";
+import { stubScreenWidth } from "@/test/browser";
 
 import { formatConflictDate } from "./dish-text";
 import { DishesScreen } from "./dishes-screen";
@@ -29,10 +30,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await db.delete();
 });
 
+/** The screen on a phone: the list (the table is in `dishes-table.test.tsx`). */
 async function renderScreen(data?: Dataset) {
+  stubScreenWidth(390);
   if (data) await seedLocalDb(db, data);
   const user = userEvent.setup();
   // Synchronised, as nominally: a change waiting for the server is marked
