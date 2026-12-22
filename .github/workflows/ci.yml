@@ -126,8 +126,14 @@ jobs:
         if: steps.changes.outputs.app == 'true'
         run: pnpm install --frozen-lockfile
 
+      # Normally 45 to 50 seconds. Twice it hung until the 20 minutes of the job
+      # (ticket #140), while the system packages of --with-deps were still
+      # being downloaded from the apt mirror, and nothing had started yet. A
+      # step that outlives its delay is killed and fails, and so does the job:
+      # the run is then reported as failed (to Vercel too), never as a success.
       - name: Install Playwright browsers
         if: steps.changes.outputs.app == 'true'
+        timeout-minutes: 5
         run: pnpm exec playwright install --with-deps
 
       - name: Start Postgres
