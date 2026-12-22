@@ -31,8 +31,11 @@ type StorePickerProps = {
   anchor: HTMLElement | null;
   /** The ingredient the store is chosen for; `null` for the one being added. */
   ingredient: string | null;
-  /** What is being added, when `ingredient` is null: an ingredient by default. */
-  newItem?: "ingredient" | "article";
+  /**
+   * What is being added, when `ingredient` is null: an ingredient by
+   * default, an article, or the articles of an imported list.
+   */
+  newItem?: "ingredient" | "article" | "import";
   value: string | null;
   stores: Store[];
   /** Called with the chosen store (`null`: no store); the picker then closes. */
@@ -62,10 +65,15 @@ export function StorePicker({
   const creating = useRef(false);
   const [createFailed, setCreateFailed] = useState(false);
 
-  const newName = newItem === "article" ? "article" : "ingrédient";
+  const newName = newItem === "ingredient" ? "ingrédient" : "article";
+  const subject =
+    ingredient ??
+    (newItem === "import" ? "Articles importés" : `Nouvel ${newName}`);
   const groupLabel = ingredient
     ? `Magasin de ${ingredient}`
-    : `Magasin du nouvel ${newName}`;
+    : newItem === "import"
+      ? "Magasin des articles importés"
+      : `Magasin du nouvel ${newName}`;
   const trimmedLabel = newLabel.trim();
 
   async function createStore(event: FormEvent) {
@@ -215,9 +223,7 @@ export function StorePicker({
       >
         <SheetHeader closeLabel="Fermer" className="px-2 pt-3 pr-0 pb-2">
           <SheetTitle>Magasin</SheetTitle>
-          <SheetDescription>
-            {ingredient ?? `Nouvel ${newName}`}
-          </SheetDescription>
+          <SheetDescription>{subject}</SheetDescription>
         </SheetHeader>
         {content}
       </SheetContent>

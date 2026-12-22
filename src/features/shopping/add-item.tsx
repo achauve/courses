@@ -17,7 +17,7 @@ import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 const ADD_FAILED = "L’article n’a pas pu être ajouté. Réessayez.";
 
 /** Key of the device setting that remembers the store of the last article. */
-const LAST_STORE = "shopping.last-store";
+export const LAST_STORE = "shopping.last-store";
 
 /**
  * Adds an article by hand, at the top of the list: a label and its store,
