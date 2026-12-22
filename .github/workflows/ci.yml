@@ -131,10 +131,14 @@ jobs:
       # being downloaded from the apt mirror, and nothing had started yet. A
       # step that outlives its delay is killed and fails, and so does the job:
       # the run is then reported as failed (to Vercel too), never as a success.
+      #
+      # Only the browsers of the Playwright projects (playwright.config.ts):
+      # chromium, and webkit for mobile-safari. Without names, Firefox and its
+      # system packages would be installed too, and never used (ticket #146).
       - name: Install Playwright browsers
         if: steps.changes.outputs.app == 'true'
         timeout-minutes: 5
-        run: pnpm exec playwright install --with-deps
+        run: pnpm exec playwright install --with-deps chromium webkit
 
       - name: Start Postgres
         id: postgres
