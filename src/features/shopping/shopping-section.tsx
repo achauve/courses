@@ -208,7 +208,7 @@ export function ShoppingSection({
           <>
             <h2
               id={titleId}
-              className="flex min-w-0 flex-1 items-center justify-between gap-3"
+              className="flex min-w-0 flex-1 items-center justify-between gap-2"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Store
@@ -227,7 +227,7 @@ export function ShoppingSection({
                 aria-label={orderButtonLabel(name)}
                 className={cn(
                   BUTTON,
-                  "-mr-2 flex-none px-2.5 font-sans text-muted-foreground hover:text-foreground",
+                  "-mr-2 flex-none gap-1.5 px-2 font-sans text-muted-foreground hover:text-foreground",
                 )}
                 onClick={onOrder}
               >
