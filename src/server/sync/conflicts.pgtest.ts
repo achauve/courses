@@ -2062,6 +2062,57 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
     });
   });
 
+  it("a copy of a creation keeps the columns the creation left out at their added-later value", async () => {
+    const storeId = await newStore();
+    const dishId = newId();
+    const meal = mealDish("2026-12-27", "dinner", dishId);
+    await a.apply(
+      a.create("dishes", dishId, fields.dish(`Plat ${newId()}`)),
+      a.create("mealDishes", meal.id, meal.fields),
+    );
+    await bothSync();
+    // B moves the dish line to a store first.
+    const moved = shoppingDish(meal.id, false, null);
+    await b.apply(
+      b.create("shoppingDishes", moved.id, {
+        ...moved.fields,
+        storeId,
+        storeOverridden: true,
+      }),
+    );
+
+    // A checks it, as the engine sends it: without `storeOverridden`, left
+    // at its added-later value (false).
+    const { storeOverridden, ...checked } = shoppingDish(
+      meal.id,
+      true,
+      at("10:05"),
+    ).fields;
+    expect(storeOverridden).toBe(false);
+    const response = await a.push([
+      a.create("shoppingDishes", moved.id, checked, { at: at("10:05") }),
+    ]);
+
+    expect(statuses(response)).toEqual(["conflict"]);
+    const copy = await readRow(
+      database,
+      "shoppingDishes",
+      conflictCopyId(response.results[0].id),
+    );
+    // A's version: where the dish usually goes, checked; not « Sans
+    // magasin » put by hand.
+    expect(copy).toMatchObject({
+      storeId: null,
+      storeOverridden: false,
+      checked: true,
+    });
+    expect(await readRow(database, "shoppingDishes", moved.id)).toMatchObject({
+      storeId,
+      storeOverridden: true,
+      ...NO_MENTION,
+    });
+  });
+
   it("a later gesture of the same push sets « pas urgent » on the copy", async () => {
     const label = `Sucre ${newId()}`;
     const itemId = await manualItem(label);

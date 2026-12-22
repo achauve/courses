@@ -462,11 +462,16 @@ async function applyChange(
   );
   if (contested.length > 0) {
     const copyId = conflictCopyId(mutation.id);
+    // The version set aside is the one this mutation wants: a creation's own,
+    // a column it leaves out at its added-later value (ticket #138), not at
+    // the value of the row in place.
+    const incoming =
+      mutation.type === "create" ? createdFields(mutation) : wanted;
     const copy = validate(table, {
       ...current,
       ...pick(
-        wanted,
-        Object.keys(wanted).filter((name) =>
+        incoming,
+        Object.keys(incoming).filter((name) =>
           Object.hasOwn(businessColumns(table), name),
         ),
       ),
