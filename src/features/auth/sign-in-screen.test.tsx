@@ -81,7 +81,7 @@ async function askForCode(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("the address", () => {
-  it("is refused plainly when it is not one of the household", async () => {
+  it("is refused plainly, saying nothing of who may sign in", async () => {
     answers["/api/auth/request"] = json(403, { error: "not_allowed" });
     const user = renderScreen();
 
@@ -89,9 +89,16 @@ describe("the address", () => {
     await user.type(field, "intrus@example.test");
     await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
 
+    // That sentence and nothing more (ticket #114).
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer.",
+      /^Cette adresse n'est pas autorisée\.$/,
     );
+    expect(document.body).not.toHaveTextContent(/foyer|adresses? du/i);
+    expect(
+      screen.getByText(
+        "Application privée. Pas de mot de passe, pas d'inscription.",
+      ),
+    ).toBeVisible();
     expect(field).toHaveAttribute("aria-invalid", "true");
     // The field stays filled, to be corrected.
     expect(field).toHaveValue("intrus@example.test");

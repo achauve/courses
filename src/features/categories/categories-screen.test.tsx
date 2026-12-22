@@ -48,13 +48,13 @@ async function renderScreen(data?: Dataset) {
       </LocalDbProvider>
     </SyncEngineProvider>,
   );
-  await screen.findByRole("list", { name: "Catégories du foyer" });
+  await screen.findByRole("list", { name: "Catégories" });
   return user;
 }
 
 /** Text of each row of the list, in order. */
 const rows = () =>
-  within(screen.getByRole("list", { name: "Catégories du foyer" }))
+  within(screen.getByRole("list", { name: "Catégories" }))
     .getAllByRole("listitem")
     .map((item) => item.textContent);
 

@@ -251,7 +251,7 @@ test("tells an address that is not allowed, and sends it nothing", async ({
   await page.getByRole("button", { name: "Recevoir mon code" }).click();
 
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(
-    "Cette adresse n'est pas autorisée. Vérifiez qu'il s'agit bien de l'une des deux adresses du foyer.",
+    "Cette adresse n'est pas autorisée.",
   );
   await expect(page.getByLabel("Adresse e-mail")).toHaveValue(intruder);
   expect(await emailCount(intruder, since)).toBe(0);
