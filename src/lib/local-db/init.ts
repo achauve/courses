@@ -6,12 +6,9 @@
  * (migration 0002 for the categories, `pnpm db:seed` for the demo data).
  */
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
-import { toCivilDate } from "@/lib/model/dates";
 import { newRowDefaults } from "@/lib/model/schema";
 
 import type { LocalDb } from "./db";
-import { readSignedOut } from "./meta";
-import { seedLocalDb } from "./seed";
 
 /**
  * Adds the initial categories that this device has never had. A category the
@@ -44,18 +41,4 @@ export function installInitialData(db: LocalDb): void {
   // Inside "ready", only the database handed to the callback may be used:
   // the regular one waits for the callback to finish.
   db.on("ready", (ready) => addInitialCategories(ready as LocalDb));
-}
-
-/**
- * Development only: fills an empty database with the demo data, with meals
- * starting today. Does nothing once the household has a dish, or once
- * the device is signed out.
- */
-export async function loadDemoData(db: LocalDb): Promise<boolean> {
-  const { buildDemoData } = await import("@/lib/model/demo-data");
-  if ((await db.dishes.count()) > 0) return false;
-  // A device signed out stays empty until the next sign-in.
-  if ((await readSignedOut(db)) !== null) return false;
-  await seedLocalDb(db, buildDemoData(toCivilDate(new Date())));
-  return true;
 }

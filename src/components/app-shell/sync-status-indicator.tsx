@@ -2,15 +2,11 @@ import {
   CloudCheck,
   CloudOff,
   CloudUpload,
-  KeyRound,
   RefreshCw,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
 
-import Link from "next/link";
-
-import { SESSION_EXPIRED_PAGE } from "@/lib/auth/protocol";
 import type { SyncFailure, SyncStatus } from "@/lib/sync-status";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +19,10 @@ type SyncStatusDisplay = {
   tone: "neutral" | "warning" | "error";
 };
 
-const SYNC_STATUS_DISPLAY: Record<SyncStatus, SyncStatusDisplay> = {
+const SYNC_STATUS_DISPLAY: Record<
+  Exclude<SyncStatus, "locked">,
+  SyncStatusDisplay
+> = {
   synced: {
     label: "À jour",
     announcement: "Synchronisation : à jour",
@@ -48,13 +47,15 @@ const SYNC_STATUS_DISPLAY: Record<SyncStatus, SyncStatusDisplay> = {
     icon: TriangleAlert,
     tone: "error",
   },
-  // Not an error: changes are kept on the device, and signing in can wait.
-  signedOut: {
-    label: "Reconnexion requise",
-    announcement: "Reconnexion requise pour synchroniser",
-    icon: KeyRound,
-    tone: "warning",
-  },
+};
+
+/**
+ * Locked, the shell closes at once (`SignInGate`): this status is only met
+ * the moment it does, and says nothing of its own.
+ */
+const DISPLAY_OF: Record<SyncStatus, SyncStatusDisplay> = {
+  ...SYNC_STATUS_DISPLAY,
+  locked: SYNC_STATUS_DISPLAY.syncing,
 };
 
 /** The server refuses this version of the application: only an update helps. */
@@ -101,23 +102,13 @@ export function SyncStatusIndicator({
   pendingCount = 0,
   variant,
 }: SyncStatusIndicatorProps) {
-  let display = SYNC_STATUS_DISPLAY[status];
+  let display = DISPLAY_OF[status];
   if (status === "synced" && pendingCount > 0) {
     display = pendingDisplay(pendingCount);
   } else if (status === "error" && failure === "outdated") {
     display = OUTDATED_DISPLAY;
   }
   const { label, announcement, icon: Icon, tone } = display;
-  // Signing in again is what this state asks for: the indicator leads there.
-  const signInLink =
-    status === "signedOut" ? (
-      <Link
-        href={SESSION_EXPIRED_PAGE}
-        aria-label="Se reconnecter"
-        className="absolute inset-0 rounded-full"
-      />
-    ) : null;
-
   const icon = (
     <Icon
       aria-hidden="true"
@@ -143,7 +134,6 @@ export function SyncStatusIndicator({
       >
         {icon}
         <span className="sr-only">{announcement}</span>
-        {signInLink}
       </div>
     );
   }
@@ -172,7 +162,6 @@ export function SyncStatusIndicator({
           <span className="sr-only">{announcement}</span>
         </>
       )}
-      {signInLink}
     </div>
   );
 }

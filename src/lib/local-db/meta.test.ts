@@ -2,12 +2,19 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { LocalDb } from "./db";
 import {
-  DeviceSignedOutError,
+  DeviceLockedError,
+  markSessionRefused,
+  readDeviceLock,
   readDeviceSetting,
+  readSignedInAt,
+  refuseIfLocked,
+  storeAccount,
   storeDeviceSetting,
 } from "./meta";
+import { countPendingMutations } from "./mutations";
 import { purgeDevice } from "./purge";
-import { createTestDb } from "./testing";
+import { createLocalStore } from "./store";
+import { createTestDb, TEST_ACCOUNT } from "./testing";
 
 let db: LocalDb;
 
@@ -29,7 +36,7 @@ describe("settings of the device", () => {
 
     await storeDeviceSetting(db, "shopping.hide-taken", null);
     expect(await readDeviceSetting(db, "shopping.hide-taken")).toBeNull();
-    expect(await db.meta.count()).toBe(0);
+    expect(await db.meta.get("setting:shopping.hide-taken")).toBeUndefined();
   });
 
   it("go with everything else when signing out, and are refused after", async () => {
@@ -40,7 +47,86 @@ describe("settings of the device", () => {
     expect(await readDeviceSetting(db, "shopping.last-store")).toBeNull();
     await expect(
       storeDeviceSetting(db, "shopping.last-store", "store-1"),
-    ).rejects.toBeInstanceOf(DeviceSignedOutError);
+    ).rejects.toBeInstanceOf(DeviceLockedError);
     expect(await readDeviceSetting(db, "shopping.last-store")).toBeNull();
+  });
+});
+
+describe("the lock of the device (ticket #116)", () => {
+  it("is closed on a device that never signed in, and refuses every write", async () => {
+    const fresh = createTestDb({ signedIn: false });
+    try {
+      expect(await readDeviceLock(fresh)).toBe("neverSignedIn");
+      await expect(
+        createLocalStore(fresh).dishes.save({
+          name: "Dahl",
+          categoryIds: [],
+          ingredients: [],
+        }),
+      ).rejects.toBeInstanceOf(DeviceLockedError);
+      await expect(
+        storeDeviceSetting(fresh, "shopping.hide-taken", "1"),
+      ).rejects.toBeInstanceOf(DeviceLockedError);
+      expect(await fresh.dishes.count()).toBe(0);
+      expect(await countPendingMutations(fresh)).toBe(0);
+
+      await storeAccount(fresh, TEST_ACCOUNT);
+      expect(await readDeviceLock(fresh)).toBe("open");
+    } finally {
+      await fresh.delete();
+    }
+  });
+
+  it("closes when the server refuses the session, and erases nothing", async () => {
+    const store = createLocalStore(db);
+    await store.dishes.save({ name: "Dahl", categoryIds: [], ingredients: [] });
+    await storeDeviceSetting(db, "shopping.hide-taken", "1");
+    const signedInAt = await readSignedInAt(db);
+
+    expect(await markSessionRefused(db, signedInAt)).toBe(true);
+
+    expect(await readDeviceLock(db)).toBe("sessionRefused");
+    await expect(refuseIfLocked(db)).rejects.toMatchObject({
+      lock: "sessionRefused",
+    });
+    await expect(
+      store.dishes.save({ name: "Soupe", categoryIds: [], ingredients: [] }),
+    ).rejects.toBeInstanceOf(DeviceLockedError);
+    // Out of sight, but all there: the data, the queue, the settings.
+    expect(await db.dishes.count()).toBe(1);
+    expect(await countPendingMutations(db)).toBe(1);
+    expect(await readDeviceSetting(db, "shopping.hide-taken")).toBe("1");
+  });
+
+  it("opens again with the next sign-in, the queue as it was", async () => {
+    await createLocalStore(db).dishes.save({
+      name: "Dahl",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await markSessionRefused(db, await readSignedInAt(db));
+
+    await storeAccount(db, TEST_ACCOUNT, new Date("2026-12-22T10:00:00Z"));
+
+    expect(await readDeviceLock(db)).toBe("open");
+    expect(await countPendingMutations(db)).toBe(1);
+  });
+
+  it("ignores a refusal of the previous sign-in, answered after the next one", async () => {
+    await storeAccount(db, TEST_ACCOUNT, new Date("2026-12-22T10:00:00Z"));
+    const before = await readSignedInAt(db);
+    await storeAccount(db, TEST_ACCOUNT, new Date("2026-12-22T10:05:00Z"));
+
+    expect(await markSessionRefused(db, before)).toBe(false);
+    expect(await readDeviceLock(db)).toBe("open");
+  });
+
+  it("is signed out after a purge, whatever the refusal before", async () => {
+    await markSessionRefused(db, await readSignedInAt(db));
+    await purgeDevice(db, { revocationPending: false });
+
+    expect(await readDeviceLock(db)).toBe("signedOut");
+    expect(await markSessionRefused(db, null)).toBe(false);
+    expect(await readDeviceLock(db)).toBe("signedOut");
   });
 });

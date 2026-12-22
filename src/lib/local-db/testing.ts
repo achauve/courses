@@ -3,13 +3,36 @@ import type { Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 
 import { createLocalDb, type LocalDb } from "./db";
+import type { Account } from "./meta";
 import type { Mutation } from "./mutations";
 
 let counter = 0;
 
-/** A fresh, empty local database with a name of its own. */
-export function createTestDb(): LocalDb {
-  return createLocalDb(`courses-test-${Date.now()}-${++counter}`);
+/** The account the test databases are signed in with. */
+export const TEST_ACCOUNT: Account = {
+  email: "camille@example.test",
+  displayName: "Camille",
+  signedIn: true,
+};
+
+/**
+ * A fresh, empty local database with a name of its own. It is open (ticket
+ * #116): signed in with `TEST_ACCOUNT`, so that it can be written. With
+ * `signedIn: false`, a device that never signed in, which is locked.
+ */
+export function createTestDb({
+  signedIn = true,
+}: { signedIn?: boolean } = {}): LocalDb {
+  const db = createLocalDb(`courses-test-${Date.now()}-${++counter}`);
+  if (signedIn) {
+    // When the database is created, before anything reads or writes it.
+    db.on("populate", (transaction) => {
+      void transaction
+        .table("meta")
+        .put({ key: "account", value: TEST_ACCOUNT });
+    });
+  }
+  return db;
 }
 
 export async function readDataset(db: LocalDb): Promise<Dataset> {

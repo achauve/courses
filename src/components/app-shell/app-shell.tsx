@@ -4,7 +4,7 @@ import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { SyncStarter } from "@/lib/sync/hooks";
 
 import { Sidebar } from "./sidebar";
-import { SignedOutRedirect } from "./signed-out-redirect";
+import { SignInGate } from "./sign-in-gate";
 import { TabBar } from "./tab-bar";
 
 /**
@@ -14,12 +14,14 @@ import { TabBar } from "./tab-bar";
  * It also starts what makes the app installable and usable offline: the
  * service worker (production builds only, so that development never runs on
  * cached files) and the persistent storage request. And it starts the sync
- * engine, which runs for as long as the application is open.
+ * engine, which runs for as long as the application is open. Nothing of the
+ * shell shows, and the engine does not start, until the device is open (see
+ * `SignInGate`).
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <PwaProvider serviceWorker={process.env.NODE_ENV === "production"}>
-      <SignedOutRedirect>
+      <SignInGate>
         <SyncStarter />
         <div className="flex min-h-dvh flex-col lg:flex-row lg:items-start">
           <Sidebar />
@@ -28,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
           <TabBar />
         </div>
-      </SignedOutRedirect>
+      </SignInGate>
     </PwaProvider>
   );
 }

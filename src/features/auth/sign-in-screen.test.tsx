@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
-import { readAccount, readSignedOut, storeAccount } from "@/lib/local-db/meta";
+import {
+  markSessionRefused,
+  readAccount,
+  readDeviceLock,
+  readSignedInAt,
+  readSignedOut,
+  storeAccount,
+} from "@/lib/local-db/meta";
 import { purgeDevice } from "@/lib/local-db/purge";
 import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
@@ -30,8 +37,9 @@ const json = (status: number, body: unknown) => () =>
   Response.json(body, { status });
 
 beforeEach(() => {
-  db = createTestDb();
-  engine = idleSyncEngine({ status: "signedOut" });
+  // A device that never signed in: the page it shows.
+  db = createTestDb({ signedIn: false });
+  engine = idleSyncEngine({ status: "locked" });
   engine.sync = vi.fn(() => Promise.resolve());
   replace.mockReset();
   answers = {};
@@ -341,20 +349,89 @@ describe("signed in", () => {
     expect(screen.getByLabelText("Adresse e-mail")).toHaveValue("");
   });
 
-  it("asks to sign in again when the session expired, the address filled in", async () => {
+  it("asks for a code for the address of the account once the session is refused, nothing lost", async () => {
     await storeAccount(db, { ...CAMILLE, signedIn: true });
-    window.history.replaceState(null, "", "/connexion?session=expiree");
-    renderScreen();
+    await createLocalStore(db).stores.create({ label: "Marché" });
+    await markSessionRefused(db, await readSignedInAt(db));
+    answers["/api/auth/request"] = json(200, {
+      challengeId: CHALLENGE,
+      expiresAt: "2026-12-20T10:10:00.000Z",
+      resendAfter: 60,
+    });
+    const user = renderScreen();
 
+    const heading = await screen.findByRole("heading", {
+      name: "Reconnectez-vous",
+    });
+    expect(heading.parentElement).toHaveTextContent(
+      `Votre session a expiré. Recevez un nouveau code à ${CAMILLE.email} pour rouvrir l'application.`,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Rien n'est perdu. Votre modification reste enregistrée sur cet appareil et partira dès votre reconnexion.",
+    );
+    // The address of the account: no other one, so that the changes of this
+    // member never leave under the name of the other.
+    expect(screen.queryByLabelText("Adresse e-mail")).toBeNull();
     expect(
-      await screen.findByRole("heading", { name: "Reconnectez-vous" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Rien n'est perdu.");
-    expect(screen.getByLabelText("Adresse e-mail")).toHaveValue(CAMILLE.email);
+      screen.getByText(
+        "Pour utiliser un autre compte, déconnectez-vous : cela efface cet appareil.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Plus tard/ })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Recevoir mon code" }));
+    await screen.findByRole("heading", { name: "Consultez votre messagerie" });
+    expect(bodyOf("/api/auth/request")).toEqual({ email: CAMILLE.email });
     expect(
-      screen.getByRole("link", {
-        name: "Plus tard, continuer sans synchroniser",
+      screen.queryByRole("button", { name: "Changer d'adresse" }),
+    ).toBeNull();
+    expect(screen.getByText(/^Rien reçu/)).toHaveTextContent(
+      "Rien reçu ? Vérifiez vos courriers indésirables, ou renvoyez un code.",
+    );
+
+    answers["/api/auth/verify"] = json(200, CAMILLE);
+    await user.click(screen.getByLabelText("Chiffre 1 sur 6"));
+    await user.paste("482915");
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    expect(await readDeviceLock(db)).toBe("open");
+    // The queue is still there, and leaves.
+    expect(await db.mutations.count()).toBe(1);
+    expect(engine.sync).toHaveBeenCalled();
+  });
+
+  it("lets the person sign out for good once the session is refused, after the warning", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    await createLocalStore(db).stores.create({ label: "Marché" });
+    await markSessionRefused(db, await readSignedInAt(db));
+    const user = renderScreen();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Se déconnecter" }),
+    );
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Perdre les modifications non envoyées ?",
       }),
-    ).toHaveAttribute("href", "/");
+    ).toHaveTextContent("Une modification n’a pas pu être envoyée.");
+    await user.click(
+      screen.getByRole("button", { name: "Se déconnecter quand même" }),
+    );
+
+    // The banner of the refusal gives way to the one of an emptied device.
+    expect(await screen.findByText("Vous êtes déconnecté.")).toBeVisible();
+    expect(await readDeviceLock(db)).toBe("signedOut");
+    expect(await db.mutations.count()).toBe(0);
+  });
+
+  it("opens the application again when another tab signs in", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    await markSessionRefused(db, await readSignedInAt(db));
+    renderScreen();
+    await screen.findByRole("heading", { name: "Reconnectez-vous" });
+
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
   });
 });
