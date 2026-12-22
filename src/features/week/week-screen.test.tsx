@@ -8,7 +8,12 @@ import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { addDays } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
-import { mealDishId, newId, type MealSlot } from "@/lib/model/ids";
+import {
+  householdSettingsId,
+  mealDishId,
+  newId,
+  type MealSlot,
+} from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 
 import { WeekScreen } from "./week-screen";
@@ -138,28 +143,27 @@ describe("WeekScreen", () => {
       "7 joursjusqu’au ven. 25 décembre",
       "10 joursjusqu’au lun. 28 décembre",
       "14 joursjusqu’au ven. 1 janvier",
-      "15 joursjusqu’au sam. 2 janvier",
     ]);
     expect(
       within(choices).getByRole("radio", { name: /^7 jours/ }),
     ).toBeChecked();
-    await user.click(within(choices).getByRole("radio", { name: /^15 jours/ }));
+    await user.click(within(choices).getByRole("radio", { name: /^14 jours/ }));
 
-    await waitFor(() => expect(dayTitles()).toHaveLength(15));
-    expect(dayTitles().at(-1)).toBe("Samedi 2 janvier");
+    await waitFor(() => expect(dayTitles()).toHaveLength(14));
+    expect(dayTitles().at(-1)).toBe("Vendredi 1 janvier");
     expect(
-      screen.getByText("Du sam. 19 décembre au sam. 2 janvier"),
+      screen.getByText("Du sam. 19 décembre au ven. 1 janvier"),
     ).toBeVisible();
     expect(screen.getByText("3 repas prévus")).toBeVisible();
     expect(
       within(
         screen.getByRole("navigation", { name: "Jours prévus" }),
       ).getAllByRole("link"),
-    ).toHaveLength(15);
+    ).toHaveLength(14);
 
     // Shorter: said under the choice and once chosen, nothing deleted.
     await user.click(
-      screen.getByRole("button", { name: "Durée de la période : 15 jours" }),
+      screen.getByRole("button", { name: "Durée de la période : 14 jours" }),
     );
     const again = await screen.findByRole("dialog", { name: "Durée prévue" });
     const seven = within(again).getByRole("radio", { name: /^7 jours/ });
@@ -179,6 +183,44 @@ describe("WeekScreen", () => {
     ).toBeVisible();
     const { mealDishes } = await readDataset(db);
     expect(mealDishes.filter((row) => row.deletedAt === null)).toHaveLength(3);
+  });
+
+  it("shows 14 days to a household that chose the 15 days offered before (ticket #152)", async () => {
+    const data = withMeals([[14, "lunch", "Ratatouille"]]);
+    const user = await renderScreen({
+      ...data,
+      householdSettings: [
+        {
+          ...newRowDefaults(),
+          id: householdSettingsId(),
+          defaultStoreId: null,
+          defaultStoreChosenAt: null,
+          planLength: 15,
+          planLengthChosenAt: "2026-12-18T09:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(dayTitles()).toHaveLength(14);
+    expect(
+      screen.getByText("Du sam. 19 décembre au ven. 1 janvier"),
+    ).toBeVisible();
+    // The meal of the fifteenth day is out of the period, not deleted.
+    expect(screen.getByText("Aucun repas prévu")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Durée de la période : 14 jours" }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Durée prévue" });
+    expect(within(sheet).getAllByRole("radio")).toHaveLength(3);
+    expect(
+      within(sheet).getByRole("radio", { name: /^14 jours/ }),
+    ).toBeChecked();
+    expect(
+      within(sheet).queryByRole("radio", { name: /^15 jours/ }),
+    ).not.toBeInTheDocument();
+    const { householdSettings, mealDishes } = await readDataset(db);
+    expect(householdSettings[0]?.planLength).toBe(15);
+    expect(mealDishes.filter((row) => row.deletedAt === null)).toHaveLength(1);
   });
 
   it("renders the four cases of a day", async () => {

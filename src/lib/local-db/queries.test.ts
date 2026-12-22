@@ -677,12 +677,12 @@ describe("the planned period (ticket #127)", () => {
     expect(selectMeals(snapshot, START)).toHaveLength(7);
     expect(plannedOn(selectShoppingList(snapshot, START))).toBe(0);
 
-    await store.settings.setPlanLength(15);
+    await store.settings.setPlanLength(14);
     snapshot = await readSnapshot(db);
-    expect(selectPlanLength(snapshot)).toBe(15);
+    expect(selectPlanLength(snapshot)).toBe(14);
     const days = selectMeals(snapshot, START);
     expect(days.map((day) => day.date)).toEqual(
-      Array.from({ length: 15 }, (_, index) => addDays(START, index)),
+      Array.from({ length: 14 }, (_, index) => addDays(START, index)),
     );
     expect(plannedOn(selectShoppingList(snapshot, START))).toBe(gratin);
     // A length given still wins: the meal picker reads one day.

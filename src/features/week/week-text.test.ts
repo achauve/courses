@@ -93,9 +93,9 @@ describe("words", () => {
   });
 
   it("names the length of the period and what a shorter one leaves out of sight (ticket #127)", () => {
-    expect(planLengthLabel(15)).toBe("15 jours");
+    expect(planLengthLabel(14)).toBe("14 jours");
     expect(planLengthButtonLabel(7)).toBe("Durée de la période : 7 jours");
-    expect(planEndLabel("2026-12-22", 15)).toBe("jusqu’au mar. 5 janvier");
+    expect(planEndLabel("2026-12-22", 14)).toBe("jusqu’au lun. 4 janvier");
     expect(keptMealsLabel(3, "2026-12-22", 7)).toBe(
       "3 repas prévus après le lun. 28 décembre restent enregistrés.",
     );

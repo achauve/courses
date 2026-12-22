@@ -127,37 +127,37 @@ test("a longer period is chosen without network, and a shorter one keeps the mea
   await press(
     page
       .getByRole("dialog", { name: "Durée prévue" })
-      .getByRole("radio", { name: /^15 jours/ }),
+      .getByRole("radio", { name: /^14 jours/ }),
   );
 
   await expect(
-    page.getByRole("heading", { level: 2, name: dayTitle(14) }),
+    page.getByRole("heading", { level: 2, name: dayTitle(13) }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { level: 2, name: dayTitle(15) }),
+    page.getByRole("heading", { level: 2, name: dayTitle(14) }),
   ).toHaveCount(0);
   await expect(page.getByText(/^1\d repas prévus$/)).toBeVisible();
   if (!isDesktop(page)) {
     // The strip scrolls to its last day, and that day's pill leads to it.
     const strip = page.getByRole("navigation", { name: "Jours prévus" });
-    await expect(strip.getByRole("link")).toHaveCount(15);
-    await press(strip.getByRole("link").nth(14));
+    await expect(strip.getByRole("link")).toHaveCount(14);
+    await press(strip.getByRole("link").nth(13));
     await expect(
-      page.getByRole("region", { name: dayTitle(14) }),
+      page.getByRole("region", { name: dayTitle(13) }),
     ).toBeInViewport();
-    await expect(strip.getByRole("link").nth(14)).toBeInViewport();
+    await expect(strip.getByRole("link").nth(13)).toBeInViewport();
   }
 
   // The list covers the same days.
   await page.goto("/courses");
   await expect(
-    page.getByText(periodLabel(today, addDays(today, 14))),
+    page.getByText(periodLabel(today, addDays(today, 13))),
   ).toBeVisible();
 
   // Back to seven: the meals beyond are kept, and said to be.
   await page.goto("/");
   await press(
-    page.getByRole("button", { name: "Durée de la période : 15 jours" }),
+    page.getByRole("button", { name: "Durée de la période : 14 jours" }),
   );
   const seven = page
     .getByRole("dialog", { name: "Durée prévue" })

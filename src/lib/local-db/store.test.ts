@@ -11,7 +11,7 @@ import {
 } from "@/lib/model/ids";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { normalizeLabel } from "@/lib/model/labels";
-import { ROW_SCHEMAS, type Dataset } from "@/lib/model/schema";
+import { newRowDefaults, ROW_SCHEMAS, type Dataset } from "@/lib/model/schema";
 import type { ShoppingLineSource } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
 
@@ -1119,17 +1119,17 @@ describe("the length of the planned period (ticket #127)", () => {
     await store.settings.setPlanLength(7);
     expect(await db.householdSettings.count()).toBe(0);
 
-    await store.settings.setPlanLength(15);
+    await store.settings.setPlanLength(14);
     const row = await db.householdSettings.get(settingsId);
     expect(row).toMatchObject({
       defaultStoreId: null,
       defaultStoreChosenAt: null,
-      planLength: 15,
+      planLength: 14,
       planLengthChosenAt: NOW,
     });
     expect(ROW_SCHEMAS.householdSettings.parse(row)).toEqual(row);
 
-    await store.settings.setPlanLength(15);
+    await store.settings.setPlanLength(14);
     const later = "2026-12-21T08:00:00.000Z";
     await createLocalStore(db, {
       now: () => new Date(later),
@@ -1141,11 +1141,33 @@ describe("the length of the planned period (ticket #127)", () => {
         {
           defaultStoreId: null,
           defaultStoreChosenAt: null,
-          planLength: 15,
+          planLength: 14,
           planLengthChosenAt: NOW,
         },
       ],
       ["update", { planLength: 7, planLengthChosenAt: later }],
+    ]);
+  });
+
+  it("writes 14 when chosen over the 15 days offered before, though they read as 14 (ticket #152)", async () => {
+    await db.householdSettings.add({
+      ...newRowDefaults(),
+      id: settingsId,
+      defaultStoreId: null,
+      defaultStoreChosenAt: null,
+      planLength: 15,
+      planLengthChosenAt: "2026-12-18T09:00:00.000Z",
+    });
+    const before = await countPendingMutations(db);
+
+    await store.settings.setPlanLength(14);
+    expect(await db.householdSettings.get(settingsId)).toMatchObject({
+      planLength: 14,
+      planLengthChosenAt: NOW,
+    });
+    const queued = (await mutations()).slice(before);
+    expect(queued.map((m) => [m.type, m.fields])).toEqual([
+      ["update", { planLength: 14, planLengthChosenAt: NOW }],
     ]);
   });
 

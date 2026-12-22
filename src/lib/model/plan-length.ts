@@ -6,7 +6,7 @@
 import { WEEK_LENGTH } from "./dates";
 
 /** The lengths the screen offers, in days. */
-export const PLAN_LENGTHS = [7, 10, 14, 15] as const;
+export const PLAN_LENGTHS = [7, 10, 14] as const;
 
 export type PlanLength = (typeof PLAN_LENGTHS)[number];
 
@@ -21,12 +21,23 @@ export function isPlanLength(value: unknown): value is PlanLength {
 }
 
 /**
+ * 15 days, offered until ticket #152, read as 14: the household that chose it
+ * keeps a long period. A reading only: the row keeps 15 until someone chooses.
+ */
+const RETIRED_LENGTH = 15;
+const RETIRED_LENGTH_READ_AS: PlanLength = 14;
+
+/**
  * The length of the period the settings say: their choice when the screen
- * offers it, else 7 (no settings, no choice, or a length of a later version).
+ * offers it, 14 for the 15 days it offered before, else 7 (no settings, no
+ * choice, or a length of a later version).
  */
 export function planLengthOf(
   settings: { planLength: number | null } | null | undefined,
 ): PlanLength {
   const value = settings?.planLength;
-  return isPlanLength(value) ? value : DEFAULT_PLAN_LENGTH;
+  if (isPlanLength(value)) return value;
+  return value === RETIRED_LENGTH
+    ? RETIRED_LENGTH_READ_AS
+    : DEFAULT_PLAN_LENGTH;
 }
