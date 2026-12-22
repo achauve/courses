@@ -2063,7 +2063,7 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
   });
 
   it("a copy of a creation keeps the columns the creation left out at their added-later value", async () => {
-    const storeId = await newStore();
+    const [byHand, elsewhere] = [await newStore(), await newStore()];
     const dishId = newId();
     const meal = mealDish("2026-12-27", "dinner", dishId);
     await a.apply(
@@ -2071,26 +2071,27 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
       a.create("mealDishes", meal.id, meal.fields),
     );
     await bothSync();
-    // B moves the dish line to a store first.
+    // B moves the dish line to a store by hand first.
     const moved = shoppingDish(meal.id, false, null);
     await b.apply(
       b.create("shoppingDishes", moved.id, {
         ...moved.fields,
-        storeId,
+        storeId: byHand,
         storeOverridden: true,
       }),
     );
 
-    // A checks it, as the engine sends it: without `storeOverridden`, left
-    // at its added-later value (false).
-    const { storeOverridden, ...checked } = shoppingDish(
-      meal.id,
-      true,
-      at("10:05"),
-    ).fields;
+    // A, a device of before, moves it elsewhere: its creation has no
+    // `storeOverridden`, which takes its added-later value (false).
+    const { storeOverridden, ...ofBefore } = moved.fields;
     expect(storeOverridden).toBe(false);
     const response = await a.push([
-      a.create("shoppingDishes", moved.id, checked, { at: at("10:05") }),
+      a.create(
+        "shoppingDishes",
+        moved.id,
+        { ...ofBefore, storeId: elsewhere },
+        { at: at("10:05") },
+      ),
     ]);
 
     expect(statuses(response)).toEqual(["conflict"]);
@@ -2099,15 +2100,10 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
       "shoppingDishes",
       conflictCopyId(response.results[0].id),
     );
-    // A's version: where the dish usually goes, checked; not « Sans
-    // magasin » put by hand.
-    expect(copy).toMatchObject({
-      storeId: null,
-      storeOverridden: false,
-      checked: true,
-    });
+    // A's version, not the `storeOverridden` of the row in place.
+    expect(copy).toMatchObject({ storeId: elsewhere, storeOverridden: false });
     expect(await readRow(database, "shoppingDishes", moved.id)).toMatchObject({
-      storeId,
+      storeId: byHand,
       storeOverridden: true,
       ...NO_MENTION,
     });
@@ -2220,6 +2216,296 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
           notUrgentAt: at("10:05"),
           ...NO_MENTION,
         });
+      },
+    );
+  });
+
+  describe("a creation in the start state says nothing of the store (ticket #148)", () => {
+    type Line = {
+      table: "shoppingItems" | "shoppingDishes";
+      id: string;
+      /** A creation as the engine sends it, unchecked, in the start state. */
+      start: Record<string, unknown>;
+    };
+
+    /** A planned ingredient never touched: no state row yet. */
+    async function ingredientLine(): Promise<Line> {
+      const dishId = newId();
+      const ingredientId = newId();
+      const meal = mealDish("2026-12-24", "lunch", dishId);
+      await a.apply(
+        a.create("dishes", dishId, fields.dish(`Plat ${newId()}`)),
+        a.create(
+          "dishIngredients",
+          ingredientId,
+          fields.ingredient(dishId, "Câpres"),
+        ),
+        a.create("mealDishes", meal.id, meal.fields),
+      );
+      await bothSync();
+      const line = plannedItem(meal.id, ingredientId, false, null);
+      return { table: "shoppingItems", id: line.id, start: line.fields };
+    }
+
+    /**
+     * A planned dish without ingredient never touched. Its creations are
+     * sent as `toPushed` does: without `storeOverridden` left at false.
+     */
+    async function dishLine(): Promise<Line> {
+      const dishId = newId();
+      const meal = mealDish("2026-12-24", "dinner", dishId);
+      await a.apply(
+        a.create("dishes", dishId, fields.dish(`Plat ${newId()}`)),
+        a.create("mealDishes", meal.id, meal.fields),
+      );
+      await bothSync();
+      const line = shoppingDish(meal.id, false, null);
+      const { storeOverridden, ...sent } = line.fields;
+      expect(storeOverridden).toBe(false);
+      return { table: "shoppingDishes", id: line.id, start: sent };
+    }
+
+    const LINES = [
+      ["a planned ingredient", ingredientLine],
+      ["a dish without ingredient", dishLine],
+    ] as const;
+    const CASES = LINES.flatMap(([name, make]) =>
+      ORDERS.map((order) => [name, order, make] as const),
+    );
+
+    const rowsOf = (line: Line) =>
+      rowsWhere(database, line.table, "id", line.id).then(async (rows) => [
+        ...rows,
+        ...(await rowsWhere(database, line.table, "conflictOf", line.id)),
+      ]);
+
+    it.each(CASES)(
+      "%s never touched, checked by A and moved by B: both kept, without copy (%s)",
+      async (_, order, make) => {
+        const line = await make();
+        const storeId = await newStore();
+
+        const statusList = await pushInOrder(
+          order,
+          [
+            a.create(
+              line.table,
+              line.id,
+              { ...line.start, checked: true, checkedAt: at("10:00") },
+              { at: at("10:00") },
+            ),
+          ],
+          [
+            b.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId, storeOverridden: true },
+              { at: at("10:02") },
+            ),
+          ],
+        );
+
+        expect(statusList).toEqual(["applied", "applied"]);
+        const rows = await rowsOf(line);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          checked: true,
+          checkedAt: at("10:00"),
+          storeId,
+          storeOverridden: true,
+          ...NO_MENTION,
+        });
+      },
+    );
+
+    it.each(CASES)(
+      "%s never touched, marked « pas urgent » by A and moved by B: both kept, without copy (%s)",
+      async (_, order, make) => {
+        const line = await make();
+        const storeId = await newStore();
+
+        const statusList = await pushInOrder(
+          order,
+          [
+            a.create(
+              line.table,
+              line.id,
+              { ...line.start, notUrgent: true, notUrgentAt: at("10:00") },
+              { at: at("10:00") },
+            ),
+          ],
+          [
+            b.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId, storeOverridden: true },
+              { at: at("10:02") },
+            ),
+          ],
+        );
+
+        expect(statusList).toEqual(["applied", "applied"]);
+        const rows = await rowsOf(line);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          checked: false,
+          notUrgent: true,
+          notUrgentAt: at("10:00"),
+          storeId,
+          storeOverridden: true,
+          ...NO_MENTION,
+        });
+      },
+    );
+
+    it.each(CASES)(
+      "%s never touched, moved to two stores: still a copy to sort (%s)",
+      async (_, order, make) => {
+        const line = await make();
+        const [byA, byB] = [await newStore(), await newStore()];
+
+        const statusList = await pushInOrder(
+          order,
+          [
+            a.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId: byA, storeOverridden: true },
+              { at: at("10:00") },
+            ),
+          ],
+          [
+            b.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId: byB, storeOverridden: true },
+              { at: at("10:02") },
+            ),
+          ],
+        );
+
+        expect(statusList).toEqual(["applied", "conflict"]);
+        const [first, second] = order === "A first" ? [byA, byB] : [byB, byA];
+        const rows = await rowsOf(line);
+        expect(rows).toHaveLength(2);
+        expect(rows.find((row) => row.id === line.id)).toMatchObject({
+          storeId: first,
+          ...NO_MENTION,
+        });
+        expect(rows.find((row) => row.id !== line.id)).toMatchObject({
+          storeId: second,
+          conflictOf: line.id,
+          conflictKind: "edit",
+        });
+      },
+    );
+
+    it.each(CASES)(
+      "%s never touched, put in « Sans magasin » by hand by A and moved elsewhere by B: a conflict, not the start state (%s)",
+      async (_, order, make) => {
+        const line = await make();
+        const storeId = await newStore();
+
+        const statusList = await pushInOrder(
+          order,
+          [
+            a.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId: null, storeOverridden: true },
+              { at: at("10:00") },
+            ),
+          ],
+          [
+            b.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId, storeOverridden: true },
+              { at: at("10:02") },
+            ),
+          ],
+        );
+
+        expect(statusList).toEqual(["applied", "conflict"]);
+        expect(await rowsOf(line)).toHaveLength(2);
+      },
+    );
+
+    it.each(CASES)(
+      "%s never touched, moved by B then put back where it goes as usual, against a move by A: still a conflict (%s)",
+      async (_, order, make) => {
+        const line = await make();
+        const [byA, byB] = [await newStore(), await newStore()];
+
+        const statusList = await pushInOrder(
+          order,
+          [
+            a.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId: byA, storeOverridden: true },
+              { at: at("10:00") },
+            ),
+          ],
+          [
+            b.create(
+              line.table,
+              line.id,
+              { ...line.start, storeId: byB, storeOverridden: true },
+              { at: at("10:01") },
+            ),
+            // Back: a modification, which is a gesture, not a creation.
+            b.update(
+              line.table,
+              line.id,
+              { storeId: null, storeOverridden: false },
+              { at: at("10:02") },
+            ),
+          ],
+        );
+
+        expect(statusList).toContain("conflict");
+        expect(await rowsOf(line)).toHaveLength(2);
+      },
+    );
+
+    it.each(CASES)(
+      "%s: putting it back where it goes as usual is a write of the store, which a stale move contests (%s)",
+      async (_, order, make) => {
+        const line = await make();
+        const [before, byA] = [await newStore(), await newStore()];
+        // Moved once, and seen by both.
+        await b.apply(
+          b.create(line.table, line.id, {
+            ...line.start,
+            storeId: before,
+            storeOverridden: true,
+          }),
+        );
+        await bothSync();
+
+        const statusList = await pushInOrder(
+          order,
+          [
+            a.update(
+              line.table,
+              line.id,
+              { storeId: byA, storeOverridden: true },
+              { at: at("10:00") },
+            ),
+          ],
+          [
+            b.update(
+              line.table,
+              line.id,
+              { storeId: null, storeOverridden: false },
+              { at: at("10:02") },
+            ),
+          ],
+        );
+
+        expect(statusList).toEqual(["applied", "conflict"]);
+        expect(await rowsOf(line)).toHaveLength(2);
       },
     );
   });
