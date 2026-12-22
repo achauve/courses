@@ -11,10 +11,7 @@ const DIRECT =
 
 const complete = {
   VERCEL_ENV: "production",
-  AUTH_MEMBER_1_EMAIL: "camille@example.test",
-  AUTH_MEMBER_1_NAME: "Camille",
-  AUTH_MEMBER_2_EMAIL: "alex@example.test",
-  AUTH_MEMBER_2_NAME: "Alex",
+  AUTH_MEMBERS: '{"camille@example.test":"Camille","alex@example.test":"Alex"}',
   AUTH_SECRET: SECRET,
   AUTH_MAIL_TRANSPORT: "resend",
   RESEND_API_KEY: "re_fake_key",
@@ -61,12 +58,30 @@ describe("checkProductionEnvironment", () => {
     expect(checkProductionEnvironment(env).problems).toContain(problem);
   });
 
-  it("fails without any member", () => {
-    const env: Record<string, string> = { ...complete };
-    for (const name of Object.keys(env)) {
-      if (name.startsWith("AUTH_MEMBER_")) delete env[name];
-    }
-    expect(checkProductionEnvironment(env).problems).toHaveLength(1);
+  it("fails without AUTH_MEMBERS, and says that the members by number are no longer read", () => {
+    const env: Record<string, string> = {
+      ...complete,
+      AUTH_MEMBER_1_EMAIL: "camille@example.test",
+      AUTH_MEMBER_1_NAME: "Camille",
+    };
+    delete env.AUTH_MEMBERS;
+    expect(checkProductionEnvironment(env).problems).toEqual([
+      "AUTH_MEMBERS is missing (the AUTH_MEMBER_<n>_EMAIL and _NAME variables are no longer read)",
+    ]);
+  });
+
+  it("names the members by number left beside AUTH_MEMBERS, without failing and without their value", () => {
+    const check = checkProductionEnvironment({
+      ...complete,
+      AUTH_MEMBER_2_NAME: "Alex",
+      AUTH_MEMBER_1_EMAIL: "camille@example.test",
+      AUTH_MEMBER_1_NAME: "Camille",
+      AUTH_MEMBER_2_EMAIL: "alex@example.test",
+    });
+    expect(check.problems).toEqual([]);
+    expect(check.warnings).toEqual([
+      "AUTH_MEMBER_1_EMAIL, AUTH_MEMBER_1_NAME, AUTH_MEMBER_2_EMAIL, AUTH_MEMBER_2_NAME: no longer read since AUTH_MEMBERS, can be deleted",
+    ]);
   });
 
   it("refuses a database on this machine", () => {
@@ -131,7 +146,8 @@ describe("checkProductionEnvironment", () => {
       APP_URL: "http://courses.example.test",
       DATABASE_URL: "postgres://app:fake-password@localhost/courses",
       DATABASE_URL_UNPOOLED: POOLED,
-      AUTH_MEMBER_1_EMAIL: "not an address",
+      AUTH_MEMBERS:
+        '{"not an address":"Camille","sam@example.test":"Sam","sam@example.test":"Noa"}',
     });
     expect(check.problems.length).toBeGreaterThan(3);
     const text = [...check.problems, ...check.warnings].join("\n");
@@ -140,6 +156,9 @@ describe("checkProductionEnvironment", () => {
       "fake-password",
       "courses.example.test",
       "not an address",
+      "Camille",
+      "sam@",
+      "Noa",
       "ep-fake-123456",
     ]) {
       expect(text).not.toContain(value);

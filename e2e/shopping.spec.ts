@@ -345,3 +345,88 @@ test("a dish without ingredient goes to its own store before the default one, wi
       .getByRole("checkbox", { name: /^Pizza/ }),
   ).toHaveCount(0);
 });
+
+test("a list pasted as text goes to the store chosen, and « Annuler » takes it back, without network (ticket #136)", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  const toBuy = page.getByRole("list", { name: "À acheter · Boulangerie" });
+  const article = (label: string) =>
+    toBuy.getByRole("checkbox", { name: new RegExp(`^${label}`) });
+
+  await press(page.getByRole("button", { name: "Importer une liste" }));
+  const dialog = page.getByRole("dialog", { name: "Importer une liste" });
+  // What the household pastes: the field is filled as a paste would.
+  await dialog
+    .getByRole("textbox", { name: "Liste à importer" })
+    .fill(
+      [
+        "- [ ] Farine",
+        "- [x] Sucre",
+        "Œufs",
+        "",
+        "* [ ] Beurre doux",
+        "✓ Lait",
+        "1. Yaourts nature",
+        "- [ ] farine",
+        "2 brioches",
+        "- [ ] Confiture d’abricots",
+      ].join("\n"),
+    );
+  await expect(dialog.getByRole("status")).toContainText(
+    "6 articles à importer",
+  );
+  await expect(dialog.getByRole("status")).toContainText(
+    "2 lignes cochées ignorées",
+  );
+  await press(
+    dialog.getByRole("button", {
+      name: "Magasin des articles importés : aucun",
+    }),
+  );
+  await press(page.getByRole("radio", { name: "Boulangerie" }));
+  await press(dialog.getByRole("button", { name: "Importer 6 articles" }));
+
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByText("6 articles ajoutés à Boulangerie."),
+  ).toBeVisible();
+  for (const label of [
+    "Farine",
+    "Œufs",
+    "Beurre doux",
+    "Yaourts nature",
+    "2 brioches",
+    "Confiture d’abricots",
+  ]) {
+    await expect(article(label)).toHaveText(/Ajouté à la main/);
+  }
+  await expect(article("Sucre")).toHaveCount(0);
+  await expect(article("Lait")).toHaveCount(0);
+
+  await press(page.getByRole("button", { name: "Annuler" }));
+  await expect(article("Farine")).toHaveCount(0);
+  await expect(article("Confiture d’abricots")).toHaveCount(0);
+
+  // Imported again: kept on the device, waiting for the network.
+  await press(page.getByRole("button", { name: "Importer une liste" }));
+  await dialog
+    .getByRole("textbox", { name: "Liste à importer" })
+    .fill("- [ ] Farine\n- [ ] Œufs");
+  // The store chosen last time is offered.
+  await expect(
+    dialog.getByRole("button", {
+      name: "Magasin des articles importés : Boulangerie",
+    }),
+  ).toBeVisible();
+  await press(dialog.getByRole("button", { name: "Importer 2 articles" }));
+  await expect(article("Œufs")).toBeVisible();
+  await page.reload();
+  await expect(article("Farine")).toBeVisible();
+  await expect(article("Œufs")).toBeVisible();
+});
