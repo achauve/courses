@@ -6,6 +6,10 @@ import {
   checkState,
   dishLineLabel,
   dishesLabel,
+  importButtonLabel,
+  importCountLabel,
+  importedMessage,
+  importNotes,
   lineMeta,
   listCountLabel,
   mealLabel,
@@ -178,5 +182,49 @@ describe("the line of a dish without ingredient", () => {
         ]),
       ),
     ).toEqual(["Plat à prévoir · Dîner de mardi 22"]);
+  });
+});
+
+describe("the words of an import (ticket #136)", () => {
+  it("counts the articles, in the preview and on the button", () => {
+    expect([0, 1, 12].map(importCountLabel)).toEqual([
+      "Aucun article à importer",
+      "1 article à importer",
+      "12 articles à importer",
+    ]);
+    expect([0, 1, 12].map(importButtonLabel)).toEqual([
+      "Importer",
+      "Importer 1 article",
+      "Importer 12 articles",
+    ]);
+  });
+
+  it("says each kind of line left out, only when there is one", () => {
+    expect(
+      importNotes({ checked: 0, tooLong: 0, duplicates: 0, overLimit: 0 }),
+    ).toEqual([]);
+    expect(
+      importNotes({ checked: 1, tooLong: 1, duplicates: 1, overLimit: 1 }),
+    ).toEqual([
+      "1 ligne cochée ignorée",
+      "1 ligne trop longue (plus de 120 caractères), non importée",
+      "1 doublon réuni",
+      "100 articles au plus par import : 1 ligne de plus non importée",
+    ]);
+    expect(
+      importNotes({ checked: 2, tooLong: 3, duplicates: 4, overLimit: 5 }),
+    ).toEqual([
+      "2 lignes cochées ignorées",
+      "3 lignes trop longues (plus de 120 caractères), non importées",
+      "4 doublons réunis",
+      "100 articles au plus par import : 5 lignes de plus non importées",
+    ]);
+  });
+
+  it("tells where the articles went", () => {
+    expect(importedMessage(12, { label: "Boulangerie" })).toBe(
+      "12 articles ajoutés à Boulangerie.",
+    );
+    expect(importedMessage(1, null)).toBe("1 article ajouté, sans magasin.");
   });
 });
