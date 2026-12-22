@@ -16,7 +16,7 @@ import { TABLE_NAMES } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
 import { addInitialCategories } from "./init";
-import { advanceCursor } from "./meta";
+import { advanceCursor, DeviceLockedError, markSignedOut } from "./meta";
 import {
   acknowledgeMutations,
   countPendingChanges,
@@ -809,6 +809,69 @@ describe("shopping list", () => {
     // Checking again is not a new gesture on the server.
     await store.shopping.setChecked({ sources }, true);
     expect(await countPendingMutations(db)).toBe(4);
+  });
+
+  describe("an imported list (ticket #136)", () => {
+    it("adds every article to the store, to buy, in the order given", async () => {
+      const bakery = await store.stores.create({ label: "Boulangerie" });
+      const before = await countPendingMutations(db);
+
+      const ids = await store.shopping.addItems(
+        ["Baguette", "Croissants", "Pain de mie"],
+        bakery,
+      );
+
+      expect(
+        await Promise.all(ids.map((id) => db.shoppingItems.get(id))),
+      ).toMatchObject([
+        { kind: "manual", label: "Baguette", storeId: bakery, checked: false },
+        { kind: "manual", label: "Croissants", storeId: bakery },
+        { kind: "manual", label: "Pain de mie", storeId: bakery },
+      ]);
+      expect(await countPendingMutations(db)).toBe(before + 3);
+    });
+
+    it("adds none when one cannot be added", async () => {
+      await expect(
+        store.shopping.addItems(["Baguette", "  ", "Croissants"], null),
+      ).rejects.toBeInstanceOf(ZodError);
+
+      expect(await db.shoppingItems.count()).toBe(0);
+      expect(await countPendingMutations(db)).toBe(0);
+    });
+
+    it("adds none on a locked device", async () => {
+      await markSignedOut(db, { revocationPending: false });
+
+      await expect(
+        store.shopping.addItems(["Baguette"], null),
+      ).rejects.toBeInstanceOf(DeviceLockedError);
+      expect(await db.shoppingItems.count()).toBe(0);
+    });
+
+    it("takes back exactly these articles, by ordinary deletions", async () => {
+      const salt = await store.shopping.addItem({
+        label: "Sel",
+        storeId: null,
+      });
+      const ids = await store.shopping.addItems(["Sel", "Poivre"], null);
+
+      await store.shopping.removeItems(ids);
+
+      expect(await db.shoppingItems.get(salt)).toMatchObject({
+        deletedAt: null,
+      });
+      for (const id of ids) {
+        expect(await db.shoppingItems.get(id)).toMatchObject({
+          deletedAt: NOW,
+        });
+      }
+      expect(
+        (await mutations())
+          .filter((mutation) => ids.includes(mutation.rowId))
+          .map(({ type }) => type),
+      ).toEqual(["create", "create", "delete", "delete"]);
+    });
   });
 
   it("moves a manual article to another store", async () => {

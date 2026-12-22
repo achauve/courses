@@ -206,6 +206,11 @@ export interface LocalStore {
   shopping: {
     /** Adds an article typed by hand. */
     addItem(input: { label: string; storeId: string | null }): Promise<string>;
+    /**
+     * Adds articles in one go, all to the same store: an imported list
+     * (ticket #136). All or none. Returns their ids, in the same order.
+     */
+    addItems(labels: string[], storeId: string | null): Promise<string[]>;
     /** Changes an article typed by hand. */
     updateItem(
       id: string,
@@ -213,6 +218,8 @@ export interface LocalStore {
     ): Promise<void>;
     /** Deletes an article typed by hand. */
     removeItem(id: string): Promise<void>;
+    /** Deletes articles typed by hand in one go: the "Annuler" of an import. */
+    removeItems(ids: string[]): Promise<void>;
     /**
      * Puts back an article typed by hand, as it was: the "Annuler" of a
      * deletion. The deletion is logical, so the row kept its label, store
@@ -233,6 +240,26 @@ const byPosition = (a: { position: number }, b: { position: number }) =>
   a.position - b.position;
 
 const isLive = (row: { deletedAt: string | null }) => row.deletedAt === null;
+
+/** Creates an article typed by hand, to buy. Returns its id. */
+async function createManualItem(
+  tx: WriteContext,
+  label: string,
+  storeId: string | null,
+): Promise<string> {
+  const id = newId();
+  await tx.create("shoppingItems", id, {
+    kind: "manual",
+    label,
+    mealDishId: null,
+    dishIngredientId: null,
+    storeId,
+    storeOverridden: false,
+    checked: false,
+    checkedAt: null,
+  });
+  return id;
+}
 
 /** Creates the planned row of a list occurrence, or changes the existing one. */
 async function writePlannedItem(
@@ -650,19 +677,14 @@ export function createLocalStore(
 
     shopping: {
       addItem: ({ label, storeId }) =>
+        run((tx) => createManualItem(tx, label, storeId)),
+      addItems: (labels, storeId) =>
         run(async (tx) => {
-          const id = newId();
-          await tx.create("shoppingItems", id, {
-            kind: "manual",
-            label,
-            mealDishId: null,
-            dishIngredientId: null,
-            storeId,
-            storeOverridden: false,
-            checked: false,
-            checkedAt: null,
-          });
-          return id;
+          const ids: string[] = [];
+          for (const label of labels) {
+            ids.push(await createManualItem(tx, label, storeId));
+          }
+          return ids;
         }),
       updateItem: (id, changes) =>
         run(async (tx) => {
@@ -671,6 +693,10 @@ export function createLocalStore(
       removeItem: (id) =>
         run(async (tx) => {
           await tx.remove("shoppingItems", id);
+        }),
+      removeItems: (ids) =>
+        run(async (tx) => {
+          for (const id of ids) await tx.remove("shoppingItems", id);
         }),
       restoreItem: (id) =>
         run(async (tx) => {

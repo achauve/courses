@@ -207,6 +207,7 @@ Règles communes aux lectures :
 | `store.meals.removeDish({ date, slot }, dishId)` | Retire un plat d'un repas. |
 | `store.meals.addNote({ date, slot }, label)`, `.renameNote(id, label)`, `.removeNote(id)`, `.restoreNote(id)` | Entrée en texte libre d'un repas. `addNote` renvoie son identifiant ; `restoreNote` est le « Annuler » d'un retrait. Deux entrées de même texte restent deux lignes. |
 | `store.shopping.addItem({ label, storeId })`, `.updateItem(id, { label?, storeId? })`, `.removeItem(id)`, `.restoreItem(id)` | Articles ajoutés à la main. `restoreItem` est le « Annuler » d'une suppression : l'article revient tel qu'il était (libellé, magasin, pris ou non). |
+| `store.shopping.addItems(labels, storeId)`, `.removeItems(ids)` | Import d'une liste collée (#136) : des articles manuels, tous dans le même magasin, créés en une transaction, tout ou rien ; renvoie leurs identifiants. `removeItems` est son « Annuler » : une suppression logique ordinaire de ces articles, et d'eux seuls. Le texte collé n'est gardé nulle part. |
 | `store.shopping.setChecked(line, checked)` | Coche ou décoche une ligne de `useShoppingList()`, c'est-à-dire tous les articles qu'elle regroupe. |
 | `store.shopping.moveToStore(line, storeId)` | Déplace une ligne vers un autre magasin (`null` : sans magasin) pour cette liste, sans toucher au magasin par défaut des ingrédients. |
 
