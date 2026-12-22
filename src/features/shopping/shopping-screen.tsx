@@ -49,6 +49,7 @@ import {
   movedMessage,
   removedMessage,
 } from "./shopping-text";
+import { useShoppingOrder } from "./use-shopping-order";
 
 /** Where the stores are managed (#28). */
 export const STORES_PATH = "/courses/magasins";
@@ -116,6 +117,8 @@ function ShoppingList({ today }: { today: CivilDate }) {
     afterNotice.current = onClose ?? null;
     setNotice({ id: noticeCount.current, message, onUndo });
   };
+  // « Pas urgent » and the order of the stores (ticket #138).
+  const order = useShoppingOrder((message, onUndo) => notify(message, onUndo));
 
   const total = list?.lines.length ?? 0;
   const remaining = list?.remainingCount ?? 0;
@@ -283,6 +286,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const showList =
     list !== undefined &&
     hideSetting !== undefined &&
+    order.ready &&
     total > 0 &&
     (!allTaken || reviewing);
 
@@ -361,6 +365,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
                     }
                     onCheck={check}
                     onOptions={(line) => setSheet(line.key)}
+                    {...order.sectionProps(section)}
                   />
                 );
               })}
@@ -414,6 +419,10 @@ function ShoppingList({ today }: { today: CivilDate }) {
           onMove={(storeId) => move(sheetLine, storeId)}
           onRename={(label) => rename(sheetLine, label)}
           onDelete={() => void remove(sheetLine)}
+          onNotUrgent={(notUrgent) => {
+            setSheet(null);
+            order.setNotUrgent(sheetLine, notUrgent);
+          }}
         />
       ) : null}
 
