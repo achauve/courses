@@ -153,21 +153,23 @@ export function isNotUrgent(
 }
 
 /**
- * RULE AWAITING THE CLIENT (ticket #138, point A): whether a line is « pas
- * urgent », from its sources still to buy. With « one of them », a source
- * that joins a line « pas urgent » (a meal added, an article moved where the
- * label is) leaves it there; with « all of them », it brings it back to buy:
- * `toBuy.length > 0 && toBuy.every((source) => source.notUrgent)`.
+ * Whether a line is « pas urgent », from its sources still to buy: only if
+ * all of them are (ticket #138, decision 9 of the client). A source that
+ * joins a line « pas urgent » — a meal added that asks for the article
+ * again, an article moved where the label is already to buy — brings it
+ * back to buy.
  */
 export function isLineNotUrgent(
   toBuy: readonly Pick<ShoppingLineSource, "notUrgent">[],
 ): boolean {
-  return toBuy.some((source) => source.notUrgent);
+  return toBuy.length > 0 && toBuy.every((source) => source.notUrgent);
 }
 
 /**
  * The place of a label in a store, if it still counts: chosen after the
- * store last went back to A to Z (`shoppingOrders.resetAt`).
+ * store last went back to A to Z (`shoppingOrders.resetAt`), or at the same
+ * time, which only the clock of the server can make (going back, then
+ * arranging, sent from a device whose clock is ahead).
  */
 export function placeOf(
   place: ShoppingPlace | undefined,
@@ -179,7 +181,7 @@ export function placeOf(
     order !== undefined && isLiveOriginal(order) ? order.resetAt : null;
   if (resetAt === null) return place.position;
   if (place.positionChosenAt === null) return null;
-  return Date.parse(place.positionChosenAt) > Date.parse(resetAt)
+  return Date.parse(place.positionChosenAt) >= Date.parse(resetAt)
     ? place.position
     : null;
 }

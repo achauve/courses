@@ -1301,6 +1301,24 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
       expect(await countPendingMutations(db)).toBe(queued);
     });
 
+    it("marked again after it fell, sends the mark with its time", async () => {
+      await add(null, "Moutarde");
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), true);
+      clock = at("09:05");
+      await timed.shopping.setChecked(await lineOf("Moutarde"), true);
+      clock = at("09:10");
+      await timed.shopping.setChecked(await lineOf("Moutarde"), false);
+      clock = at("09:15");
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), true);
+
+      const last = (await mutations()).at(-1)!;
+      expect(last.fields).toEqual({
+        notUrgent: true,
+        notUrgentAt: at("09:15"),
+      });
+      expect(await lineOf("Moutarde")).toMatchObject({ notUrgent: true });
+    });
+
     it("falls when the article is checked then unchecked: it is to buy again", async () => {
       await add(null, "Moutarde");
       await timed.shopping.setNotUrgent(await lineOf("Moutarde"), true);
@@ -1471,6 +1489,21 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
       expect(await labelsOf(null)).toEqual(["Beurre", "Ail", "Café"]);
       // The places of before no longer counted.
       expect([...before.values()]).toEqual([null, null, null]);
+    });
+
+    it("sends the place with its time when it is chosen again after A to Z", async () => {
+      await add(null, "Café", "Ail");
+      await timed.shopping.placeLines(null, ["Café", "Ail"]);
+      clock = at("09:10");
+      await timed.shopping.resetOrder(null);
+      clock = at("09:20");
+      await timed.shopping.placeLines(null, ["Café", "Ail"]);
+
+      const queued = (await mutations()).slice(-2);
+      expect(queued.map((mutation) => mutation.fields)).toEqual([
+        { position: 1, positionChosenAt: at("09:20") },
+        { position: 2, positionChosenAt: at("09:20") },
+      ]);
     });
 
     it("keeps an order of its own per store", async () => {

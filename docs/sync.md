@@ -152,6 +152,12 @@ Pas de conflit : champs différents de la même ligne, même valeur des deux cô
 - **L'une passe en pas urgent, l'autre coche** : les deux colonnes sont gardées, `isNotUrgent` lit le geste le plus récent des deux.
 - **Une copie de conflit** (article à la main) naît sans « pas urgent » : `leftOutOfCopy` dans le catalogue, appliqué par `push.ts`. Ni `conflictAt` ni l'horloge d'un appareil ne servent à le décider.
 
+Trois règles valent pour tous les groupes, mises en place avec #138 :
+
+- **Un geste envoie son groupe entier.** Le serveur n'écrit que ce qu'il reçoit : une nouvelle heure seule garderait la valeur d'un geste plus ancien (repasser en pas urgent un article dont la mention est tombée, reprendre une place après le retour à l'ordre alphabétique). Quand l'heure d'un groupe change, l'appareil envoie toutes ses colonnes (`write.ts`).
+- **Une heure tenue comme valeur** (`resetAt`) est ramenée à l'heure du serveur comme l'heure du geste. Limite acceptée : deux gestes d'un même envoi, faits sur un appareil en avance, peuvent arriver à la même heure. Une place choisie à l'heure exacte du retour à l'ordre alphabétique compte (le geste naturel est revenir puis ranger) ; une mention « pas urgent » posée à l'heure exacte d'une coche ne compte pas (l'achat l'emporte).
+- **Une création n'envoie pas les colonnes ajoutées plus tard qu'elle laisse vides** (`toPushed`, `engine.ts`) : le serveur les remplit de même, et un serveur de la version précédente, après un retour arrière, refuserait une colonne inconnue, ce qui ferait perdre une coche ou un article ajouté. Après un tel retour arrière, seuls les gestes de #138 (pas urgent, ordre) sont refusés.
+
 **Magasin par défaut** : les deux colonnes suivent le dernier geste (`defaultStoreChosenAt`). Deux appareils qui choisissent hors ligne deux magasins différents, en créant chacun la ligne ou en la modifiant, aboutissent au choix le plus récent, sans copie ni mention, quel que soit l'ordre d'arrivée. Choisir un magasin qu'un autre appareil supprime ne le ranime pas : un magasin par défaut supprimé se lit comme aucun (testé dans `conflicts.pgtest.ts` et `two-devices.pgtest.ts`).
 
 **Entrées en texte libre d'un repas** (`mealNotes`) : la règle ordinaire, testée dans `conflicts.pgtest.ts`. Ajoutées hors ligne au même créneau, deux entrées sont deux lignes, sans mention, même de texte identique. Un texte corrigé des deux côtés donne une copie dans le même repas. Une entrée retirée d'un côté et corrigée de l'autre reste, avec la correction, marquée au nom de qui l'a retirée.

@@ -22,6 +22,7 @@ import {
   readSignedInAt,
 } from "@/lib/local-db/meta";
 import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
+import { TABLES, type ColumnDef } from "@/lib/model/tables";
 
 import { applyPullResponse, applyPushResponse } from "./apply";
 import {
@@ -124,9 +125,25 @@ class SessionRefused extends Error {
   }
 }
 
+/**
+ * What is sent of a mutation. A creation leaves out the columns added later
+ * that it gives empty: the server fills them the same, and a server of the
+ * previous version, after a rollback, would refuse a column it does not know
+ * (ticket #138: a check or an article added would be lost).
+ */
 function toPushed(mutation: Mutation): PushedMutation {
-  const { id, table, rowId, type, fields, baseVersion, knownVersion, actedAt } =
+  const { id, table, rowId, type, baseVersion, knownVersion, actedAt } =
     mutation;
+  const columns: Record<string, ColumnDef> = TABLES[table].columns;
+  const fields =
+    type === "create"
+      ? Object.fromEntries(
+          Object.entries(mutation.fields).filter(
+            ([name, value]) =>
+              !(value === null && columns[name]?.addedLater?.value === null),
+          ),
+        )
+      : mutation.fields;
   return { id, table, rowId, type, fields, baseVersion, knownVersion, actedAt };
 }
 

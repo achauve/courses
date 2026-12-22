@@ -126,6 +126,21 @@ function clamp(context: Context, time: string): string {
     : time;
 }
 
+/**
+ * A time held as a value of a last-gesture group, never later than the
+ * clock of the server either, like the time of the gesture: the time a
+ * store went back to A to Z (ticket #138).
+ */
+function clampedValue(
+  context: Context,
+  column: ColumnDef,
+  value: unknown,
+): unknown {
+  return column.type === "timestamp" && typeof value === "string"
+    ? clamp(context, value)
+    : value;
+}
+
 /** Same value on both sides: texts are compared without surrounding spaces. */
 function sameValue(column: ColumnDef, left: unknown, right: unknown): boolean {
   if (left === null || left === undefined) {
@@ -301,7 +316,10 @@ function resolveChanges(
     // At the same time, the gesture that arrives last wins.
     if (latest !== null && Date.parse(incoming) < Date.parse(latest)) continue;
     for (const name of new Set([...names, timeColumn])) {
-      const value = name === timeColumn ? incoming : wanted[name];
+      const value =
+        name === timeColumn
+          ? incoming
+          : clampedValue(context, columns[name]!, wanted[name]);
       if (!sameValue(columns[name]!, current[name], value)) {
         changes[name] = value;
       }
@@ -322,6 +340,12 @@ function gestureTimesOfCreation(
   mutation: PushedMutation,
   fields: Fields,
 ): void {
+  const columns = allColumns(mutation.table);
+  for (const [name, value] of Object.entries(fields)) {
+    if (gestureTimeOf(mutation.table, name) !== undefined) {
+      fields[name] = clampedValue(context, columns[name]!, value);
+    }
+  }
   for (const timeColumn of gestureTimeColumns(mutation.table)) {
     const time = fields[timeColumn];
     if (typeof time === "string") {

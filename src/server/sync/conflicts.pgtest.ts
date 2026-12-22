@@ -1865,6 +1865,123 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
     },
   );
 
+  it.each(ORDERS)(
+    "marked again after it fell, against « Remettre à acheter » made before: the later mark wins (%s)",
+    async (order) => {
+      const itemId = await manualItem(`Câpres ${newId()}`);
+      await a.apply(
+        a.update(
+          "shoppingItems",
+          itemId,
+          { notUrgent: true, notUrgentAt: at("09:00") },
+          { at: at("09:00") },
+        ),
+      );
+      await bothSync();
+
+      const statusList = await pushInOrder(
+        order,
+        // A's row already holds true: the device sends the whole group.
+        [
+          a.update(
+            "shoppingItems",
+            itemId,
+            { notUrgent: true, notUrgentAt: at("10:05") },
+            { at: at("10:05") },
+          ),
+        ],
+        [
+          b.update(
+            "shoppingItems",
+            itemId,
+            { notUrgent: false, notUrgentAt: at("10:00") },
+            { at: at("10:00") },
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      expect(await readRow(database, "shoppingItems", itemId)).toMatchObject({
+        notUrgent: true,
+        notUrgentAt: at("10:05"),
+        ...NO_MENTION,
+      });
+    },
+  );
+
+  it.each(ORDERS)(
+    "a place chosen again after A to Z, against an older place of the other: the later place wins (%s)",
+    async (order) => {
+      const storeId = await newStore();
+      const labelKey = "article";
+      const id = shoppingPlaceId(storeId, labelKey);
+      await a.apply(
+        a.create(
+          "shoppingPlaces",
+          id,
+          placeFields(storeId, labelKey, 2, at("09:00")),
+          { at: at("09:00") },
+        ),
+      );
+      await bothSync();
+
+      const statusList = await pushInOrder(
+        order,
+        [
+          a.update(
+            "shoppingPlaces",
+            id,
+            { position: 2, positionChosenAt: at("10:05") },
+            { at: at("10:05") },
+          ),
+        ],
+        [
+          b.update(
+            "shoppingPlaces",
+            id,
+            { position: 5, positionChosenAt: at("10:00") },
+            { at: at("10:00") },
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      expect(await readRow(database, "shoppingPlaces", id)).toMatchObject({
+        position: 2,
+        positionChosenAt: at("10:05"),
+      });
+    },
+  );
+
+  it("brings back to the clock of the server the time a store went back to A to Z", async () => {
+    const storeId = await newStore();
+    const orderId = shoppingOrderId(storeId);
+    const future = "2099-01-01T00:00:00.000Z";
+    await a.apply(
+      a.create(
+        "shoppingOrders",
+        orderId,
+        { storeId, resetAt: future, resetChosenAt: future },
+        { at: future },
+      ),
+    );
+    expect(await readRow(database, "shoppingOrders", orderId)).toMatchObject({
+      resetAt: SERVER_NOW.toISOString(),
+      resetChosenAt: SERVER_NOW.toISOString(),
+    });
+    await a.apply(
+      a.update(
+        "shoppingOrders",
+        orderId,
+        { resetAt: future, resetChosenAt: future },
+        { at: future },
+      ),
+    );
+    expect(await readRow(database, "shoppingOrders", orderId)).toMatchObject({
+      resetAt: SERVER_NOW.toISOString(),
+    });
+  });
+
   it("a copy kept aside after a conflict starts without « pas urgent », the row in place keeps it", async () => {
     const label = `Farine ${newId()}`;
     const itemId = await manualItem(label);

@@ -687,35 +687,114 @@ describe("« pas urgent », for this list only (ticket #138)", () => {
       manual("Moutarde", {
         checked: true,
         checkedAt: T("10:00"),
-        notUrgent: true,
-        notUrgentAt: T("11:00"),
       }),
     ]);
-    // Two sources, one still to buy, « pas urgent »: the line is.
+    // Two sources, the only one still to buy « pas urgent »: the line is.
     expect(lines).toHaveLength(1);
     expect(lines[0].notUrgent).toBe(true);
     expect(isLineNotUrgent([])).toBe(false);
   });
 
-  // Point A, awaiting the client: the rule is `isLineNotUrgent` alone.
-  it("point A (one of them): a source that joins a line « pas urgent » leaves it « pas urgent »", () => {
-    const lines = listOf([
-      manual("Moutarde", marked),
-      // An article of the same label, added or moved there since.
-      manual("moutarde"),
-    ]);
-    expect(lines).toHaveLength(1);
-    expect(lines[0].notUrgent).toBe(true);
-  });
-
-  it("point A (one of them): the rule on the sources still to buy", () => {
-    expect(isLineNotUrgent([{ notUrgent: true }, { notUrgent: false }])).toBe(
+  it("is « pas urgent » only when every source still to buy is (decision 9)", () => {
+    expect(isLineNotUrgent([{ notUrgent: true }, { notUrgent: true }])).toBe(
       true,
+    );
+    expect(isLineNotUrgent([{ notUrgent: true }, { notUrgent: false }])).toBe(
+      false,
     );
     expect(isLineNotUrgent([{ notUrgent: false }])).toBe(false);
   });
 
-  it("follows the article to another store", () => {
+  it("comes back to buy when a meal added asks for the article again (decision 9)", () => {
+    const dish = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Plat",
+      recipeUrl: null,
+      course: "main" as const,
+      defaultStoreId: null,
+    };
+    const ingredient = {
+      ...newRowDefaults(),
+      id: newId(),
+      dishId: dish.id,
+      label: "Moutarde",
+      position: 1,
+      defaultStoreId: STORE,
+    };
+    const meal = {
+      ...newRowDefaults(),
+      id: mealDishId(START, "dinner", dish.id),
+      date: START,
+      slot: "dinner" as const,
+      dishId: dish.id,
+    };
+    const marked = manual("Moutarde", {
+      notUrgent: true,
+      notUrgentAt: T("10:00"),
+    });
+    const before = buildShoppingList(
+      {
+        dishes: [dish],
+        dishIngredients: [ingredient],
+        mealDishes: [],
+        shoppingItems: [marked],
+      },
+      START,
+    );
+    expect(before.map((line) => line.notUrgent)).toEqual([true]);
+
+    const after = buildShoppingList(
+      {
+        dishes: [dish],
+        dishIngredients: [ingredient],
+        mealDishes: [meal],
+        shoppingItems: [marked],
+      },
+      START,
+    );
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ checked: false, notUrgent: false });
+    expect(after[0].sources).toHaveLength(2);
+  });
+
+  it("comes back to buy when moved to a store where the label is already to buy (decision 9)", () => {
+    const lines = listOf([
+      manual("Moutarde", {
+        notUrgent: true,
+        notUrgentAt: T("10:00"),
+        storeId: OTHER_STORE,
+      }),
+      manual("moutarde", { storeId: OTHER_STORE }),
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ storeId: OTHER_STORE, notUrgent: false });
+  });
+
+  it("stays « pas urgent » when moved to a store where the label is not yet (decision 7)", () => {
+    const lines = listOf([
+      manual("Moutarde", {
+        notUrgent: true,
+        notUrgentAt: T("10:00"),
+        storeId: OTHER_STORE,
+      }),
+      manual("Ail", { storeId: OTHER_STORE }),
+    ]);
+    expect(lines.find((line) => line.label === "Moutarde")).toMatchObject({
+      storeId: OTHER_STORE,
+      notUrgent: true,
+    });
+  });
+
+  it("stays « pas urgent » beside a source of the label already taken", () => {
+    const lines = listOf([
+      manual("Moutarde", { notUrgent: true, notUrgentAt: T("10:00") }),
+      manual("moutarde", { checked: true, checkedAt: T("09:00") }),
+    ]);
+    expect(lines[0].notUrgent).toBe(true);
+  });
+
+  it("follows the article to another store, alone there", () => {
     const lines = listOf([
       manual("Moutarde", { ...marked, storeId: OTHER_STORE }),
     ]);

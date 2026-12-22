@@ -222,6 +222,38 @@ describe("a sync", () => {
     expect(await listPendingMutations(db)).toEqual([]);
   });
 
+  it("leaves out of a creation the columns added later that it gives empty (ticket #138)", async () => {
+    const id = await store.shopping.addItem({ label: "Sel", storeId: null });
+    expect((await listPendingMutations(db))[0].fields).toMatchObject({
+      notUrgent: null,
+      notUrgentAt: null,
+    });
+
+    await engine.sync();
+
+    // A server of the previous version, after a rollback, takes it.
+    expect(server.pushes[0]!.mutations).toMatchObject([
+      {
+        rowId: id,
+        type: "create",
+        fields: {
+          kind: "manual",
+          label: "Sel",
+          mealDishId: null,
+          dishIngredientId: null,
+          storeId: null,
+          storeOverridden: false,
+          checked: false,
+          checkedAt: null,
+        },
+      },
+    ]);
+    const fields = (server.pushes[0]!.mutations[0] as { fields: object })
+      .fields;
+    expect(fields).not.toHaveProperty("notUrgent");
+    expect(fields).not.toHaveProperty("notUrgentAt");
+  });
+
   it("stores the rows of the server and remembers how far it has read", async () => {
     const dishId = newId();
     server.onPull = ({ cursor }) =>
