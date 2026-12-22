@@ -2279,6 +2279,25 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
         ...(await rowsWhere(database, line.table, "conflictOf", line.id)),
       ]);
 
+    /** The row in place and the copy set aside, with their stores. */
+    async function expectOriginalAndCopy(
+      line: Line,
+      kept: Record<string, unknown>,
+      aside: Record<string, unknown>,
+    ) {
+      const rows = await rowsOf(line);
+      expect(rows).toHaveLength(2);
+      expect(rows.find((row) => row.id === line.id)).toMatchObject({
+        ...kept,
+        ...NO_MENTION,
+      });
+      expect(rows.find((row) => row.id !== line.id)).toMatchObject({
+        ...aside,
+        conflictOf: line.id,
+        conflictKind: "edit",
+      });
+    }
+
     it.each(CASES)(
       "%s never touched, checked by A and moved by B: both kept, without copy (%s)",
       async (_, order, make) => {
@@ -2427,7 +2446,11 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
         );
 
         expect(statusList).toEqual(["applied", "conflict"]);
-        expect(await rowsOf(line)).toHaveLength(2);
+        const byHand = { storeId: null, storeOverridden: true };
+        const moved = { storeId, storeOverridden: true };
+        const [kept, aside] =
+          order === "A first" ? [byHand, moved] : [moved, byHand];
+        await expectOriginalAndCopy(line, kept, aside);
       },
     );
 
@@ -2464,8 +2487,17 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
           ],
         );
 
-        expect(statusList).toContain("conflict");
-        expect(await rowsOf(line)).toHaveLength(2);
+        expect(statusList).toEqual(
+          order === "A first"
+            ? ["applied", "conflict", "conflict"]
+            : ["applied", "applied", "conflict"],
+        );
+        const back = { storeId: null, storeOverridden: false };
+        const moved = { storeId: byA, storeOverridden: true };
+        // The move back follows B's version, set aside or not.
+        const [kept, aside] =
+          order === "A first" ? [moved, back] : [back, moved];
+        await expectOriginalAndCopy(line, kept, aside);
       },
     );
 
@@ -2505,7 +2537,53 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
         );
 
         expect(statusList).toEqual(["applied", "conflict"]);
-        expect(await rowsOf(line)).toHaveLength(2);
+        const back = { storeId: null, storeOverridden: false };
+        const moved = { storeId: byA, storeOverridden: true };
+        const [kept, aside] =
+          order === "A first" ? [moved, back] : [back, moved];
+        await expectOriginalAndCopy(line, kept, aside);
+      },
+    );
+
+    it.each(LINES)(
+      "%s: « Sans magasin » chosen by hand by a creation on a moved row is journalled whole, and a stale move contests it",
+      async (_, make) => {
+        const line = await make();
+        const [first, byA] = [await newStore(), await newStore()];
+        await b.apply(
+          b.create(line.table, line.id, {
+            ...line.start,
+            storeId: first,
+            storeOverridden: true,
+          }),
+        );
+        await bothSync();
+        // B creates the row again, in « Sans magasin » by hand: only
+        // `storeId` changes, `storeOverridden` is already true.
+        await b.apply(
+          b.create(
+            line.table,
+            line.id,
+            { ...line.start, storeId: null, storeOverridden: true },
+            { at: at("10:00") },
+          ),
+        );
+
+        const response = await a.push([
+          a.update(
+            line.table,
+            line.id,
+            { storeId: byA, storeOverridden: true },
+            { at: at("10:02") },
+          ),
+        ]);
+
+        expect(statuses(response)).toEqual(["conflict"]);
+        await expectOriginalAndCopy(
+          line,
+          { storeId: null, storeOverridden: true },
+          { storeId: byA, storeOverridden: true },
+        );
       },
     );
   });

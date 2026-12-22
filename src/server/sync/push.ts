@@ -407,6 +407,29 @@ function wrote(table: TableName, entry: JournalEntry, name: string): boolean {
 }
 
 /**
+ * What the journal keeps of the changes of a creation that reaches an
+ * existing row. One that changes part of the start state keeps all of it,
+ * as the row now has it: otherwise « Sans magasin » chosen by hand
+ * (`storeId` null, `storeOverridden` already true) would be journalled as
+ * `storeId: null` alone, and read as the start state by `wrote` (ticket
+ * #148).
+ */
+function journalledChanges(
+  mutation: PushedMutation,
+  current: ServerRow,
+  changes: Fields,
+): Fields {
+  const start = startStateColumns(mutation.table);
+  if (
+    mutation.type !== "create" ||
+    !start.some((name) => Object.hasOwn(changes, name))
+  ) {
+    return changes;
+  }
+  return { ...changes, ...pick({ ...current, ...changes }, start) };
+}
+
+/**
  * A modification, or a creation of a row that already exists: the same thing
  * created on two devices merges, field by field, like two modifications made
  * without knowing the row.
@@ -439,6 +462,7 @@ async function applyChange(
   );
   const changes = resolveChanges(context, mutation, current, wanted);
   const parentId = parentIdOf(table, { ...current, ...changes });
+  const journalled = journalledChanges(mutation, current, changes);
 
   // Condition 2: another device deleted the row meanwhile. It stays alive,
   // with the modification, flagged in the name of who deleted it.
@@ -469,7 +493,7 @@ async function applyChange(
       writtenRowId: current.id,
       serverVersion,
       parentId,
-      fields: changes,
+      fields: journalled,
     };
   }
 
@@ -535,7 +559,7 @@ async function applyChange(
     writtenRowId: current.id,
     serverVersion,
     parentId,
-    fields: changes,
+    fields: journalled,
   };
 }
 
