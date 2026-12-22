@@ -133,8 +133,8 @@ jobs:
       # the run is then reported as failed (to Vercel too), never as a success.
       - name: Install Playwright browsers
         if: steps.changes.outputs.app == 'true'
-        timeout-minutes: 5
-        run: pnpm exec playwright install --with-deps
+        timeout-minutes: 1
+        run: sleep 300
 
       - name: Start Postgres
         id: postgres
