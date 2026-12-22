@@ -504,6 +504,148 @@ describe("ShoppingScreen", () => {
     expect(row).toMatchObject({ deletedAt: null, checked: true });
   });
 
+  describe("a list pasted as text (ticket #136)", () => {
+    const PASTED = [
+      "- [ ] Farine",
+      "- [x] Sucre",
+      "Œufs",
+      "",
+      "* [ ] Beurre doux",
+      "✓ Lait",
+      "1. Yaourts nature",
+      "- [ ] farine",
+      "Baguette",
+      `- [ ] ${"Très long ".repeat(13)}`,
+    ].join("\n");
+
+    async function openImport(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(
+        screen.getByRole("button", { name: "Importer une liste" }),
+      );
+      return screen.findByRole("dialog", { name: "Importer une liste" });
+    }
+
+    it("adds the articles to buy to the store chosen, then takes back exactly them with « Annuler »", async () => {
+      const user = await renderScreen();
+      const data = await readDataset(db);
+      const before = new Set(data.shoppingItems.map((item) => item.id));
+      const bakery = data.stores.find((store) => store.label === "Boulangerie");
+      const dialog = await openImport(user);
+      const preview = within(dialog).getByRole("status");
+      expect(preview).toHaveTextContent("Aucun article à importer");
+      expect(
+        within(dialog).getByRole("button", { name: "Importer" }),
+      ).toBeDisabled();
+
+      await user.click(
+        within(dialog).getByRole("textbox", { name: "Liste à importer" }),
+      );
+      await user.paste(PASTED);
+      expect(preview).toHaveTextContent(
+        [
+          "5 articles à importer",
+          "2 lignes cochées ignorées",
+          "1 ligne trop longue (plus de 120 caractères), non importée",
+          "1 doublon réuni",
+        ].join(""),
+      );
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Magasin des articles importés : aucun",
+        }),
+      );
+      await user.click(
+        await screen.findByRole("radio", { name: "Boulangerie" }),
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Importer 5 articles" }),
+      );
+
+      expect(
+        await screen.findByText("5 articles ajoutés à Boulangerie."),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      for (const label of ["Farine", "Œufs", "Beurre doux", "Yaourts nature"]) {
+        expect(
+          await within(section("Boulangerie")).findByRole("checkbox", {
+            name: new RegExp(`^${label}`),
+          }),
+        ).toHaveTextContent("Ajouté à la main");
+      }
+      const added = (await readDataset(db)).shoppingItems.filter(
+        (item) => !before.has(item.id),
+      );
+      expect(
+        added
+          .map(({ kind, label, storeId }) => ({ kind, label, storeId }))
+          .sort((a, b) => a.label!.localeCompare(b.label!, "fr")),
+      ).toEqual(
+        ["Baguette", "Beurre doux", "Farine", "Œufs", "Yaourts nature"].map(
+          (label) => ({ kind: "manual", label, storeId: bakery!.id }),
+        ),
+      );
+      // The same store for the next article typed by hand.
+      expect(
+        screen.getByRole("button", {
+          name: "Magasin du nouvel article : Boulangerie",
+        }),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("checkbox", { name: /^Farine/ }),
+        ).not.toBeInTheDocument(),
+      );
+      const after = (await readDataset(db)).shoppingItems;
+      expect(
+        after.filter((item) => item.deletedAt !== null).map((item) => item.id),
+      ).toEqual(added.map((item) => item.id));
+      // The Baguette that was there stays, taken.
+      expect(line(taken("Boulangerie")!, "Baguette")).toBeChecked();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("textbox", { name: "Nouvel article" }),
+        ).toHaveFocus(),
+      );
+    });
+
+    it("keeps the pasted text nowhere", async () => {
+      const user = await renderScreen();
+      let dialog = await openImport(user);
+      await user.click(
+        within(dialog).getByRole("textbox", { name: "Liste à importer" }),
+      );
+      await user.paste(PASTED);
+      await user.click(
+        within(dialog).getByRole("button", { name: "Importer 5 articles" }),
+      );
+      await screen.findByText("5 articles ajoutés, sans magasin.");
+
+      dialog = await openImport(user);
+      expect(
+        within(dialog).getByRole("textbox", { name: "Liste à importer" }),
+      ).toHaveValue("");
+      // Neither the lines left out nor the text: only the articles added.
+      for (const table of db.tables) {
+        const rows = JSON.stringify(await table.toArray());
+        expect(rows).not.toContain("Sucre");
+        expect(rows).not.toContain("- [ ]");
+      }
+    });
+
+    it("gives the focus back to its button when closed", async () => {
+      const user = await renderScreen();
+      const dialog = await openImport(user);
+      await user.click(within(dialog).getByRole("button", { name: "Fermer" }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Importer une liste" }),
+        ).toHaveFocus(),
+      );
+    });
+  });
+
   it("explains where the list comes from when it is empty", async () => {
     const data = buildDemoData(TODAY);
     await renderScreen({ ...data, mealDishes: [], shoppingItems: [] });

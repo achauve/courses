@@ -5,8 +5,11 @@
 import type { ShoppingLine, ShoppingLineView } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
+import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import { dayNoun, dayNumber, SLOT_NOUN, SLOT_TITLE } from "../week/week-text";
+
+import { MAX_IMPORT_ITEMS, type PastedList } from "./pasted-list";
 
 type Source = ShoppingLine["sources"][number];
 type PlannedSource = Extract<Source, { kind: "planned" }>;
@@ -166,3 +169,49 @@ export const mealLabel = (date: CivilDate, slot: MealSlot) =>
 /** The toast after a move: « « Œufs » déplacé vers Marché, pour cette fois. » */
 export const movedMessage = (label: string, store: { label: string } | null) =>
   `« ${label} » déplacé ${store ? `vers ${store.label}` : "hors magasin"}, pour cette fois.`;
+
+const plural = (count: number, one: string, many: string) =>
+  count === 1 ? `1 ${one}` : `${count} ${many}`;
+
+/** The preview of an import: « 12 articles à importer ». */
+export const importCountLabel = (count: number) =>
+  count === 0
+    ? "Aucun article à importer"
+    : plural(count, "article à importer", "articles à importer");
+
+/** The button of an import: « Importer 12 articles ». */
+export const importButtonLabel = (count: number) =>
+  count === 0 ? "Importer" : `Importer ${plural(count, "article", "articles")}`;
+
+/** What else the preview of an import says, one sentence per kind of line. */
+export function importNotes(
+  list: Pick<PastedList, "checked" | "tooLong" | "duplicates" | "overLimit">,
+): string[] {
+  const notes: string[] = [];
+  if (list.checked > 0) {
+    notes.push(
+      plural(list.checked, "ligne cochée ignorée", "lignes cochées ignorées"),
+    );
+  }
+  if (list.tooLong > 0) {
+    notes.push(
+      `${plural(list.tooLong, "ligne trop longue", "lignes trop longues")} (plus de ${LABEL_MAX_LENGTH} caractères), non ${list.tooLong === 1 ? "importée" : "importées"}`,
+    );
+  }
+  if (list.duplicates > 0) {
+    notes.push(plural(list.duplicates, "doublon réuni", "doublons réunis"));
+  }
+  if (list.overLimit > 0) {
+    notes.push(
+      `${MAX_IMPORT_ITEMS} articles au plus par import : ${plural(list.overLimit, "ligne de plus non importée", "lignes de plus non importées")}`,
+    );
+  }
+  return notes;
+}
+
+/** After an import: « 12 articles ajoutés à Boulangerie. » */
+export const importedMessage = (
+  count: number,
+  store: { label: string } | null,
+) =>
+  `${plural(count, "article ajouté", "articles ajoutés")}${store ? ` à ${store.label}` : ", sans magasin"}.`;

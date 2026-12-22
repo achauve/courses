@@ -1,7 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { CalendarDays, Check, ShoppingBasket, Store } from "lucide-react";
+import {
+  CalendarDays,
+  Check,
+  ListPlus,
+  ShoppingBasket,
+  Store,
+} from "lucide-react";
 import Link from "next/link";
 import {
   useCallback,
@@ -15,6 +21,7 @@ import { PageHeader } from "@/components/app-shell/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import {
+  BUTTON,
   BUTTON_OUTLINE,
   BUTTON_PRIMARY,
   ICON_BUTTON,
@@ -33,9 +40,15 @@ import {
 import { addDays, type CivilDate } from "@/lib/model/dates";
 
 import { AddItem } from "./add-item";
+import { ImportList } from "./import-list";
 import { ItemSheet } from "./item-sheet";
 import { sectionKey, ShoppingSection } from "./shopping-section";
-import { listCountLabel, movedMessage, removedMessage } from "./shopping-text";
+import {
+  importedMessage,
+  listCountLabel,
+  movedMessage,
+  removedMessage,
+} from "./shopping-text";
 
 /** Where the stores are managed (#28). */
 export const STORES_PATH = "/courses/magasins";
@@ -74,6 +87,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const [settling, setSettling] = useState<ReadonlySet<string>>(new Set());
   const [reviewing, setReviewing] = useState(false);
   const [sheet, setSheet] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
   // The article to give the focus to once a deletion is announced: the one
   // that took its place, or the article itself put back.
@@ -135,6 +149,16 @@ function ShoppingList({ today }: { today: CivilDate }) {
     });
   };
 
+  // A store where everything was taken opens again to show what arrives.
+  const openIfAllTaken = (storeId: string | null) => {
+    const target = list?.sections.find(
+      (section) => (section.store?.id ?? null) === storeId,
+    );
+    if (target?.lines.every((item) => item.checked)) {
+      setOpened((current) => toggleSet(current, storeId ?? "none", true));
+    }
+  };
+
   const move = async (line: ShoppingLineView, storeId: string | null) => {
     setSheet(null);
     const from = line.storeId;
@@ -146,13 +170,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
       notify("L’article n’a pas pu être déplacé. Réessayez.");
       return;
     }
-    // A store where everything was taken opens again to show the article.
-    const target = list?.sections.find(
-      (section) => (section.store?.id ?? null) === storeId,
-    );
-    if (target?.lines.every((item) => item.checked)) {
-      setOpened((current) => toggleSet(current, storeId ?? "none", true));
-    }
+    openIfAllTaken(storeId);
     const store = stores?.find((item) => item.id === storeId) ?? null;
     notify(movedMessage(line.label, store), () => {
       localStore.shopping.moveToStore(ref, from).catch(() => {
@@ -167,6 +185,25 @@ function ShoppingList({ today }: { today: CivilDate }) {
       .updateItem(line.manualItem.id, { label })
       .then(() => setSheet(null))
       .catch(() => notify("L’article n’a pas pu être renommé. Réessayez."));
+  };
+
+  // « Annuler » takes back exactly the articles of the import (ticket #136).
+  const imported = (
+    ids: string[],
+    store: { id: string; label: string } | null,
+  ) => {
+    setImporting(false);
+    openIfAllTaken(store?.id ?? null);
+    notify(
+      importedMessage(ids.length, store),
+      () => {
+        focusAfter({ key: null, wait: false });
+        localStore.shopping.removeItems(ids).catch(() => {
+          notify("Les articles importés n’ont pas pu être retirés. Réessayez.");
+        });
+      },
+      () => focusAfter({ key: null, wait: false }),
+    );
   };
 
   // No confirmation (ticket #123): the article goes at once, and « Annuler »
@@ -271,6 +308,17 @@ function ShoppingList({ today }: { today: CivilDate }) {
       {list && stores ? (
         <>
           <AddItem stores={stores} />
+          <Button
+            variant="ghost"
+            className={cn(
+              BUTTON,
+              "-mt-1.5 -ml-1.5 px-3 text-muted-foreground hover:text-foreground lg:mt-1",
+            )}
+            onClick={() => setImporting(true)}
+          >
+            <ListPlus aria-hidden="true" />
+            Importer une liste
+          </Button>
 
           {showList ? (
             <div className="flex items-center justify-between gap-2 lg:mt-2">
@@ -366,6 +414,14 @@ function ShoppingList({ today }: { today: CivilDate }) {
           onMove={(storeId) => move(sheetLine, storeId)}
           onRename={(label) => rename(sheetLine, label)}
           onDelete={() => void remove(sheetLine)}
+        />
+      ) : null}
+
+      {importing && stores ? (
+        <ImportList
+          stores={stores}
+          onClose={() => setImporting(false)}
+          onImported={imported}
         />
       ) : null}
 
