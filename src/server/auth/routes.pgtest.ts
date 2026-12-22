@@ -453,14 +453,21 @@ describe("an address without account (ticket #114)", () => {
     later(61_000);
     const again = await ask(INTRUDER);
     const link = "u".repeat(43);
-    await database.client.query(
+    const forced = await database.client.query(
       `update auth_challenges set link_hash = $2 where id = $1`,
       [again.body.challengeId, hashToken(link)],
     );
+    expect(forced.rowCount).toBe(1);
     expect(await verify({ token: link })).toMatchObject({
       status: 410,
       cookie: null,
     });
+    // The link was found, and used: not merely unknown.
+    const { rows } = await database.client.query(
+      "select consumed_at from auth_challenges where id = $1",
+      [again.body.challengeId],
+    );
+    expect(rows[0].consumed_at).not.toBeNull();
     expect(await sessionCount()).toBe(0);
   });
 
@@ -488,8 +495,9 @@ describe("pace of the requests", () => {
     expect(outbox).toHaveLength(1);
 
     later(61_000);
-    expect((await ask(CAMILLE)).status).toBe(200);
-    expect((await ask(INTRUDER)).status).toBe(200);
+    const again = await shapeOf(await askFor(CAMILLE));
+    expect(await shapeOf(await askFor(INTRUDER))).toEqual(again);
+    expect(again.status).toBe(200);
     expect(outbox).toHaveLength(2);
   });
 
