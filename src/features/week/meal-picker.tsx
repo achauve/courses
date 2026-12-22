@@ -2,7 +2,7 @@
 
 import { cn } from "cn";
 import { Check, Plus, Search, StickyNote } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -89,7 +89,9 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
 
   const categories = useCategories();
   const category = categories?.find((item) => item.id === categoryId) ?? null;
-  const list = useDishes({ search, categoryId: category?.id, course });
+  const chosen = useMemo(() => (category ? [category] : []), [category]);
+  const categoryIds = useMemo(() => chosen.map((item) => item.id), [chosen]);
+  const list = useDishes({ search, categoryIds, course });
   const [day] = useMeals(meal.date, 1) ?? [];
   const lastDates = useLastMealDates(today);
   const noteUses = useNoteUses(today);
@@ -197,8 +199,8 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
           {categories ? (
             <CategoryFilter
               categories={categories}
-              value={category?.id ?? null}
-              onChange={setCategoryId}
+              value={categoryIds}
+              onChange={(ids) => setCategoryId(ids[0] ?? null)}
               className="lg:-mx-6 lg:px-6"
             />
           ) : null}
@@ -239,7 +241,7 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
               </p>
             ) : (
               <Empty
-                title={noDishTitle(query, category, course)}
+                title={noDishTitle(query, chosen, course)}
                 text={NO_DISH_TEXT}
               />
             )
@@ -250,7 +252,7 @@ export function MealPicker({ meal, today, onClose }: MealPickerProps) {
               title={
                 list.total === 0
                   ? "Votre carnet de plats est vide"
-                  : noDishTitle("", category, course)
+                  : noDishTitle("", chosen, course)
               }
               text={
                 list.total === 0

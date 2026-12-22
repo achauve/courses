@@ -6,6 +6,7 @@ import type { LocalDb } from "@/lib/local-db/db";
 import { storeMembers } from "@/lib/local-db/meta";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
 import { seedLocalDb } from "@/lib/local-db/seed";
+import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { toCivilDate } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
@@ -143,16 +144,19 @@ describe("the list of dishes", () => {
     expect(screen.queryByText(/sur 10/)).not.toBeInTheDocument();
   });
 
-  it("filters on one category at a time", async () => {
+  it("filters on several categories at once, keeping the dishes that have them all (ticket #154)", async () => {
     const user = await renderScreen(demo());
     const filter = await screen.findByRole("group", {
       name: "Filtrer par catégorie",
     });
     const chip = (name: string) => within(filter).getByRole("button", { name });
-    expect(chip("Tous")).toHaveAttribute("aria-pressed", "true");
+    const pressed = () =>
+      within(filter)
+        .getAllByRole("button", { pressed: true })
+        .map((button) => button.textContent);
+    expect(pressed()).toEqual(["Tous"]);
 
     await user.click(chip("Froid"));
-
     await waitFor(async () =>
       expect(await rows()).toEqual([
         "Mousse au chocolatDessertFroid2 ingrédients",
@@ -160,15 +164,75 @@ describe("the list of dishes", () => {
         "TabouléEntréeFroid5 ingrédients",
       ]),
     );
-    expect(chip("Froid")).toHaveAttribute("aria-pressed", "true");
-    expect(chip("Tous")).toHaveAttribute("aria-pressed", "false");
+    expect(pressed()).toEqual(["Froid"]);
     expect(screen.getByText(/3 plats sur 11/)).toBeInTheDocument();
 
+    // A second one narrows the list: Taboulé is cold, not quick.
     await user.click(chip("Rapide"));
-    await waitFor(async () => expect(await rows()).toHaveLength(3));
-    expect(chip("Froid")).toHaveAttribute("aria-pressed", "false");
+    await waitFor(async () =>
+      expect(await rows()).toEqual(["Salade niçoiseRapideFroid5 ingrédients"]),
+    );
+    // The chips keep their order.
+    expect(pressed()).toEqual(["Rapide", "Froid"]);
+    expect(screen.getByText(/1 plat sur 11/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Tout afficher" }));
+    // Unchecked, by keyboard: the other one stays.
+    chip("Rapide").focus();
+    await user.keyboard(" ");
+    await waitFor(async () => expect(await rows()).toHaveLength(3));
+    expect(pressed()).toEqual(["Froid"]);
+
+    // The last one unchecked: back to « Tous ».
+    await user.click(chip("Froid"));
+    await waitFor(async () => expect(await rows()).toHaveLength(11));
+    expect(pressed()).toEqual(["Tous"]);
+
+    // « Tous » clears them all.
+    await user.click(chip("Froid"));
+    await user.click(chip("Rapide"));
+    await waitFor(async () => expect(await rows()).toHaveLength(1));
+    await user.click(chip("Tous"));
+    await waitFor(async () => expect(await rows()).toHaveLength(11));
+    expect(pressed()).toEqual(["Tous"]);
+
+    // Nothing has them all: every category is named.
+    await user.click(chip("Froid"));
+    await user.click(chip("Au four"));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Aucun plat dans « Froid » et « Au four »",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Les plats rangés dans toutes ces catégories s’afficheront ici.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("drops from the filter a category deleted meanwhile, and keeps the others (ticket #154)", async () => {
+    const data = demo();
+    const user = await renderScreen(data);
+    const filter = await screen.findByRole("group", {
+      name: "Filtrer par catégorie",
+    });
+    const chip = (name: string) => within(filter).getByRole("button", { name });
+    await user.click(chip("Froid"));
+    await user.click(chip("Rapide"));
+    await waitFor(async () => expect(await rows()).toHaveLength(1));
+
+    // Deleted on another device, say.
+    const quick = data.categories.find((item) => item.label === "Rapide")!.id;
+    await createLocalStore(db).categories.remove(quick);
+
+    await waitFor(async () => expect(await rows()).toHaveLength(3));
+    expect(
+      within(filter).queryByRole("button", { name: "Rapide" }),
+    ).not.toBeInTheDocument();
+    expect(chip("Froid")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("Tous")).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(chip("Froid"));
     await waitFor(async () => expect(await rows()).toHaveLength(11));
     expect(chip("Tous")).toHaveAttribute("aria-pressed", "true");
   });

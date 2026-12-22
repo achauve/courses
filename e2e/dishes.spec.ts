@@ -188,17 +188,32 @@ async function dishJourney(page: Page) {
   await press(page.getByRole("button", { name: "Effacer la recherche" }));
   await expect(dishRows(page)).toHaveCount(2);
 
-  // Find it by filter: one category at a time.
+  // Find it by filter: several categories, a dish needs them all (#154).
   const filter = page.getByRole("group", { name: "Filtrer par catégorie" });
-  await press(filter.getByRole("button", { name: "Au four", exact: true }));
+  const categoryChip = (name: string) =>
+    filter.getByRole("button", { name, exact: true });
+  await press(categoryChip("Au four"));
   await expect(dishRows(page)).toHaveText([/^Gratin dauphinois/]);
-  await press(filter.getByRole("button", { name: "Froid", exact: true }));
-  await expect(dishRows(page)).toHaveText([/^Salade verte/]);
+  await press(categoryChip("Froid"));
   await expect(
-    filter.getByRole("button", { name: "Au four", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await press(page.getByRole("button", { name: "Tout afficher" }));
+    page.getByRole("heading", {
+      // In the order of the chips, not of the touches.
+      name: "Aucun plat dans « Froid » et « Au four »",
+    }),
+  ).toBeVisible();
+  await press(categoryChip("Au four"));
+  await expect(dishRows(page)).toHaveText([/^Salade verte/]);
+  await press(categoryChip("Rapide"));
+  await expect(dishRows(page)).toHaveText([/^Salade verte/]);
+  await expect(categoryChip("Rapide")).toHaveAttribute("aria-pressed", "true");
+  await expect(categoryChip("Froid")).toHaveAttribute("aria-pressed", "true");
+  await expect(categoryChip("Au four")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await press(categoryChip("Tous"));
   await expect(dishRows(page)).toHaveCount(2);
+  await expect(categoryChip("Froid")).toHaveAttribute("aria-pressed", "false");
 
   // And by course: the starter says so, the main does not.
   await expect(dishRows(page)).toHaveText([

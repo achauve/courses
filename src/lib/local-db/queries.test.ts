@@ -105,7 +105,7 @@ describe("dishes", () => {
     expect(names(filterDishes(dishes, { search: "nicoise" }))).toEqual([
       "Salade niçoise",
     ]);
-    const quickDishes = filterDishes(dishes, { categoryId: quick });
+    const quickDishes = filterDishes(dishes, { categoryIds: [quick] });
     expect(quickDishes.length).toBeGreaterThan(1);
     expect(
       quickDishes.every((dish) =>
@@ -113,7 +113,7 @@ describe("dishes", () => {
       ),
     ).toBe(true);
     expect(
-      names(filterDishes(dishes, { search: "salade", categoryId: quick })),
+      names(filterDishes(dishes, { search: "salade", categoryIds: [quick] })),
     ).toEqual(["Salade niçoise"]);
     expect(filterDishes(dishes, { search: "zzz" })).toEqual([]);
     // By course, with the others.
@@ -122,13 +122,42 @@ describe("dishes", () => {
       "Taboulé",
     ]);
     expect(
-      names(filterDishes(dishes, { course: "starter", categoryId: quick })),
+      names(filterDishes(dishes, { course: "starter", categoryIds: [quick] })),
     ).toEqual([]);
     expect(
       names(filterDishes(dishes, { course: "dessert", search: "MOUSSE" })),
     ).toEqual(["Mousse au chocolat"]);
     expect(filterDishes(dishes, { course: "main" })).toHaveLength(8);
     expect(filterDishes(dishes)).toHaveLength(11);
+  });
+
+  it("keeps the dishes that have every category checked (ticket #154)", async () => {
+    const dishes = selectDishes(await readSnapshot(db));
+    const [quick, cold] = INITIAL_CATEGORIES.map((category) => category.id);
+
+    expect(filterDishes(dishes, { categoryIds: [] })).toHaveLength(11);
+    expect(names(filterDishes(dishes, { categoryIds: [cold] }))).toEqual([
+      "Mousse au chocolat",
+      "Salade niçoise",
+      "Taboulé",
+    ]);
+    // Pâtes (quick only) and Taboulé (cold only) are left out.
+    expect(names(filterDishes(dishes, { categoryIds: [quick, cold] }))).toEqual(
+      ["Salade niçoise"],
+    );
+    expect(names(filterDishes(dishes, { categoryIds: [cold, quick] }))).toEqual(
+      ["Salade niçoise"],
+    );
+    // With the search and the course: all must match.
+    expect(
+      filterDishes(dishes, { categoryIds: [quick, cold], search: "taboul" }),
+    ).toEqual([]);
+    expect(
+      names(filterDishes(dishes, { categoryIds: [cold], course: "starter" })),
+    ).toEqual(["Taboulé"]);
+    expect(
+      filterDishes(dishes, { categoryIds: [quick, cold], course: "dessert" }),
+    ).toEqual([]);
   });
 
   it("leaves out what was deleted: dishes, lines, categories, stores", async () => {

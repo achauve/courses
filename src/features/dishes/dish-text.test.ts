@@ -8,6 +8,8 @@ import {
   dishCountLabel,
   ingredientCountLabel,
   mealDayLabel,
+  noDishTitle,
+  noFilteredDishText,
   resultCountLabel,
 } from "./dish-text";
 
@@ -25,6 +27,56 @@ describe("counts", () => {
   it("says what a search leaves of the list", () => {
     expect(resultCountLabel(3, 15)).toBe("3 plats sur 15");
     expect(resultCountLabel(1, 15)).toBe("1 plat sur 15");
+  });
+});
+
+describe("the title of an empty filtered list", () => {
+  const quick = { label: "Rapide" };
+  const cold = { label: "Froid" };
+  const baked = { label: "Au four" };
+
+  it("names the course alone, or nothing", () => {
+    expect(noDishTitle("", [], null)).toBe("Aucun plat");
+    expect(noDishTitle("", [], "dessert")).toBe(
+      "Aucun plat parmi les desserts",
+    );
+  });
+
+  it("names one, two or three categories, all required (ticket #154)", () => {
+    expect(noDishTitle("", [quick], null)).toBe("Aucun plat dans « Rapide »");
+    expect(noDishTitle("", [quick, cold], null)).toBe(
+      "Aucun plat dans « Rapide » et « Froid »",
+    );
+    expect(noDishTitle("", [quick, cold, baked], null)).toBe(
+      "Aucun plat dans « Rapide », « Froid » et « Au four »",
+    );
+  });
+
+  it("names the categories after the course and the search", () => {
+    expect(noDishTitle("", [quick], "dessert")).toBe(
+      "Aucun plat parmi les desserts de « Rapide »",
+    );
+    expect(noDishTitle("", [quick, cold], "dessert")).toBe(
+      "Aucun plat parmi les desserts de « Rapide » et « Froid »",
+    );
+    expect(noDishTitle("", [quick, cold, baked], "starter")).toBe(
+      "Aucun plat parmi les entrées de « Rapide », « Froid » et « Au four »",
+    );
+    expect(noDishTitle("gratin", [quick, cold], null)).toBe(
+      "Aucun plat nommé « gratin » dans « Rapide » et « Froid »",
+    );
+  });
+
+  it("says where such dishes will show", () => {
+    expect(noFilteredDishText(0, true)).toBe(
+      "Les plats de ce type s’afficheront ici.",
+    );
+    expect(noFilteredDishText(1, false)).toBe(
+      "Les plats rangés dans cette catégorie s’afficheront ici.",
+    );
+    expect(noFilteredDishText(2, true)).toBe(
+      "Les plats de ce type rangés dans toutes ces catégories s’afficheront ici.",
+    );
   });
 });
 

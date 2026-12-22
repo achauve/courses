@@ -116,33 +116,50 @@ export function deletionConsequence(meals: UpcomingMeal[]): string {
 
 /**
  * Where a filtered list of dishes looked, after « Aucun plat… »: « dans
- * « Froid » », « parmi les desserts », « parmi les desserts de « Froid » »;
- * empty without filter.
+ * « Froid » », « parmi les desserts », « parmi les desserts de « Froid » et
+ * « Rapide » »; empty without filter. Several categories are all required
+ * (ticket #154): « A », « B » et « C ».
  */
 export function filterScope(
-  category: { label: string } | null,
+  categories: readonly { label: string }[],
   course: Course | null,
 ): string {
   const among =
     course === null
       ? null
       : `parmi les ${COURSE_FILTER_LABELS[course].toLowerCase()}`;
-  if (category === null) return among ?? "";
-  return among === null
-    ? `dans « ${category.label} »`
-    : `${among} de « ${category.label} »`;
+  if (categories.length === 0) return among ?? "";
+  const named = new Intl.ListFormat("fr-FR", { type: "conjunction" }).format(
+    categories.map((category) => `« ${category.label} »`),
+  );
+  return among === null ? `dans ${named}` : `${among} de ${named}`;
+}
+
+/**
+ * Under « Aucun plat… » when filters, not a search, leave nothing: where
+ * such dishes will show.
+ */
+export function noFilteredDishText(
+  categoryCount: number,
+  withCourse: boolean,
+): string {
+  const kind = withCourse ? "Les plats de ce type" : "Les plats";
+  if (categoryCount === 0) return "Les plats de ce type s’afficheront ici.";
+  const place =
+    categoryCount === 1 ? "dans cette catégorie" : "dans toutes ces catégories";
+  return `${kind} rangés ${place} s’afficheront ici.`;
 }
 
 /** « Aucun plat » with what was searched and filtered, as a title. */
 export function noDishTitle(
   query: string,
-  category: { label: string } | null,
+  categories: readonly { label: string }[],
   course: Course | null,
 ): string {
   return [
     "Aucun plat",
     query === "" ? null : `nommé « ${query} »`,
-    filterScope(category, course) || null,
+    filterScope(categories, course) || null,
   ]
     .filter((part) => part !== null)
     .join(" ");

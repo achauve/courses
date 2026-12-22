@@ -58,19 +58,33 @@ export function DishSearchField({
   );
 }
 
-/** « Tous » or one category, as a row of chips that scrolls sideways. */
+/**
+ * « Tous » or categories, as a row of chips that scrolls sideways. With
+ * `multiple`, each chip is a toggle of its own (ticket #154); without, a
+ * chip replaces the category chosen before.
+ */
 export function CategoryFilter({
   categories,
   value,
   onChange,
+  multiple = false,
   className,
 }: {
   categories: CategoryView[];
-  /** The chosen category, `null` for all. */
-  value: string | null;
-  onChange: (categoryId: string | null) => void;
+  /** The chosen categories, empty for all. */
+  value: readonly string[];
+  onChange: (categoryIds: string[]) => void;
+  multiple?: boolean;
   className?: string;
 }) {
+  const choose = (id: string) => {
+    if (!multiple) return onChange([id]);
+    onChange(
+      value.includes(id)
+        ? value.filter((chosen) => chosen !== id)
+        : [...value, id],
+    );
+  };
   return (
     <div
       role="group"
@@ -80,14 +94,14 @@ export function CategoryFilter({
         className,
       )}
     >
-      <Chip pressed={value === null} onClick={() => onChange(null)}>
+      <Chip pressed={value.length === 0} onClick={() => onChange([])}>
         Tous
       </Chip>
       {categories.map((item) => (
         <Chip
           key={item.id}
-          pressed={item.id === value}
-          onClick={() => onChange(item.id)}
+          pressed={value.includes(item.id)}
+          onClick={() => choose(item.id)}
         >
           <CategoryMark category={item} />
           {item.label}
