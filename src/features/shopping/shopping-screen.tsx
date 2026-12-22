@@ -268,8 +268,8 @@ function ShoppingList({ today }: { today: CivilDate }) {
               title="Tout est pris"
               text={
                 total === 1
-                  ? "Le seul article de la semaine est coché. La liste se complétera si le menu change."
-                  : `Les ${total} articles de la semaine sont cochés. La liste se complétera si le menu change.`
+                  ? "Le seul article de la liste est coché. Elle se complétera si les menus changent."
+                  : `Les ${total} articles de la liste sont cochés. Elle se complétera si les menus changent.`
               }
             >
               <Button

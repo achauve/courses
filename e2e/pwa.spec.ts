@@ -3,7 +3,7 @@ import { expect, test, type Page } from "./fixtures";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const screens = [
-  { link: "Semaine", path: "/", heading: "Cette semaine" },
+  { link: "Menus", path: "/", heading: "Menus" },
   { link: "Plats", path: "/plats", heading: "Plats" },
   { link: "Courses", path: "/courses", heading: "Liste de courses" },
   { link: "Historique", path: "/historique", heading: "Historique" },

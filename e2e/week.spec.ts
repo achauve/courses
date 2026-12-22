@@ -41,7 +41,7 @@ test("the demo week is shown from today", async ({ page }) => {
     page.getByRole("region", { name: dayTitle(4) }).getByText("Rien de prévu"),
   ).toHaveCount(2);
 
-  const strip = page.getByRole("navigation", { name: "Jours de la semaine" });
+  const strip = page.getByRole("navigation", { name: "Jours prévus" });
   if (isDesktop(page)) {
     await expect(strip).toBeHidden();
     await expect(

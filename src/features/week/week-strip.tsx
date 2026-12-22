@@ -25,7 +25,7 @@ export function WeekStrip({
 }) {
   return (
     <nav
-      aria-label="Jours de la semaine"
+      aria-label="Jours prévus"
       className="sticky top-[env(safe-area-inset-top)] z-20 -mx-4 mt-3 grid grid-cols-7 gap-1 bg-background px-4 py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-background after:to-transparent lg:hidden"
     >
       {days.map((day) => {

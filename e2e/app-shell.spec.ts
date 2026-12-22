@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./fixtures";
 
 const screens = [
-  { link: "Semaine", path: "/", heading: "Cette semaine" },
+  { link: "Menus", path: "/", heading: "Menus" },
   { link: "Plats", path: "/plats", heading: "Plats" },
   { link: "Courses", path: "/courses", heading: "Liste de courses" },
   { link: "Historique", path: "/historique", heading: "Historique" },
@@ -16,10 +16,10 @@ function mainNavigation(page: Page) {
 test("home page is the week screen, in French", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page).toHaveTitle("Cette semaine · Menus & courses");
+  await expect(page).toHaveTitle("Menus · Menus & courses");
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Cette semaine" }),
+    page.getByRole("heading", { level: 1, name: "Menus" }),
   ).toBeVisible();
 });
 

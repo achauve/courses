@@ -195,7 +195,7 @@ function EmptyHistory() {
         className={cn(BUTTON_OUTLINE, "mt-3 inline-flex items-center border")}
       >
         <CalendarDays aria-hidden="true" />
-        Voir la semaine
+        Voir les menus
       </Link>
     </div>
   );

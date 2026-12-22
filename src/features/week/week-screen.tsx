@@ -51,7 +51,7 @@ export function WeekScreen() {
   const today = useToday();
   // The date of the device is unknown while the page is rendered on the
   // server: the week shows up once the page runs on the device.
-  if (today === null) return <PageHeader title="Cette semaine" />;
+  if (today === null) return <PageHeader title="Menus" />;
   return <Week today={today} />;
 }
 
@@ -121,7 +121,7 @@ function Week({ today }: { today: CivilDate }) {
   return (
     <>
       <PageHeader
-        title="Cette semaine"
+        title="Menus"
         description={description}
         actions={
           <Link
