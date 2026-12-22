@@ -28,6 +28,7 @@ const source = (dishName: string, checked = false, mealDishId?: string) => ({
   date: "2026-12-23",
   slot: "lunch" as const,
   checked,
+  notUrgent: false,
 });
 
 /** A planned dish without ingredient: the line is the dish itself. */
@@ -40,6 +41,7 @@ const dish = (date: string, slot: "lunch" | "dinner", checked = false) => ({
   date,
   slot,
   checked,
+  notUrgent: false,
 });
 
 const line = (
@@ -50,6 +52,9 @@ const line = (
   label: "Œufs",
   storeId: null,
   checked: sources.every((item) => item.checked),
+  notUrgent: false,
+  labelKey: "œufs",
+  position: null,
   conflictOf: null,
   sources,
   pending: false,
@@ -103,7 +108,11 @@ describe("the line of an article", () => {
       ),
     ).toEqual(["Déplacé depuis Magasin bio"]);
     expect(
-      lineMeta(line([{ kind: "manual", itemId: "m", checked: false }])),
+      lineMeta(
+        line([
+          { kind: "manual", itemId: "m", checked: false, notUrgent: false },
+        ]),
+      ),
     ).toEqual(["Ajouté à la main"]);
   });
 
@@ -178,7 +187,7 @@ describe("the line of a dish without ingredient", () => {
       lineMeta(
         lasagna([
           dish("2026-12-22", "dinner"),
-          { kind: "manual", itemId: "m", checked: false },
+          { kind: "manual", itemId: "m", checked: false, notUrgent: false },
         ]),
       ),
     ).toEqual(["Plat à prévoir · Dîner de mardi 22"]);

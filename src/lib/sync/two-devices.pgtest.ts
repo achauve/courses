@@ -547,7 +547,9 @@ describe("two devices of the household", () => {
     });
     await converge();
     const line = (device: Device, checked: boolean) => ({
-      sources: [{ kind: "manual" as const, itemId: milk, checked }],
+      sources: [
+        { kind: "manual" as const, itemId: milk, checked, notUrgent: false },
+      ],
     });
 
     // B checks at 9:50 then unchecks at 10:05; A checks at 10:00, offline,
@@ -567,6 +569,53 @@ describe("two devices of the household", () => {
         { id: milk, checked: false, checkedAt: "2026-12-18T10:05:00.000Z" },
       ]);
       expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
+  it("find the order of a store and « pas urgent » on the other device, and the order again in the next list (ticket #138)", async () => {
+    const labels = ["Café", "Ail", "Beurre"];
+    for (const label of labels) {
+      await a.store.shopping.addItem({ label, storeId: null });
+    }
+    await converge();
+    const listOf = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK).lines;
+
+    a.time = "2026-12-18T10:10:00.000Z";
+    await a.store.shopping.placeLines(null, ["Beurre", "Café", "Ail"]);
+    b.time = "2026-12-18T10:12:00.000Z";
+    const cafe = (await listOf(b)).find((line) => line.label === "Café")!;
+    await b.store.shopping.setNotUrgent(cafe, true);
+    await converge();
+
+    for (const device of [a, b]) {
+      const lines = await listOf(device);
+      expect(lines.map((line) => [line.label, line.notUrgent])).toEqual([
+        ["Beurre", false],
+        ["Café", true],
+        ["Ail", false],
+      ]);
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+
+    // Deleted, then typed again by B: the order comes back, the
+    // mark does not.
+    for (const line of await listOf(b)) {
+      for (const source of line.sources) {
+        await b.store.shopping.removeItem(source.itemId);
+      }
+    }
+    for (const label of ["ail", "café", "beurre"]) {
+      await b.store.shopping.addItem({ label, storeId: null });
+    }
+    await converge();
+    for (const device of [a, b]) {
+      const lines = await listOf(device);
+      expect(lines.map((line) => [line.label, line.notUrgent])).toEqual([
+        ["beurre", false],
+        ["café", false],
+        ["ail", false],
+      ]);
     }
   });
 

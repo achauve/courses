@@ -367,6 +367,8 @@ describe("shopping item", () => {
     storeOverridden: false,
     checked: false,
     checkedAt: null,
+    notUrgent: null,
+    notUrgentAt: null,
   };
   const mealDish = newId();
   const ingredient = newId();

@@ -766,6 +766,12 @@ export function selectShoppingList(
         ...state,
         storeId: liveStore(state.storeId),
       })),
+      // The places of a deleted store are left out: its articles go to « Sans
+      // magasin » and take the places of « Sans magasin » (ticket #138).
+      shoppingPlaces: snapshot.shoppingPlaces.filter(
+        (place) => place.storeId === null || known.has(place.storeId),
+      ),
+      shoppingOrders: snapshot.shoppingOrders,
       defaultStoreId,
     },
     from,

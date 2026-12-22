@@ -5,9 +5,19 @@
  * what the household does in the list is stored: checked state and moves to
  * another store (`shoppingItems` rows for an ingredient, `shoppingDishes`
  * rows for a dish without ingredient), and manual items.
+ *
+ * Ticket #138: « pas urgent » is set on those same states, for this list
+ * only (`isNotUrgent`), and the order of a store is the place of each label
+ * in it (`shoppingPlaces`), from A to Z for the labels without one.
  */
 import { WEEK_LENGTH, isInWindow, type CivilDate } from "./dates";
-import { plannedShoppingItemId, shoppingDishId, type MealSlot } from "./ids";
+import {
+  plannedShoppingItemId,
+  shoppingDishId,
+  shoppingOrderId,
+  shoppingPlaceId,
+  type MealSlot,
+} from "./ids";
 import { normalizeLabel } from "./labels";
 import {
   isLiveOriginal,
@@ -15,6 +25,8 @@ import {
   type DishIngredient,
   type ShoppingDish,
   type ShoppingItem,
+  type ShoppingOrder,
+  type ShoppingPlace,
 } from "./schema";
 
 export type ShoppingLineSource =
@@ -29,6 +41,8 @@ export type ShoppingLineSource =
       date: CivilDate;
       slot: MealSlot;
       checked: boolean;
+      /** « Pas urgent », and not bought since (`isNotUrgent`). */
+      notUrgent: boolean;
     }
   | {
       /** A planned dish without ingredient: the line is the dish itself. */
@@ -41,8 +55,9 @@ export type ShoppingLineSource =
       date: CivilDate;
       slot: MealSlot;
       checked: boolean;
+      notUrgent: boolean;
     }
-  | { kind: "manual"; itemId: string; checked: boolean };
+  | { kind: "manual"; itemId: string; checked: boolean; notUrgent: boolean };
 
 /** One line of the list: a label in a store, with everything it comes from. */
 export interface ShoppingLine {
@@ -52,6 +67,18 @@ export interface ShoppingLine {
   storeId: string | null;
   /** True when every source is checked. */
   checked: boolean;
+  /**
+   * Not checked, and « pas urgent » (`isLineNotUrgent`): it waits at the
+   * bottom of its store (ticket #138).
+   */
+  notUrgent: boolean;
+  /** `normalizeLabel` of the label: how its place in the store is known. */
+  labelKey: string;
+  /**
+   * Its place in the store, chosen by hand (`placeOf`); null: none, the line
+   * comes after the placed ones, from A to Z.
+   */
+  position: number | null;
   /** Set for a manual item kept aside after a conflict: it is never merged. */
   conflictOf: string | null;
   sources: ShoppingLineSource[];
@@ -63,7 +90,9 @@ export type ShoppingListInput = Pick<
 > &
   // Optional: a caller that knows nothing of the dishes without ingredient
   // gets them with no state.
-  Partial<Pick<Dataset, "shoppingDishes">> & {
+  Partial<Pick<Dataset, "shoppingDishes">> &
+  // Optional too: without them, every store is from A to Z (ticket #138).
+  Partial<Pick<Dataset, "shoppingPlaces" | "shoppingOrders">> & {
     /**
      * Where the dishes without ingredient go when not moved and without a
      * store of their own (ticket #101): the default store of the household,
@@ -99,6 +128,77 @@ export function dishLineStore(
   if (state?.storeId != null) return state.storeId;
   if (state?.storeOverridden === true) return null;
   return dishUsualStore(dishStoreId, defaultStoreId);
+}
+
+/**
+ * Whether a state of the list is « pas urgent » now: set, and set after the
+ * last check or uncheck. It so falls at the purchase without a write, also
+ * when a device of before checks; unchecked later, the article is to buy
+ * again. Null: never set.
+ */
+export function isNotUrgent(
+  state:
+    | Pick<
+        ShoppingItem | ShoppingDish,
+        "checkedAt" | "notUrgent" | "notUrgentAt"
+      >
+    | undefined,
+): boolean {
+  if (state?.notUrgent !== true) return false;
+  if (state.checkedAt === null) return true;
+  return (
+    state.notUrgentAt !== null &&
+    Date.parse(state.notUrgentAt) > Date.parse(state.checkedAt)
+  );
+}
+
+/**
+ * RULE AWAITING THE CLIENT (ticket #138, point A): whether a line is « pas
+ * urgent », from its sources still to buy. With « one of them », a source
+ * that joins a line « pas urgent » (a meal added, an article moved where the
+ * label is) leaves it there; with « all of them », it brings it back to buy:
+ * `toBuy.length > 0 && toBuy.every((source) => source.notUrgent)`.
+ */
+export function isLineNotUrgent(
+  toBuy: readonly Pick<ShoppingLineSource, "notUrgent">[],
+): boolean {
+  return toBuy.some((source) => source.notUrgent);
+}
+
+/**
+ * The place of a label in a store, if it still counts: chosen after the
+ * store last went back to A to Z (`shoppingOrders.resetAt`).
+ */
+export function placeOf(
+  place: ShoppingPlace | undefined,
+  order: ShoppingOrder | undefined,
+): number | null {
+  if (place === undefined || !isLiveOriginal(place)) return null;
+  if (place.position === null) return null;
+  const resetAt =
+    order !== undefined && isLiveOriginal(order) ? order.resetAt : null;
+  if (resetAt === null) return place.position;
+  if (place.positionChosenAt === null) return null;
+  return Date.parse(place.positionChosenAt) > Date.parse(resetAt)
+    ? place.position
+    : null;
+}
+
+/**
+ * Order of the lines: the placed ones by their place, then the others from
+ * A to Z. Within a store it is the order shown; lines of different stores
+ * are only ever shown apart.
+ */
+export function compareLines(
+  a: Pick<ShoppingLine, "label" | "position">,
+  b: Pick<ShoppingLine, "label" | "position">,
+): number {
+  if (a.position !== null && b.position !== null) {
+    return a.position - b.position || a.label.localeCompare(b.label, "fr");
+  }
+  if (a.position !== null) return -1;
+  if (b.position !== null) return 1;
+  return a.label.localeCompare(b.label, "fr");
 }
 
 /**
@@ -155,6 +255,9 @@ export function buildShoppingList(
       label,
       storeId,
       checked: true,
+      notUrgent: false,
+      labelKey: normalizeLabel(label),
+      position: null,
       conflictOf,
       sources: [],
     };
@@ -162,6 +265,16 @@ export function buildShoppingList(
     line.checked = line.checked && source.checked;
     lines.set(key, line);
   };
+  const places = new Map(
+    (data.shoppingPlaces ?? [])
+      .filter(isLiveOriginal)
+      .map((place) => [place.id, place]),
+  );
+  const orders = new Map(
+    (data.shoppingOrders ?? [])
+      .filter(isLiveOriginal)
+      .map((order) => [order.id, order]),
+  );
   const mergeKey = (label: string, storeId: string | null) =>
     `${storeId ?? "no-store"}|${normalizeLabel(label)}`;
 
@@ -198,6 +311,7 @@ export function buildShoppingList(
         date: mealDish.date,
         slot: mealDish.slot,
         checked: state?.checked ?? false,
+        notUrgent: isNotUrgent(state),
       });
       continue;
     }
@@ -222,6 +336,7 @@ export function buildShoppingList(
           date: mealDish.date,
           slot: mealDish.slot,
           checked: state?.checked ?? false,
+          notUrgent: isNotUrgent(state),
         },
       );
     }
@@ -238,10 +353,20 @@ export function buildShoppingList(
       kind: "manual",
       itemId: item.id,
       checked: item.checked,
+      notUrgent: isNotUrgent(item),
     });
   }
 
-  return [...lines.values()].sort((a, b) =>
-    a.label.localeCompare(b.label, "fr"),
-  );
+  for (const line of lines.values()) {
+    line.notUrgent =
+      !line.checked &&
+      isLineNotUrgent(line.sources.filter((source) => !source.checked));
+    // A copy kept aside after a conflict shows by its label, at the place
+    // of that label.
+    line.position = placeOf(
+      places.get(shoppingPlaceId(line.storeId, line.labelKey)),
+      orders.get(shoppingOrderId(line.storeId)),
+    );
+  }
+  return [...lines.values()].sort(compareLines);
 }

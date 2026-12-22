@@ -18,11 +18,18 @@ import {
   newId,
   plannedShoppingItemId,
   shoppingDishId,
+  shoppingOrderId,
+  shoppingPlaceId,
   type MealSlot,
 } from "@/lib/model/ids";
+import { normalizeLabel } from "@/lib/model/labels";
 import { planLengthOf, type PlanLength } from "@/lib/model/plan-length";
 import { assignPositions } from "@/lib/model/positions";
-import type { ShoppingLineSource } from "@/lib/model/shopping-list";
+import {
+  isNotUrgent,
+  placeOf,
+  type ShoppingLineSource,
+} from "@/lib/model/shopping-list";
 import type {
   CategoryColor,
   CategoryIcon,
@@ -113,6 +120,13 @@ export interface MealRef {
 export interface ShoppingLineRef {
   sources: ShoppingLineSource[];
 }
+
+/**
+ * The places a gesture on the order of a store changed, as they were before
+ * it, by `normalizeLabel` of the label: null, no place. What « Annuler »
+ * puts back (`restorePlaces`).
+ */
+export type PlacesBefore = ReadonlyMap<string, number | null>;
 
 export interface LocalStore {
   categories: {
@@ -233,6 +247,36 @@ export interface LocalStore {
      * without changing the default store of the ingredients.
      */
     moveToStore(line: ShoppingLineRef, storeId: string | null): Promise<void>;
+    /**
+     * « Passer en pas urgent » (true), for this list: every article of the
+     * line still to buy; « Remettre à acheter » (false): every one marked.
+     * The mark falls by itself at the purchase (`isNotUrgent`).
+     */
+    setNotUrgent(line: ShoppingLineRef, notUrgent: boolean): Promise<void>;
+    /**
+     * Puts the lines of a store (null: « Sans magasin ») in the order of
+     * `labels`: every line shown in it, the taken ones included, as the
+     * household arranged them (ticket #138). In the same transaction, a line
+     * without a place gets one: after the gesture, the order shown is the
+     * order written. Only the places that change are written, most often
+     * one. Returns them as they were, for « Annuler ».
+     */
+    placeLines(storeId: string | null, labels: string[]): Promise<PlacesBefore>;
+    /**
+     * Puts places back as they were: the « Annuler » of « Terminé », for
+     * every place the ranging of this time changed. An ordinary write: a
+     * place another device chose meanwhile, and that this one did not
+     * touch, stays.
+     */
+    restorePlaces(storeId: string | null, before: PlacesBefore): Promise<void>;
+    /**
+     * « Revenir à l'ordre alphabétique »: one write, whatever the number of
+     * places; they no longer count. Returns the time of the previous one,
+     * for « Annuler » (`restoreOrder`).
+     */
+    resetOrder(storeId: string | null): Promise<string | null>;
+    /** Puts back the order of before a `resetOrder`: its « Annuler ». */
+    restoreOrder(storeId: string | null, resetAt: string | null): Promise<void>;
   };
 }
 
@@ -257,6 +301,8 @@ async function createManualItem(
     storeOverridden: false,
     checked: false,
     checkedAt: null,
+    notUrgent: null,
+    notUrgentAt: null,
   });
   return id;
 }
@@ -284,6 +330,9 @@ async function writePlannedItem(
       storeOverridden: false,
       checked: false,
       checkedAt: null,
+      // Null: says nothing of a mark set on another device (ticket #138).
+      notUrgent: null,
+      notUrgentAt: null,
       ...changes,
       ...checkedAt,
       ...moved,
@@ -358,6 +407,8 @@ async function writeDishItem(
       storeOverridden: false,
       checked: false,
       checkedAt: null,
+      notUrgent: null,
+      notUrgentAt: null,
       ...wanted,
     });
     return;
@@ -371,6 +422,149 @@ async function writeDishItem(
     return;
   }
   await tx.update("shoppingDishes", id, { ...wanted, deletedAt: null });
+}
+
+/** The label a line of the list shows, read from its first source. */
+async function labelOfLine(
+  tx: WriteContext,
+  { sources }: ShoppingLineRef,
+): Promise<string | null> {
+  const [source] = sources;
+  if (source === undefined) return null;
+  if (source.kind === "manual") {
+    return (await tx.get("shoppingItems", source.itemId))?.label ?? null;
+  }
+  if (source.kind === "dish") {
+    return (await tx.get("dishes", source.dishId))?.name ?? null;
+  }
+  return (
+    (await tx.get("dishIngredients", source.dishIngredientId))?.label ?? null
+  );
+}
+
+/** The place of a label in a store, as it counts now; null: none. */
+async function readPlaces(tx: WriteContext, storeId: string | null) {
+  const order = await tx.get("shoppingOrders", shoppingOrderId(storeId));
+  const places = (await tx.all("shoppingPlaces")).filter(
+    (place) => place.storeId === storeId,
+  );
+  return {
+    order,
+    byKey: new Map(places.map((place) => [place.labelKey, place])),
+    positionOf: (labelKey: string) =>
+      placeOf(
+        places.find((place) => place.labelKey === labelKey),
+        order,
+      ),
+  };
+}
+
+/** Writes the place of a label in a store, creating its row if need be. */
+async function writePlace(
+  tx: WriteContext,
+  storeId: string | null,
+  labelKey: string,
+  position: number | null,
+): Promise<void> {
+  const id = shoppingPlaceId(storeId, labelKey);
+  const current = await tx.get("shoppingPlaces", id);
+  if (current === undefined) {
+    if (position === null) return;
+    await tx.create("shoppingPlaces", id, {
+      storeId,
+      labelKey,
+      position,
+      positionChosenAt: tx.now,
+    });
+    return;
+  }
+  await tx.update("shoppingPlaces", id, {
+    position,
+    positionChosenAt: tx.now,
+    deletedAt: null,
+  });
+}
+
+/**
+ * Gives a place to labels arriving in a store by a gesture of the list (an
+ * article added, imported or moved there), after the last place, in the
+ * order given. A label that has a place keeps it. A store never arranged
+ * stays from A to Z: nothing is written.
+ */
+async function placeArrivals(
+  tx: WriteContext,
+  storeId: string | null,
+  labels: string[],
+): Promise<void> {
+  const { byKey, positionOf } = await readPlaces(tx, storeId);
+  const positions = [...byKey.keys()]
+    .map(positionOf)
+    .filter((position) => position !== null);
+  if (positions.length === 0) return;
+  let last = Math.max(...positions);
+  for (const labelKey of new Set(labels.map(normalizeLabel))) {
+    if (positionOf(labelKey) !== null) continue;
+    last += 1;
+    await writePlace(tx, storeId, labelKey, last);
+  }
+}
+
+/**
+ * Marks (or unmarks) one source of a line « pas urgent », creating the
+ * state of a planned article the first time, like a check does.
+ */
+async function writeNotUrgent(
+  tx: WriteContext,
+  source: ShoppingLineSource,
+  notUrgent: boolean,
+): Promise<void> {
+  const mark = { notUrgent, notUrgentAt: tx.now };
+  if (source.kind === "manual") {
+    const item = await tx.get("shoppingItems", source.itemId);
+    if (item !== undefined) await tx.update("shoppingItems", item.id, mark);
+    return;
+  }
+  if (source.kind === "dish") {
+    const id = shoppingDishId(source.mealDishId);
+    const current = await tx.get("shoppingDishes", id);
+    if (current !== undefined) {
+      await tx.update("shoppingDishes", id, { ...mark, deletedAt: null });
+    } else if (notUrgent) {
+      await tx.create("shoppingDishes", id, {
+        mealDishId: source.mealDishId,
+        storeId: null,
+        storeOverridden: false,
+        checked: false,
+        checkedAt: null,
+        ...mark,
+      });
+    }
+    return;
+  }
+  const id = plannedShoppingItemId(source.mealDishId, source.dishIngredientId);
+  const current = await tx.get("shoppingItems", id);
+  if (current !== undefined) {
+    await tx.update("shoppingItems", id, { ...mark, deletedAt: null });
+  } else if (notUrgent) {
+    await tx.create("shoppingItems", id, {
+      kind: "planned",
+      label: null,
+      mealDishId: source.mealDishId,
+      dishIngredientId: source.dishIngredientId,
+      storeId: null,
+      storeOverridden: false,
+      checked: false,
+      checkedAt: null,
+      ...mark,
+    });
+  }
+}
+
+/** The state of a source of the list, if it has one. */
+async function stateOf(tx: WriteContext, source: ShoppingLineSource) {
+  return source.kind === "dish"
+    ? tx.get("shoppingDishes", shoppingDishId(source.mealDishId))
+    : tx.get("shoppingItems", source.itemId);
 }
 
 /**
@@ -677,13 +871,20 @@ export function createLocalStore(
 
     shopping: {
       addItem: ({ label, storeId }) =>
-        run((tx) => createManualItem(tx, label, storeId)),
+        run(async (tx) => {
+          const id = await createManualItem(tx, label, storeId);
+          await placeArrivals(tx, storeId, [label]);
+          return id;
+        }),
       addItems: (labels, storeId) =>
         run(async (tx) => {
           const ids: string[] = [];
           for (const label of labels) {
             ids.push(await createManualItem(tx, label, storeId));
           }
+          // In a store arranged, after its last place, in the order of the
+          // text (ticket #138).
+          await placeArrivals(tx, storeId, labels);
           return ids;
         }),
       updateItem: (id, changes) =>
@@ -722,9 +923,9 @@ export function createLocalStore(
             }
           }
         }),
-      moveToStore: ({ sources }, storeId) =>
+      moveToStore: (line, storeId) =>
         run(async (tx) => {
-          for (const source of sources) {
+          for (const source of line.sources) {
             if (source.kind === "planned") {
               await writePlannedItem(tx, source, { storeId });
             } else if (source.kind === "dish") {
@@ -733,6 +934,65 @@ export function createLocalStore(
               await tx.update("shoppingItems", source.itemId, { storeId });
             }
           }
+          const label = await labelOfLine(tx, line);
+          if (label !== null) await placeArrivals(tx, storeId, [label]);
+        }),
+      setNotUrgent: ({ sources }, notUrgent) =>
+        run(async (tx) => {
+          for (const source of sources) {
+            const state = await stateOf(tx, source);
+            if (notUrgent) {
+              // Taken: nothing to wait for, and the mark would fall anyway.
+              if (state?.checked === true || isNotUrgent(state)) continue;
+            } else if (state?.notUrgent !== true) {
+              continue;
+            }
+            await writeNotUrgent(tx, source, notUrgent);
+          }
+        }),
+      placeLines: (storeId, labels) =>
+        run(async (tx) => {
+          const { positionOf } = await readPlaces(tx, storeId);
+          const keys = [...new Set(labels.map(normalizeLabel))];
+          const now = keys.map((id) => ({ id, position: positionOf(id) }));
+          const assigned = assignPositions(now);
+          const before = new Map<string, number | null>();
+          for (const { id: labelKey, position } of now) {
+            const wanted = assigned.get(labelKey)!;
+            if (wanted === position) continue;
+            before.set(labelKey, position);
+            await writePlace(tx, storeId, labelKey, wanted);
+          }
+          return before;
+        }),
+      restorePlaces: (storeId, before) =>
+        run(async (tx) => {
+          const { positionOf } = await readPlaces(tx, storeId);
+          for (const [labelKey, position] of before) {
+            if (positionOf(labelKey) === position) continue;
+            await writePlace(tx, storeId, labelKey, position);
+          }
+        }),
+      resetOrder: (storeId) =>
+        run(async (tx) => {
+          const id = shoppingOrderId(storeId);
+          const current = await tx.get("shoppingOrders", id);
+          const reset = { resetAt: tx.now, resetChosenAt: tx.now };
+          if (current === undefined) {
+            await tx.create("shoppingOrders", id, { storeId, ...reset });
+            return null;
+          }
+          await tx.update("shoppingOrders", id, { ...reset, deletedAt: null });
+          return current.deletedAt === null ? current.resetAt : null;
+        }),
+      restoreOrder: (storeId, resetAt) =>
+        run(async (tx) => {
+          const id = shoppingOrderId(storeId);
+          if ((await tx.get("shoppingOrders", id)) === undefined) return;
+          await tx.update("shoppingOrders", id, {
+            resetAt,
+            resetChosenAt: tx.now,
+          });
         }),
     },
   };

@@ -54,6 +54,23 @@ export function shoppingDishId(mealDishId: string): string {
   return deterministicId("shopping-dish", mealDishId);
 }
 
+/**
+ * The place of a label in a store (ticket #138): the same row on every
+ * device, whoever places it first. `labelKey` is `normalizeLabel` of the
+ * label; null store: « Sans magasin ».
+ */
+export function shoppingPlaceId(
+  storeId: string | null,
+  labelKey: string,
+): string {
+  return deterministicId("shopping-place", storeId ?? "no-store", labelKey);
+}
+
+/** The order of a store as a whole (ticket #138); null: « Sans magasin ». */
+export function shoppingOrderId(storeId: string | null): string {
+  return deterministicId("shopping-order", storeId ?? "no-store");
+}
+
 /** The one row of the settings of the household (ticket #101). */
 export function householdSettingsId(): string {
   return deterministicId("household-settings");

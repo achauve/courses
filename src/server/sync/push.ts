@@ -9,8 +9,9 @@
  *   3. delete against edit: the row stays alive with the modification, and
  *      is flagged "delete" in the name of whoever wanted to delete it.
  *
- * The only exception is the checked state of a shopping item, where the most
- * recent gesture wins.
+ * The exceptions are the columns of the catalogue where the most recent
+ * gesture wins: the checked state and « pas urgent » of a shopping item, the
+ * order of the list, the settings of the household.
  */
 import type { ClientBase } from "pg";
 
@@ -30,6 +31,7 @@ import {
   conflictPolicy,
   gestureTimeColumns,
   gestureTimeOf,
+  leftOutOfCopy,
   type ColumnDef,
   type TableDef,
   type TableName,
@@ -281,9 +283,13 @@ function resolveChanges(
   for (const [timeColumn, names] of groups) {
     // A creation sends every column: a group it gives empty, values and time
     // all null, says nothing of it (a device that set only the other group).
+    // Nor does a group whose time it gives as null: the state the row starts
+    // in, not a gesture (an article created « pas urgent », not checked yet:
+    // ticket #138).
     if (
       mutation.type === "create" &&
-      [...names, timeColumn].every((name) => wanted[name] == null)
+      ([...names, timeColumn].every((name) => wanted[name] == null) ||
+        (Object.hasOwn(wanted, timeColumn) && wanted[timeColumn] === null))
     ) {
       continue;
     }
@@ -440,6 +446,9 @@ async function applyChange(
           Object.hasOwn(businessColumns(table), name),
         ),
       ),
+      // A mark of the row in place, not of the version set aside: « pas
+      // urgent » (ticket #138). Later gestures of this push may set it.
+      ...leftOutOfCopy(table),
       id: copyId,
       deletedAt: null,
       conflictOf: current.id,

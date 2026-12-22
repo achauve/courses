@@ -181,6 +181,8 @@ describe("demo data", () => {
       shoppingItems: 4,
       mealNotes: data.mealNotes.length,
       shoppingDishes: 0,
+      shoppingPlaces: 0,
+      shoppingOrders: 0,
       householdSettings: 0,
     });
     const second = await seed(database.client, data);

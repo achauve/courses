@@ -75,8 +75,9 @@ async function storeServerRows(
 
 /**
  * The fields of a creation that reaches an existing row, without the gesture
- * groups it leaves entirely empty: as on the server (`push.ts`), they say
- * nothing, so the row keeps its choice (ticket #127).
+ * groups it leaves entirely empty (ticket #127), or whose time it gives as
+ * null, the state the row starts in (ticket #138): as on the server
+ * (`push.ts`), they say nothing, so the row keeps its choice.
  */
 function withoutEmptyGroups(
   table: TableName,
@@ -87,7 +88,9 @@ function withoutEmptyGroups(
     const group = Object.keys(fields).filter(
       (name) => gestureTimeOf(table, name) === time,
     );
-    if (group.length > 0 && group.every((name) => fields[name] == null)) {
+    const empty = group.every((name) => fields[name] == null);
+    const startState = Object.hasOwn(fields, time) && fields[time] === null;
+    if (group.length > 0 && (empty || startState)) {
       for (const name of group) delete kept[name];
     }
   }

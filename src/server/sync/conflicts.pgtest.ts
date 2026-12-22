@@ -7,7 +7,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/db/testing";
-import { conflictCopyId, newId } from "@/lib/model/ids";
+import {
+  conflictCopyId,
+  newId,
+  shoppingOrderId,
+  shoppingPlaceId,
+} from "@/lib/model/ids";
+import type {
+  ShoppingItem,
+  ShoppingOrder,
+  ShoppingPlace,
+} from "@/lib/model/schema";
+import { isNotUrgent, placeOf } from "@/lib/model/shopping-list";
+import type { PushedMutation } from "@/lib/sync/protocol";
 
 import {
   ALICE,
@@ -1521,5 +1533,494 @@ describe("settings of the household: each choice on its own, the last gesture wi
       planLengthChosenAt: SERVER_NOW.toISOString(),
       ...NO_MENTION,
     });
+  });
+});
+
+describe("the order and « pas urgent » of the list: the last gesture wins (ticket #138)", () => {
+  const ORDERS = ["A first", "B first"] as const;
+
+  /** A store of its own for each case: its order starts empty. */
+  async function newStore(): Promise<string> {
+    const id = newId();
+    await a.apply(a.create("stores", id, fields.store(`Magasin ${id}`)));
+    await bothSync();
+    return id;
+  }
+
+  const placeFields = (
+    storeId: string | null,
+    labelKey: string,
+    position: number | null,
+    chosenAt: string,
+  ) => ({ storeId, labelKey, position, positionChosenAt: chosenAt });
+
+  async function pushInOrder(
+    order: (typeof ORDERS)[number],
+    fromA: PushedMutation[],
+    fromB: PushedMutation[],
+  ) {
+    const responses =
+      order === "A first"
+        ? [await a.push(fromA), await b.push(fromB)]
+        : [await b.push(fromB), await a.push(fromA)];
+    return responses.flatMap(statuses);
+  }
+
+  async function manualItem(label: string): Promise<string> {
+    const id = newId();
+    await a.apply(a.create("shoppingItems", id, fields.manualItem(label)));
+    await bothSync();
+    return id;
+  }
+
+  it.each(ORDERS)(
+    "two people arrange the same store offline: each label takes its latest place, without copy (%s)",
+    async (order) => {
+      const storeId = await newStore();
+      const [first, second] = ["article un", "article deux"];
+      const place = (labelKey: string) => shoppingPlaceId(storeId, labelKey);
+
+      const statusList = await pushInOrder(
+        order,
+        [
+          a.create(
+            "shoppingPlaces",
+            place(first),
+            placeFields(storeId, first, 1, at("10:00")),
+            { at: at("10:00") },
+          ),
+          a.create(
+            "shoppingPlaces",
+            place(second),
+            placeFields(storeId, second, 2, at("10:00")),
+            { at: at("10:00") },
+          ),
+        ],
+        [
+          b.create(
+            "shoppingPlaces",
+            place(second),
+            placeFields(storeId, second, 0.5, at("10:05")),
+            { at: at("10:05") },
+          ),
+          b.create(
+            "shoppingPlaces",
+            place(first),
+            placeFields(storeId, first, 3, at("09:55")),
+            { at: at("09:55") },
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied", "applied", "applied"]);
+      const rows = await rowsWhere(
+        database,
+        "shoppingPlaces",
+        "storeId",
+        storeId,
+      );
+      expect(rows).toHaveLength(2);
+      expect(
+        Object.fromEntries(
+          rows.map((row) => [
+            row.labelKey,
+            [row.position, row.positionChosenAt],
+          ]),
+        ),
+      ).toEqual({
+        [first]: [1, at("10:00")],
+        [second]: [0.5, at("10:05")],
+      });
+      for (const row of rows) expect(row).toMatchObject(NO_MENTION);
+    },
+  );
+
+  it.each(ORDERS)(
+    "one goes back to A to Z while the other arranges: what was arranged after it counts, what was before does not (%s)",
+    async (order) => {
+      const storeId = await newStore();
+      const orderId = shoppingOrderId(storeId);
+      const [before, after] = ["avant", "après"];
+
+      const statusList = await pushInOrder(
+        order,
+        [
+          a.create(
+            "shoppingOrders",
+            orderId,
+            { storeId, resetAt: at("10:00"), resetChosenAt: at("10:00") },
+            { at: at("10:00") },
+          ),
+        ],
+        [
+          b.create(
+            "shoppingPlaces",
+            shoppingPlaceId(storeId, before),
+            placeFields(storeId, before, 1, at("09:55")),
+            { at: at("09:55") },
+          ),
+          b.create(
+            "shoppingPlaces",
+            shoppingPlaceId(storeId, after),
+            placeFields(storeId, after, 2, at("10:05")),
+            { at: at("10:05") },
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied", "applied"]);
+      const reset = await readRow(database, "shoppingOrders", orderId);
+      expect(reset).toMatchObject({ resetAt: at("10:00"), ...NO_MENTION });
+      const places = await rowsWhere(
+        database,
+        "shoppingPlaces",
+        "storeId",
+        storeId,
+      );
+      // The rows keep what was written; the reading leaves out the place of before.
+      const counted = Object.fromEntries(
+        places.map((row) => [
+          row.labelKey,
+          placeOf(
+            row as unknown as ShoppingPlace,
+            reset as unknown as ShoppingOrder,
+          ),
+        ]),
+      );
+      expect(counted).toEqual({ [before]: null, [after]: 2 });
+    },
+  );
+
+  it.each(ORDERS)(
+    "two go back to A to Z, or one undoes it: the latest gesture wins (%s)",
+    async (order) => {
+      const storeId = await newStore();
+      const orderId = shoppingOrderId(storeId);
+      await a.apply(
+        a.create(
+          "shoppingOrders",
+          orderId,
+          { storeId, resetAt: at("09:00"), resetChosenAt: at("09:00") },
+          { at: at("09:00") },
+        ),
+      );
+      await bothSync();
+
+      const statusList = await pushInOrder(
+        order,
+        // « Annuler » of a reset: the time of before, chosen at 10:05.
+        [
+          a.update(
+            "shoppingOrders",
+            orderId,
+            { resetAt: null, resetChosenAt: at("10:05") },
+            { at: at("10:05") },
+          ),
+        ],
+        [
+          b.update(
+            "shoppingOrders",
+            orderId,
+            { resetAt: at("10:00"), resetChosenAt: at("10:00") },
+            { at: at("10:00") },
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      expect(await readRow(database, "shoppingOrders", orderId)).toMatchObject({
+        resetAt: null,
+        resetChosenAt: at("10:05"),
+        ...NO_MENTION,
+      });
+    },
+  );
+
+  it.each(ORDERS)(
+    "one arranges while the other sets the article « pas urgent »: both are kept (%s)",
+    async (order) => {
+      const storeId = await newStore();
+      const label = `Moutarde ${newId()}`;
+      const itemId = await manualItem(label);
+      const labelKey = label.toLowerCase();
+
+      const statusList = await pushInOrder(
+        order,
+        [
+          a.create(
+            "shoppingPlaces",
+            shoppingPlaceId(storeId, labelKey),
+            placeFields(storeId, labelKey, 1, at("10:00")),
+            { at: at("10:00") },
+          ),
+        ],
+        [
+          b.update(
+            "shoppingItems",
+            itemId,
+            { notUrgent: true, notUrgentAt: at("10:02") },
+            { at: at("10:02") },
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      expect(await readRow(database, "shoppingItems", itemId)).toMatchObject({
+        notUrgent: true,
+        notUrgentAt: at("10:02"),
+        ...NO_MENTION,
+      });
+      expect(
+        await readRow(
+          database,
+          "shoppingPlaces",
+          shoppingPlaceId(storeId, labelKey),
+        ),
+      ).toMatchObject({ position: 1 });
+    },
+  );
+
+  it.each(ORDERS)(
+    "one checks while the other moves the article: both are kept, without copy (%s)",
+    async (order) => {
+      const storeId = await newStore();
+      const label = `Lait ${newId()}`;
+      const itemId = await manualItem(label);
+
+      const statusList = await pushInOrder(
+        order,
+        [
+          a.update(
+            "shoppingItems",
+            itemId,
+            { checked: true, checkedAt: at("10:00") },
+            { at: at("10:00") },
+          ),
+        ],
+        [b.update("shoppingItems", itemId, { storeId }, { at: at("10:02") })],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      const items = await rowsWhere(database, "shoppingItems", "label", label);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ checked: true, storeId, ...NO_MENTION });
+    },
+  );
+
+  it.each(ORDERS)(
+    "one sets « pas urgent » while the other checks: both are kept, the latest gesture is read (%s)",
+    async (order) => {
+      const label = `Câpres ${newId()}`;
+      const marked = await manualItem(label);
+      const bought = await manualItem(`${label} bis`);
+
+      const statusList = await pushInOrder(
+        order,
+        [
+          a.update(
+            "shoppingItems",
+            marked,
+            { notUrgent: true, notUrgentAt: at("10:00") },
+            { at: at("10:00") },
+          ),
+          a.update(
+            "shoppingItems",
+            bought,
+            { notUrgent: true, notUrgentAt: at("10:00") },
+            { at: at("10:00") },
+          ),
+        ],
+        [
+          b.update(
+            "shoppingItems",
+            marked,
+            { checked: true, checkedAt: at("09:55") },
+            { at: at("09:55") },
+          ),
+          b.update(
+            "shoppingItems",
+            bought,
+            { checked: true, checkedAt: at("10:05") },
+            { at: at("10:05") },
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied", "applied", "applied"]);
+      const markedRow = await readRow(database, "shoppingItems", marked);
+      const boughtRow = await readRow(database, "shoppingItems", bought);
+      expect(markedRow).toMatchObject({
+        checked: true,
+        notUrgent: true,
+        ...NO_MENTION,
+      });
+      expect(boughtRow).toMatchObject({
+        checked: true,
+        notUrgent: true,
+        ...NO_MENTION,
+      });
+      // Marked after the check: waits; checked after the mark: fallen.
+      expect(isNotUrgent(markedRow as unknown as ShoppingItem)).toBe(true);
+      expect(isNotUrgent(boughtRow as unknown as ShoppingItem)).toBe(false);
+    },
+  );
+
+  it("a copy kept aside after a conflict starts without « pas urgent », the row in place keeps it", async () => {
+    const label = `Farine ${newId()}`;
+    const itemId = await manualItem(label);
+    await a.apply(
+      a.update(
+        "shoppingItems",
+        itemId,
+        { notUrgent: true, notUrgentAt: at("09:00") },
+        { at: at("09:00") },
+      ),
+      a.update(
+        "shoppingItems",
+        itemId,
+        { label: `${label} T55` },
+        { at: at("09:05") },
+      ),
+    );
+
+    const response = await b.push([
+      b.update(
+        "shoppingItems",
+        itemId,
+        { label: `${label} T65` },
+        { at: at("10:00") },
+      ),
+    ]);
+
+    expect(statuses(response)).toEqual(["conflict"]);
+    const copy = await readRow(
+      database,
+      "shoppingItems",
+      conflictCopyId(response.results[0].id),
+    );
+    expect(copy).toMatchObject({
+      label: `${label} T65`,
+      notUrgent: null,
+      notUrgentAt: null,
+      conflictOf: itemId,
+      conflictKind: "edit",
+    });
+    expect(await readRow(database, "shoppingItems", itemId)).toMatchObject({
+      label: `${label} T55`,
+      notUrgent: true,
+      notUrgentAt: at("09:00"),
+      ...NO_MENTION,
+    });
+  });
+
+  it("a later gesture of the same push sets « pas urgent » on the copy", async () => {
+    const label = `Sucre ${newId()}`;
+    const itemId = await manualItem(label);
+    await a.apply(
+      a.update(
+        "shoppingItems",
+        itemId,
+        { label: `${label} roux` },
+        { at: at("09:05") },
+      ),
+    );
+
+    const response = await b.push([
+      b.update(
+        "shoppingItems",
+        itemId,
+        { label: `${label} blanc` },
+        { at: at("10:00") },
+      ),
+      b.update(
+        "shoppingItems",
+        itemId,
+        { notUrgent: true, notUrgentAt: at("10:01") },
+        { at: at("10:01") },
+      ),
+    ]);
+
+    expect(statuses(response)).toEqual(["conflict", "conflict"]);
+    const copy = await readRow(
+      database,
+      "shoppingItems",
+      conflictCopyId(response.results[0].id),
+    );
+    expect(copy).toMatchObject({ notUrgent: true, notUrgentAt: at("10:01") });
+    expect(await readRow(database, "shoppingItems", itemId)).toMatchObject({
+      notUrgent: null,
+    });
+  });
+
+  describe("a device of before creates the state by checking, an up-to-date one by « pas urgent »", () => {
+    async function planned() {
+      const dishId = newId();
+      const ingredientId = newId();
+      const meal = mealDish("2026-12-24", "lunch", dishId);
+      await a.apply(
+        a.create("dishes", dishId, fields.dish(`Plat ${newId()}`)),
+        a.create(
+          "dishIngredients",
+          ingredientId,
+          fields.ingredient(dishId, "Câpres"),
+        ),
+        a.create("mealDishes", meal.id, meal.fields),
+      );
+      await bothSync();
+      return { meal, ingredientId };
+    }
+
+    it.each(ORDERS)(
+      "the mark is not erased, nor the check (%s)",
+      async (order) => {
+        const { meal, ingredientId } = await planned();
+        // A, of before: its creation has no « pas urgent » columns.
+        const checkedByA = plannedItem(
+          meal.id,
+          ingredientId,
+          true,
+          at("10:00"),
+        );
+        // B, up to date: the article not checked, marked at 10:05.
+        const markedByB = plannedItem(meal.id, ingredientId, false, null);
+
+        const statusList = await pushInOrder(
+          order,
+          [
+            a.create("shoppingItems", checkedByA.id, checkedByA.fields, {
+              at: at("10:00"),
+            }),
+          ],
+          [
+            b.create(
+              "shoppingItems",
+              markedByB.id,
+              {
+                ...markedByB.fields,
+                notUrgent: true,
+                notUrgentAt: at("10:05"),
+              },
+              { at: at("10:05") },
+            ),
+          ],
+        );
+
+        expect(statusList).toEqual(["applied", "applied"]);
+        const items = await rowsWhere(
+          database,
+          "shoppingItems",
+          "mealDishId",
+          meal.id,
+        );
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+          checked: true,
+          checkedAt: at("10:00"),
+          notUrgent: true,
+          notUrgentAt: at("10:05"),
+          ...NO_MENTION,
+        });
+      },
+    );
   });
 });

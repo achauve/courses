@@ -10,6 +10,7 @@ import {
   shoppingDishId,
 } from "@/lib/model/ids";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
+import { normalizeLabel } from "@/lib/model/labels";
 import { ROW_SCHEMAS, type Dataset } from "@/lib/model/schema";
 import type { ShoppingLineSource } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
@@ -24,6 +25,7 @@ import {
   listPendingMutations,
   listPendingRowIds,
 } from "./mutations";
+import { readSnapshot, selectShoppingList } from "./queries";
 import { seedLocalDb } from "./seed";
 import { createLocalStore, type LocalStore } from "./store";
 import { createTestDb, readDataset, replayMutations } from "./testing";
@@ -153,7 +155,11 @@ describe("atomicity of a write and its mutation", () => {
     const salt = await store.shopping.addItem({ label: "Sel", storeId: null });
     await store.shopping.updateItem(salt, { storeId: supermarket.id });
     await store.shopping.setChecked(
-      { sources: [{ kind: "manual", itemId: salt, checked: false }] },
+      {
+        sources: [
+          { kind: "manual", itemId: salt, checked: false, notUrgent: false },
+        ],
+      },
       true,
     );
     await store.shopping.removeItem(initial.shoppingItems[0].id);
@@ -393,6 +399,7 @@ describe("deterministic identifiers", () => {
       date: mealDish.date,
       slot: mealDish.slot,
       checked: false,
+      notUrgent: false,
     };
     expect(await db.shoppingItems.get(id)).toBeUndefined();
 
@@ -739,7 +746,11 @@ describe("free text entries of the meals", () => {
   it("puts a deleted article back as it was, by an ordinary write", async () => {
     const id = await store.shopping.addItem({ label: "Piles", storeId: null });
     await store.shopping.setChecked(
-      { sources: [{ kind: "manual", itemId: id, checked: false }] },
+      {
+        sources: [
+          { kind: "manual", itemId: id, checked: false, notUrgent: false },
+        ],
+      },
       true,
     );
     await store.shopping.removeItem(id);
@@ -796,8 +807,8 @@ describe("shopping list", () => {
       storeId: null,
     });
     const sources: ShoppingLineSource[] = [
-      { kind: "manual", itemId: salt, checked: false },
-      { kind: "manual", itemId: pepper, checked: false },
+      { kind: "manual", itemId: salt, checked: false, notUrgent: false },
+      { kind: "manual", itemId: pepper, checked: false, notUrgent: false },
     ];
 
     await store.shopping.setChecked({ sources }, true);
@@ -878,7 +889,11 @@ describe("shopping list", () => {
     const market = await store.stores.create({ label: "Marché" });
     const salt = await store.shopping.addItem({ label: "Sel", storeId: null });
     await store.shopping.moveToStore(
-      { sources: [{ kind: "manual", itemId: salt, checked: false }] },
+      {
+        sources: [
+          { kind: "manual", itemId: salt, checked: false, notUrgent: false },
+        ],
+      },
       market,
     );
     expect(await db.shoppingItems.get(salt)).toMatchObject({
@@ -904,6 +919,7 @@ describe("shopping list", () => {
         date: MONDAY_DINNER.date,
         slot: MONDAY_DINNER.slot,
         checked: false,
+        notUrgent: false,
       };
       return { planned, source };
     }
@@ -1194,5 +1210,320 @@ describe("queue of mutations", () => {
     expect((await listPendingRowIds(db)).has(dish)).toBe(false);
     // The rows stay: only the queue is emptied.
     expect(await db.dishes.get(dish)).toBeDefined();
+  });
+});
+
+describe("the order and « pas urgent » of the list (ticket #138)", () => {
+  let clock = "2026-12-21T09:00:00.000Z";
+  let timed: LocalStore;
+  const at = (time: string) => `2026-12-21T${time}:00.000Z`;
+
+  beforeEach(() => {
+    clock = at("09:00");
+    timed = createLocalStore(db, { now: () => new Date(clock) });
+  });
+
+  async function list() {
+    return selectShoppingList(await readSnapshot(db), TODAY);
+  }
+  async function labelsOf(storeId: string | null) {
+    return (await list()).lines
+      .filter((line) => line.storeId === storeId)
+      .map((line) => line.label);
+  }
+  async function lineOf(label: string) {
+    return (await list()).lines.find(
+      (line) => line.labelKey === normalizeLabel(label),
+    )!;
+  }
+  async function add(storeId: string | null, ...labels: string[]) {
+    for (const label of labels) {
+      await timed.shopping.addItem({ label, storeId });
+    }
+  }
+  const placesOf = async (storeId: string | null) =>
+    Object.fromEntries(
+      (await db.shoppingPlaces.toArray())
+        .filter((place) => place.storeId === storeId)
+        .map((place) => [place.labelKey, place.position]),
+    );
+
+  describe("« pas urgent »", () => {
+    it("marks the articles of the line still to buy, for this list", async () => {
+      await add(null, "Moutarde", "moutarde");
+      const line = await lineOf("Moutarde");
+      await timed.shopping.setChecked({ sources: [line.sources[1]] }, true);
+
+      clock = at("09:05");
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), true);
+
+      const items = await db.shoppingItems.toArray();
+      expect(items.map((item) => [item.notUrgent, item.notUrgentAt])).toEqual([
+        [true, at("09:05")],
+        // Taken: nothing to wait for.
+        [null, null],
+      ]);
+      expect(await lineOf("Moutarde")).toMatchObject({ notUrgent: true });
+    });
+
+    it("creates the state of a planned article, like a check", async () => {
+      const dish = await store.dishes.save({
+        name: "Plat",
+        categoryIds: [],
+        ingredients: [{ label: "Câpres", defaultStoreId: null }],
+      });
+      await store.meals.addDishes(MONDAY_DINNER, [dish]);
+      await timed.shopping.setNotUrgent(await lineOf("Câpres"), true);
+
+      const [state] = await db.shoppingItems.toArray();
+      expect(state).toMatchObject({
+        kind: "planned",
+        checked: false,
+        checkedAt: null,
+        notUrgent: true,
+        notUrgentAt: at("09:00"),
+      });
+      expect(await lineOf("Câpres")).toMatchObject({ notUrgent: true });
+    });
+
+    it("« Remettre à acheter » takes the mark off every article that has it", async () => {
+      await add(null, "Moutarde");
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), true);
+      clock = at("09:10");
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), false);
+      expect(await db.shoppingItems.toArray()).toMatchObject([
+        { notUrgent: false, notUrgentAt: at("09:10") },
+      ]);
+      expect(await lineOf("Moutarde")).toMatchObject({ notUrgent: false });
+      // Again: nothing to write.
+      const queued = await countPendingMutations(db);
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), false);
+      expect(await countPendingMutations(db)).toBe(queued);
+    });
+
+    it("falls when the article is checked then unchecked: it is to buy again", async () => {
+      await add(null, "Moutarde");
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), true);
+      clock = at("09:05");
+      await timed.shopping.setChecked(await lineOf("Moutarde"), true);
+      expect(await lineOf("Moutarde")).toMatchObject({
+        checked: true,
+        notUrgent: false,
+      });
+      clock = at("09:10");
+      await timed.shopping.setChecked(await lineOf("Moutarde"), false);
+      expect(await lineOf("Moutarde")).toMatchObject({
+        checked: false,
+        notUrgent: false,
+      });
+    });
+
+    it("stays on an article moved to another store", async () => {
+      const market = await store.stores.create({ label: "Marché" });
+      await add(null, "Moutarde");
+      await timed.shopping.setNotUrgent(await lineOf("Moutarde"), true);
+      await timed.shopping.moveToStore(await lineOf("Moutarde"), market);
+      expect(await lineOf("Moutarde")).toMatchObject({
+        storeId: market,
+        notUrgent: true,
+      });
+    });
+  });
+
+  describe("the order of a store", () => {
+    it("gives a place to every line of a store never arranged, the taken ones included", async () => {
+      await add(null, "Ail", "Beurre", "Café");
+      await timed.shopping.setChecked(await lineOf("Beurre"), true);
+      const queued = await countPendingMutations(db);
+
+      const before = await timed.shopping.placeLines(null, [
+        "Café",
+        "Ail",
+        "Beurre",
+      ]);
+
+      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Beurre"]);
+      expect(await placesOf(null)).toEqual({ café: 1, ail: 2, beurre: 3 });
+      expect([...before]).toEqual([
+        ["café", null],
+        ["ail", null],
+        ["beurre", null],
+      ]);
+      expect((await countPendingMutations(db)) - queued).toBe(3);
+    });
+
+    it("then writes one place for one move", async () => {
+      await add(null, "Ail", "Beurre", "Café", "Dattes");
+      await timed.shopping.placeLines(null, [
+        "Ail",
+        "Beurre",
+        "Café",
+        "Dattes",
+      ]);
+      const queued = await countPendingMutations(db);
+
+      const before = await timed.shopping.placeLines(null, [
+        "Dattes",
+        "Ail",
+        "Beurre",
+        "Café",
+      ]);
+
+      expect(await labelsOf(null)).toEqual(["Dattes", "Ail", "Beurre", "Café"]);
+      expect([...before]).toEqual([["dattes", 4]]);
+      expect((await countPendingMutations(db)) - queued).toBe(1);
+    });
+
+    it("places in the same move the lines that came without a place: the order shown is the order written", async () => {
+      await add(null, "Café", "Ail");
+      await timed.shopping.placeLines(null, ["Café", "Ail"]);
+      // An ingredient arrives from Menus: no place, after the placed ones.
+      const dish = await store.dishes.save({
+        name: "Plat",
+        categoryIds: [],
+        ingredients: [{ label: "Beurre", defaultStoreId: null }],
+      });
+      await store.meals.addDishes(MONDAY_DINNER, [dish]);
+      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Beurre"]);
+
+      await timed.shopping.placeLines(null, ["Ail", "Café", "Beurre"]);
+      expect(await labelsOf(null)).toEqual(["Ail", "Café", "Beurre"]);
+      expect(Object.keys(await placesOf(null)).sort()).toEqual([
+        "ail",
+        "beurre",
+        "café",
+      ]);
+    });
+
+    it("« Annuler » of « Terminé » puts back the places of before, none for the lines that had none", async () => {
+      await add(null, "Ail", "Beurre", "Café");
+      const first = await timed.shopping.placeLines(null, [
+        "Café",
+        "Ail",
+        "Beurre",
+      ]);
+      const second = await timed.shopping.placeLines(null, [
+        "Beurre",
+        "Café",
+        "Ail",
+      ]);
+      // What the ranging of this time changed, as it was first.
+      const before = new Map([...second, ...first]);
+
+      clock = at("09:30");
+      await timed.shopping.restorePlaces(null, before);
+
+      expect(await labelsOf(null)).toEqual(["Ail", "Beurre", "Café"]);
+      expect(await placesOf(null)).toEqual({
+        café: null,
+        ail: null,
+        beurre: null,
+      });
+    });
+
+    it("« Annuler » keeps a place this ranging did not touch", async () => {
+      await add(null, "Ail", "Beurre", "Café");
+      await timed.shopping.placeLines(null, ["Ail", "Beurre", "Café"]);
+      const before = await timed.shopping.placeLines(null, [
+        "Café",
+        "Ail",
+        "Beurre",
+      ]);
+      expect([...before.keys()]).toEqual(["café"]);
+      // Meanwhile, another device puts « Beurre » first.
+      clock = at("09:20");
+      await timed.shopping.placeLines(null, ["Beurre", "Café", "Ail"]);
+
+      clock = at("09:30");
+      await timed.shopping.restorePlaces(null, before);
+      expect(await labelsOf(null)).toEqual(["Beurre", "Ail", "Café"]);
+    });
+
+    it("« Revenir à l'ordre alphabétique » is one write, and its « Annuler » one more", async () => {
+      await add(null, "Café", "Ail", "Beurre");
+      await timed.shopping.placeLines(null, ["Café", "Ail", "Beurre"]);
+      let queued = await countPendingMutations(db);
+
+      clock = at("09:10");
+      const previous = await timed.shopping.resetOrder(null);
+      expect(previous).toBeNull();
+      expect(await labelsOf(null)).toEqual(["Ail", "Beurre", "Café"]);
+      expect((await countPendingMutations(db)) - queued).toBe(1);
+
+      queued = await countPendingMutations(db);
+      clock = at("09:11");
+      await timed.shopping.restoreOrder(null, previous);
+      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Beurre"]);
+      expect((await countPendingMutations(db)) - queued).toBe(1);
+    });
+
+    it("arranges again after going back to A to Z, from the order shown", async () => {
+      await add(null, "Café", "Ail", "Beurre");
+      await timed.shopping.placeLines(null, ["Café", "Ail", "Beurre"]);
+      clock = at("09:10");
+      await timed.shopping.resetOrder(null);
+      clock = at("09:20");
+      const before = await timed.shopping.placeLines(null, [
+        "Beurre",
+        "Ail",
+        "Café",
+      ]);
+      expect(await labelsOf(null)).toEqual(["Beurre", "Ail", "Café"]);
+      // The places of before no longer counted.
+      expect([...before.values()]).toEqual([null, null, null]);
+    });
+
+    it("keeps an order of its own per store", async () => {
+      const market = await store.stores.create({ label: "Marché" });
+      await add(null, "Ail", "Café");
+      await add(market, "Ail", "Café");
+      await timed.shopping.placeLines(market, ["Café", "Ail"]);
+      expect(await labelsOf(market)).toEqual(["Café", "Ail"]);
+      expect(await labelsOf(null)).toEqual(["Ail", "Café"]);
+    });
+
+    it("finds the order again once the list is emptied and filled again", async () => {
+      await add(null, "Café", "Ail");
+      await timed.shopping.placeLines(null, ["Café", "Ail"]);
+      for (const item of await db.shoppingItems.toArray()) {
+        await timed.shopping.removeItem(item.id);
+      }
+      expect(await labelsOf(null)).toEqual([]);
+      await add(null, "ail", "café");
+      expect(await labelsOf(null)).toEqual(["café", "ail"]);
+    });
+  });
+
+  describe("an article that arrives", () => {
+    it("stays from A to Z in a store never arranged: no place is written", async () => {
+      await add(null, "Café", "Ail");
+      expect(await db.shoppingPlaces.count()).toBe(0);
+      expect(await labelsOf(null)).toEqual(["Ail", "Café"]);
+    });
+
+    it("goes after the last place in an arranged store, in the order it came", async () => {
+      await add(null, "Café", "Ail");
+      await timed.shopping.placeLines(null, ["Café", "Ail"]);
+      await add(null, "Riz", "Beurre");
+      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Riz", "Beurre"]);
+    });
+
+    it("takes its place again when it has one", async () => {
+      await add(null, "Café", "Ail", "Beurre");
+      await timed.shopping.placeLines(null, ["Café", "Ail", "Beurre"]);
+      const ail = (await lineOf("Ail")).sources[0].itemId;
+      await timed.shopping.removeItem(ail);
+      await add(null, "Ail");
+      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Beurre"]);
+    });
+
+    it("moved to an arranged store, goes after its last place", async () => {
+      const market = await store.stores.create({ label: "Marché" });
+      await add(market, "Café", "Ail");
+      await timed.shopping.placeLines(market, ["Café", "Ail"]);
+      await add(null, "Beurre");
+      await timed.shopping.moveToStore(await lineOf("Beurre"), market);
+      expect(await labelsOf(market)).toEqual(["Café", "Ail", "Beurre"]);
+    });
   });
 });
