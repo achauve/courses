@@ -1,6 +1,6 @@
 # Connexion
 
-Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, réservée aux deux adresses du foyer, et session qui garde l'appareil connecté. Les écrans suivent [`design/mockups/connexion.html`](../design/mockups/connexion.html) et la section « Connexion » de [`design/README.md`](../design/README.md). La synchronisation, que la session ouvre, est décrite dans [sync.md](sync.md).
+Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, réservée aux adresses des membres (variables d'environnement), et session qui garde l'appareil connecté. Les écrans suivent [`design/mockups/connexion.html`](../design/mockups/connexion.html) et la section « Connexion » de [`design/README.md`](../design/README.md). La synchronisation, que la session ouvre, est décrite dans [sync.md](sync.md).
 
 ## Où se trouve quoi
 
@@ -18,6 +18,7 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/features/auth/` | Écran de connexion (`/connexion`). |
 | `src/components/app-shell/account-link.tsx`, `sign-in-banner.tsx` | Avatar « Compte de … » et bandeau « Connexion requise » / « Reconnexion requise ». |
 | `src/db/migrations/0006_auth.sql` | Tables `auth_challenges`, `auth_sessions`, `auth_requests`. |
+| `src/db/migrations/0013_auth_challenge_without_member.sql` | Un défi sans membre, pour une adresse sans compte (#114). |
 
 ## Variables d'environnement
 
@@ -39,10 +40,10 @@ Une configuration incomplète ne plante pas le serveur. Les routes de connexion 
 
 ## Parcours
 
-1. **Demande** (`POST /api/auth/request`, `{ email }`) :
-   - une adresse du foyer reçoit un e-mail qui porte un code à six chiffres et un lien ; la route répond `{ challengeId, expiresAt, resendAfter }` ;
-   - une autre adresse reçoit `403 not_allowed` (« Cette adresse n'est pas autorisée »), sans e-mail et sans rien créer.
-2. **Code** (`POST /api/auth/verify`, `{ challengeId, code }`) : un code juste ouvre une session. Un code faux répond `400 invalid_code` avec les essais restants. Un code expiré, déjà utilisé ou à court d'essais répond `410 expired`.
+1. **Demande** (`POST /api/auth/request`, `{ email }`) : toute adresse valide reçoit la même réponse, `200 { challengeId, expiresAt, resendAfter }`, et l'écran dit « Si un compte existe pour <adresse>, un code à six chiffres vient de lui être envoyé. ». Derrière :
+   - l'adresse d'un membre a un défi, et un e-mail qui porte un code à six chiffres et un lien, envoyé **après** la réponse ;
+   - une adresse sans compte a un défi sans membre (`member_id` nul), dont le code et le lien sont tirés au hasard et jamais envoyés ; aucun e-mail ne part. Voir « Une réponse identique pour toute adresse » ci-dessous.
+2. **Code** (`POST /api/auth/verify`, `{ challengeId, code }`) : un code juste ouvre une session. Un code faux répond `400 invalid_code` avec les essais restants. Un code expiré, déjà utilisé, à court d'essais, ou dont le membre a été retiré de l'environnement depuis l'e-mail répond `410 expired`. Un défi sans membre suit le même chemin : son code tiré au hasard n'est jamais le bon, et `consumeChallenge` ne donne jamais de membre pour lui.
 3. **Lien** (`/connexion#jeton=…`) : la page lit le jeton dans le fragment, l'efface de l'adresse et l'envoie à `verify` (`{ token }`). Le fragment n'atteint jamais un serveur : le jeton n'apparaît dans aucun journal d'accès ni dans un `Referer`. Ouvrir le lien n'a d'effet qu'après exécution de la page, ce qui évite qu'un logiciel qui suit les liens d'un e-mail le consomme.
 4. **Session** : cookie `courses_session`, valable 90 jours. Chaque synchro réussie repousse l'échéance à 90 jours, en base et dans le navigateur (au plus une écriture par heure en base).
 5. **Déconnexion** (`POST /api/auth/logout`) : la session est révoquée sur le serveur, et le cookie effacé.
@@ -53,6 +54,8 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 
 | Règle | Valeur | Où |
 |---|---|---|
+| Réponse à la demande | La même pour toute adresse valide : statut, corps, en-têtes. L'e-mail part après la réponse (`after()`) : sa durée ne dit rien de l'envoi | `request`, option `defer` |
+| Adresse sans compte | Un défi sans membre, à code et lien aléatoires jamais envoyés ; mêmes essais, même expiration, même nettoyage ; jamais de session | `createChallenge`, `consumeChallenge` |
 | Validité du code et du lien | 10 minutes. Un nouvel e-mail n'annule pas le précédent : sans quoi quiconque connaît l'adresse pourrait annuler, chaque minute, le code que son titulaire est en train de saisir | `CODE_VALIDITY_MINUTES`, `createChallenge` |
 | Essais d'un code | 3, le bon compris ; l'essai est décompté avant la comparaison, en une seule requête | `CODE_ATTEMPTS`, `spendCodeAttempt` |
 | Usage unique | Le code et le lien d'un même e-mail se consomment ensemble, en une seule requête : deux vérifications simultanées n'ouvrent qu'une session | `consumeChallenge` |
@@ -62,11 +65,32 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Cookie | `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale, et toujours chez l'hébergeur (`VERCEL_ENV`) | `cookies.ts` |
 | Origine | Les trois routes refusent une requête venue d'un autre site (`Origin` contre l'hôte) | `isSameOrigin` |
 | Lien de l'e-mail | Construit sur `APP_URL`, obligatoire en production : jamais sur l'en-tête `Host` de la requête, sauf avec `capture` en développement | `readAppUrl` |
-| Journaux | Ni adresse, ni code, ni jeton : les erreurs nomment des variables ou des statuts HTTP | `routes.ts`, `mail.ts` |
+| Journaux | Ni adresse, ni code, ni jeton : les erreurs nomment des variables, des statuts HTTP ou le nom de l'erreur. Un envoi raté se journalise « Sign-in: … », ce qui ne dit rien d'autre que l'échec d'un envoi | `routes.ts`, `mail.ts` |
 
-Le refus d'une adresse est dit clairement, « Cette adresse n'est pas autorisée. », et rien de plus : le foyer l'a préféré à un message neutre (`design/README.md`, point 10). La page de connexion est publique : ni ce message, ni la note sous le formulaire (« Application privée. Pas de mot de passe, pas d'inscription. »), ni aucun texte visible sans connexion (e-mail du code, description de l'application dans les balises `<meta>` et le manifest) ne dit qui utilise l'application ni combien d'adresses y ont accès (#114). Le refus permet tout de même de tester si une adresse est autorisée. En compensation, **rien d'autre ne distingue une adresse refusée** : le rythme est compté de la même façon, avant de regarder l'adresse, et une adresse refusée attend comme une autre. L'origine d'une requête est l'adresse réseau que donne l'hébergeur dans `x-real-ip` (Vercel le pose lui-même, quoi qu'envoie le client). `x-forwarded-for` n'est pas lu : sa première entrée est au choix du client. Sans `x-real-ip`, toutes les requêtes comptent comme une seule origine. Derrière un autre hébergeur, il faudra vérifier qu'il pose cet en-tête et écrase celui du client.
+### Une réponse identique pour toute adresse
 
-Un code a six chiffres. Avec 3 essais par e-mail et 10 e-mails par jour et par adresse, quelqu'un qui connaît une adresse du foyer a 30 essais par jour sur un million de codes : environ 1 chance sur 400 en trois mois d'attaque continue. Chaque essai envoie un e-mail à la personne visée, qui voit l'attaque.
+Décision du foyer (#114, qui remplace le point 10 de `design/README.md`) : la page de connexion ne doit pas permettre de tester si une adresse a un compte. Le serveur ne distingue donc pas une adresse sans compte :
+
+- **la demande** : même statut, mêmes clés du corps, mêmes en-têtes, même travail en base (un tour de rythme, puis un défi) ;
+- **le code** : un défi sans membre décompte ses essais et compare le code comme un autre ; son code n'est jamais le bon (c'est un jeton de 256 bits, pas six chiffres), donc il répond `400 invalid_code` avec les essais restants, puis `410 expired` ;
+- **le rythme** : les mêmes limites et les mêmes `429`, comptés avant de regarder l'adresse ;
+- **la durée** : l'e-mail part après la réponse, avec `after()` de Next.js. Une panne d'envoi n'est donc plus montrée à la page : elle est journalisée, et « Renvoyer un code » la rattrape. `after()` ne reprend pas un envoi raté, et s'arrête au `maxDuration` de la route ;
+- **un membre retiré** de l'environnement depuis l'e-mail répond comme un code expiré, pas `not_allowed`.
+
+`503 unavailable` ne reste que pour une base ou une configuration en panne, qui touchent toutes les adresses de la même façon. `not_allowed` reste dans le protocole pour un serveur de la version précédente, et l'écran le prend pour une panne.
+
+**Ce qui reste distinguable, et pourquoi c'est acceptable.**
+
+- **L'e-mail lui-même** : seule la personne qui lit la boîte de l'adresse le voit. Elle en est donc déjà titulaire, et n'apprend rien sur les autres adresses.
+- **Une connexion réussie** : elle suppose d'avoir reçu le code, donc encore d'avoir accès à la boîte.
+
+Pour qui se trompe d'adresse, l'écran du code rappelle l'adresse tapée et dit « Rien reçu ? Vérifiez l'adresse ci-dessus et vos courriers indésirables, ou changez d'adresse. ». « Changer d'adresse » revient au champ d'adresse en un geste, sans perdre ce qui était tapé.
+
+La page de connexion est publique : ni la note sous le formulaire (« Application privée. Pas de mot de passe, pas d'inscription. »), ni aucun texte visible sans connexion (e-mail du code, description de l'application dans les balises `<meta>` et le manifest) ne dit qui utilise l'application ni combien d'adresses y ont accès.
+
+L'origine d'une requête est l'adresse réseau que donne l'hébergeur dans `x-real-ip` (Vercel le pose lui-même, quoi qu'envoie le client). `x-forwarded-for` n'est pas lu : sa première entrée est au choix du client. Sans `x-real-ip`, toutes les requêtes comptent comme une seule origine. Derrière un autre hébergeur, il faudra vérifier qu'il pose cet en-tête et écrase celui du client.
+
+Un code a six chiffres. Avec 3 essais par e-mail et 10 e-mails par jour et par adresse, quelqu'un qui connaît une adresse du foyer a 30 essais par jour sur un million de codes : environ 1 chance sur 400 en trois mois d'attaque continue. Chaque essai envoie un e-mail à la personne visée, qui voit l'attaque. Une adresse sans compte n'a aucun code à deviner.
 
 Limite connue : en épuisant le rythme d'une adresse (10 demandes), quelqu'un qui la connaît peut empêcher son titulaire de recevoir un code pendant un jour, sans pouvoir se connecter à sa place. Les sessions ouvertes, de 90 jours, ne sont pas touchées.
 
