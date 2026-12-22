@@ -199,6 +199,12 @@ export interface LocalStore {
     ): Promise<void>;
     /** Deletes an article typed by hand. */
     removeItem(id: string): Promise<void>;
+    /**
+     * Puts back an article typed by hand, as it was: the "Annuler" of a
+     * deletion. The deletion is logical, so the row kept its label, store
+     * and state.
+     */
+    restoreItem(id: string): Promise<void>;
     /** Checks or unchecks a line: every article it stands for. */
     setChecked(line: ShoppingLineRef, checked: boolean): Promise<void>;
     /**
@@ -605,6 +611,10 @@ export function createLocalStore(
       removeItem: (id) =>
         run(async (tx) => {
           await tx.remove("shoppingItems", id);
+        }),
+      restoreItem: (id) =>
+        run(async (tx) => {
+          await tx.update("shoppingItems", id, { deletedAt: null });
         }),
       setChecked: ({ sources }, checked) =>
         run(async (tx) => {

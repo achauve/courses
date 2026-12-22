@@ -114,6 +114,10 @@ export function lineMeta(line: ShoppingLineView): string[] {
   return meta;
 }
 
+/** After deleting an article: « « Piles » supprimé de la liste. » */
+export const removedMessage = (label: string) =>
+  `« ${label} » supprimé de la liste.`;
+
 /** Under the title: « 23 à acheter · 22 pris ». */
 export function listCountLabel(remaining: number, total: number): string {
   if (total === 0) return "Rien à acheter";

@@ -192,7 +192,7 @@ Règles communes aux lectures :
 | `store.meals.addDishes({ date, slot }, dishIds)` | Ajoute des plats à un repas. Un plat déjà présent est ignoré ; un plat retiré auparavant revient (c'est aussi le « Annuler » d'un retrait). |
 | `store.meals.removeDish({ date, slot }, dishId)` | Retire un plat d'un repas. |
 | `store.meals.addNote({ date, slot }, label)`, `.renameNote(id, label)`, `.removeNote(id)`, `.restoreNote(id)` | Entrée en texte libre d'un repas. `addNote` renvoie son identifiant ; `restoreNote` est le « Annuler » d'un retrait. Deux entrées de même texte restent deux lignes. |
-| `store.shopping.addItem({ label, storeId })`, `.updateItem(id, { label?, storeId? })`, `.removeItem(id)` | Articles ajoutés à la main. |
+| `store.shopping.addItem({ label, storeId })`, `.updateItem(id, { label?, storeId? })`, `.removeItem(id)`, `.restoreItem(id)` | Articles ajoutés à la main. `restoreItem` est le « Annuler » d'une suppression : l'article revient tel qu'il était (libellé, magasin, pris ou non). |
 | `store.shopping.setChecked(line, checked)` | Coche ou décoche une ligne de `useShoppingList()`, c'est-à-dire tous les articles qu'elle regroupe. |
 | `store.shopping.moveToStore(line, storeId)` | Déplace une ligne vers un autre magasin (`null` : sans magasin) pour cette liste, sans toucher au magasin par défaut des ingrédients. |
 
@@ -259,7 +259,7 @@ L'envoi de la file, l'application des lignes reçues et le rejeu des mutations e
 - **Entrées libres dans l'historique** (#16) : la vue Menus lit `items` depuis #54 ; l'historique, pas encore écrit, devra faire de même.
 - **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère. Les comptes sont les deux membres déclarés dans l'environnement (voir [auth.md](auth.md)), sans table à eux.
 - **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)).
-- **Liste de courses** : aucune écriture ne rend son magasin habituel à un article déplacé (`store_overridden` reste vrai, même quand on le remet dans son magasin d'origine), et un article manuel supprimé ne se restaure pas (l'écran demande donc confirmation).
+- **Liste de courses** : aucune écriture ne rend son magasin habituel à un article déplacé (`store_overridden` reste vrai, même quand on le remet dans son magasin d'origine).
 - **Base Neon** : le déploiement est remis à plus tard ; les migrations tournent sur un Postgres local et en CI.
 
 ## Commandes

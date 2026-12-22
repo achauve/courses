@@ -14,7 +14,6 @@ import {
 import { PageHeader } from "@/components/app-shell/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   BUTTON_OUTLINE,
   BUTTON_PRIMARY,
@@ -35,13 +34,16 @@ import { addDays, WEEK_LENGTH, type CivilDate } from "@/lib/model/dates";
 import { AddItem } from "./add-item";
 import { ItemSheet } from "./item-sheet";
 import { sectionKey, ShoppingSection } from "./shopping-section";
-import { listCountLabel, movedMessage } from "./shopping-text";
+import { listCountLabel, movedMessage, removedMessage } from "./shopping-text";
 
 /** Where the stores are managed (#28). */
 export const STORES_PATH = "/courses/magasins";
 
 /** How long a checked article stays in place before going down. */
 const SETTLE_MS = 500;
+
+/** How long the focus waits for an article put back to show up. */
+const RESTORE_FOCUS_MS = 1000;
 
 /** Key of the device setting « Masquer les articles pris ». */
 const HIDE_TAKEN = "shopping.hide-taken";
@@ -70,9 +72,13 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const [settling, setSettling] = useState<ReadonlySet<string>>(new Set());
   const [reviewing, setReviewing] = useState(false);
   const [sheet, setSheet] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<ShoppingLineView | null>(null);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
+  // The article to give the focus to once a deletion is announced: the one
+  // that took its place, or the article itself put back.
+  const focusTarget = useRef<FocusTarget | null>(null);
+  const afterNotice = useRef<(() => void) | null>(null);
   const noticeCount = useRef(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
   useEffect(() => {
@@ -80,9 +86,18 @@ function ShoppingList({ today }: { today: CivilDate }) {
     return () => pending.forEach(clearTimeout);
   }, []);
 
-  const dismissNotice = useCallback(() => setNotice(null), []);
-  const notify = (message: string, onUndo?: () => void) => {
+  const dismissNotice = useCallback(() => {
+    setNotice(null);
+    afterNotice.current?.();
+    afterNotice.current = null;
+  }, []);
+  const notify = (
+    message: string,
+    onUndo?: () => void,
+    onClose?: () => void,
+  ) => {
     noticeCount.current += 1;
+    afterNotice.current = onClose ?? null;
     setNotice({ id: noticeCount.current, message, onUndo });
   };
 
@@ -152,15 +167,70 @@ function ShoppingList({ today }: { today: CivilDate }) {
       .catch(() => notify("L’article n’a pas pu être renommé. Réessayez."));
   };
 
+  // No confirmation (ticket #123): the article goes at once, and « Annuler »
+  // puts it back as it was.
   const remove = async (line: ShoppingLineView) => {
-    setDeleting(null);
-    if (!line.manualItem) return;
+    setSheet(null);
+    const item = line.manualItem;
+    if (!item) return;
+    const neighbour = neighbourOf(listRef.current, line.key);
     try {
-      await localStore.shopping.removeItem(line.manualItem.id);
+      await localStore.shopping.removeItem(item.id);
     } catch {
       notify("L’article n’a pas pu être supprimé. Réessayez.");
+      return;
+    }
+    let undone = false;
+    notify(
+      removedMessage(line.label),
+      () => {
+        undone = true;
+        focusAfter({ key: line.key, wait: true });
+        localStore.shopping.restoreItem(item.id).catch(() => {
+          focusTarget.current = null;
+          notify("L’article n’a pas pu être remis dans la liste.");
+        });
+      },
+      () => {
+        if (!undone) focusAfter({ key: neighbour, wait: false });
+      },
+    );
+  };
+
+  // Once the message is gone, the focus would be left on nothing: it goes
+  // back to the list, unless the person has put it somewhere meanwhile.
+  const placeFocus = useCallback(() => {
+    const target = focusTarget.current;
+    if (target === null) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) {
+      focusTarget.current = null;
+      return;
+    }
+    const row = target.key ? rowOf(listRef.current, target.key) : null;
+    if (row === null && target.wait) return;
+    focusTarget.current = null;
+    (
+      row ??
+      document.querySelector<HTMLElement>('input[aria-label="Nouvel article"]')
+    )?.focus();
+  }, []);
+  const focusAfter = (target: FocusTarget) => {
+    focusTarget.current = target;
+    // Once the message has left the page.
+    setTimeout(placeFocus, 0);
+    // An article put back among the hidden taken ones does not show: the
+    // field to add one, then.
+    if (target.wait) {
+      setTimeout(() => {
+        if (focusTarget.current !== target) return;
+        focusTarget.current = { key: null, wait: false };
+        placeFocus();
+      }, RESTORE_FOCUS_MS);
     }
   };
+  // The article put back shows up when the database has answered.
+  useEffect(placeFocus, [list, placeFocus]);
 
   const description = list ? (
     <p className="flex flex-wrap gap-x-2 lg:[&>span+span]:before:mr-2 lg:[&>span+span]:before:content-['·']">
@@ -223,7 +293,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
           ) : null}
 
           {showList ? (
-            <div className="lg:mt-4 lg:columns-2 lg:gap-6">
+            <div ref={listRef} className="lg:mt-4 lg:columns-2 lg:gap-6">
               {list.sections.map((section) => {
                 const key = sectionKey(section);
                 return (
@@ -292,28 +362,37 @@ function ShoppingList({ today }: { today: CivilDate }) {
           onClose={() => setSheet(null)}
           onMove={(storeId) => move(sheetLine, storeId)}
           onRename={(label) => rename(sheetLine, label)}
-          onDelete={() => {
-            setSheet(null);
-            setDeleting(sheetLine);
-          }}
+          onDelete={() => void remove(sheetLine)}
         />
       ) : null}
-
-      <ConfirmDialog
-        open={deleting !== null}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => {
-          if (deleting) void remove(deleting);
-        }}
-        title={`Supprimer « ${deleting?.label ?? ""} » de la liste ?`}
-        description="L’article ajouté à la main disparaît de la liste, sur vos deux appareils."
-        confirmLabel="Supprimer"
-        destructive
-      />
 
       <UndoToast notice={notice} onDismiss={dismissNotice} />
     </>
   );
+}
+
+type FocusTarget = {
+  /** The article, by its key; null: none, the field to add one. */
+  key: string | null;
+  /** Waits for the article to show up again (« Annuler »). */
+  wait: boolean;
+};
+
+/** The box of an article in the list, by its key. */
+function rowOf(list: HTMLElement | null, key: string): HTMLElement | null {
+  const row = [
+    ...(list?.querySelectorAll<HTMLElement>("[data-line]") ?? []),
+  ].find((element) => element.dataset.line === key);
+  return row?.querySelector<HTMLElement>('[role="checkbox"]') ?? null;
+}
+
+/** The article after this one in its store, or else the one before. */
+function neighbourOf(list: HTMLElement | null, key: string): string | null {
+  const row = [
+    ...(list?.querySelectorAll<HTMLElement>("[data-line]") ?? []),
+  ].find((element) => element.dataset.line === key);
+  const next = row?.nextElementSibling ?? row?.previousElementSibling;
+  return next instanceof HTMLElement ? (next.dataset.line ?? null) : null;
 }
 
 type EmptyProps = {

@@ -157,6 +157,8 @@ describe("atomicity of a write and its mutation", () => {
       true,
     );
     await store.shopping.removeItem(initial.shoppingItems[0].id);
+    await store.shopping.removeItem(salt);
+    await store.shopping.restoreItem(salt);
 
     const replayed = replayMutations(initial, await mutations());
     const actual = await readDataset(db);
@@ -731,6 +733,32 @@ describe("free text entries of the meals", () => {
       ["mealNotes", "update", { label: "Chez les parents" }],
       ["mealNotes", "delete", {}],
       ["mealNotes", "update", { deletedAt: null }],
+    ]);
+  });
+
+  it("puts a deleted article back as it was, by an ordinary write", async () => {
+    const id = await store.shopping.addItem({ label: "Piles", storeId: null });
+    await store.shopping.setChecked(
+      { sources: [{ kind: "manual", itemId: id, checked: false }] },
+      true,
+    );
+    await store.shopping.removeItem(id);
+    await store.shopping.restoreItem(id);
+
+    expect(await db.shoppingItems.get(id)).toMatchObject({
+      label: "Piles",
+      storeId: null,
+      checked: true,
+      deletedAt: null,
+    });
+    expect(
+      (await mutations())
+        .filter((mutation) => mutation.rowId === id)
+        .slice(-2)
+        .map(({ type, fields }) => [type, fields]),
+    ).toEqual([
+      ["delete", {}],
+      ["update", { deletedAt: null }],
     ]);
   });
 
