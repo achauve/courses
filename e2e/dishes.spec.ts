@@ -3,6 +3,13 @@ import { expect, test, type Locator, type Page } from "./fixtures";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
+// The list of dishes shows below 1024 px; from 1024 px, the table
+// (`dishes-table.spec.ts`). On the computer project, a narrower window.
+test.beforeEach(async ({ page }) => {
+  const { width, height } = page.viewportSize()!;
+  if (width >= 1024) await page.setViewportSize({ width: 1000, height });
+});
+
 const dishRows = (page: Page) =>
   page.getByRole("list", { name: "Plats" }).getByRole("button");
 

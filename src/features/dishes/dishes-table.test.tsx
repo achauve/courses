@@ -1,11 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
-import { readDeviceSetting, storeDeviceSetting } from "@/lib/local-db/meta";
-import { purgeDevice } from "@/lib/local-db/purge";
+import { listPendingMutations } from "@/lib/local-db/mutations";
 import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb } from "@/lib/local-db/testing";
 import { addDays, toCivilDate } from "@/lib/model/dates";
@@ -16,7 +15,7 @@ import { idleSyncEngine } from "@/lib/sync/testing";
 import { stubScreenWidth } from "@/test/browser";
 
 import { mealDayLabel } from "./dish-text";
-import { DISHES_VIEW_SETTING, DishesScreen } from "./dishes-screen";
+import { DishesScreen } from "./dishes-screen";
 
 // The demo week starts today.
 const today = toCivilDate(new Date());
@@ -33,16 +32,15 @@ afterEach(async () => {
   await db.delete();
 });
 
-type RenderOptions = { desktop?: boolean; table?: boolean; data?: Dataset };
+type RenderOptions = { width?: number; data?: Dataset };
 
+/** The screen, 1280 px wide unless said; `resize` changes the width. */
 async function renderScreen({
-  desktop = true,
-  table = true,
+  width = 1280,
   data = demo(),
 }: RenderOptions = {}) {
-  stubScreenWidth(desktop ? 1280 : 390);
+  const resize = stubScreenWidth(width);
   await seedLocalDb(db, data);
-  if (table) await storeDeviceSetting(db, DISHES_VIEW_SETTING, "table");
   const user = userEvent.setup();
   render(
     <SyncEngineProvider engine={idleSyncEngine({ status: "synced" })}>
@@ -51,7 +49,9 @@ async function renderScreen({
       </LocalDbProvider>
     </SyncEngineProvider>,
   );
-  return user;
+  return Object.assign(user, {
+    resize: (next: number) => act(() => resize(next)),
+  });
 }
 
 const grid = () => screen.findByRole("grid", { name: "Plats" });
@@ -85,53 +85,19 @@ async function cell(dish: string, column: string) {
   return cellsOf(row)[headers.indexOf(column)]!;
 }
 
-describe("choice between the list and the table", () => {
-  it("switches from 1024 px, and finds the choice again on the next visit", async () => {
-    const user = await renderScreen({ table: false });
+describe("the view, by the width of the window", () => {
+  it("shows the table from 1024 px, with no switch", async () => {
+    await renderScreen({ width: 1024 });
 
-    const switcher = await screen.findByRole("group", {
-      name: "Affichage des plats",
-    });
-    const list = within(switcher).getByRole("button", { name: "Liste" });
-    const tableButton = within(switcher).getByRole("button", {
-      name: "Tableau",
-    });
-    expect(list).toHaveAttribute("aria-pressed", "true");
-    expect(tableButton).toHaveAttribute("aria-pressed", "false");
-    expect(
-      await screen.findByRole("list", { name: "Plats" }),
-    ).toBeInTheDocument();
-
-    await user.click(tableButton);
     expect(await grid()).toBeInTheDocument();
-    expect(tableButton).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("list", { name: "Plats" })).toBeNull();
-    // On the device only, never synced, and gone with it.
-    await waitFor(async () =>
-      expect(await readDeviceSetting(db, DISHES_VIEW_SETTING)).toBe("table"),
-    );
-
-    await user.click(list);
-    expect(
-      await screen.findByRole("list", { name: "Plats" }),
-    ).toBeInTheDocument();
-    await waitFor(async () =>
-      expect(await readDeviceSetting(db, DISHES_VIEW_SETTING)).toBeNull(),
+    expect(screen.queryByRole("group", { name: "Affichage des plats" })).toBe(
+      null,
     );
   });
 
-  it("opens on the table when it was chosen", async () => {
-    await renderScreen();
-
-    expect(await grid()).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Tableau" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-
-  it("shows the list below 1024 px whatever the choice, with no switch", async () => {
-    await renderScreen({ desktop: false });
+  it("shows the list below 1024 px, with no switch", async () => {
+    await renderScreen({ width: 1023 });
 
     expect(
       await screen.findByRole("list", { name: "Plats" }),
@@ -142,11 +108,74 @@ describe("choice between the list and the table", () => {
     );
   });
 
-  it("forgets the choice when the device is emptied at sign-out", async () => {
-    await storeDeviceSetting(db, DISHES_VIEW_SETTING, "table");
-    await purgeDevice(db, { revocationPending: false });
+  it("changes live, keeping the search and the filters, not the selection", async () => {
+    const user = await renderScreen();
+    await user.type(
+      await screen.findByRole("searchbox", { name: "Rechercher un plat" }),
+      "a",
+    );
+    await user.click(screen.getByRole("button", { name: "Plats" }));
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Sélectionner Ratatouille" }),
+    );
+    expect(
+      screen.getByRole("group", { name: /^Actions sur/ }),
+    ).toBeInTheDocument();
 
-    expect(await readDeviceSetting(db, DISHES_VIEW_SETTING)).toBeNull();
+    await user.resize(900);
+    expect(
+      await screen.findByRole("list", { name: "Plats" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(
+      screen.getByRole("searchbox", { name: "Rechercher un plat" }),
+    ).toHaveValue("a");
+    expect(screen.getByRole("button", { name: "Plats" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // No action on dishes out of sight: the selection is gone, with its bar.
+    expect(screen.queryByRole("group", { name: /^Actions sur/ })).toBeNull();
+
+    await user.resize(1280);
+    expect(await grid()).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Sélectionner Ratatouille" }),
+    ).not.toBeChecked();
+  });
+
+  it("drops a cell being edited when the table goes, writing nothing", async () => {
+    const user = await renderScreen();
+    const before = (await listPendingMutations(db)).length;
+    await user.click(
+      await screen.findByRole("rowheader", { name: "Ratatouille" }),
+    );
+    await user.keyboard(" niçoise");
+
+    await user.resize(900);
+    expect(
+      await screen.findByRole("button", { name: "Modifier Ratatouille" }),
+    ).toBeInTheDocument();
+    expect((await listPendingMutations(db)).length).toBe(before);
+  });
+
+  it("keeps the form open, and what is typed in it, when the width changes", async () => {
+    const user = await renderScreen();
+    await user.click(await cell("Ratatouille", "Ingrédients"));
+    const name = within(
+      await screen.findByRole("dialog", { name: "Modifier le plat" }),
+    ).getByRole("textbox", { name: "Nom" });
+    await user.type(name, " niçoise");
+
+    await user.resize(900);
+    expect(
+      await screen.findByRole("list", { name: "Plats" }),
+    ).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("dialog", { name: "Modifier le plat" }),
+      ).getByRole("textbox", { name: "Nom" }),
+    ).toHaveValue("Ratatouille niçoise");
   });
 });
 
@@ -314,7 +343,6 @@ describe("the table of dishes", () => {
   it("marks a dish changed offline", async () => {
     stubScreenWidth(1280);
     await seedLocalDb(db, demo());
-    await storeDeviceSetting(db, DISHES_VIEW_SETTING, "table");
     const user = userEvent.setup();
     render(
       <SyncEngineProvider engine={idleSyncEngine({ status: "offline" })}>
@@ -348,7 +376,7 @@ describe("the table with the keyboard", () => {
 
     // The last filter, then the table: on its first cell to start with,
     // the box that checks every dish.
-    screen.getByRole("button", { name: /^Noms proches/ }).focus();
+    screen.getByRole("button", { name: "Desserts" }).focus();
     await user.tab();
     expect(
       screen.getByRole("columnheader", { name: /^Sélectionner les/ }),

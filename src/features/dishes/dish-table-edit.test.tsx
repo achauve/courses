@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
-import { storeDeviceSetting } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
 import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb } from "@/lib/local-db/testing";
@@ -23,7 +22,7 @@ import { SyncEngineProvider } from "@/lib/sync/hooks";
 import { idleSyncEngine } from "@/lib/sync/testing";
 import { stubScreenWidth } from "@/test/browser";
 
-import { DISHES_VIEW_SETTING, DishesScreen } from "./dishes-screen";
+import { DishesScreen } from "./dishes-screen";
 
 const today = toCivilDate(new Date());
 
@@ -45,7 +44,6 @@ afterEach(async () => {
 async function renderScreen(status: SyncStatus = "synced") {
   stubScreenWidth(1280);
   await seedLocalDb(db, data);
-  await storeDeviceSetting(db, DISHES_VIEW_SETTING, "table");
   const user = userEvent.setup();
   render(
     <SyncEngineProvider engine={idleSyncEngine({ status })}>

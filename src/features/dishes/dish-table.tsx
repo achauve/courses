@@ -7,7 +7,6 @@ import {
   ArrowUpDown,
   CalendarDays,
   Check,
-  Copy,
   ExternalLink,
   Minus,
   PanelRightOpen,
@@ -53,7 +52,6 @@ import {
   type DishCellEditorKind,
   type EditEnd,
 } from "./dish-cell-editors";
-import { similarGroupTitle } from "./cleanup-filters";
 import { mealDayLabel } from "./dish-text";
 import {
   nextSort,
@@ -63,7 +61,6 @@ import {
   type DishSortKey,
 } from "./dish-table-sort";
 import { moveInGrid, type GridCell } from "./grid-keys";
-import type { SimilarNameGroup } from "./similar-names";
 
 /** What a cell shows of its dish. */
 export interface DishCellContext {
@@ -156,7 +153,7 @@ const SELECT_COLUMN: DishTableColumn = {
 };
 
 /** The columns of the table, in their order (`design/README.md`). */
-export const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
+const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
   {
     key: "name",
     sortKey: "name",
@@ -368,12 +365,6 @@ type DishTableProps = {
   showPending: boolean;
   /** Opens the form of the dish, in the panel on the right. */
   onOpen: (dish: DishView) => void;
-  columns?: readonly DishTableColumn[];
-  /**
-   * « Noms proches » (ticket #108): the dishes in these groups, each under
-   * its title, in this order and without sort. `dishes` is then not read.
-   */
-  groups?: readonly SimilarNameGroup<DishView>[];
   /**
    * The dishes checked for a bulk action (ticket #107): adds the column of
    * check boxes, first. `onChange` receives the new set.
@@ -419,15 +410,14 @@ export function DishTable({
   onSortChange,
   showPending,
   onOpen,
-  columns: baseColumns = DISH_TABLE_COLUMNS,
-  groups,
   selection,
 }: DishTableProps) {
   const store = useLocalStore();
   const selectable = selection !== undefined;
   const columns = useMemo(
-    () => (selectable ? [SELECT_COLUMN, ...baseColumns] : baseColumns),
-    [selectable, baseColumns],
+    () =>
+      selectable ? [SELECT_COLUMN, ...DISH_TABLE_COLUMNS] : DISH_TABLE_COLUMNS,
+    [selectable],
   );
   const tableRef = useRef<HTMLTableElement>(null);
   const [active, setActive] = useState<ActiveCell>(START);
@@ -439,13 +429,11 @@ export function DishTable({
   const noticeCount = useRef(0);
 
   const rows = useMemo(() => {
-    // « Noms proches »: the groups in their order, never sorted.
-    if (groups !== undefined) return groups.flatMap((group) => group.dishes);
     if (held === null) return sortDishes(dishes, uses, sort);
     const live = new Map(dishes.map((dish) => [dish.id, dish]));
     const placed = dishes.map((dish) => (dish.id === held.id ? held : dish));
     return sortDishes(placed, uses, sort).map((dish) => live.get(dish.id)!);
-  }, [dishes, uses, sort, held, groups]);
+  }, [dishes, uses, sort, held]);
 
   // Selection: the dish last checked starts a range checked with Shift.
   const anchor = useRef<string | null>(null);
@@ -764,15 +752,14 @@ export function DishTable({
     [onCellMouseDown, onCellClickCapture, onCellClick, commit, endEdit],
   );
 
-  /** A dish at `row` of the grid; `ariaRowIndex` counts the group titles. */
-  const renderRow = (dish: DishView, row: number, ariaRowIndex = row + 1) => {
+  /** A dish at `row` of the grid. */
+  const renderRow = (dish: DishView, row: number) => {
     const editingHere = editing?.dishId === dish.id ? editing : undefined;
     return (
       <DishTableRow
         key={dish.id}
         dish={dish}
         row={row}
-        ariaRowIndex={ariaRowIndex}
         use={uses.get(dish.id) ?? NO_MEAL_USE}
         today={today}
         pending={showPending && dish.pending}
@@ -793,7 +780,7 @@ export function DishTable({
         ref={tableRef}
         role="grid"
         aria-label="Plats"
-        aria-rowcount={rows.length + 1 + (groups?.length ?? 0)}
+        aria-rowcount={rows.length + 1}
         aria-multiselectable={selectable ? true : undefined}
         onFocus={onFocus}
         onBlur={onBlur}
@@ -876,41 +863,7 @@ export function DishTable({
             })}
           </tr>
         </thead>
-        {groups === undefined ? (
-          <tbody>{rows.map((dish, index) => renderRow(dish, index + 1))}</tbody>
-        ) : (
-          groups.map((group, index) => {
-            // Rows of the dishes before this group, and before its title the
-            // titles of the groups before (the header row is the first).
-            const before = groups
-              .slice(0, index)
-              .reduce((count, other) => count + other.dishes.length, 0);
-            return (
-              <tbody key={group.dishes[0]?.id ?? index}>
-                <tr role="row" aria-rowindex={before + index + 2}>
-                  <th
-                    role="rowheader"
-                    scope="rowgroup"
-                    colSpan={columns.length}
-                    className={cn(
-                      "h-9 border-b border-border bg-warning-soft px-3 text-left text-[0.8125rem] font-semibold text-warning",
-                      index > 0 && "border-t",
-                    )}
-                  >
-                    <Copy
-                      aria-hidden="true"
-                      className="mr-1.5 inline size-4 align-[-0.1875rem]"
-                    />
-                    {similarGroupTitle(group)}
-                  </th>
-                </tr>
-                {group.dishes.map((dish, rank) =>
-                  renderRow(dish, before + rank + 1, before + rank + index + 3),
-                )}
-              </tbody>
-            );
-          })
-        )}
+        <tbody>{rows.map((dish, index) => renderRow(dish, index + 1))}</tbody>
       </table>
       <UndoToast notice={notice} onDismiss={dismissNotice} keepFocus />
     </>
@@ -927,8 +880,6 @@ type DishTableRowProps = {
   dish: DishView;
   /** Its place in the grid, the header row being 0. */
   row: number;
-  /** Its place among all the rows, from 1: the titles of groups count. */
-  ariaRowIndex: number;
   use: MealUse;
   today: CivilDate;
   pending: boolean;
@@ -957,7 +908,6 @@ type DishTableRowProps = {
 const DishTableRow = memo(function DishTableRow({
   dish,
   row,
-  ariaRowIndex,
   use,
   today,
   pending,
@@ -973,7 +923,7 @@ const DishTableRow = memo(function DishTableRow({
   return (
     <tr
       role="row"
-      aria-rowindex={ariaRowIndex}
+      aria-rowindex={row + 1}
       aria-selected={selected}
       className={cn(
         "group/row [&:hover>*]:bg-muted [&:last-child>*]:border-b-0",

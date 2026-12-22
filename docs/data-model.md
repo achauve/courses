@@ -177,55 +177,6 @@ Règles communes aux lectures :
 - **`pending`** (plats, plats d'un repas) est vrai tant qu'une modification du plat, de ses catégories ou de ses ingrédients attend d'être envoyée : c'est la petite flèche « en attente d'envoi » des maquettes.
 - Les dates sont des dates civiles `"AAAA-MM-JJ"` ; `toCivilDate(new Date())` donne aujourd'hui.
 
-### Filtres de nettoyage du mode Tableau
-
-Les quatre filtres « À nettoyer » du mode Tableau (ticket #108) se calculent sur l'appareil, à partir de ce que lit `useDishes` : aucune table, aucune colonne, aucun changement de protocole. `applyCleanupFilter` (`src/features/dishes/cleanup-filters.ts`) prend les plats que laissent la recherche et les autres filtres. Il rend le nombre de plats que garde chaque filtre, puis le résultat du filtre choisi :
-
-- « Sans catégorie » : aucune catégorie ;
-- « Sans ingrédient » : aucun ingrédient ;
-- « Jamais planifié » : aucun repas, ni passé ni prévu, d'après le nombre de la colonne Repas du tableau ;
-- « Noms proches » : les plats dont le nom ressemble à celui d'un autre, par groupes.
-
-L'écran Plats (`dishes-screen.tsx`) les montre en mode Tableau seulement, dans la rangée « À nettoyer ». Revenir à la liste, « Tout afficher » et « Voir tous les plats » retirent le filtre actif. Avec « Noms proches », le tableau montre les groupes dans leur ordre, chacun sous son intitulé, et ses en-têtes ne trient pas (`groups` de `DishTable`).
-
-#### Noms proches
-
-But : retrouver les doublons d'un carnet saisi à la main et importé d'anciennes notes, sans noyer le foyer dans de faux rapprochements. La règle est dans `src/features/dishes/similar-names.ts` ; chaque cas a son test, avec des noms de démonstration.
-
-**Les mots d'un nom.** On compare des mots, pas des caractères.
-
-- Le nom est mis en minuscules, les ligatures écrites en toutes lettres (« œ » devient « oe »).
-- Tout ce qui n'est ni une lettre ni un chiffre compte pour un espace : tirets, apostrophes, ponctuation.
-- Les petits mots sont retirés : à, au, aux, avec, de, d', des, du, en, et, l', la, le, les, un, une. Ainsi « Gratin de courgettes » est « Gratin courgettes ». « Sans » reste : « Gâteau sans gluten » n'est pas « Gâteau ». Un nom fait seulement de petits mots les garde.
-
-**Deux mots sont le même mot :**
-
-- s'ils sont égaux sans les accents (« Creme brulee », « Crème brûlée ») ;
-- si l'un est le pluriel de l'autre, en « s » ou en « x », avec les mêmes accents (« Lasagne », « Lasagnes » ; « Chou », « Choux ») ;
-- pour deux mots de 7 lettres au moins, s'il n'y a qu'une lettre ajoutée, retirée ou changée (« Tartiflete », « Tartiflette »).
-
-Ces trois cas ne se cumulent pas dans un même mot : sinon « Pâté », sans son accent, deviendrait le singulier de « Pâtes ». Sous 7 lettres, une lettre d'écart change souvent de plat (« Moules », « Poules » ; « Riz », « Ris ») ; on n'en tient donc pas compte.
-
-**Deux noms sont proches :**
-
-- avec les mêmes mots, dans le même ordre ;
-- avec les mêmes mots dans un autre ordre, s'il y en a deux au moins (« Curry de poulet », « Poulet au curry ») ;
-- quand l'un prolonge l'autre : il commence par tous ses mots, dans l'ordre, et le plus court en a deux au moins (« Gratin dauphinois de mamie » prolonge « Gratin dauphinois »). Un mot ajouté au début ou au milieu ne suffit pas.
-
-Un nom d'un seul mot n'est jamais rapproché par prolongement : « Chili con carne » n'est pas un second « Chili », ni « Salade niçoise » une seconde « Salade ». Il reste proche du même mot (« Salade », « Salades »). Mesuré sur le carnet du foyer : les noms d'un mot donnaient 37 des 43 prolongements, dont 3 doublons seulement. Sans eux, le filtre rassemble 12 plats au lieu de 67, en 5 groupes.
-
-**Les familles.** Un nom que plus de 3 autres prolongent est une famille, pas un doublon. Par exemple, « Tarte aux pommes » devant « Tarte aux pommes fine », « Tarte aux pommes de mamie » et deux autres tartes. Ses prolongements ne sont pas rapprochés de lui : sinon un seul plat « Tarte aux pommes » ferait remonter toutes les tartes aux pommes. Les autres règles s'appliquent toujours : « Tarte aux pommes fine » et « Tartes aux pommes fines » restent proches.
-
-**Les groupes.** Deux plats sont dans le même groupe si une chaîne de noms proches les relie. Un plat est dans un groupe au plus ; un plat sans nom proche n'est dans aucun. Les groupes se calculent parmi les plats que laissent la recherche et les autres filtres : un plat qui n'est pas affiché ne rapproche rien.
-
-L'ordre est stable :
-
-- les groupes suivent la place de leur premier plat dans le tableau, trié par nom ;
-- dans un groupe, les plats gardent cet ordre ;
-- l'intitulé du groupe est le nom de son premier plat : « Noms proches de « Gratin dauphinois » ».
-
-**Coût.** Toutes les paires de plats sont comparées. Sur un Mac, pour un carnet fictif, `applyCleanupFilter` met environ 1,5 ms pour 200 plats et 9 ms pour 500 : la frappe dans la recherche ne ralentit pas.
-
 ### Écritures
 
 `useLocalStore()` renvoie le store. Chaque fonction est **un geste** : elle valide, écrit toutes les lignes concernées et met leurs mutations en file dans une seule transaction, puis rend la main. Si une valeur est refusée (libellé vide ou de plus de 120 caractères, identifiant inconnu), la fonction rejette (`ZodError`, `RowNotFoundError`) et **rien** n'est écrit : valider le formulaire avant avec les schémas `…FieldsSchema` de `src/lib/model/schema.ts`.
@@ -259,7 +210,7 @@ Règles communes aux écritures :
 Cocher des plats dans le tableau ouvre une barre d'actions : ajouter ou retirer une catégorie, définir le type, supprimer (`src/features/dishes/dish-bulk-actions.tsx`, écritures dans `src/lib/local-db/bulk.ts`).
 
 - **Une action, une transaction** : les écritures ordinaires du formulaire (lien plat–catégorie créé, restauré ou supprimé ; champ `course` ; suppression du plat et retrait des repas à venir), toutes dans la même transaction et le même `batchId`. Tout ou rien : un plat ou une catégorie inconnus, ou une catégorie supprimée entre-temps, et rien n'est écrit. Un plat qui ne changerait pas n'est pas écrit.
-- **Ce qui est coché** : seuls les plats affichés restent cochés. Un plat supprimé (ici ou par l'autre appareil), ou masqué par la recherche, un filtre ou un filtre de nettoyage, sort de la sélection et n'y revient pas quand le filtre est retiré : une action n'atteint jamais un plat hors de vue, et le nombre affiché (« 3 plats sélectionnés ») est celui des plats atteints. Changer le tri garde la sélection. La case d'en-tête coche ou décoche tout le résultat filtré ; avec « Noms proches », la sélection et Maj+clic suivent l'ordre des groupes.
+- **Ce qui est coché** : seuls les plats affichés restent cochés. Un plat supprimé (ici ou par l'autre appareil), ou masqué par la recherche ou un filtre, sort de la sélection et n'y revient pas quand le filtre est retiré : une action n'atteint jamais un plat hors de vue, et le nombre affiché (« 3 plats sélectionnés ») est celui des plats atteints. Changer le tri garde la sélection ; une fenêtre qui passe sous 1024 px, où la liste remplace le tableau, la vide. La case d'en-tête coche ou décoche tout le résultat filtré.
 - **« Annuler »** : l'action rend la liste de ce qu'elle a changé (valeur avant, valeur après). Annuler est un nouveau geste, d'écritures ordinaires : il remet la valeur d'avant là où la valeur est encore celle que l'action a laissée, et ne touche pas ce qui a changé depuis, ici ou par l'autre appareil. Il n'écrit rien sur un plat, ou un lien vers une catégorie, supprimés depuis par quelqu'un d'autre : ce serait les faire revenir en conflit. Les repas qu'une suppression a vidés reviennent avec le plat, seulement si cet « Annuler » fait revenir le plat. Limite : une valeur changée puis remise comme l'action l'avait laissée (un lien retiré puis remis dans le formulaire) est annulée aussi.
 - **Si la synchro est passée entre l'action et « Annuler »** : rien de particulier. L'action est partie comme des mutations ordinaires ; « Annuler » en met de nouvelles en file, qui partent à la synchro suivante. L'autre appareil voit l'action, puis son annulation.
 - **Volume** : une action sur 200 plats met environ 200 mutations en file (plus les repas à venir d'une suppression). Le push en envoie 200 au plus par requête (`PUSH_BATCH_SIZE`, `.max(200)` côté serveur) et le moteur enchaîne les requêtes jusqu'à vider la file : une action n'est jamais refusée pour sa taille. Le serveur applique chaque requête à part : une coupure entre deux requêtes laisse le reste en file, envoyé à la synchro suivante (testé dans `two-devices.pgtest.ts`).

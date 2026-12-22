@@ -61,19 +61,29 @@ export function restoreBrowser() {
 /**
  * Makes jsdom as wide as `width` for the media queries in `min-width` of the
  * screens (`useIsDesktop`). jsdom alone is 1024 px wide: a computer screen.
- * Undo with `vi.unstubAllGlobals()`.
+ * The function returned resizes the window, as a drag of its edge or a
+ * rotation would, and tells the queries listened to. Undo with
+ * `vi.unstubAllGlobals()`.
  */
-export function stubScreenWidth(width: number) {
+export function stubScreenWidth(width: number): (next: number) => void {
+  let current = width;
+  const listeners = new Set<() => void>();
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => {
       const min = /^\(min-width: (\d+)px\)$/.exec(query);
       return {
         media: query,
-        matches: min !== null && width >= Number(min[1]),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
+        matches: min !== null && current >= Number(min[1]),
+        addEventListener: (_type: string, listener: () => void) =>
+          listeners.add(listener),
+        removeEventListener: (_type: string, listener: () => void) =>
+          listeners.delete(listener),
       };
     }),
   );
+  return (next) => {
+    current = next;
+    for (const listener of [...listeners]) listener();
+  };
 }

@@ -9,6 +9,7 @@ import {
   waitForEmail,
   withDatabase,
 } from "./auth";
+import { dishLine } from "./dish-line";
 import { readLocalDb } from "./local-db";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -201,9 +202,7 @@ test("a session the server refuses locks the device, offline too, and signing in
     )
     .toBe(1);
   await page.goto("/plats");
-  await expect(
-    page.getByRole("button", { name: new RegExp(dishName) }),
-  ).toBeVisible();
+  await expect(dishLine(page, dishName)).toBeVisible();
 });
 
 test("a server that cannot answer never locks the device: no network, a 503, a 401 from something else", async ({
@@ -248,9 +247,7 @@ test("a server that cannot answer never locks the device: no network, a 503, a 4
       failure === "network" ? "offline" : "error",
     );
     await expect(page).toHaveURL("/plats");
-    await expect(
-      page.getByRole("button", { name: new RegExp(dishName) }),
-    ).toBeVisible();
+    await expect(dishLine(page, dishName)).toBeVisible();
     expect(
       (await readLocalDb(page)).meta.map((entry) => entry.key),
     ).not.toContain("sessionRefused");

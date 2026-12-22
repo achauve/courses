@@ -1,15 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import {
-  BrushCleaning,
-  CookingPot,
-  List,
-  Plus,
-  Search,
-  Table2,
-  Tags,
-} from "lucide-react";
+import { CookingPot, Plus, Search, Tags } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -21,9 +13,7 @@ import {
   ICON_BUTTON,
 } from "@/components/ui/styles";
 import {
-  NO_MEAL_USE,
   useCategories,
-  useDeviceSetting,
   useDishes,
   useMealUses,
   type DishView,
@@ -34,23 +24,12 @@ import { useIsDesktop } from "@/lib/use-media-query";
 
 import { useToday } from "@/features/week/use-today";
 
-import {
-  applyCleanupFilter,
-  cleanupEmptyText,
-  cleanupResultLabel,
-  type CleanupFilter,
-} from "./cleanup-filters";
-import {
-  CategoryFilter,
-  CleanupFilterRow,
-  CourseFilter,
-  DishSearchField,
-} from "./dish-filters";
+import { CategoryFilter, CourseFilter, DishSearchField } from "./dish-filters";
 import { selectedCountLabel } from "./bulk-text";
 import { DishBulkActions } from "./dish-bulk-actions";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
-import { DISH_TABLE_COLUMNS, DishTable } from "./dish-table";
+import { DishTable } from "./dish-table";
 import { DEFAULT_SORT, type DishSort } from "./dish-table-sort";
 import {
   capitalize,
@@ -63,19 +42,6 @@ import {
 const CATEGORIES_PATH = "/plats/categories";
 const NO_DISHES: DishView[] = [];
 
-/** The columns of the table without their sort, for « Noms proches ». */
-const UNSORTED_COLUMNS = DISH_TABLE_COLUMNS.map((column) => ({
-  ...column,
-  sortKey: undefined,
-}));
-
-/**
- * Setting of this device (`useDeviceSetting`): « table » for the table, the
- * list otherwise. Never synced, and wiped with the device.
- */
-export const DISHES_VIEW_SETTING = "dishesView";
-type DishesView = "list" | "table";
-
 /**
  * The form opened over the list. `dishId: null` creates a dish, named `name`
  * when it comes from a search.
@@ -83,9 +49,10 @@ type DishesView = "list" | "table";
 type Panel = { dishId: string | null; name?: string };
 
 /**
- * The dishes of the household: the list with its search and its category
- * filter, and over it the form of a dish. A dish opens straight in its form
- * here; the other screens show it in reading first (`DishDetail`).
+ * The dishes of the household, with their search and their filters: the
+ * table from 1024 px, the list below, and over them the form of a dish. The
+ * view follows the width of the window, live. A dish opens straight in its
+ * form here; the other screens show it in reading first (`DishDetail`).
  */
 export function DishesScreen() {
   const [search, setSearch] = useState("");
@@ -93,24 +60,10 @@ export function DishesScreen() {
   const [course, setCourse] = useState<Course | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sort, setSort] = useState<DishSort>(DEFAULT_SORT);
-  const [cleanup, setCleanup] = useState<CleanupFilter | null>(null);
 
-  const isDesktop = useIsDesktop();
-  const [storedView, storeView] = useDeviceSetting(DISHES_VIEW_SETTING);
-  // The choice made here holds even if it could not be stored.
-  const [chosenView, setChosenView] = useState<DishesView | null>(null);
-  const view: DishesView =
-    chosenView ?? (storedView === "table" ? "table" : "list");
-  // Below 1024 px, the list whatever the choice.
-  const tableMode = isDesktop && view === "table";
-  const chooseView = (next: DishesView) => {
-    setChosenView(next);
-    // The cleanup filters belong to the table: back to the list, none is on.
-    if (next === "list") setCleanup(null);
-    storeView(next === "table" ? "table" : null).catch((error: unknown) =>
-      console.error(error),
-    );
-  };
+  // From 1024 px, where the table has its room; `false` until the width is
+  // known, while the dishes are not shown yet.
+  const tableMode = useIsDesktop();
 
   const today = useToday();
   const uses = useMealUses(tableMode ? today : null);
@@ -120,46 +73,28 @@ export function DishesScreen() {
   const category = categories?.find((item) => item.id === categoryId) ?? null;
   const list = useDishes({ search, categoryId: category?.id, course });
   const syncStatus = useSyncStatus();
-
-  // The cleanup filters, in table mode only, over what the search and the
-  // other filters leave.
-  const cleaning = useMemo(
-    () =>
-      tableMode && list !== undefined && uses !== undefined
-        ? applyCleanupFilter(list.dishes, cleanup, {
-            mealCount: (dishId) => (uses.get(dishId) ?? NO_MEAL_USE).count,
-          })
-        : null,
-    [tableMode, list, uses, cleanup],
-  );
-  const activeCleanup = cleaning === null ? null : cleanup;
-  const shown = cleaning?.dishes ?? list?.dishes ?? NO_DISHES;
+  const shown = list?.dishes ?? NO_DISHES;
 
   // The dishes checked for a bulk action, in table mode only. Only shown
   // dishes stay checked: one deleted, or hidden by the search or a filter,
   // leaves the selection, so that an action never reaches a dish out of
-  // sight. A change of sort keeps it.
+  // sight; so does every dish when the window goes below 1024 px. A change
+  // of sort keeps it.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const selecting = tableMode && list !== undefined;
   const selected = useMemo(
-    () =>
-      cleaning === null ? [] : shown.filter((dish) => selectedIds.has(dish.id)),
-    [cleaning, shown, selectedIds],
+    () => (selecting ? shown.filter((dish) => selectedIds.has(dish.id)) : []),
+    [selecting, shown, selectedIds],
   );
   // While the dishes load again, the selection waits for them.
-  if (
-    (cleaning !== null || !tableMode) &&
-    selected.length !== selectedIds.size
-  ) {
+  if ((selecting || !tableMode) && selected.length !== selectedIds.size) {
     setSelectedIds(new Set(selected.map((dish) => dish.id)));
   }
   const clearSelection = () => setSelectedIds(new Set());
 
-  // The choice of the device is known before anything shows: no list for an
-  // instant where the table was chosen.
-  const loaded =
-    list !== undefined && categories !== undefined && storedView !== undefined;
+  const loaded = list !== undefined && categories !== undefined;
   const isEmpty = loaded && list.total === 0;
   const query = search.trim();
   const narrowed = query !== "" || category !== null || course !== null;
@@ -168,7 +103,6 @@ export function DishesScreen() {
     setSearch("");
     setCategoryId(null);
     setCourse(null);
-    setCleanup(null);
   };
   const newDish = (name?: string) => setPanel({ dishId: null, name });
   const closePanel = () => setPanel(null);
@@ -195,9 +129,6 @@ export function DishesScreen() {
         description={description}
         actions={
           <>
-            {isDesktop ? (
-              <ViewSwitch view={view} onChange={chooseView} />
-            ) : null}
             <Link
               href={CATEGORIES_PATH}
               className={cn(
@@ -248,24 +179,14 @@ export function DishesScreen() {
               onChange={setCourse}
               className="lg:mx-0 lg:basis-full lg:px-0"
             />
-            {cleaning !== null ? (
-              <CleanupFilterRow
-                counts={cleaning.counts}
-                value={cleanup}
-                onChange={setCleanup}
-                className="mt-1 basis-full"
-              />
-            ) : null}
           </div>
 
-          {(narrowed || activeCleanup !== null) && shown.length > 0 ? (
+          {narrowed && shown.length > 0 ? (
             <p
               role="status"
               className="mt-1 flex min-h-11 flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
             >
-              {activeCleanup === null
-                ? resultCountLabel(shown.length, list.total)
-                : cleanupResultLabel(shown.length, list.total, activeCleanup)}
+              {resultCountLabel(shown.length, list.total)}
               <button
                 type="button"
                 onClick={showAll}
@@ -287,26 +208,9 @@ export function DishesScreen() {
                 onSortChange={setSort}
                 showPending={syncStatus !== "synced"}
                 onOpen={(dish) => setPanel({ dishId: dish.id })}
-                // « Noms proches » keeps its groups, in their order: no sort.
-                groups={cleaning?.groups ?? undefined}
-                columns={cleaning?.groups ? UNSORTED_COLUMNS : undefined}
                 selection={{ selected: selectedIds, onChange: setSelectedIds }}
               />
             ) : null
-          ) : activeCleanup !== null && list.dishes.length > 0 ? (
-            <EmptyState
-              icon={<BrushCleaning aria-hidden="true" />}
-              title="Rien à nettoyer"
-              text={cleanupEmptyText(activeCleanup, narrowed)}
-            >
-              <Button
-                variant="outline"
-                className={BUTTON_OUTLINE}
-                onClick={showAll}
-              >
-                Voir tous les plats
-              </Button>
-            </EmptyState>
           ) : list.dishes.length > 0 ? (
             <DishList
               dishes={list.dishes}
@@ -424,44 +328,6 @@ function EmptyState({ icon, title, text, children }: EmptyStateProps) {
       <h2 className="font-display text-xl/7 font-semibold">{title}</h2>
       <p className="max-w-88 text-sm text-muted-foreground">{text}</p>
       <div className="mt-3">{children}</div>
-    </div>
-  );
-}
-
-type ViewSwitchProps = {
-  view: DishesView;
-  onChange: (view: DishesView) => void;
-};
-
-const VIEW_CHOICE =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-[calc(var(--radius)-3px)] px-3.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground [&_svg]:size-4";
-
-/** Liste or Tableau (`.viewswitch`), from 1024 px only. */
-function ViewSwitch({ view, onChange }: ViewSwitchProps) {
-  return (
-    <div
-      role="group"
-      aria-label="Affichage des plats"
-      className="mr-2 inline-flex rounded-lg border border-input bg-card p-0.5"
-    >
-      <button
-        type="button"
-        aria-pressed={view === "list"}
-        onClick={() => onChange("list")}
-        className={VIEW_CHOICE}
-      >
-        <List aria-hidden="true" />
-        Liste
-      </button>
-      <button
-        type="button"
-        aria-pressed={view === "table"}
-        onClick={() => onChange("table")}
-        className={VIEW_CHOICE}
-      >
-        <Table2 aria-hidden="true" />
-        Tableau
-      </button>
     </div>
   );
 }

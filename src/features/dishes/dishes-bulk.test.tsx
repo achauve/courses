@@ -4,19 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
-import { storeDeviceSetting } from "@/lib/local-db/meta";
 import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb } from "@/lib/local-db/testing";
 import { addDays, toCivilDate } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
-import { newId } from "@/lib/model/ids";
 import type { Dataset } from "@/lib/model/schema";
 import { SyncEngineProvider } from "@/lib/sync/hooks";
 import { idleSyncEngine } from "@/lib/sync/testing";
 import { stubScreenWidth } from "@/test/browser";
 
 import { mealPhrase } from "./dish-text";
-import { DISHES_VIEW_SETTING, DishesScreen } from "./dishes-screen";
+import { DishesScreen } from "./dishes-screen";
 
 // The demo week starts today. « Salade niçoise » is Froid and Rapide,
 // « Taboulé » Froid, both in a meal of the week; « Mousse au chocolat » is
@@ -37,7 +35,6 @@ afterEach(async () => {
 async function renderScreen(data: Dataset = buildDemoData(today)) {
   stubScreenWidth(1280);
   await seedLocalDb(db, data);
-  await storeDeviceSetting(db, DISHES_VIEW_SETTING, "table");
   const user = userEvent.setup();
   render(
     <SyncEngineProvider engine={idleSyncEngine({ status: "synced" })}>
@@ -159,7 +156,7 @@ describe("checking dishes in the table", () => {
 
   it("checks with the keyboard: Space on a box, Shift+Space on the row, Ctrl+A, Escape", async () => {
     const user = await renderScreen();
-    screen.getByRole("button", { name: /^Noms proches/ }).focus();
+    screen.getByRole("button", { name: "Desserts" }).focus();
     await user.tab();
     // From the header box to the first row, then Space.
     await user.keyboard("{ArrowDown} ");
@@ -329,28 +326,5 @@ describe("the actions of the bar", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(checked()).toEqual(["Taboulé"]);
     expect((await dish("Taboulé")).deletedAt).toBeNull();
-  });
-});
-
-describe("selecting among similar names", () => {
-  it("checks inside the groups, a range following their order", async () => {
-    const data = buildDemoData(today);
-    const model = data.dishes[0]!;
-    for (const name of ["Gratin dauphinois de mamie", "Taboulés"]) {
-      data.dishes.push({ ...model, id: newId(), name });
-    }
-    const user = await renderScreen(data);
-    await user.click(screen.getByRole("button", { name: /^Noms proches/ }));
-    await waitFor(() =>
-      expect(within(grid()).getAllByRole("checkbox")).toHaveLength(5),
-    );
-
-    await user.click(box("Gratin dauphinois"));
-    await user.keyboard("{Shift>}");
-    await user.click(box("Taboulé"));
-    await user.keyboard("{/Shift}");
-
-    expect(checked()).toHaveLength(3);
-    expect(bar()).toHaveAccessibleName("Actions sur les 3 plats sélectionnés");
   });
 });
