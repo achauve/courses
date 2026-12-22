@@ -12,6 +12,7 @@ import {
 } from "./auth";
 import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
 
+import { dishLine } from "./dish-line";
 import { readLocalDb } from "./local-db";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -131,9 +132,7 @@ test("signs in with the code, sends what waited on the device, and signs out", a
   await expect(page).toHaveURL("/");
   await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
   await page.goto("/plats");
-  await expect(
-    page.getByRole("button", { name: new RegExp(dishName) }),
-  ).toBeVisible();
+  await expect(dishLine(page, dishName)).toBeVisible();
 });
 
 test("offline, asks before losing the changes that could not leave", async ({
