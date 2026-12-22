@@ -36,6 +36,7 @@ import { toCivilDate } from "@/lib/model/dates";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import { CategoryMark } from "@/features/categories/category-tag";
+import { quoted } from "@/lib/quote";
 
 import { ConflictFlag, ConflictNote } from "./dish-badges";
 import { RecipeLink } from "./recipe-link";
@@ -678,7 +679,7 @@ function DeleteDishDialog({
         }
         onDeleted();
       }}
-      title={`Supprimer « ${dish.name} » ?`}
+      title={`Supprimer ${quoted(dish.name)} ?`}
       description={deletionConsequence(meals ?? [])}
       confirmLabel="Supprimer"
       destructive

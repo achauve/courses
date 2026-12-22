@@ -342,7 +342,7 @@ describe("WeekScreen", () => {
       within(menu).getByRole("menuitem", { name: "Modifier le texte" }),
     );
     const field = await within(dinner).findByRole("textbox", {
-      name: "Modifier le texte libre « Restes du bourguignon »",
+      name: "Modifier le texte libre «\u00a0Restes du bourguignon\u00a0»",
     });
     expect(field).toHaveFocus();
     await user.clear(field);
@@ -639,7 +639,7 @@ describe("WeekScreen", () => {
       ).toBeVisible();
       await user.click(
         within(dialog).getByRole("button", {
-          name: /^Créer le plat « Tajine de poulet »/,
+          name: /^Créer le plat «\u00a0Tajine de poulet\u00a0»/,
         }),
       );
 
@@ -703,14 +703,14 @@ describe("WeekScreen", () => {
       );
       expect(
         within(dialog).getByRole("checkbox", {
-          name: /^Noter « restau » tel quel/,
+          name: /^Noter «\u00a0restau\u00a0» tel quel/,
         }),
       ).toHaveTextContent(
         "Sans plat : rien n’est ajouté à la liste de courses",
       );
       expect(
         within(dialog).getByRole("button", {
-          name: /^Créer le plat « Restau »/,
+          name: /^Créer le plat «\u00a0Restau\u00a0»/,
         }),
       ).toHaveTextContent("Avec ses ingrédients, pour la liste de courses");
 
@@ -768,7 +768,7 @@ describe("WeekScreen", () => {
 
       await user.click(
         within(dialog).getByRole("checkbox", {
-          name: /^Noter « chez les parents » tel quel/,
+          name: /^Noter «\u00a0chez les parents\u00a0» tel quel/,
         }),
       );
       await user.click(

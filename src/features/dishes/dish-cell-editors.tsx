@@ -18,6 +18,7 @@ import type { DishChanges } from "@/lib/local-db/store";
 import { COURSE_LABELS, COURSES, type Course } from "@/lib/model/courses";
 
 import { CategoryMark } from "@/features/categories/category-tag";
+import { quoted } from "@/lib/quote";
 
 import { nameError, readRecipeUrl } from "./dish-form-state";
 
@@ -296,7 +297,7 @@ function TextCellEditor({
           <RefreshCw aria-hidden="true" className="text-muted-foreground" />
           <span>
             Modifié sur un autre appareil pendant votre saisie :{" "}
-            {stored === "" ? "vide" : `« ${stored} »`}. <kbd>Entrée</kbd> garde
+            {stored === "" ? "vide" : quoted(stored)}. <kbd>Entrée</kbd> garde
             votre saisie, <kbd>Échap</kbd> reprend cette valeur.
           </span>
         </p>

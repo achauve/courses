@@ -17,7 +17,9 @@ describe("wording of the categories", () => {
   });
 
   it("says what a deletion entails", () => {
-    expect(deletionTitle("Végé")).toBe("Supprimer la catégorie « Végé » ?");
+    expect(deletionTitle("Végé")).toBe(
+      "Supprimer la catégorie «\u00a0Végé\u00a0» ?",
+    );
     expect(deletionText(4)).toBe(
       "Elle sera retirée des 4 plats qui la portent. Les plats eux-mêmes ne sont pas supprimés.",
     );

@@ -1,6 +1,7 @@
 /** Wording of the stores screen, kept apart from the components. */
 import { normalizeLabel } from "@/lib/model/labels";
 import type { Store } from "@/lib/model/schema";
+import { quoted } from "@/lib/quote";
 
 /** "Aucun ingrédient", "1 ingrédient", "20 ingrédients": what carries a store. */
 export function ingredientCountLabel(count: number): string {
@@ -9,7 +10,7 @@ export function ingredientCountLabel(count: number): string {
 }
 
 export function deletionTitle(label: string): string {
-  return `Supprimer le magasin « ${label} » ?`;
+  return `Supprimer le magasin ${quoted(label)} ?`;
 }
 
 const NOTHING_DELETED = "Aucun plat ni ingrédient n’est supprimé.";
@@ -26,16 +27,16 @@ export function deletionText(
 ): string {
   const ingredients =
     ingredientCount === 0
-      ? "Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront « Sans magasin »."
+      ? `Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront ${quoted("Sans magasin")}.`
       : `${
           ingredientCount === 1
             ? "Son ingrédient passera"
             : `Ses ${ingredientCount} ingrédients passeront`
-        } « Sans magasin », dans vos plats comme dans la liste de courses.`;
+        } ${quoted("Sans magasin")}, dans vos plats comme dans la liste de courses.`;
   const where =
     fallbackStore === null
-      ? "« Sans magasin »"
-      : `dans le magasin par défaut, « ${fallbackStore} »`;
+      ? quoted("Sans magasin")
+      : `dans le magasin par défaut, ${quoted(fallbackStore)}`;
   const dishes =
     dishCount === 0
       ? ""

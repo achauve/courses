@@ -26,24 +26,26 @@ describe("store wording", () => {
 
   it("says what a deletion moves, and that nothing else is deleted", () => {
     expect(deletionTitle("Magasin bio")).toBe(
-      "Supprimer le magasin « Magasin bio » ?",
+      "Supprimer le magasin «\u00a0Magasin bio\u00a0» ?",
     );
     expect(deletionText(6)).toBe(
-      "Ses 6 ingrédients passeront « Sans magasin », dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n’est supprimé.",
+      "Ses 6 ingrédients passeront «\u00a0Sans magasin\u00a0», dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n’est supprimé.",
     );
-    expect(deletionText(1)).toMatch(/^Son ingrédient passera « Sans magasin »/);
+    expect(deletionText(1)).toMatch(
+      /^Son ingrédient passera «\u00a0Sans magasin\u00a0»/,
+    );
     expect(deletionText(0)).toMatch(/^Aucun ingrédient ne le porte\./);
   });
 
   it("says where the dishes without ingredient of a deleted store go (ticket #124)", () => {
     expect(deletionText(3, 2, "Supermarché")).toBe(
-      "Ses 3 ingrédients passeront « Sans magasin », dans vos plats comme dans la liste de courses. Ses 2 plats sans ingrédient iront dans le magasin par défaut, « Supermarché ». Aucun plat ni ingrédient n’est supprimé.",
+      "Ses 3 ingrédients passeront «\u00a0Sans magasin\u00a0», dans vos plats comme dans la liste de courses. Ses 2 plats sans ingrédient iront dans le magasin par défaut, «\u00a0Supermarché\u00a0». Aucun plat ni ingrédient n’est supprimé.",
     );
     expect(deletionText(3, 1, null)).toContain(
-      " Son plat sans ingrédient ira « Sans magasin ». ",
+      " Son plat sans ingrédient ira «\u00a0Sans magasin\u00a0». ",
     );
     expect(deletionText(0, 1, "Marché")).toBe(
-      "Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront « Sans magasin ». Son plat sans ingrédient ira dans le magasin par défaut, « Marché ». Aucun plat ni ingrédient n’est supprimé.",
+      "Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront «\u00a0Sans magasin\u00a0». Son plat sans ingrédient ira dans le magasin par défaut, «\u00a0Marché\u00a0». Aucun plat ni ingrédient n’est supprimé.",
     );
     // No such dish: the sentence is not there.
     expect(deletionText(3, 0, "Marché")).not.toContain("plat sans ingrédient");

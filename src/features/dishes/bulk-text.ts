@@ -1,6 +1,7 @@
 /** Wording of the bulk actions of the table (ticket #107). */
 import type { UpcomingMeal } from "@/lib/local-db/hooks";
 import { COURSE_LABELS, type Course } from "@/lib/model/courses";
+import { quoted } from "@/lib/quote";
 
 import { dishCountLabel, mealPhrase } from "./dish-text";
 
@@ -19,18 +20,18 @@ export function selectedCountLabel(count: number): string {
 
 /** « « Rapide » ajoutée à 3 plats. » */
 export function categoryAddedMessage(label: string, count: number): string {
-  return `« ${label} » ajoutée à ${dishCountLabel(count)}.`;
+  return `${quoted(label)} ajoutée à ${dishCountLabel(count)}.`;
 }
 
 /** « « Rapide » retirée de 3 plats. » */
 export function categoryRemovedMessage(label: string, count: number): string {
-  return `« ${label} » retirée de ${dishCountLabel(count)}.`;
+  return `${quoted(label)} retirée de ${dishCountLabel(count)}.`;
 }
 
 /** « 3 plats passés en « Dessert ». » */
 export function courseSetMessage(course: Course, count: number): string {
   const verb = count === 1 ? "passé" : "passés";
-  return `${dishCountLabel(count)} ${verb} en « ${COURSE_LABELS[course]} ».`;
+  return `${dishCountLabel(count)} ${verb} en ${quoted(COURSE_LABELS[course])}.`;
 }
 
 /** « 3 plats supprimés. » */
@@ -59,7 +60,7 @@ export function categoryUseNote(
 /** « Supprimer 3 plats ? », or the name of the only one. */
 export function deletionTitle(names: string[]): string {
   return names.length === 1
-    ? `Supprimer « ${names[0]} » ?`
+    ? `Supprimer ${quoted(names[0])} ?`
     : `Supprimer ${names.length} plats ?`;
 }
 
@@ -76,12 +77,12 @@ export function bulkDeletionText(
   names: string[],
   meals: UpcomingMeal[],
 ): string {
-  const quoted = names.map((name) => `« ${name} »`);
-  const rest = quoted.length - NAMED_DISHES;
+  const named = names.map(quoted);
+  const rest = named.length - NAMED_DISHES;
   const dishes =
     rest > 0
-      ? `${quoted.slice(0, NAMED_DISHES).join(", ")} et ${rest} ${rest === 1 ? "autre" : "autres"}`
-      : and(quoted);
+      ? `${named.slice(0, NAMED_DISHES).join(", ")} et ${rest} ${rest === 1 ? "autre" : "autres"}`
+      : and(named);
   const one = names.length === 1;
   const history = "Les repas déjà passés gardent leur nom dans l’historique.";
   if (meals.length === 0) {

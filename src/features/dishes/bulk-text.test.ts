@@ -20,15 +20,17 @@ describe("the wording of the bulk actions", () => {
 
   it("says what was done", () => {
     expect(categoryAddedMessage("Rapide", 3)).toBe(
-      "« Rapide » ajoutée à 3 plats.",
+      "«\u00a0Rapide\u00a0» ajoutée à 3 plats.",
     );
     expect(categoryRemovedMessage("Froid", 1)).toBe(
-      "« Froid » retirée de 1 plat.",
+      "«\u00a0Froid\u00a0» retirée de 1 plat.",
     );
     expect(courseSetMessage("dessert", 2)).toBe(
-      "2 plats passés en « Dessert ».",
+      "2 plats passés en «\u00a0Dessert\u00a0».",
     );
-    expect(courseSetMessage("starter", 1)).toBe("1 plat passé en « Entrée ».");
+    expect(courseSetMessage("starter", 1)).toBe(
+      "1 plat passé en «\u00a0Entrée\u00a0».",
+    );
     expect(dishesRemovedMessage(1)).toBe("1 plat supprimé.");
     expect(dishesRemovedMessage(12)).toBe("12 plats supprimés.");
   });
@@ -44,7 +46,9 @@ describe("the wording of the bulk actions", () => {
 
 describe("the confirmation of a bulk deletion", () => {
   it("names the only dish, or counts them", () => {
-    expect(deletionTitle(["Taboulé"])).toBe("Supprimer « Taboulé » ?");
+    expect(deletionTitle(["Taboulé"])).toBe(
+      "Supprimer «\u00a0Taboulé\u00a0» ?",
+    );
     expect(deletionTitle(["Taboulé", "Ratatouille"])).toBe(
       "Supprimer 2 plats ?",
     );
@@ -56,19 +60,21 @@ describe("the confirmation of a bulk deletion", () => {
     expect(
       bulkDeletionText(["Gratin dauphinois de mamie", "Tarte aux pommes"], []),
     ).toBe(
-      "« Gratin dauphinois de mamie » et « Tarte aux pommes » ne sont prévus dans aucun repas à venir. Les repas déjà passés gardent leur nom dans l’historique.",
+      "«\u00a0Gratin dauphinois de mamie\u00a0» et «\u00a0Tarte aux pommes\u00a0» ne sont prévus dans aucun repas à venir. Les repas déjà passés gardent leur nom dans l’historique.",
     );
     expect(
       bulkDeletionText(
         ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"],
         [],
       ),
-    ).toMatch(/^« A », « B », « C » et 9 autres ne sont prévus/);
+    ).toMatch(
+      /^«\u00a0A\u00a0», «\u00a0B\u00a0», «\u00a0C\u00a0» et 9 autres ne sont prévus/,
+    );
     expect(bulkDeletionText(["A", "B", "C", "D"], [])).toMatch(
-      /^« A », « B », « C » et 1 autre ne sont/,
+      /^«\u00a0A\u00a0», «\u00a0B\u00a0», «\u00a0C\u00a0» et 1 autre ne sont/,
     );
     expect(bulkDeletionText(["Taboulé"], [])).toMatch(
-      /^« Taboulé » n’est prévu dans aucun repas à venir\./,
+      /^«\u00a0Taboulé\u00a0» n’est prévu dans aucun repas à venir\./,
     );
   });
 
@@ -83,7 +89,7 @@ describe("the confirmation of a bulk deletion", () => {
         ],
       ),
     ).toBe(
-      "« Taboulé » et « Ratatouille » seront retirés des repas à venir où ils sont prévus : au dîner de lundi 21 et au déjeuner de mardi 22. Les repas déjà passés gardent leur nom dans l’historique.",
+      "«\u00a0Taboulé\u00a0» et «\u00a0Ratatouille\u00a0» seront retirés des repas à venir où ils sont prévus : au dîner de lundi 21 et au déjeuner de mardi 22. Les repas déjà passés gardent leur nom dans l’historique.",
     );
     expect(
       bulkDeletionText(
@@ -94,7 +100,7 @@ describe("the confirmation of a bulk deletion", () => {
         })),
       ),
     ).toBe(
-      "« Taboulé » sera retiré des repas à venir où il est prévu : au déjeuner de lundi 21, au déjeuner de mardi 22, au déjeuner de mercredi 23, au déjeuner de jeudi 24 et 2 autres repas. Les repas déjà passés gardent leur nom dans l’historique.",
+      "«\u00a0Taboulé\u00a0» sera retiré des repas à venir où il est prévu : au déjeuner de lundi 21, au déjeuner de mardi 22, au déjeuner de mercredi 23, au déjeuner de jeudi 24 et 2 autres repas. Les repas déjà passés gardent leur nom dans l’historique.",
     );
   });
 });

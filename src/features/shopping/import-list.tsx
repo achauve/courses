@@ -20,6 +20,7 @@ import {
   useDeviceSetting,
   useLocalStore,
 } from "@/lib/local-db/hooks";
+import { quoted } from "@/lib/quote";
 
 import { LAST_STORE } from "./add-item";
 import { readPastedList } from "./pasted-list";
@@ -89,7 +90,7 @@ export function ImportList({ stores, onClose, onImported }: ImportListProps) {
         <SheetHeader closeLabel="Fermer">
           <SheetTitle>Importer une liste</SheetTitle>
           <SheetDescription>
-            Un article par ligne. Les cases « - [ ] » et les puces sont
+            Un article par ligne. Les cases {quoted("- [ ]")} et les puces sont
             retirées, les lignes déjà cochées ignorées.
           </SheetDescription>
         </SheetHeader>

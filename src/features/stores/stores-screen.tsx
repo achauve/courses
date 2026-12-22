@@ -68,6 +68,7 @@ import {
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import { ConflictFlag } from "@/features/dishes/dish-badges";
+import { quoted } from "@/lib/quote";
 
 import {
   deletionText,
@@ -711,7 +712,7 @@ function DefaultStoreChoice({
       <p id={textId} className="mt-1 text-sm text-muted-foreground">
         Les plats sans ingrédient se rangent dans ce magasin, sur tous les
         appareils du foyer. Les articles et les ingrédients sans magasin restent
-        dans « Sans magasin ».
+        dans {quoted("Sans magasin")}.
       </p>
       <div
         role="radiogroup"
@@ -724,7 +725,11 @@ function DefaultStoreChoice({
           .map((store) =>
             option(store.id, <StoreIcon aria-hidden="true" />, store.label),
           )}
-        {option(null, <Ban aria-hidden="true" />, "Aucun : « Sans magasin »")}
+        {option(
+          null,
+          <Ban aria-hidden="true" />,
+          `Aucun : ${quoted("Sans magasin")}`,
+        )}
       </div>
     </section>
   );
@@ -811,8 +816,9 @@ function AddStore({ stores }: { stores: Store[] }) {
       ) : null}
       {hint ? (
         <p id={hintId} className="mt-2 text-sm text-muted-foreground">
-          Il s’ajoute en fin de liste, avant « Sans magasin ». Glissez la
-          poignée pour le déplacer, ou touchez-la pour « Monter / Descendre ».
+          Il s’ajoute en fin de liste, avant {quoted("Sans magasin")}. Glissez
+          la poignée pour le déplacer, ou touchez-la pour{" "}
+          {quoted("Monter / Descendre")}.
         </p>
       ) : null}
     </div>

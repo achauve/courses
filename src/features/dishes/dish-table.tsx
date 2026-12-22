@@ -46,6 +46,7 @@ import {
   HUE_TEXT,
   TAG_COLOR,
 } from "@/features/categories/category-style";
+import { quoted } from "@/lib/quote";
 
 import { ConflictFlag, PendingMark } from "./dish-badges";
 import {
@@ -617,7 +618,7 @@ export function DishTable({
     if (previous === null) return;
     try {
       await commit(dish, { recipeUrl: null });
-      notify(`Lien de la recette retiré de « ${dish.name} ».`, () => {
+      notify(`Lien de la recette retiré de ${quoted(dish.name)}.`, () => {
         void store.dishes
           .change(dish.id, { recipeUrl: previous })
           .catch(console.error);

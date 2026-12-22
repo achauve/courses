@@ -186,10 +186,10 @@ describe("StoresScreen", () => {
 
     await user.click(screen.getByRole("button", { name: "Supprimer Marché" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Supprimer le magasin « Marché » ?",
+      name: "Supprimer le magasin «\u00a0Marché\u00a0» ?",
     });
     expect(dialog).toHaveAccessibleDescription(
-      `Ses ${count} ingrédients passeront « Sans magasin », dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n’est supprimé.`,
+      `Ses ${count} ingrédients passeront «\u00a0Sans magasin\u00a0», dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n’est supprimé.`,
     );
     await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
 
@@ -213,7 +213,9 @@ describe("StoresScreen", () => {
       /Les plats sans ingrédient se rangent dans ce magasin/,
     );
     expect(
-      within(choice).getByRole("radio", { name: "Aucun : « Sans magasin »" }),
+      within(choice).getByRole("radio", {
+        name: "Aucun : «\u00a0Sans magasin\u00a0»",
+      }),
     ).toBeChecked();
     expect(within(list()).queryByText("Par défaut")).toBeNull();
 
@@ -239,7 +241,9 @@ describe("StoresScreen", () => {
     expect(marked()).toHaveLength(1);
 
     await user.click(
-      within(choice).getByRole("radio", { name: "Aucun : « Sans magasin »" }),
+      within(choice).getByRole("radio", {
+        name: "Aucun : «\u00a0Sans magasin\u00a0»",
+      }),
     );
     await waitFor(() => expect(marked()).toHaveLength(0));
     expect((await readDataset(db)).householdSettings).toEqual([
@@ -264,7 +268,7 @@ describe("StoresScreen", () => {
     await waitFor(() =>
       expect(
         within(choice).getByRole("radio", {
-          name: "Aucun : « Sans magasin »",
+          name: "Aucun : «\u00a0Sans magasin\u00a0»",
         }),
       ).toBeChecked(),
     );

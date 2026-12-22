@@ -318,7 +318,7 @@ describe("the actions of the bar", () => {
     await user.click(box("Taboulé"));
     await user.click(within(bar()!).getByRole("button", { name: "Supprimer" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Supprimer « Taboulé » ?",
+      name: "Supprimer «\u00a0Taboulé\u00a0» ?",
     });
 
     await user.click(within(dialog).getByRole("button", { name: "Annuler" }));
