@@ -14,16 +14,35 @@ export function deletionTitle(label: string): string {
 
 const NOTHING_DELETED = "Aucun plat ni ingrédient n’est supprimé.";
 
-/** What deleting a store entails: its ingredients go « Sans magasin ». */
-export function deletionText(ingredientCount: number): string {
-  if (ingredientCount === 0) {
-    return `Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront « Sans magasin ». ${NOTHING_DELETED}`;
-  }
-  const moved =
-    ingredientCount === 1
-      ? "Son ingrédient passera"
-      : `Ses ${ingredientCount} ingrédients passeront`;
-  return `${moved} « Sans magasin », dans vos plats comme dans la liste de courses. ${NOTHING_DELETED}`;
+/**
+ * What deleting a store entails: its ingredients go « Sans magasin », and
+ * its dishes without ingredient go to the default store of the household
+ * if there is still one (`fallbackStore`), else « Sans magasin » too.
+ */
+export function deletionText(
+  ingredientCount: number,
+  dishCount = 0,
+  fallbackStore: string | null = null,
+): string {
+  const ingredients =
+    ingredientCount === 0
+      ? "Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront « Sans magasin »."
+      : `${
+          ingredientCount === 1
+            ? "Son ingrédient passera"
+            : `Ses ${ingredientCount} ingrédients passeront`
+        } « Sans magasin », dans vos plats comme dans la liste de courses.`;
+  const where =
+    fallbackStore === null
+      ? "« Sans magasin »"
+      : `dans le magasin par défaut, « ${fallbackStore} »`;
+  const dishes =
+    dishCount === 0
+      ? ""
+      : dishCount === 1
+        ? ` Son plat sans ingrédient ira ${where}.`
+        : ` Ses ${dishCount} plats sans ingrédient iront ${where}.`;
+  return `${ingredients}${dishes} ${NOTHING_DELETED}`;
 }
 
 export const NAME_MISSING = "Donnez un nom au magasin.";

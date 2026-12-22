@@ -8,6 +8,21 @@ export function ingredientCountLabel(count: number): string {
   return count === 1 ? "1 ingrédient" : `${count} ingrédients`;
 }
 
+/**
+ * The ingredients of a dish, in a line: « 3 ingrédients »; for a dish
+ * without any, with its store when it has one (ticket #124): « Aucun
+ * ingrédient · Marché ».
+ */
+export function dishIngredientsLabel(dish: {
+  ingredients: readonly unknown[];
+  defaultStore: { label: string } | null;
+}): string {
+  const count = ingredientCountLabel(dish.ingredients.length);
+  return dish.ingredients.length === 0 && dish.defaultStore !== null
+    ? `${count} · ${dish.defaultStore.label}`
+    : count;
+}
+
 export function dishCountLabel(count: number): string {
   return count === 1 ? "1 plat" : `${count} plats`;
 }

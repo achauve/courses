@@ -11,6 +11,7 @@ import {
   Minus,
   PanelRightOpen,
   Plus,
+  Store as StoreIcon,
 } from "lucide-react";
 import {
   memo,
@@ -52,7 +53,7 @@ import {
   type DishCellEditorKind,
   type EditEnd,
 } from "./dish-cell-editors";
-import { mealDayLabel } from "./dish-text";
+import { dishIngredientsLabel, mealDayLabel } from "./dish-text";
 import {
   nextSort,
   recipeHost,
@@ -204,12 +205,25 @@ const DISH_TABLE_COLUMNS: readonly DishTableColumn[] = [
     key: "ingredients",
     sortKey: "ingredients",
     header: "Ingrédients",
-    width: "w-24",
+    // Room for the store of a dish without ingredient (ticket #124).
+    width: "w-36",
     action: "open",
     render: ({ dish }) => (
       <span className="flex items-center gap-1.5">
         {dish.ingredients.length === 0 ? (
-          <span className={MUTED}>Aucun</span>
+          dish.defaultStore ? (
+            // Its store, where it goes in the list (ticket #124).
+            <span
+              className={cn(MUTED, "flex min-w-0 items-center gap-1")}
+              title={dishIngredientsLabel(dish)}
+            >
+              <StoreIcon aria-hidden="true" className="size-3.5 flex-none" />
+              <span className="sr-only">Aucun ingrédient · </span>
+              <span className="truncate">{dish.defaultStore.label}</span>
+            </span>
+          ) : (
+            <span className={MUTED}>Aucun</span>
+          )
         ) : (
           <span className="tabular-nums">{dish.ingredients.length}</span>
         )}

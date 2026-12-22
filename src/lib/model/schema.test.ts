@@ -204,7 +204,19 @@ describe("dish", () => {
     name: "Tajine",
     recipeUrl: null,
     course: "main",
+    defaultStoreId: null,
   };
+
+  it("may have a store of its own, an identifier, or none (ticket #124)", () => {
+    expect(
+      dishSchema.safeParse({ ...dish, defaultStoreId: newId() }).success,
+    ).toBe(true);
+    for (const defaultStoreId of ["Marché", "", undefined]) {
+      expect(
+        issuePaths(dishSchema.safeParse({ ...dish, defaultStoreId })),
+      ).toEqual(["defaultStoreId"]);
+    }
+  });
 
   it("is a starter, a main or a dessert, and nothing else", () => {
     for (const course of ["starter", "main", "dessert"]) {

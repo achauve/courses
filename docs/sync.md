@@ -84,6 +84,8 @@ Le lien de la recette d'un plat (#92) et son type (#93) ne changent pas la versi
 
 Le magasin par défaut (#101) ne change pas la version non plus. Un client qui ne le connaît pas retire de ses pulls la table `householdSettings` et la colonne `storeOverridden` de `shoppingDishes`, et continue de synchroniser ; il n'écrit jamais le réglage, et ses créations de `shoppingDishes` sans la colonne sont acceptées (`addedLater`, valeur `false`). Il range les plats sans ingrédient dans « Sans magasin » jusqu'à sa mise à jour ; la version 9 de sa base locale demande alors la relecture depuis le début (`rereadFrom`). Les tests : `src/server/sync/default-store.pgtest.ts` et `src/lib/sync/two-devices.pgtest.ts`.
 
+Le magasin d'un plat sans ingrédient (#124) ne change pas la version, pour les raisons du lien et du type : un client qui ne le connaît pas retire `defaultStoreId` des plats qu'il reçoit, ne l'envoie jamais dans une modification (renommer le plat garde son magasin), et sa création sans le champ est acceptée (`addedLater`, valeur `null`). Il range ces plats dans le magasin par défaut jusqu'à sa mise à jour ; la version 10 de sa base locale demande alors la relecture depuis le début. Les tests : `src/server/sync/dish-store.pgtest.ts` et `src/lib/sync/two-devices.pgtest.ts`.
+
 ## Côté serveur
 
 ### Un push

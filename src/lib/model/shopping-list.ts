@@ -65,31 +65,47 @@ export type ShoppingListInput = Pick<
   // gets them with no state.
   Partial<Pick<Dataset, "shoppingDishes">> & {
     /**
-     * Where the dishes without ingredient go when not moved (ticket #101):
-     * the default store of the household, if it is still there; none by
-     * default.
+     * Where the dishes without ingredient go when not moved and without a
+     * store of their own (ticket #101): the default store of the household,
+     * if it is still there; none by default. The store of a dish
+     * (`dishes.defaultStoreId`) counts only while it is there too: the
+     * caller gives it as null otherwise.
      */
     defaultStoreId?: string | null;
   };
 
 /**
- * Store of a planned dish without ingredient: where it was moved, or else
- * the default store (ticket #101). A line put in « Sans magasin » by hand
- * stays there. A line moved by a device of before has its store and not the
- * mark: its store is enough.
+ * Usual store of a dish without ingredient: its own (ticket #124), or else
+ * the default store of the household (ticket #101), or else none. Both are
+ * given only while their store is there.
+ */
+export const dishUsualStore = (
+  dishStoreId: string | null,
+  defaultStoreId: string | null,
+): string | null => dishStoreId ?? defaultStoreId;
+
+/**
+ * Store of a planned dish without ingredient, in this order: where this
+ * occurrence was put by hand, « Sans magasin » included; else the store of
+ * the dish; else the default store of the household; else none. A line
+ * moved by a device of before has its store and not the mark: its store is
+ * enough.
  */
 export function dishLineStore(
   state: Pick<ShoppingDish, "storeId" | "storeOverridden"> | undefined,
+  dishStoreId: string | null,
   defaultStoreId: string | null,
 ): string | null {
   if (state?.storeId != null) return state.storeId;
-  return state?.storeOverridden === true ? null : defaultStoreId;
+  if (state?.storeOverridden === true) return null;
+  return dishUsualStore(dishStoreId, defaultStoreId);
 }
 
 /**
  * Builds the shopping list of the window of `length` days starting at `from`.
  * A planned dish without any live ingredient is a line of its own name, in
- * the default store unless moved (`dishLineStore`). Identical labels in the same store are merged into
+ * its usual store unless moved (`dishLineStore`). Identical labels in the
+ * same store are merged into
  * one line that lists the dishes concerned, whatever they come from. Deleted
  * rows and conflict copies of ingredients are left out (ADR 0001, § 9).
  */
@@ -99,6 +115,9 @@ export function buildShoppingList(
   length = WEEK_LENGTH,
 ): ShoppingLine[] {
   const dishNames = new Map(data.dishes.map((dish) => [dish.id, dish.name]));
+  const dishStores = new Map(
+    data.dishes.map((dish) => [dish.id, dish.defaultStoreId]),
+  );
 
   const ingredientsByDish = new Map<string, DishIngredient[]>();
   for (const ingredient of data.dishIngredients.filter(isLiveOriginal)) {
@@ -165,7 +184,11 @@ export function buildShoppingList(
       // Nothing to buy for it but the dish itself.
       const itemId = shoppingDishId(mealDish.id);
       const state = dishStates.get(itemId);
-      const storeId = dishLineStore(state, data.defaultStoreId ?? null);
+      const storeId = dishLineStore(
+        state,
+        dishStores.get(mealDish.dishId) ?? null,
+        data.defaultStoreId ?? null,
+      );
       addSource(mergeKey(dishName, storeId), dishName, storeId, null, {
         kind: "dish",
         itemId,

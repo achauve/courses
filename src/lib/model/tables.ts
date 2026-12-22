@@ -82,6 +82,13 @@ export const TABLES = {
       icon: { type: "text", nullable: true },
     },
   },
+  stores: {
+    sqlName: "stores",
+    columns: {
+      label: { type: "text", nullable: false },
+      position: { type: "double", nullable: false },
+    },
+  },
   dishes: {
     sqlName: "dishes",
     columns: {
@@ -94,13 +101,17 @@ export const TABLES = {
         nullable: false,
         addedLater: { value: DEFAULT_COURSE },
       },
-    },
-  },
-  stores: {
-    sqlName: "stores",
-    columns: {
-      label: { type: "text", nullable: false },
-      position: { type: "double", nullable: false },
+      /**
+       * Usual store of a dish without ingredient, in the shopping list
+       * (ticket #124). Kept when the dish gets ingredients, read again when
+       * it has none left.
+       */
+      defaultStoreId: {
+        type: "uuid",
+        nullable: true,
+        references: "stores",
+        addedLater: { value: null },
+      },
     },
   },
   dishCategories: {

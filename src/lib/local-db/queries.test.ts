@@ -812,4 +812,60 @@ describe("shopping list", () => {
           .length,
     );
   });
+
+  it("puts a dish without ingredient in its store, then the default one once its store is deleted (ticket #124)", async () => {
+    const baker = storeNamed("Boulangerie");
+    const market = storeNamed("Marché");
+    await store.stores.setDefault(market.id);
+    const pizza = await store.dishes.save({
+      name: "Pizza",
+      defaultStoreId: baker.id,
+      categoryIds: [],
+      ingredients: [],
+    });
+    await store.meals.addDishes({ date: START, slot: "dinner" }, [pizza]);
+    const pizzaLine = async () =>
+      selectShoppingList(await readSnapshot(db), START).lines.find(
+        (line) => line.label === "Pizza",
+      );
+
+    expect(await pizzaLine()).toMatchObject({
+      storeId: baker.id,
+      usualStoreId: baker.id,
+      movedFrom: null,
+    });
+    // Its store deleted: as if it had none, until the deletion is undone.
+    await store.stores.remove(baker.id);
+    expect(await pizzaLine()).toMatchObject({
+      storeId: market.id,
+      usualStoreId: market.id,
+    });
+    expect((await db.dishes.get(pizza))?.defaultStoreId).toBe(baker.id);
+    expect(
+      selectDishes(await readSnapshot(db)).find((dish) => dish.id === pizza)
+        ?.defaultStore,
+    ).toBeNull();
+  });
+
+  it("counts the dishes without ingredient of each store, not those with ingredients (ticket #124)", async () => {
+    const baker = storeNamed("Boulangerie");
+    for (const [name, ingredients] of [
+      ["Pizza", []],
+      ["Sushis", []],
+      ["Quiche", [{ label: "Pâte", defaultStoreId: null }]],
+    ] as const) {
+      await store.dishes.save({
+        name,
+        defaultStoreId: baker.id,
+        categoryIds: [],
+        ingredients: [...ingredients],
+      });
+    }
+    // A conflict copy of a dish, set aside by the server, does not count.
+    const pizza = (await db.dishes.toArray()).find((d) => d.name === "Pizza")!;
+    await db.dishes.add(conflictCopyOf(pizza, "Pizza maison"));
+    expect(
+      selectStoreUses(await readSnapshot(db)).dishesByStore[baker.id],
+    ).toBe(2);
+  });
 });

@@ -40,6 +40,7 @@ function serverDish(id: string, name: string, serverVersion: number): Dish {
     name,
     recipeUrl: null,
     course: "main",
+    defaultStoreId: null,
     serverVersion,
     createdAt: NOW,
     updatedAt: NOW,

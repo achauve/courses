@@ -406,6 +406,8 @@ describe("the course of a dish (version 8)", () => {
       name: "Soupe",
       recipeUrl: null,
       course: "main",
+      // Version 10, on the way (ticket #124).
+      defaultStoreId: null,
     });
     expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
@@ -480,6 +482,77 @@ describe("the default store (version 9)", () => {
       storeOverridden: false,
       checked: true,
       checkedAt: NOW,
+    });
+    expect(await readPullFrom(db)).toBe(0);
+    expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
+  });
+});
+
+describe("the store of a dish (version 10)", () => {
+  it("gives no store to the dishes and creations of before, and reads the server again", async () => {
+    const v9 = new Dexie(db.name);
+    v9.version(1).stores(firstStores());
+    v9.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v9.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v9.version(4).stores({});
+    v9.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v9.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    v9.version(7).stores({});
+    v9.version(8).stores({});
+    v9.version(9).stores({
+      householdSettings: `${dexieStores().householdSettings}, conflictKind`,
+    });
+    const synced = "00000000-0000-4000-8000-0000000000d1";
+    const created = "00000000-0000-4000-8000-0000000000d2";
+    await v9.table("dishes").add({
+      ...synced3,
+      id: synced,
+      name: "Pizza",
+      recipeUrl: null,
+      course: "main",
+    });
+    const queued = (
+      type: "create" | "update",
+      rowId: string,
+      fields: Record<string, unknown>,
+    ) => ({
+      id: crypto.randomUUID(),
+      batchId: crypto.randomUUID(),
+      table: "dishes",
+      rowId,
+      type,
+      fields,
+      baseVersion: type === "create" ? 0 : 3,
+      knownVersion: 3,
+      actedAt: "2026-12-19T18:42:00.000Z",
+    });
+    await v9.table(MUTATIONS_STORE).bulkAdd([
+      queued("update", synced, { name: "Pizza maison" }),
+      queued("create", created, {
+        name: "Sushis",
+        recipeUrl: null,
+        course: "main",
+      }),
+    ]);
+    await v9.table(META_STORE).put({ key: "cursor", value: 3 });
+    v9.close();
+
+    const dish = await db.dishes.get(synced);
+    expect(dish?.defaultStoreId).toBeNull();
+    expect(ROW_SCHEMAS.dishes.safeParse(dish).success).toBe(true);
+    const [update, create] = await db.mutations.toArray();
+    // The change of before says nothing of the store: the server keeps it.
+    expect(update.fields).toEqual({ name: "Pizza maison" });
+    expect(create.fields).toEqual({
+      name: "Sushis",
+      recipeUrl: null,
+      course: "main",
+      defaultStoreId: null,
     });
     expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });

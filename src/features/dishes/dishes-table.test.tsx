@@ -266,6 +266,27 @@ describe("the table of dishes", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 
+  it("shows the store of a dish without ingredient in its Ingredients cell (ticket #124)", async () => {
+    const data = demo();
+    const ratatouille = data.dishes.find(
+      (dish) => dish.name === "Ratatouille",
+    )!;
+    data.dishIngredients = data.dishIngredients.filter(
+      (line) => line.dishId !== ratatouille.id,
+    );
+    ratatouille.defaultStoreId = data.stores.find(
+      (store) => store.label === "Marché",
+    )!.id;
+    await renderScreen({ data });
+
+    const ingredients = await cell("Ratatouille", "Ingrédients");
+    // The name of the store, said as « Aucun ingrédient · Marché ».
+    expect(ingredients).toHaveTextContent("Aucun ingrédient · Marché");
+    expect(
+      within(ingredients).getByTitle("Aucun ingrédient · Marché"),
+    ).toHaveTextContent("Aucun ingrédient · Marché");
+  });
+
   it("sorts on each column, a second click the other way round", async () => {
     const user = await renderScreen();
     await grid();

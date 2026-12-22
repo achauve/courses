@@ -470,6 +470,74 @@ describe("the form of a dish", () => {
     ]);
   });
 
+  it("chooses, changes and takes off the store of a dish without ingredient (ticket #124)", async () => {
+    const user = await renderScreen(demo());
+    await dishList();
+    await user.click(
+      screen.getAllByRole("button", { name: "Nouveau plat" })[0],
+    );
+    const form = await screen.findByRole("dialog", { name: "Nouveau plat" });
+    await user.type(
+      within(form).getByRole("textbox", { name: "Nom" }),
+      "Pizza",
+    );
+
+    // Offered while the dish has no ingredient, and said what it is for.
+    const group = within(form).getByRole("group", { name: "Magasin du plat" });
+    expect(group).toHaveAccessibleDescription(
+      "Sans ingrédient, le plat lui-même figure dans la liste de courses, rangé dans ce magasin. Sans magasin choisi, il va dans le magasin par défaut.",
+    );
+    const draft = within(form).getByRole("textbox", {
+      name: "Nouvel ingrédient",
+    });
+    await user.type(draft, "Pâte");
+    expect(
+      within(form).queryByRole("group", { name: "Magasin du plat" }),
+    ).toBeNull();
+    await user.clear(draft);
+
+    await user.click(
+      within(form).getByRole("button", { name: "Magasin du plat : aucun" }),
+    );
+    expect(
+      await screen.findByRole("radiogroup", { name: "Magasin de Pizza" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Boulangerie" }));
+    expect(
+      await within(form).findByRole("button", {
+        name: "Magasin du plat : Boulangerie",
+      }),
+    ).toBeInTheDocument();
+    await save(user);
+
+    await waitFor(async () =>
+      expect(await rows()).toContain("PizzaAucun ingrédient · Boulangerie"),
+    );
+    const { stores } = await readDataset(db);
+    const baker = stores.find((store) => store.label === "Boulangerie")!;
+    expect(
+      (await liveDishes()).find((dish) => dish.name === "Pizza"),
+    ).toMatchObject({ defaultStoreId: baker.id });
+
+    // Taken off: the dish has no store of its own any more.
+    const again = await openForm(user, "Pizza");
+    await user.click(
+      within(again).getByRole("button", {
+        name: "Magasin du plat : Boulangerie",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("radio", { name: "Sans magasin" }),
+    );
+    await save(user);
+    await waitFor(async () =>
+      expect(await rows()).toContain("PizzaAucun ingrédient"),
+    );
+    expect(
+      (await liveDishes()).find((dish) => dish.name === "Pizza"),
+    ).toMatchObject({ defaultStoreId: null });
+  });
+
   it("creates a category on the fly, checked for the dish", async () => {
     const user = await renderScreen(demo());
     const form = await openForm(user, "Taboulé");

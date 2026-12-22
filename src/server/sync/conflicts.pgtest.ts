@@ -122,6 +122,48 @@ describe("edit against edit: the incoming version goes to a copy", () => {
     );
   });
 
+  it("dish store chosen differently on both sides (ticket #124)", async () => {
+    const dishId = newId();
+    const market = newId();
+    const baker = newId();
+    await a.apply(
+      a.create("dishes", dishId, fields.dish("Pizza")),
+      a.create("stores", market, fields.store("Marché")),
+      a.create("stores", baker, fields.store("Boulangerie", 2)),
+    );
+    await bothSync();
+
+    await a.apply(a.update("dishes", dishId, { defaultStoreId: market }));
+    const choice = b.update(
+      "dishes",
+      dishId,
+      { defaultStoreId: baker },
+      { at: at("18:42") },
+    );
+    const response = await b.push([choice]);
+
+    const copyId = conflictCopyId(choice.id);
+    expect(response.results).toEqual([
+      {
+        id: choice.id,
+        status: "conflict",
+        conflict: { kind: "edit", table: "dishes", rowId: copyId },
+      },
+    ]);
+    // No last gesture wins: the store of A stays, that of B is in a copy.
+    expect(await readRow(database, "dishes", dishId)).toMatchObject({
+      defaultStoreId: market,
+      ...NO_MENTION,
+    });
+    expect(await readRow(database, "dishes", copyId)).toMatchObject({
+      name: "Pizza",
+      defaultStoreId: baker,
+      conflictOf: dishId,
+      conflictKind: "edit",
+      conflictBy: BOB.userId,
+    });
+  });
+
   it("ingredient line changed on both sides, on the same field", async () => {
     const dishId = newId();
     const ingredientId = newId();
@@ -328,6 +370,28 @@ describe("merged without a mention", () => {
     expect(lines[0]).toMatchObject({
       label: "Pommes golden",
       defaultStoreId: storeId,
+      ...NO_MENTION,
+    });
+  });
+
+  it("A renames the dish, B chooses its store (ticket #124)", async () => {
+    const dishId = newId();
+    const market = newId();
+    await a.apply(
+      a.create("dishes", dishId, fields.dish("Pizza")),
+      a.create("stores", market, fields.store("Marché")),
+    );
+    await bothSync();
+
+    await a.apply(a.update("dishes", dishId, { name: "Pizza maison" }));
+    const response = await b.push([
+      b.update("dishes", dishId, { defaultStoreId: market }),
+    ]);
+
+    expect(statuses(response)).toEqual(["applied"]);
+    expect(await readRow(database, "dishes", dishId)).toMatchObject({
+      name: "Pizza maison",
+      defaultStoreId: market,
       ...NO_MENTION,
     });
   });

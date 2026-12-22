@@ -9,7 +9,11 @@ import {
   shoppingDishId,
 } from "./ids";
 import { newRowDefaults, type ShoppingDish } from "./schema";
-import { buildShoppingList, type ShoppingLine } from "./shopping-list";
+import {
+  buildShoppingList,
+  dishLineStore,
+  type ShoppingLine,
+} from "./shopping-list";
 
 const START = "2026-12-21";
 
@@ -180,6 +184,7 @@ describe("buildShoppingList, dishes without ingredient", () => {
     name: "Lasagnes",
     recipeUrl: null,
     course: "main" as const,
+    defaultStoreId: null,
   };
   const tuesday = addDays(START, 1);
   const thursday = addDays(START, 3);
@@ -466,6 +471,59 @@ describe("buildShoppingList, dishes without ingredient", () => {
       expect(
         find(lines, "Lasagnes", null)!.sources.map((source) => source.kind),
       ).toEqual(["manual"]);
+    });
+  });
+
+  describe("with a store of its own (ticket #124)", () => {
+    const grocer = stores.get("Supermarché")!;
+    const baker = stores.get("Boulangerie")!;
+    const ownStore = { ...lasagna, defaultStoreId: baker };
+
+    it("reads, in order: the occurrence put by hand, the store of the dish, the default store, none", () => {
+      expect(dishLineStore(undefined, baker, market)).toBe(baker);
+      expect(dishLineStore(undefined, null, market)).toBe(market);
+      expect(dishLineStore(undefined, null, null)).toBeNull();
+      const movedHere = state(onTuesday, {
+        storeId: grocer,
+        storeOverridden: true,
+      });
+      expect(dishLineStore(movedHere, baker, market)).toBe(grocer);
+      const noStore = state(onTuesday, {
+        storeId: null,
+        storeOverridden: true,
+      });
+      expect(dishLineStore(noStore, baker, market)).toBeNull();
+      // Checked, never moved: it follows the dish.
+      const checked = state(onTuesday, { checked: true });
+      expect(dishLineStore(checked, baker, market)).toBe(baker);
+    });
+
+    it("puts the dish in its store before the default one, and a move by hand before both", () => {
+      const lines = withLasagna({
+        defaultStoreId: market,
+        dishes: [...data.dishes, ownStore],
+        mealDishes: [...data.mealDishes, onTuesday, onThursday],
+        shoppingDishes: [
+          state(onThursday, { storeId: grocer, storeOverridden: true }),
+        ],
+      });
+      expect(find(lines, "Lasagnes", baker)!.sources[0]).toMatchObject({
+        mealDishId: onTuesday.id,
+      });
+      expect(find(lines, "Lasagnes", grocer)!.sources[0]).toMatchObject({
+        mealDishId: onThursday.id,
+      });
+      expect(find(lines, "Lasagnes", market)).toBeUndefined();
+    });
+
+    it("leaves the store of the dish aside once it has an ingredient", () => {
+      const lines = withLasagna({
+        defaultStoreId: market,
+        dishes: [...data.dishes, ownStore],
+        dishIngredients: [...data.dishIngredients, ingredient],
+      });
+      expect(find(lines, "Lasagnes", baker)).toBeUndefined();
+      expect(find(lines, "Feuilles de lasagne", null)).toBeDefined();
     });
   });
 

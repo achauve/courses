@@ -416,6 +416,50 @@ describe("two devices of the household", () => {
     expect(await b.rows()).toEqual(await a.rows());
   });
 
+  it("share the store of a dish without ingredient, which a rename on a device of the previous version keeps (ticket #124)", async () => {
+    const market = await a.store.stores.create({ label: "Marché" });
+    const dishId = await newDish(a, "Pizza");
+    await a.store.dishes.save({
+      id: dishId,
+      name: "Pizza",
+      defaultStoreId: market,
+      categoryIds: [],
+      ingredients: [],
+    });
+    await converge();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({
+      defaultStoreId: market,
+    });
+
+    // Bob's device on the previous version: the store dropped from what it
+    // received (none after its upgrade), and a rename that says nothing of it.
+    await b.db.dishes.update(dishId, { defaultStoreId: null });
+    await b.store.dishes.save({
+      id: dishId,
+      name: "Pizza maison",
+      categoryIds: [],
+      ingredients: [],
+    });
+    expect((await b.db.mutations.toArray()).map((m) => m.fields)).toEqual([
+      { name: "Pizza maison" },
+    ]);
+    await converge();
+    // The updated device still has the store.
+    expect(await a.db.dishes.get(dishId)).toMatchObject({
+      name: "Pizza maison",
+      defaultStoreId: market,
+    });
+    expect(await countConflicts(a.db)).toBe(0);
+
+    // Updated, version 10 of its database reads the server again.
+    await b.db.meta.put({ key: REREAD_FROM, value: 0 });
+    await b.sync();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({
+      defaultStoreId: market,
+    });
+    expect(await b.rows()).toEqual(await a.rows());
+  });
+
   it("keep both names of a dish renamed on each side, the second as a flagged copy", async () => {
     const dish = await newDish(a, "Gratin");
     await converge();
@@ -608,6 +652,7 @@ describe("two devices of the household", () => {
       name: "Fantôme",
       recipeUrl: null,
       course: "main",
+      defaultStoreId: null,
     });
     await a.store.dishes.save({
       id: ghost,

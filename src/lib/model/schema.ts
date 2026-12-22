@@ -184,6 +184,8 @@ export const dishFieldsSchema = z.object({
   /** Link to a recipe, if any. */
   recipeUrl: recipeUrlSchema.nullable(),
   course: z.enum(COURSES),
+  /** Usual store when the dish has no ingredient (ticket #124). */
+  defaultStoreId: idSchema.nullable(),
 });
 
 export const dishSchema = z

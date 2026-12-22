@@ -32,6 +32,7 @@ describe("describeConflict", () => {
       name: "Tajine",
       recipeUrl: null,
       course: "main" as const,
+      defaultStoreId: null,
       conflictKind: "delete",
       conflictBy: BY,
       conflictAt: AT,
@@ -128,6 +129,52 @@ describe("describeConflict", () => {
     });
   });
 
+  it("tells two versions of a dish apart by their store (ticket #124)", () => {
+    const market: Rows["stores"] = {
+      ...newRowDefaults(),
+      id: newId(),
+      label: "Marché",
+      position: 1,
+    };
+    const original: Rows["dishes"] = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Pizza",
+      recipeUrl: null,
+      course: "main",
+      defaultStoreId: market.id,
+    };
+    const copy: Rows["dishes"] = {
+      ...original,
+      id: newId(),
+      defaultStoreId: null,
+      conflictOf: original.id,
+      conflictKind: "edit",
+      conflictBy: BY,
+      conflictAt: AT,
+    };
+    const view = describeConflict(
+      {
+        table: "dishes",
+        kind: "edit",
+        row: copy,
+        original,
+        by: BY,
+        byName: "Alex",
+        at: AT,
+      } as Conflict,
+      snapshotOf({ dishes: [original, copy], stores: [market] }),
+      TODAY,
+    );
+
+    expect(view.versions[0].meta).toBe(
+      "Magasin du plat : Marché · Aucun ingrédient · aucun repas à venir",
+    );
+    expect(view.versions[1].meta).toBe(
+      "Sans magasin du plat · Le nom, le type, le lien et le magasin seuls : ingrédients et repas restent sur l’autre version",
+    );
+  });
+
   it("tells two versions of a dish apart by the site of their recipe", () => {
     const original: Rows["dishes"] = {
       ...newRowDefaults(),
@@ -135,6 +182,7 @@ describe("describeConflict", () => {
       name: "Tajine",
       recipeUrl: "https://recettes.example.test/tajine",
       course: "main",
+      defaultStoreId: null,
     };
     const copy: Rows["dishes"] = {
       ...original,
@@ -165,7 +213,7 @@ describe("describeConflict", () => {
       "Recette sur recettes.example.test · Aucun ingrédient · aucun repas à venir",
     );
     expect(view.versions[1].meta).toBe(
-      "Recette sur autres.example.test · Le nom, le type et le lien seuls : ingrédients et repas restent sur l’autre version",
+      "Recette sur autres.example.test · Le nom, le type, le lien et le magasin seuls : ingrédients et repas restent sur l’autre version",
     );
     expect(view.versions[1].action?.label).toBe("Garder cette version");
     expect(

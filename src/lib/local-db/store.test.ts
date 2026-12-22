@@ -917,6 +917,80 @@ describe("shopping list", () => {
         await db.shoppingDishes.get(shoppingDishId(planned)),
       ).toMatchObject({ storeId: null, storeOverridden: false });
     });
+
+    it("has a store of its own, chosen, kept when left out and taken off (ticket #124)", async () => {
+      const market = await store.stores.create({ label: "Marché" });
+      const id = await store.dishes.save({
+        name: "Pizza",
+        defaultStoreId: market,
+        categoryIds: [],
+        ingredients: [],
+      });
+      expect(await db.dishes.get(id)).toMatchObject({ defaultStoreId: market });
+
+      // Saved without it (a form that does not show it): kept, not written.
+      const before = await countPendingMutations(db);
+      await store.dishes.save({
+        id,
+        name: "Pizza",
+        categoryIds: [],
+        ingredients: [],
+      });
+      expect(await db.dishes.get(id)).toMatchObject({ defaultStoreId: market });
+      expect(await countPendingMutations(db)).toBe(before);
+
+      // Ingredients do not take it away.
+      await store.dishes.save({
+        id,
+        name: "Pizza",
+        categoryIds: [],
+        ingredients: [{ label: "Pâte", defaultStoreId: null }],
+      });
+      expect(await db.dishes.get(id)).toMatchObject({ defaultStoreId: market });
+
+      await store.dishes.save({
+        id,
+        name: "Pizza",
+        defaultStoreId: null,
+        categoryIds: [],
+        ingredients: [],
+      });
+      expect(await db.dishes.get(id)).toMatchObject({ defaultStoreId: null });
+    });
+
+    it("comes back to the store of the dish, its usual one, before the default store", async () => {
+      const { planned, source } = await planLasagna();
+      const market = await store.stores.create({ label: "Marché" });
+      const baker = await store.stores.create({ label: "Boulangerie" });
+      await store.stores.setDefault(market);
+      await store.dishes.save({
+        id: source.dishId,
+        name: "Lasagnes",
+        defaultStoreId: baker,
+        categoryIds: [],
+        ingredients: [],
+      });
+
+      // Already where it goes: nothing to remember.
+      await store.shopping.moveToStore({ sources: [source] }, baker);
+      expect(await db.shoppingDishes.count()).toBe(0);
+      // The default store is no longer its usual one.
+      await store.shopping.moveToStore({ sources: [source] }, market);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ storeId: market, storeOverridden: true });
+      await store.shopping.moveToStore({ sources: [source] }, baker);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ storeId: null, storeOverridden: false });
+
+      // Its store deleted: the default store is the usual one again.
+      await store.stores.remove(baker);
+      await store.shopping.moveToStore({ sources: [source] }, market);
+      expect(
+        await db.shoppingDishes.get(shoppingDishId(planned)),
+      ).toMatchObject({ storeId: null, storeOverridden: false });
+    });
   });
 });
 
