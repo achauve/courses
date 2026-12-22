@@ -31,7 +31,10 @@ import {
   conflictPolicy,
   gestureTimeColumns,
   gestureTimeOf,
+  isStartState,
   leftOutOfCopy,
+  startStateColumns,
+  withoutStartState,
   type ColumnDef,
   type TableDef,
   type TableName,
@@ -389,6 +392,21 @@ async function applyCreation(
 }
 
 /**
+ * Whether a write of the journal wrote a column. A creation journalled with
+ * the start state of its row wrote nothing of it (ticket #148): it was made
+ * for another gesture, as `withoutStartState` reads it when it reaches an
+ * existing row. A modification of those columns always counts.
+ */
+function wrote(table: TableName, entry: JournalEntry, name: string): boolean {
+  if (!Object.hasOwn(entry.fields, name)) return false;
+  return !(
+    entry.type === "create" &&
+    startStateColumns(table).includes(name) &&
+    isStartState(table, entry.fields)
+  );
+}
+
+/**
  * A modification, or a creation of a row that already exists: the same thing
  * created on two devices merges, field by field, like two modifications made
  * without knowing the row.
@@ -400,10 +418,13 @@ async function applyChange(
 ): Promise<Outcome> {
   const { db, deviceId, session } = context;
   const { table } = mutation;
-  // A column a creation left out is no wish: the row keeps its value.
-  const wanted: Fields = { ...mutation.fields };
+  // A column a creation left out is no wish: the row keeps its value. Nor is
+  // the store it starts in (ticket #148): an article checked, or marked « pas
+  // urgent », where another device moved it, is kept moved.
+  let wanted: Fields = { ...mutation.fields };
   if (mutation.type === "create") {
     createdFields(mutation);
+    wanted = withoutStartState(table, wanted);
     // Creating something is wanting it to exist.
     if (current.deletedAt !== null) wanted.deletedAt = null;
   } else {
@@ -458,7 +479,7 @@ async function applyChange(
     (name) =>
       Object.hasOwn(businessColumns(table), name) &&
       conflictPolicy(table, name) === "duplicate" &&
-      writes.some((entry) => Object.hasOwn(entry.fields, name)),
+      writes.some((entry) => wrote(table, entry, name)),
   );
   if (contested.length > 0) {
     const copyId = conflictCopyId(mutation.id);

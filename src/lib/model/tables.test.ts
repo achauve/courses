@@ -19,6 +19,8 @@ import {
   gestureTimeColumns,
   gestureTimeOf,
   dexieStores,
+  isStartState,
+  withoutStartState,
   toSqlName,
   type ColumnDef,
   type TableDef,
@@ -179,6 +181,55 @@ describe("conflict policy", () => {
     expect(gestureTimeColumns("shoppingPlaces")).toEqual(["positionChosenAt"]);
     expect(gestureTimeColumns("shoppingOrders")).toEqual(["resetChosenAt"]);
     expect(gestureTimeColumns("dishes")).toEqual([]);
+  });
+});
+
+describe("start state (ticket #148)", () => {
+  it("is declared only on the state of the list, on columns of the copy rule its row schema accepts", () => {
+    const declared = TABLE_NAMES.filter(
+      (table) => tables[table].startState !== undefined,
+    );
+    expect(declared).toEqual(["shoppingItems", "shoppingDishes"]);
+    for (const table of declared) {
+      const start = tables[table].startState!;
+      for (const name of Object.keys(start)) {
+        expect(tables[table].columns[name], `${table}.${name}`).toBeDefined();
+        expect(conflictPolicy(table, name), `${table}.${name}`).toBe(
+          "duplicate",
+        );
+      }
+    }
+  });
+
+  it("is taken whole: « Sans magasin » chosen by hand or a store is a gesture", () => {
+    const store = "6f9c1a2e-0000-4000-8000-000000000001";
+    for (const table of ["shoppingItems", "shoppingDishes"] as const) {
+      expect(
+        isStartState(table, { storeId: null, storeOverridden: false }),
+      ).toBe(true);
+      // A creation of a dish line as sent: `storeOverridden` left out.
+      expect(isStartState(table, { storeId: null, checked: true })).toBe(true);
+      expect(
+        isStartState(table, { storeId: null, storeOverridden: true }),
+      ).toBe(false);
+      expect(isStartState(table, { storeId: store })).toBe(false);
+      expect(
+        isStartState(table, { storeId: store, storeOverridden: true }),
+      ).toBe(false);
+    }
+    expect(isStartState("dishes", { storeId: null })).toBe(false);
+  });
+
+  it("leaves the store out of a creation at the start state, and only then", () => {
+    expect(
+      withoutStartState("shoppingDishes", {
+        mealDishId: "m",
+        storeId: null,
+        checked: true,
+      }),
+    ).toEqual({ mealDishId: "m", checked: true });
+    const moved = { storeId: null, storeOverridden: true, checked: true };
+    expect(withoutStartState("shoppingItems", moved)).toEqual(moved);
   });
 });
 

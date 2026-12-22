@@ -609,6 +609,75 @@ describe("pending mutations replayed on the state of the server", () => {
     });
   });
 
+  it("keeps the store of the server under a pending creation that checks (ticket #148)", async () => {
+    const { applyPullResponse } = await import("./apply");
+    const dishId = await store.dishes.save({
+      name: "Plat",
+      categoryIds: [],
+      ingredients: [{ label: "Câpres", defaultStoreId: null }],
+    });
+    const ingredient = (await db.dishIngredients.toArray())[0];
+    await store.meals.addDishes({ date: "2026-12-21", slot: "lunch" }, [
+      dishId,
+    ]);
+    const mealDish = (await db.mealDishes.toArray())[0];
+    const id = plannedShoppingItemId(mealDish.id, ingredient.id);
+    const market = newId();
+    // Checked here before the state of the server has arrived: the creation
+    // gives the store the article starts in.
+    await store.shopping.setChecked(
+      {
+        sources: [
+          {
+            kind: "planned",
+            itemId: id,
+            mealDishId: mealDish.id,
+            dishIngredientId: ingredient.id,
+            dishId,
+            dishName: "Plat",
+            date: mealDish.date,
+            slot: mealDish.slot,
+            checked: false,
+            notUrgent: false,
+          },
+        ],
+      },
+      true,
+    );
+    await applyPullResponse(db, {
+      rows: {
+        shoppingItems: [
+          {
+            ...newRowDefaults(),
+            id,
+            kind: "planned",
+            label: null,
+            mealDishId: mealDish.id,
+            dishIngredientId: ingredient.id,
+            storeId: market,
+            storeOverridden: true,
+            checked: false,
+            checkedAt: null,
+            notUrgent: null,
+            notUrgentAt: null,
+            serverVersion: 4,
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+      },
+      cursor: 4,
+      hasMore: false,
+    });
+
+    // Moved on the other device, the check still waiting to be sent.
+    expect(await db.shoppingItems.get(id)).toMatchObject({
+      storeId: market,
+      storeOverridden: true,
+      checked: true,
+    });
+  });
+
   it("keeps a pending deletion and a pending creation", async () => {
     const { applyPullResponse } = await import("./apply");
     const removed = newId();
