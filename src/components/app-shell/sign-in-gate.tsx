@@ -1,10 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { SIGN_IN_PAGE } from "@/lib/auth/protocol";
-import { useDeviceLock, useReadDeviceLock } from "@/lib/local-db/hooks";
+import {
+  useDeviceLock,
+  useReadDeviceLock,
+  type DeviceLock,
+} from "@/lib/local-db/hooks";
 
 /**
  * The application opens only on a device signed in whose session the server
@@ -22,11 +26,26 @@ export function SignInGate({ children }: { children: ReactNode }) {
   const lock = useDeviceLock();
   const readLock = useReadDeviceLock();
   const router = useRouter();
-  const locked = lock !== undefined && lock !== "open";
+  // Read again each time the shell shows: Next.js keeps a layout it left,
+  // with what it last read. Coming back to it after signing out (the Back
+  // button), the live value would still say "open" for an instant.
+  const [checked, setChecked] = useState<DeviceLock | undefined>(undefined);
+  useEffect(() => {
+    let current = true;
+    void readLock().then((now) => {
+      if (current) setChecked(now);
+    });
+    return () => {
+      current = false;
+      setChecked(undefined);
+    };
+  }, [readLock]);
+  const locked =
+    (lock !== undefined && lock !== "open") ||
+    (checked !== undefined && checked !== "open");
   useEffect(() => {
     if (!locked) return;
-    // Next.js keeps a layout it left, with what it last read: coming back
-    // after signing in again, that value is stale. The database decides.
+    // The database decides, not a value kept from before.
     let current = true;
     void readLock().then((now) => {
       if (current && now !== "open") router.replace(SIGN_IN_PAGE);
@@ -35,5 +54,5 @@ export function SignInGate({ children }: { children: ReactNode }) {
       current = false;
     };
   }, [locked, readLock, router]);
-  return lock === "open" ? children : null;
+  return lock === "open" && checked === "open" ? children : null;
 }

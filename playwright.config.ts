@@ -2,11 +2,21 @@ import { randomBytes } from "node:crypto";
 
 import { defineConfig, devices } from "@playwright/test";
 
-import { E2E_ENV } from "./e2e/auth-env";
+import {
+  E2E_ENV,
+  SIGN_IN_SPECS,
+  signedInDevice,
+  type E2EBrowser,
+} from "./e2e/auth-env";
 
 const port = Number(process.env.PORT ?? 3000);
 const baseURL = `http://localhost:${port}`;
 const isCI = Boolean(process.env.CI);
+
+const BROWSERS: { name: E2EBrowser; device: (typeof devices)[string] }[] = [
+  { name: "chromium", device: devices["Desktop Chrome"] },
+  { name: "mobile-safari", device: devices["iPhone 15"] },
+];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -18,17 +28,35 @@ export default defineConfig({
     baseURL,
     trace: "on-first-retry",
   },
-  projects: [
+  // Each browser has three projects (ticket #116: the application opens
+  // only on a device signed in):
+  // - `<browser>-device` saves a device signed in (e2e/device.setup.ts);
+  // - `<browser>` starts every test from it, with the sync cut off as if the
+  //   network were down (e2e/fixtures.ts): no session, nothing shared on the
+  //   server between tests, and a device that stays usable;
+  // - `<browser>-sign-in` runs the tests that sign in for real, one at a
+  //   time, so that the pace of sign-in requests is never reached (see
+  //   e2e/auth.spec.ts).
+  // The household uses iPhones: the same tests run on a phone-sized WebKit.
+  projects: BROWSERS.flatMap(({ name, device }) => [
     {
-      name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      name: `${name}-device`,
+      testMatch: /device\.setup\.ts$/,
+      use: { ...device },
     },
-    // The household uses iPhones: run the same tests on a phone-sized WebKit.
     {
-      name: "mobile-safari",
-      use: { ...devices["iPhone 15"] },
+      name,
+      testIgnore: SIGN_IN_SPECS,
+      dependencies: [`${name}-device`],
+      use: { ...device, storageState: signedInDevice(name) },
     },
-  ],
+    {
+      name: `${name}-sign-in`,
+      testMatch: SIGN_IN_SPECS,
+      workers: 1,
+      use: { ...device },
+    },
+  ]),
   // E2E tests run against a fresh production build.
   webServer: {
     command: `pnpm build && pnpm start --port ${port}`,

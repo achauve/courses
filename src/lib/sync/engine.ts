@@ -276,12 +276,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
       // The device locks; the queue and the data stay, nothing is erased.
       if (error instanceof SessionRefused) {
-        const locked = await markSessionRefused(db, signedInAt, now());
+        const marked = await markSessionRefused(db, signedInAt, now());
+        // Not marked: locked meanwhile (another tab, signing out), or
+        // signed in again, and the next sync uses the new session.
+        const locked = marked || (await readDeviceLock(db)) !== "open";
         setState(
           locked
             ? { status: "locked", failure: null }
-            : // Signed in again meanwhile: the next sync uses the new session.
-              { status: "error", failure: "server" },
+            : { status: "error", failure: "server" },
         );
         return;
       }

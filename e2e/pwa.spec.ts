@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -73,8 +73,9 @@ test.describe("offline", () => {
 
     await page.goto("/connexion");
 
+    // Signed in: the page shows the account.
     await expect(
-      page.getByRole("heading", { level: 1, name: "Connexion" }),
+      page.getByRole("heading", { level: 1, name: /^Bonjour / }),
     ).toBeVisible();
   });
 

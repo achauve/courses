@@ -63,6 +63,13 @@ export const NOTHING_RECEIVED_FOR_ACCOUNT =
  * changes waiting on the device are this member's, and must not leave under
  * the name of the other one.
  */
+/**
+ * A code or a link of another account, on a device that holds one: its
+ * changes would leave under the other name (ticket #116).
+ */
+export const OTHER_ACCOUNT =
+  "Ce code est celui d'un autre compte. Pour l'utiliser, déconnectez-vous d'abord\u00a0: cela efface cet appareil.";
+
 export const OTHER_ACCOUNT_NOTE =
   "Pour utiliser un autre compte, déconnectez-vous\u00a0: cela efface cet appareil.";
 

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 import { mealLabel } from "../src/features/shopping/shopping-text";
 import { addDishLabel } from "../src/features/week/week-text";

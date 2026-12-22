@@ -400,6 +400,35 @@ describe("signed in", () => {
     expect(engine.sync).toHaveBeenCalled();
   });
 
+  it("refuses the link of another account once the session is refused, and ends its session", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    await createLocalStore(db).stores.create({ label: "Marché" });
+    await markSessionRefused(db, await readSignedInAt(db));
+    window.history.replaceState(null, "", `/connexion#jeton=${"t".repeat(43)}`);
+    answers["/api/auth/verify"] = json(200, {
+      email: "alex@example.test",
+      displayName: "Alex",
+    });
+    answers["/api/auth/logout"] = json(200, { ok: true });
+    renderScreen();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ce code est celui d'un autre compte.",
+    );
+    // The changes of Camille never leave under the name of Alex.
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/auth/logout",
+        expect.anything(),
+      ),
+    );
+    expect(await readDeviceLock(db)).toBe("sessionRefused");
+    expect(await readAccount(db)).toMatchObject({ email: CAMILLE.email });
+    expect(await db.mutations.count()).toBe(1);
+    expect(engine.sync).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalledWith("/");
+  });
+
   it("lets the person sign out for good once the session is refused, after the warning", async () => {
     await storeAccount(db, { ...CAMILLE, signedIn: true });
     await createLocalStore(db).stores.create({ label: "Marché" });

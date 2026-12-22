@@ -27,7 +27,7 @@ Toute requête passe par `requireSession(request)` **avant** que le corps soit l
 
 L'auteur d'une écriture est toujours celui de la session, jamais une valeur envoyée par le client. Chaque synchro réussie renouvelle la session pour 90 jours (en-tête `Set-Cookie` de la réponse).
 
-Sans session, l'indicateur affiche « Reconnexion requise » et mène à la page de connexion. L'application reste utilisable et les modifications attendent sur l'appareil.
+Quand le serveur refuse la session (`401` et `{ "error": "unauthenticated" }`), l'appareil se verrouille : seule la page de connexion s'affiche, la base locale et la file restent, et la file part après la reconnexion. Un `401` au corps inattendu, un `503` ou une panne réseau ne verrouillent jamais : l'application reste utilisable et les modifications attendent sur l'appareil. Voir [auth.md](auth.md), « L'application est verrouillée tant qu'on n'est pas connecté ».
 
 Les routes vérifient aussi l'origine de la requête (`Origin` contre l'hôte), et leurs réponses portent `Cache-Control: no-store`. Le service worker ne les intercepte pas.
 
@@ -72,7 +72,7 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 
 | Code HTTP | `error` | Effet sur l'appareil |
 |---|---|---|
-| 401 | `unauthenticated` | État « reconnexion requise ». File conservée. |
+| 401 | `unauthenticated` | L'appareil se verrouille (`sessionRefused`). File conservée. Un `401` sans ce code est traité comme une panne. |
 | 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. |
 | 400 | `invalid_request` | État « erreur ». |
 | 403 | `forbidden_origin` | État « erreur ». |
@@ -143,7 +143,7 @@ Un cycle à la fois par appareil, tous onglets confondus (Web Locks). Un échec,
 
 ### Déclencheurs
 
-Au lancement ; au retour du réseau (`online`) ; au retour au premier plan (`visibilitychange`) ; après chaque écriture (800 ms après la dernière, pour envoyer une rafale en une fois) ; toutes les 30 secondes tant que l'écran est visible. Rien ne tourne en arrière-plan : une application web ne le peut pas sur iPhone. Les vérifications périodiques s'arrêtent quand l'écran n'est pas visible, et en état « reconnexion requise » ou « mise à jour requise ».
+Au lancement ; au retour du réseau (`online`) ; au retour au premier plan (`visibilitychange`) ; après chaque écriture (800 ms après la dernière, pour envoyer une rafale en une fois) ; toutes les 30 secondes tant que l'écran est visible. Rien ne tourne en arrière-plan : une application web ne le peut pas sur iPhone. Les vérifications périodiques s'arrêtent quand l'écran n'est pas visible, et quand l'appareil est verrouillé ou l'application à mettre à jour. Le moteur suit le verrou dans `meta` : une reconnexion dans un autre onglet relance la synchro.
 
 ### État affiché
 
@@ -155,7 +155,7 @@ Au lancement ; au retour du réseau (`online`) ; au retour au premier plan (`vis
 | `synced` | Le dernier cycle a réussi. | « À jour », ou « n modifications en attente » si la file n'est pas vide |
 | `offline` | Pas de réseau, ou serveur injoignable. | « Hors ligne » |
 | `error` | Le serveur a répondu qu'il ne peut pas synchroniser. `failure` vaut `outdated` (application trop ancienne) ou `server`. | « Synchronisation impossible », ou « Mise à jour requise » |
-| `signedOut` | Le serveur a répondu `401`. | « Reconnexion requise » |
+| `locked` | L'appareil est verrouillé (jamais connecté, déconnecté, ou session refusée) : rien n'est demandé au serveur. | Aucun : la coque se ferme aussitôt |
 
 Une vérification périodique qui ne trouve rien à envoyer depuis l'état « à jour » ne change pas l'état : l'indicateur ne clignote pas toutes les 30 secondes.
 
@@ -192,8 +192,8 @@ Deux appareils qui trient le même conflit différemment hors ligne ne perdent r
 
 - `pnpm test:db` (Postgres réel) : `src/server/sync/conflicts.pgtest.ts` couvre chaque ligne du tableau de cas de l'ADR § 6.2 ; `push.pgtest.ts` l'ordre, l'idempotence, les rejets et la transaction unique ; `pull.pgtest.ts` le curseur et la pagination ; `http.pgtest.ts` les routes ; `src/lib/sync/two-devices.pgtest.ts` deux appareils de bout en bout (store local, moteur, routes, Postgres).
 - `pnpm test` : le moteur avec un serveur simulé (`src/lib/sync/engine.test.ts`), le garde (`src/server/auth/session.test.ts`), les conflits à trier et leur tri (`resolve.test.ts`, `src/features/conflicts/`), l'indicateur.
-- `pnpm test:e2e` (build de production) : `e2e/conflicts.spec.ts` suit le compteur jusqu'à l'écran et trie un conflit ; sans session, les routes refusent tout et l'indicateur affiche « Reconnexion requise » ; le service worker ne met rien de l'API en cache. La connexion et la synchro qui la suit (`e2e/auth.spec.ts`) ont besoin de `DATABASE_URL`.
+- `pnpm test:e2e` (build de production) : `e2e/conflicts.spec.ts` suit le compteur jusqu'à l'écran et trie un conflit ; sans session, les routes refusent tout ; le service worker ne met rien de l'API en cache. La connexion, la synchro qui la suit et le verrou (`e2e/auth.spec.ts`, `e2e/lock.spec.ts`) ont besoin de `DATABASE_URL` ; les autres tests partent d'un appareil connecté dont la synchro est coupée (voir [auth.md](auth.md), « En développement et en test »).
 
 ## En développement
 
-La synchro a besoin de Postgres : `DATABASE_URL` dans `.env.local`, puis `pnpm db:migrate` et `pnpm db:seed`. Sans base, l'indicateur affiche « Synchronisation impossible » et l'application fonctionne en local. Les données de démonstration chargées dans le navigateur n'existent sur le serveur qu'après `pnpm db:seed` : sans lui, modifier un plat de démonstration est rejeté par le serveur, et le plat disparaît de l'appareil.
+L'application a besoin de Postgres et d'une connexion, en développement aussi : `DATABASE_URL` dans `.env.local`, `pnpm db:migrate`, `pnpm db:seed`, puis se connecter avec une adresse de `.env.local` (transport `capture`, code dans `.mail-outbox/`). Les données de démonstration arrivent alors par la synchro. Sans base, la connexion répond « Envoi impossible pour le moment » et l'application reste verrouillée.

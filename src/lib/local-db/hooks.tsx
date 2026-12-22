@@ -389,6 +389,8 @@ export function useSignedOut(): SignedOut | null | undefined {
 /** What the sign-in screen records on this device. */
 export function useAccountRecorder(): {
   signedIn: (account: Omit<Account, "signedIn">) => Promise<void>;
+  /** The account of the device, read now (not live). */
+  readAccount: () => Promise<Account | null>;
   /** Changes still waiting to leave, read now (not live). */
   countPendingChanges: () => Promise<number>;
   /** Empties the device (see ./purge). */
@@ -400,6 +402,7 @@ export function useAccountRecorder(): {
   return useMemo(
     () => ({
       signedIn: (account) => storeAccount(db, { ...account, signedIn: true }),
+      readAccount: () => readAccount(db),
       countPendingChanges: () => countPendingChanges(db),
       purge: (options) => purgeDevice(db, options),
       sessionRevoked: () => markSessionRevoked(db),

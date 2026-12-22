@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
 
@@ -62,61 +62,46 @@ for (const { path, body } of requests) {
   });
 }
 
-test("the app says that signing in again is required, and stays usable", async ({
-  page,
-}) => {
-  const refused = page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/sync/") && response.status() === 401,
-  );
-  await page.goto("/");
-  await refused;
+test.describe(() => {
+  // A device that never signed in, whose requests reach the server: its
+  // application is locked, so nothing of it syncs meanwhile.
+  test.use({ cutSync: false, storageState: { cookies: [], origins: [] } });
 
-  // Not an error: the app does not lock, changes wait on the device.
-  // The sync indicator, not another status of the page (an install or update
-  // notice is one too).
-  const indicator = page
-    .getByRole("status")
-    .and(page.locator("[data-sync-status]"));
-  await expect(indicator).toHaveText(/Reconnexion requise pour synchroniser/);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Cette semaine" }),
-  ).toBeVisible();
-});
-
-test("the service worker never answers for the sync routes", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-
-  // With the worker in control, a sync request still reaches the server.
-  const response = page.waitForResponse((candidate) =>
-    candidate.url().endsWith("/api/sync/pull"),
-  );
-  const status = await page.evaluate(async (schemaVersion) => {
-    const answer = await fetch("/api/sync/pull", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ schemaVersion, cursor: 0 }),
+  test("the service worker never answers for the sync routes", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
     });
-    return answer.status;
-  }, SYNC_SCHEMA_VERSION);
-  expect(status).toBe(401);
-  expect((await response).fromServiceWorker()).toBe(false);
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
+    );
+    // With the worker in control, a sync request still reaches the server.
+    const response = page.waitForResponse((candidate) =>
+      candidate.url().endsWith("/api/sync/pull"),
+    );
+    const status = await page.evaluate(async (schemaVersion) => {
+      const answer = await fetch("/api/sync/pull", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ schemaVersion, cursor: 0 }),
+      });
+      return answer.status;
+    }, SYNC_SCHEMA_VERSION);
+    expect(status).toBe(401);
+    expect((await response).fromServiceWorker()).toBe(false);
 
-  // And nothing of the API was ever put in a cache.
-  const cached = await page.evaluate(async () => {
-    const urls: string[] = [];
-    for (const name of await caches.keys()) {
-      const cache = await caches.open(name);
-      for (const request of await cache.keys()) urls.push(request.url);
-    }
-    return urls;
+    // And nothing of the API was ever put in a cache.
+    const cached = await page.evaluate(async () => {
+      const urls: string[] = [];
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) urls.push(request.url);
+      }
+      return urls;
+    });
+    expect(cached.length).toBeGreaterThan(0);
+    expect(cached.filter((url) => url.includes("/api/"))).toEqual([]);
   });
-  expect(cached.length).toBeGreaterThan(0);
-  expect(cached.filter((url) => url.includes("/api/"))).toEqual([]);
 });

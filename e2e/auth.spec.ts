@@ -19,6 +19,16 @@ import { visitAndWaitForServiceWorker } from "./service-worker";
  * Sign-in on the production build, from the request to the synced data. The
  * server captures its emails in a local folder (see auth-env.ts): nothing is
  * sent. Each browser project signs in as its own member, one test at a time.
+ *
+ * The pace of sign-in requests (5 an hour and 1 a minute by address, 20 an
+ * hour by origin) is never reached: these tests and e2e/lock.spec.ts run in
+ * the `-sign-in` projects, one test at a time by browser (workers: 1), and
+ * each test starts by forgetting the requests made before (`resetSignIn`).
+ * At any moment, the requests counted are those of the test running in
+ * each browser: at most 1 by address, since a test that asks twice for the
+ * same address forgets in between, and 4 by origin (2 by test at most, the
+ * one of an address without account; the two browsers are one origin,
+ * `x-real-ip` being absent). A retry starts by forgetting them too.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -37,39 +47,42 @@ test("signs in with the code, sends what waited on the device, and signs out", a
   const member = memberOf(testInfo);
   const dishName = `Gratin ${testInfo.project.name} ${Date.now()}`;
 
-  // Not signed in: the application opens, and keeps changes on the device.
+  // Never signed in: the application is locked, only the sign-in page.
   await page.goto("/plats");
-  await expect(
-    page.getByRole("status").filter({ hasText: "Connexion requise." }),
-  ).toBeVisible();
-  // A new browser: the list of dishes is empty.
-  await page.getByRole("button", { name: "Ajouter un premier plat" }).click();
-  const form = page.getByRole("dialog", { name: "Nouveau plat" });
-  await form.getByRole("textbox", { name: "Nom" }).fill(dishName);
-  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(indicator(page)).toHaveAttribute("data-pending-changes", "1");
-
-  await page
-    .getByRole("status")
-    .filter({ hasText: "Connexion requise." })
-    .getByRole("link", { name: "Se connecter" })
-    .click();
   await expect(page).toHaveURL("/connexion");
   const email = await askForCode(page, member.email);
   expect(email.text).toContain(`${codeOf(email)}`);
   await typeCode(page, codeOf(email));
 
-  // Signed in: back to the application, which syncs at once.
+  // Signed in: the application opens, and syncs at once.
   await expect(page).toHaveURL("/");
   await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
+  await page.goto("/plats");
+  await page
+    .getByRole("button", { name: /^(Nouveau plat|Ajouter un premier plat)$/ })
+    .filter({ visible: true })
+    .first()
+    .click();
+  const form = page.getByRole("dialog", { name: "Nouveau plat" });
+  await form.getByRole("textbox", { name: "Nom" }).fill(dishName);
+  await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
   await expect(indicator(page)).toHaveAttribute("data-pending-changes", "0");
-  const stored = await withDatabase(
-    async (client) =>
-      (await client.query("select 1 from dishes where name = $1", [dishName]))
-        .rows,
-  );
-  expect(stored).toHaveLength(1);
+  // The indicator may still show the cycle before the write: the server
+  // decides.
+  await expect
+    .poll(() =>
+      withDatabase(
+        async (client) =>
+          (
+            await client.query("select 1 from dishes where name = $1", [
+              dishName,
+            ])
+          ).rowCount,
+      ),
+    )
+    .toBe(1);
   expect(
     (await page.request.post("/api/sync/pull", { data: pull })).status(),
   ).toBe(200);

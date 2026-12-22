@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const screens = [
   { link: "Semaine", path: "/", heading: "Cette semaine" },
@@ -79,12 +79,12 @@ test("shows the tab bar below 1024 px and the sidebar from 1024 px", async ({
 test("shows the sync status", async ({ page }) => {
   await page.goto("/");
 
-  // The real state of the sync engine (see sync.spec.ts for why a production
-  // build asks to sign in again).
+  // The real state of the sync engine: the tests cut the sync off as if the
+  // network were down (e2e/fixtures.ts).
   const indicator = page
     .getByRole("status")
     .and(page.locator("[data-sync-status]"));
-  await expect(indicator).toHaveAttribute("data-sync-status", "signedOut");
+  await expect(indicator).toHaveAttribute("data-sync-status", "offline");
 });
 
 for (const { colorScheme, background } of [

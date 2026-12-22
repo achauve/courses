@@ -50,6 +50,7 @@ import {
   INVALID_EMAIL,
   IPHONE_NOTE,
   LINK_EXPIRED,
+  OTHER_ACCOUNT,
   OTHER_ACCOUNT_NOTE,
   PRIVATE_NOTE,
   SIGN_OUT_SYNC_TIMEOUT,
@@ -161,7 +162,23 @@ export function SignInScreen() {
     }
   }, [lock, router]);
 
-  async function signedIn(result: Extract<VerifyResult, { ok: true }>) {
+  /**
+   * Records the account, and opens the application. False, and nothing
+   * recorded, for another account than the one of the device: the changes
+   * waiting here are its own, and would leave under the other name. The
+   * session the server just opened for it is ended at once.
+   */
+  async function signedIn(
+    result: Extract<VerifyResult, { ok: true }>,
+  ): Promise<boolean> {
+    const current = await recorder.readAccount();
+    if (
+      current !== null &&
+      current.email.toLowerCase() !== result.email.toLowerCase()
+    ) {
+      await signOut();
+      return false;
+    }
     await recorder.signedIn({
       email: result.email,
       displayName: result.displayName,
@@ -173,6 +190,7 @@ export function SignInScreen() {
     setEmail(null);
     setCode("");
     router.replace("/");
+    return true;
   }
 
   // The link of the email: its token is in the fragment, which no server
@@ -190,7 +208,9 @@ export function SignInScreen() {
       const result = await verifySignIn({ token: hashToken });
       setCheckingLink(false);
       if (result.ok) {
-        await signedIn(result);
+        if (!(await signedIn(result))) {
+          setStep({ kind: "link", error: OTHER_ACCOUNT });
+        }
       } else {
         setStep({
           kind: "link",
@@ -240,7 +260,9 @@ export function SignInScreen() {
     const result = await verifySignIn(request);
     setBusy(false);
     if (result.ok) {
-      await signedIn(result);
+      if (!(await signedIn(result))) {
+        setStep({ ...step, error: { kind: "message", text: OTHER_ACCOUNT } });
+      }
       return;
     }
     let error: CodeError;
@@ -431,9 +453,9 @@ export function SignInScreen() {
       ) : reconnecting ? (
         <Banner title="Rien n'est perdu.">
           {pendingChangesSubject(pendingCount)}{" "}
-          {pendingCount > 1 ? "restent enregistrées" : "reste enregistrée"} sur
-          cet appareil et {pendingCount > 1 ? "partiront" : "partira"} dès votre
-          reconnexion.
+          {pendingCount === 1 ? "reste enregistrée" : "restent enregistrées"}{" "}
+          sur cet appareil et {pendingCount === 1 ? "partira" : "partiront"} dès
+          votre reconnexion.
         </Banner>
       ) : null}
       {reconnecting ? (

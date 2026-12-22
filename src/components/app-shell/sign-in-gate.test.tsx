@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
@@ -93,5 +94,30 @@ describe("the gate of the application (ticket #116)", () => {
 
     await storeAccount(db, TEST_ACCOUNT);
     expect(await screen.findByText("Liste de courses")).toBeVisible();
+  });
+
+  it("reads the device again when a page kept by Next.js shows again, signed out meanwhile", async () => {
+    db = createTestDb();
+    const tree = (mode: "visible" | "hidden") => (
+      <LocalDbProvider db={db}>
+        <Activity mode={mode}>
+          <SignInGate>
+            <p>Liste de courses</p>
+          </SignInGate>
+        </Activity>
+      </LocalDbProvider>
+    );
+    const { rerender } = render(tree("visible"));
+    expect(await screen.findByText("Liste de courses")).toBeVisible();
+
+    // Left for the sign-in page, which signs out; then the Back button.
+    rerender(tree("hidden"));
+    await act(() => purgeDevice(db, { revocationPending: false }));
+    rerender(tree("visible"));
+
+    // Not even for an instant: the screen kept would show erased data.
+    expect(screen.queryByText("Liste de courses")).toBeNull();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/connexion"));
+    expect(screen.queryByText("Liste de courses")).toBeNull();
   });
 });

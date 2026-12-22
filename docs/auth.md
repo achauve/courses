@@ -16,7 +16,9 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/app/api/auth/request`, `verify`, `logout` | Les routes, qui ne font qu'appeler `routes.ts`. |
 | `src/lib/auth/` | Protocole partagé avec le navigateur, et appels des routes depuis le navigateur. |
 | `src/features/auth/` | Écran de connexion (`/connexion`). |
-| `src/components/app-shell/account-link.tsx`, `sign-in-banner.tsx` | Avatar « Compte de … » et bandeau « Connexion requise » / « Reconnexion requise ». |
+| `src/components/app-shell/sign-in-gate.tsx` | Le verrou de l'application : rien de la coque tant que l'appareil n'est pas ouvert (#116). |
+| `src/components/app-shell/account-link.tsx` | Avatar « Compte de … ». |
+| `src/lib/local-db/meta.ts` | Ce que l'appareil sait de la connexion : compte, déconnexion, session refusée (`readDeviceLock`, `refuseIfLocked`). |
 | `src/db/migrations/0006_auth.sql` | Tables `auth_challenges`, `auth_sessions`, `auth_requests`. |
 | `src/db/migrations/0013_auth_challenge_without_member.sql` | Un défi sans membre, pour une adresse sans compte (#114). |
 
@@ -102,10 +104,37 @@ L'identité `DEV_SESSION` ne subsiste que pour les tests automatisés : elle n'e
 
 ## Sur l'appareil
 
-- La page ne peut pas lire le cookie (`HttpOnly`). Ce qu'elle sait de la connexion est dans la table locale `meta` (`account` : adresse, prénom), écrite après une vérification réussie. C'est ce que lisent l'avatar, le bandeau et l'écran de connexion, hors ligne compris.
-- Jamais connecté, ou session expirée ou refusée par le serveur : l'application reste ouverte et modifiable. La synchro passe à l'état « reconnexion requise », **la base locale et la file sont conservées**, pour que rien ne soit perdu après 90 jours sans synchro. Un bandeau dit ce qu'il advient des modifications et mène à `/connexion` ; l'indicateur y mène aussi. Ce n'est pas une déconnexion.
-- Connecté : l'application synchronise aussitôt, ce qui envoie la file en attente.
+- La page ne peut pas lire le cookie (`HttpOnly`). Ce qu'elle sait de la connexion est dans la table locale `meta` : `account` (adresse, prénom) et `signedInAt`, écrits après une vérification réussie, `signedOut` après une déconnexion, `sessionRefused` après un refus du serveur. C'est ce que lisent le verrou, l'avatar et l'écran de connexion, hors ligne compris.
 - `/connexion` est un document statique, mis en cache par le service worker comme les écrans.
+
+### L'application est verrouillée tant qu'on n'est pas connecté
+
+Décision du foyer (#116) : on ne peut rien faire dans l'application sans être connecté. `readDeviceLock` (`src/lib/local-db/meta.ts`) dit, d'après `meta`, dans quel état est l'appareil :
+
+| État | Quand | Ce qu'on voit |
+|---|---|---|
+| `open` | Connecté, et le serveur n'a pas refusé la session. **Hors ligne, serveur injoignable, délai dépassé, `503` : toujours `open`.** | Toute l'application, écritures comprises : la liste de courses reste utilisable en magasin sans réseau. |
+| `neverSignedIn` | Aucun compte sur l'appareil. | `/connexion` seule. |
+| `signedOut` | Déconnecté, et l'appareil vidé (voir plus bas). | `/connexion` seule. |
+| `sessionRefused` | Le serveur a refusé la session (`401` de nos routes). | `/connexion` seule, en version « session expirée ». La base locale et la file restent, **cachées, rien n'est vidé** ; tout réapparaît et la file part après la reconnexion. |
+
+**Ce qui verrouille.** Seul un refus explicite du serveur de l'application : une réponse `401` de `push` ou `pull` dont le corps porte le code d'erreur de `requireSession` (`{ "error": "unauthenticated" }`). Le moteur pose alors `sessionRefused` (`markSessionRefused`), par une simple écriture de `meta` qui ne crée aucune mutation. Tout le reste est une panne, qui ne verrouille jamais : pas de réseau, requête qui échoue, `503`, autre `5xx`, réponse illisible, et un `401` au corps inattendu (un proxy, le portail d'un réseau public, une page d'erreur d'hébergeur). Un refus qui répond à une requête partie avant une nouvelle connexion, avec l'ancien cookie, est ignoré : `markSessionRefused` compare `signedInAt` à celui du début de la synchro.
+
+**Ce qui déverrouille.** Une vérification réussie, et rien d'autre : `storeAccount` écrit le compte et `signedInAt`, et efface `signedOut` et `sessionRefused`, dans une même transaction. La synchro part aussitôt, dans tous les onglets.
+
+**Où vit le verrou.**
+
+- Dans la coque, `SignInGate` (`src/components/app-shell/sign-in-gate.tsx`) ne rend rien tant que la base n'a pas répondu (et de nouveau à chaque fois que la coque se réaffiche : Next.js garde une page quittée, avec ce qu'elle a lu, par exemple au bouton Retour après une déconnexion), puis la coque si l'appareil est ouvert, sinon rien et une redirection vers `/connexion`. Le document statique est pré-rendu sans base locale : il ne contient aucun écran, et rien ne s'affiche avant la redirection. Le moteur de synchro et les lectures des écrans ne démarrent qu'à l'intérieur.
+- Dans la base locale : toute transaction qui écrit commence par `refuseIfLocked`, sur une portée qui inclut `meta` (`write`, `resolveConflict`, `storeDeviceSetting`, `readDeviceId`, `seedLocalDb`, et `apply.ts` pour ce qui vient du serveur). Une écriture sur un appareil verrouillé lève `DeviceLockedError` et n'écrit rien.
+- Le verrou suit `meta` en direct, dans tous les onglets et l'application installée : un refus reçu ou une déconnexion dans un onglet ferme les autres sans rechargement, et une reconnexion dans l'un rouvre les autres (la page de connexion repart vers `/`). **Un formulaire non enregistré au moment où le verrou tombe est perdu** : l'écran est démonté. C'est accepté ; ce qui était enregistré reste sur l'appareil.
+
+Le verrou est **côté appareil** : il empêche d'utiliser l'application, il ne chiffre pas la base locale. Quelqu'un qui a l'appareil en main et les outils du navigateur peut lire IndexedDB. Le serveur, lui, ne répond à rien sans session (`requireSession`).
+
+**L'adresse reste celle du compte.** Après un refus, la page de connexion demande un code pour l'adresse du compte, sans champ ni « Changer d'adresse ». Les modifications en attente sont celles de ce membre : elles ne doivent pas partir sous le nom de l'autre, ce qui arriverait si l'autre se connectait sur l'appareil. Pour changer de compte, on se déconnecte, avec l'avertissement sur les modifications qui seraient perdues. Un code ou un lien de l'autre compte (un e-mail ouvert dans ce navigateur, une saisie commencée avant le refus) est refusé par l'appareil sur tout appareil qui a un compte : rien n'est enregistré, et la session que le serveur vient d'ouvrir pour l'autre est aussitôt fermée (« Ce code est celui d'un autre compte »).
+
+**Un appareil jamais connecté** ne garde que les catégories de départ, identiques à celles du serveur (migration `0002`) et que la déconnexion laisse aussi. Il ne charge plus de données de démonstration, en développement non plus : elles viennent du serveur (`pnpm db:seed`) par la synchro, après connexion.
+
+**Appareils restés sur la version précédente.** Un appareil jamais connecté qui avait déjà écrit en local se verrouille à la mise à jour : ses données restent cachées. À sa première connexion, sa file part sous le compte qui se connecte, comme avant ; ses lignes jamais mises en file ne sont que les catégories de départ, déjà sur le serveur. Un appareil connecté et à jour ne voit pas de différence, sauf les bandeaux « Connexion requise » et « Reconnexion requise », retirés : l'application les remplace par la page de connexion.
 
 ### Se déconnecter efface l'appareil
 
@@ -134,5 +163,8 @@ La base est vidée plutôt que supprimée : supprimer attend que les autres ongl
 
 - `pnpm dev` : remplir `.env.local` d'après `.env.example`. Les e-mails sont écrits dans `.mail-outbox/`, un fichier JSON par e-mail ; le code est dans `subject`, le lien dans `text`. Rien n'est envoyé.
 - `pnpm test` et `pnpm test:db` n'envoient rien non plus : les routes reçoivent un transport en mémoire. `src/server/auth/routes.pgtest.ts` couvre chaque règle du tableau ci-dessus.
-- `pnpm test:e2e` démarre le build avec deux membres factices, le transport `capture` dans `.mail-outbox/e2e` (`e2e/auth-env.ts`), `APP_URL` sur la machine locale et un `AUTH_SECRET` tiré pour l'occasion. Les tests de `e2e/auth.spec.ts` lisent le code dans ce dossier, et ont besoin de `DATABASE_URL` (base migrée). Chaque navigateur se connecte avec son propre membre.
+- `pnpm test:e2e` démarre le build avec deux membres factices, le transport `capture` dans `.mail-outbox/e2e` (`e2e/auth-env.ts`), `APP_URL` sur la machine locale et un `AUTH_SECRET` tiré pour l'occasion. Chaque navigateur a trois projets Playwright (`playwright.config.ts`) :
+  - `<navigateur>-device` enregistre un appareil connecté (`e2e/device.setup.ts`) : le compte du membre dans `meta`, rien d'autre ;
+  - `<navigateur>` part de cet appareil pour tous les tests, synchro coupée comme sans réseau (`e2e/fixtures.ts`, qui remplace `@playwright/test` dans les imports). Pas de session, rien de partagé sur le serveur entre les tests, et un appareil qui reste utilisable. **Un nouveau fichier de test importe `test` et `expect` de `./fixtures`** : sinon la première synchro reçoit `401` et l'appareil se verrouille ;
+  - `<navigateur>-sign-in` exécute `e2e/auth.spec.ts` et `e2e/lock.spec.ts`, qui se connectent pour de vrai et lisent le code dans `.mail-outbox/e2e`, un test à la fois (`workers: 1`). Chaque test commence par oublier les demandes précédentes (`resetSignIn`) : à tout moment ne comptent que celles du test en cours dans chaque navigateur, au plus une par adresse (un test qui redemande pour la même adresse oublie d'abord les demandes) et quatre par origine (deux par test au plus, celui de l'adresse sans compte ; les deux navigateurs sont une seule origine, faute de `x-real-ip`), loin des limites, relances comprises. Ces tests ont besoin de `DATABASE_URL` (base migrée) ; les autres non.
 - L'API de Resend n'est appelée par aucun test : son transport est testé avec un `fetch` simulé.

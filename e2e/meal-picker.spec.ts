@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 import { addDishLabel, dayDate, dayName } from "../src/features/week/week-text";
 import { addDays, toCivilDate } from "../src/lib/model/dates";

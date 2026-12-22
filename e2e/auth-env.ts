@@ -18,6 +18,28 @@ export const E2E_MEMBERS = {
   },
 } as const;
 
+export type E2EBrowser = keyof typeof E2E_MEMBERS;
+
+/**
+ * The browser of a project: each browser has three (see
+ * playwright.config.ts), named after it.
+ */
+export function browserOf(projectName: string): E2EBrowser {
+  const browser = projectName.replace(/-(device|sign-in)$/, "");
+  if (!(browser in E2E_MEMBERS)) throw new Error(`No browser ${projectName}`);
+  return browser as E2EBrowser;
+}
+
+/**
+ * The state of a device signed in, saved by e2e/device.setup.ts: the account
+ * in the local database (IndexedDB), and nothing else.
+ */
+export const signedInDevice = (browser: E2EBrowser) =>
+  `e2e/.auth/${browser}.json`;
+
+/** The tests that sign in for real: one at a time per browser. */
+export const SIGN_IN_SPECS = /\/(auth|lock)\.spec\.ts$/;
+
 export const E2E_ENV: Record<string, string> = {
   AUTH_MEMBER_1_EMAIL: E2E_MEMBERS.chromium.email,
   AUTH_MEMBER_1_NAME: E2E_MEMBERS.chromium.displayName,
