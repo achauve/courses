@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 test.each([
-  { title: "Cette semaine", Screen: WeekScreen },
+  { title: "Menus", Screen: WeekScreen },
   { title: "Plats", Screen: DishesScreen },
   { title: "Liste de courses", Screen: ShoppingScreen },
   { title: "Historique", Screen: HistoryScreen },

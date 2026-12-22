@@ -180,7 +180,7 @@ describe("HistoryScreen", () => {
     ).toBeVisible();
     expect(screen.getByText("Aucun repas passé pour l’instant")).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Voir la semaine" }),
+      screen.getByRole("link", { name: "Voir les menus" }),
     ).toHaveAttribute("href", "/");
   });
 

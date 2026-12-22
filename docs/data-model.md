@@ -82,7 +82,7 @@ Un repas peut contenir, à côté de ses plats, des lignes de texte libre (« Re
 
 La liste des pictogrammes (`CATEGORY_ICONS`) est fermée sur le serveur : la contrainte `categories_icon_check` (dernière définition : migration `0009`, qui ajoute `carrot`, #95) et le contrôle du push (`invalid_row:icon`), puisque le serveur est toujours la version la plus récente. Sur l'appareil, une ligne de catégorie accepte un pictogramme qu'il ne connaît pas (`storedCategoryIconSchema`) : il le garde tel quel, l'affiche sans pictogramme, et ne l'écrase que si quelqu'un en choisit un autre (renommer la catégorie n'envoie que son nom). Ajouter un pictogramme ne demande donc plus de bloquer les appareils de la version 4 ou suivante. La version 3, qui refusait un pull entier pour un pictogramme inconnu, n'est plus acceptée (`docs/sync.md`, « Protocole »).
 
-### Le menu de la semaine n'est pas une entité
+### Les menus ne sont pas une entité
 
 C'est la fenêtre de 7 jours à partir d'aujourd'hui sur `meal_dishes` (`windowDates`, `isInWindow`) ; l'historique est l'ensemble des lignes plus anciennes, conservées sans limite.
 
@@ -161,7 +161,7 @@ Chaque hook renvoie `undefined` tant que la première lecture n'a pas répondu, 
 | `useCategories()` | Catégories dans l'ordre d'affichage des maquettes : celles du jeu initial dans leur ordre (Rapide, Froid, et entre elles Normal et Long pour un foyer qui les a gardées), même renommées, puis les autres par libellé ; avec `color`, `icon` et `dishCount` | Puces de filtre, écran Catégories (« portée par 4 plats »). Les catégories d'un plat (`useDishes`, `useDish`) portent aussi `color` et `icon`, dans le même ordre. |
 | `useStores()` | Magasins dans l'ordre d'affichage | Choix du magasin d'un ingrédient, gestion des magasins. |
 | `useStoreUses()` | `{ byStore, none }` : le nombre d'ingrédients des plats par magasin, et ceux sans magasin ou dont le magasin est supprimé | Gestion des magasins, confirmation de suppression. |
-| `useMeals(from, length = 7)` | Un élément par jour de la fenêtre, avec ou sans repas : `{ date, lunch, dinner, items }`. `lunch` et `dinner` sont les plats de chaque créneau dans l'ordre d'ajout. `items.lunch` et `items.dinner` sont tout le repas, plats et entrées libres mêlés, dans l'ordre d'ajout : `{ kind: "dish", dish, mealDish, pending }` ou `{ kind: "note", note, pending }`. | Vue semaine ; historique avec une fenêtre passée. `countPlannedMeals(days)` donne le nombre de repas prévus ; un repas qui n'a qu'une entrée libre compte. |
+| `useMeals(from, length = 7)` | Un élément par jour de la fenêtre, avec ou sans repas : `{ date, lunch, dinner, items }`. `lunch` et `dinner` sont les plats de chaque créneau dans l'ordre d'ajout. `items.lunch` et `items.dinner` sont tout le repas, plats et entrées libres mêlés, dans l'ordre d'ajout : `{ kind: "dish", dish, mealDish, pending }` ou `{ kind: "note", note, pending }`. | Vue Menus ; historique avec une fenêtre passée. `countPlannedMeals(days)` donne le nombre de repas prévus ; un repas qui n'a qu'une entrée libre compte. |
 | `useLastMealDates(today)` | Par plat, le dernier jour avant aujourd'hui où il était dans un repas, quel que soit son éloignement ; un plat jamais mangé est absent | « Dernière fois » dans le choix des plats d'un repas. |
 | `useNoteUses(today)` | Les textes libres déjà écrits dans un repas, un par texte (casse et espaces mis à part), le plus récent d'abord : `{ label, lastDate, nextDate }`, avec le dernier jour passé et le prochain jour prévu (`null` sinon). Un texte qui n'est plus dans aucun repas n'est pas donné. | « Déjà noté » dans le choix d'un repas. |
 | `useHistory(today, weekCount)` | `{ weeks, hasMore }` : les `weekCount` semaines (du lundi au dimanche) les plus récentes qui ont un repas avant aujourd'hui, la plus récente d'abord, quelle que soit leur ancienneté. Chaque semaine : `{ monday, until, current, days, mealCount }`, `days` ne gardant que les jours qui ont un repas (au format de `useMeals`) ; la semaine en cours s'arrête à hier. `hasMore` dit s'il reste des semaines plus anciennes. | Historique : augmenter `weekCount` affiche les semaines précédentes. Un plat supprimé depuis reste dans les repas passés, avec son `deletedAt`. |
@@ -305,7 +305,7 @@ L'envoi de la file, l'application des lignes reçues et le rejeu des mutations e
 ## Ce qui n'est pas encore fait
 
 - **Écran « Conflits à trier »** : les données sont prêtes (`useConflicts`, voir [sync.md](sync.md)), l'écran reste à faire.
-- **Entrées libres dans l'historique** (#16) : la vue semaine lit `items` depuis #54 ; l'historique, pas encore écrit, devra faire de même.
+- **Entrées libres dans l'historique** (#16) : la vue Menus lit `items` depuis #54 ; l'historique, pas encore écrit, devra faire de même.
 - **Comptes** : `conflict_by` est un identifiant de compte sans clé étrangère. Les comptes sont les deux membres déclarés dans l'environnement (voir [auth.md](auth.md)), sans table à eux.
 - **Comptes** : le prénom d'un auteur de conflit vient de la session qui synchronise (table `members`, voir [sync.md](sync.md)).
 - **Liste de courses** : aucune écriture ne rend son magasin habituel à un article déplacé (`store_overridden` reste vrai, même quand on le remet dans son magasin d'origine), et un article manuel supprimé ne se restaure pas (l'écran demande donc confirmation).

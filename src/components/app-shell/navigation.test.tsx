@@ -50,7 +50,7 @@ describe.each([
     const links = within(getNavigation()).getAllByRole("link");
 
     expect(links.map((link) => link.textContent)).toEqual([
-      "Semaine",
+      "Menus",
       "Plats",
       "Courses",
       "Historique",

@@ -153,7 +153,7 @@ describe("WeekScreen", () => {
     expect(screen.getByText("4 repas prévus")).toBeVisible();
 
     const strip = screen.getByRole("navigation", {
-      name: "Jours de la semaine",
+      name: "Jours prévus",
     });
     const pills = within(strip).getAllByRole("link");
     expect(pills).toHaveLength(7);
@@ -293,7 +293,7 @@ describe("WeekScreen", () => {
     expect(within(tuesday).getAllByText("Rien de prévu")).toHaveLength(1);
     expect(screen.getByText("1 repas prévu")).toBeVisible();
     const pills = within(
-      screen.getByRole("navigation", { name: "Jours de la semaine" }),
+      screen.getByRole("navigation", { name: "Jours prévus" }),
     ).getAllByRole("link");
     expect(pills[3]).toHaveAccessibleName(/déjeuner prévu$/);
   });

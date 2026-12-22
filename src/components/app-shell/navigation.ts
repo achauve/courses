@@ -18,7 +18,7 @@ export const NAVIGATION_LABEL = "Navigation principale";
 export const SHOPPING_PATH = "/courses";
 
 export const navigationItems: readonly NavigationItem[] = [
-  { href: "/", label: "Semaine", icon: CalendarDays },
+  { href: "/", label: "Menus", icon: CalendarDays },
   { href: "/plats", label: "Plats", icon: CookingPot },
   { href: SHOPPING_PATH, label: "Courses", icon: ShoppingBasket },
   { href: "/historique", label: "Historique", icon: History },
