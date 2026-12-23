@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/db/testing";
-import { newId } from "@/lib/model/ids";
+import { conflictCopyId, newId } from "@/lib/model/ids";
 import type { ClientBase } from "pg";
 
 import { processPush } from "./push";
@@ -15,6 +15,7 @@ import {
   fields,
   mealDish,
   openSyncDatabase,
+  plannedItem,
   readRow,
   statuses,
 } from "./testing";
@@ -432,5 +433,139 @@ describe("one transaction", () => {
       "applied",
       "applied",
     ]);
+  });
+});
+
+describe("the order of creation (ticket #158)", () => {
+  const createdVersionOf = async (
+    table: "mealDishes" | "shoppingItems",
+    id: string,
+  ) => (await readRow(database, table, id))?.createdVersion as number | null;
+
+  it("numbers the creations of one push in the order of the queue, under one created_at", async () => {
+    const dishId = newId();
+    const meal = mealDish("2026-12-21", "dinner", dishId);
+    const items = ["Pain", "Yaourts", "Beurre"].map((label) =>
+      a.create("shoppingItems", newId(), fields.manualItem(label)),
+    );
+    const response = await a.push([
+      items[0],
+      a.create("dishes", dishId, fields.dish("Gratin")),
+      a.create("mealDishes", meal.id, meal.fields),
+      items[1],
+      items[2],
+    ]);
+    expect(new Set(statuses(response))).toEqual(new Set(["applied"]));
+
+    const versions = [
+      await createdVersionOf("shoppingItems", items[0].rowId),
+      await createdVersionOf("mealDishes", meal.id),
+      await createdVersionOf("shoppingItems", items[1].rowId),
+      await createdVersionOf("shoppingItems", items[2].rowId),
+    ];
+    expect(versions.every((version) => typeof version === "number")).toBe(true);
+    expect(versions).toEqual([...versions].sort((x, y) => x! - y!));
+    expect(new Set(versions).size).toBe(4);
+    // One push, one transaction: one `createdAt` for all.
+    const rows = response.rows.shoppingItems ?? [];
+    expect(new Set(rows.map((row) => row.createdAt)).size).toBe(1);
+    // The device receives it with the rows.
+    expect(rows.map((row) => row.createdVersion)).toEqual(
+      expect.arrayContaining([versions[0], versions[2], versions[3]]),
+    );
+  });
+
+  it("numbers a later push after an earlier one, whichever device", async () => {
+    const first = a.create("shoppingItems", newId(), fields.manualItem("Pain"));
+    const second = b.create("shoppingItems", newId(), fields.manualItem("Ail"));
+    await a.apply(first);
+    await b.apply(second);
+    expect(
+      await createdVersionOf("shoppingItems", second.rowId),
+    ).toBeGreaterThan((await createdVersionOf("shoppingItems", first.rowId))!);
+  });
+
+  it("refuses it in a creation and in a modification: the server alone writes it", async () => {
+    const id = newId();
+    const created = a.create("shoppingItems", newId(), {
+      ...fields.manualItem("Pain"),
+      createdVersion: 1,
+    });
+    await a.apply(a.create("shoppingItems", id, fields.manualItem("Ail")));
+    const before = await createdVersionOf("shoppingItems", id);
+    await a.sync();
+    const updated = a.update("shoppingItems", id, { createdVersion: 1 });
+
+    const response = await a.push([created, updated]);
+    expect(response.results).toEqual([
+      { id: created.id, status: "rejected", reason: "invalid_fields" },
+      { id: updated.id, status: "rejected", reason: "invalid_fields" },
+    ]);
+    expect(await createdVersionOf("shoppingItems", id)).toBe(before);
+  });
+
+  it("keeps it through a modification, a deletion and a restoration", async () => {
+    const id = newId();
+    await a.apply(a.create("shoppingItems", id, fields.manualItem("Pain")));
+    const created = await createdVersionOf("shoppingItems", id);
+    await a.sync();
+    await a.apply(a.update("shoppingItems", id, { label: "Pain complet" }));
+    await a.sync();
+    await a.apply(a.remove("shoppingItems", id));
+    await a.sync();
+    // « Annuler »: a modification that carries `deletedAt: null`.
+    await a.apply(a.update("shoppingItems", id, { deletedAt: null }));
+
+    const row = await readRow(database, "shoppingItems", id);
+    expect(row).toMatchObject({ deletedAt: null, createdVersion: created });
+    expect(row!.serverVersion).toBeGreaterThan(created!);
+  });
+
+  it("keeps it when a second creation of the same row merges into it", async () => {
+    const dishId = newId();
+    const ingredientId = newId();
+    const meal = mealDish("2026-12-21", "dinner", dishId);
+    await a.apply(
+      a.create("dishes", dishId, fields.dish("Gratin")),
+      a.create(
+        "dishIngredients",
+        ingredientId,
+        fields.ingredient(dishId, "Lait"),
+      ),
+      a.create("mealDishes", meal.id, meal.fields),
+    );
+    await a.sync();
+    await b.sync();
+    const item = plannedItem(meal.id, ingredientId, true, at("10:00"));
+    await a.apply(a.create("shoppingItems", item.id, item.fields));
+    const created = await createdVersionOf("shoppingItems", item.id);
+
+    await b.apply(
+      b.create("shoppingItems", item.id, {
+        ...item.fields,
+        checkedAt: at("10:05"),
+      }),
+    );
+    expect(await createdVersionOf("shoppingItems", item.id)).toBe(created);
+  });
+
+  it("gives a copy kept aside after a conflict a number of its own", async () => {
+    const id = newId();
+    await a.apply(a.create("shoppingItems", id, fields.manualItem("Pain")));
+    await a.sync();
+    await b.sync();
+    await a.apply(a.update("shoppingItems", id, { label: "Pain complet" }));
+    const rename = b.update("shoppingItems", id, { label: "Baguette" });
+    const response = await b.push([rename]);
+    expect(statuses(response)).toEqual(["conflict"]);
+
+    const original = await createdVersionOf("shoppingItems", id);
+    const copy = await readRow(
+      database,
+      "shoppingItems",
+      conflictCopyId(rename.id),
+    );
+    expect(copy).toMatchObject({ conflictOf: id, label: "Baguette" });
+    expect(copy!.createdVersion).toBeGreaterThan(original!);
   });
 });

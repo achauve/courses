@@ -102,6 +102,17 @@ const syncShape = {
   conflictAt: timestampSchema.nullable(),
 };
 
+/**
+ * The order of creation of a row on the server (ticket #158, `tables.ts`),
+ * on the tables that have it: written by the server only, like `createdAt`.
+ * Null, or absent, for a row not synchronised yet or of before the column:
+ * a row created on this device, stored before it, or read from a server of
+ * the previous version, has none.
+ */
+const createdVersionShape = {
+  createdVersion: z.number().int().positive().nullish(),
+};
+
 /** Server-set columns of a row that has been synchronised at least once. */
 export const syncedMetaSchema = z.object({
   createdAt: timestampSchema,
@@ -250,7 +261,11 @@ export const mealDishFieldsSchema = z.object({
 });
 
 export const mealDishSchema = z
-  .object({ ...syncShape, ...mealDishFieldsSchema.shape })
+  .object({
+    ...syncShape,
+    ...createdVersionShape,
+    ...mealDishFieldsSchema.shape,
+  })
   .superRefine((row, ctx) => {
     checkConflictMarker(row, ctx);
     checkDeterministicId(row, mealDishId(row.date, row.slot, row.dishId), ctx);
@@ -309,7 +324,11 @@ export const shoppingItemFieldsSchema = z.object({
 });
 
 export const shoppingItemSchema = z
-  .object({ ...syncShape, ...shoppingItemFieldsSchema.shape })
+  .object({
+    ...syncShape,
+    ...createdVersionShape,
+    ...shoppingItemFieldsSchema.shape,
+  })
   .superRefine((row, ctx) => {
     checkConflictMarker(row, ctx);
     checkTimed(row, "notUrgent", "notUrgentAt", ctx);
@@ -384,7 +403,8 @@ export const shoppingDishSchema = z
 
 /**
  * A value of a last-gesture group is never without the time of its gesture
- * (ticket #138): « pas urgent », a place, a return to A to Z. A creation
+ * (ticket #138): « pas urgent », a place, a return to the order of
+ * addition. A creation
  * that would give one with a null time is refused, not read as no gesture.
  */
 function checkTimed(
@@ -427,13 +447,16 @@ export const shoppingPlaceSchema = z
     checkDeterministicId(row, shoppingPlaceId(row.storeId, row.labelKey), ctx);
   });
 
-/** The order of a store as a whole: when it last went back to A to Z. */
+/**
+ * The order of a store as a whole: when it last went back to the order of
+ * addition (ticket #158; to A to Z before it).
+ */
 export const shoppingOrderFieldsSchema = z.object({
   /** Null: « Sans magasin ». */
   storeId: idSchema.nullable(),
   /** The places chosen before it no longer count; null: none. */
   resetAt: timestampSchema.nullable(),
-  /** When « Revenir à l'ordre alphabétique » (or its undo) was chosen. */
+  /** When « Revenir à l'ordre d'ajout » (or its undo) was chosen. */
   resetChosenAt: timestampSchema.nullable(),
 });
 
@@ -514,9 +537,15 @@ export type Rows = {
   [Table in TableName]: z.infer<(typeof ROW_SCHEMAS)[Table]>;
 };
 
-/** Business fields of each table: a row without its sync columns. */
+/**
+ * Business fields of each table: a row without its sync columns, nor the
+ * columns only the server writes.
+ */
 export type Fields = {
-  [Table in TableName]: Omit<Rows[Table], keyof typeof syncShape>;
+  [Table in TableName]: Omit<
+    Rows[Table],
+    keyof typeof syncShape | keyof typeof createdVersionShape
+  >;
 };
 
 /** Every row of the model, by table. */

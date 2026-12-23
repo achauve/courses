@@ -2,18 +2,17 @@ import type { Client } from "pg";
 
 import type { Dataset } from "@/lib/model/schema";
 import {
-  SERVER_ONLY_COLUMNS,
   TABLES,
   TABLE_NAMES,
   allColumns,
+  serverOnlyColumns,
   toSqlName,
   type TableName,
 } from "@/lib/model/tables";
 
-const serverOnly: readonly string[] = SERVER_ONLY_COLUMNS;
-
 /** Columns a client may write: everything but the server-set ones. */
 function writableColumns(table: TableName): string[] {
+  const serverOnly = serverOnlyColumns(table);
   return Object.keys(allColumns(table)).filter(
     (column) => !serverOnly.includes(column),
   );

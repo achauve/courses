@@ -46,7 +46,7 @@ import {
   TABLES,
   toSqlName,
   allColumns,
-  SERVER_ONLY_COLUMNS,
+  serverOnlyColumns,
 } from "@/lib/model/tables";
 import { SYNC_LOCK } from "@/server/sync/push";
 
@@ -525,8 +525,6 @@ function validate(planned: Plan): void {
   if (issues.length > 0) throw new InvalidMenusFileError(issues);
 }
 
-const serverOnly: readonly string[] = SERVER_ONLY_COLUMNS;
-
 /**
  * Inserts a row, its creation time `rank` milliseconds after the start of
  * the transaction: the entries of a meal are shown in that order.
@@ -537,6 +535,8 @@ async function insert(
   row: Record<string, unknown>,
   rank: number,
 ): Promise<void> {
+  // The columns only the server writes take their default (ticket #158).
+  const serverOnly = serverOnlyColumns(table);
   const columns = Object.keys(allColumns(table)).filter(
     (column) => !serverOnly.includes(column),
   );

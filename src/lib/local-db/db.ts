@@ -330,5 +330,18 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Version 13, ticket #158: the order of creation on the server
+  // (`createdVersion`) of meal dishes and shopping items. The previous
+  // version left it out of the rows it received: the next pulls read
+  // everything again from the beginning, as for version 6. Nothing is
+  // written in the rows: a row without it reads as of before the column.
+  db.version(13)
+    .stores({})
+    .upgrade(async (transaction) => {
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

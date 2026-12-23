@@ -686,6 +686,71 @@ describe("the order and « pas urgent » of the list (version 12)", () => {
   });
 });
 
+describe("the order of creation of meal dishes and shopping items (version 13)", () => {
+  /** A database of version 12, as the previous version left it. */
+  function version12(): Dexie {
+    const v12 = new Dexie(db.name);
+    v12.version(1).stores(firstStores());
+    v12.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v12.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v12.version(4).stores({});
+    v12.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v12.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    v12.version(7).stores({});
+    v12.version(8).stores({});
+    v12.version(9).stores({
+      householdSettings: `${dexieStores().householdSettings}, conflictKind`,
+    });
+    v12.version(10).stores({});
+    v12.version(11).stores({});
+    v12.version(12).stores({
+      shoppingPlaces: `${dexieStores().shoppingPlaces}, conflictKind`,
+      shoppingOrders: `${dexieStores().shoppingOrders}, conflictKind`,
+    });
+    return v12;
+  }
+
+  const item = "00000000-0000-4000-8000-0000000000a2";
+  const manual = {
+    kind: "manual",
+    label: "Article",
+    mealDishId: null,
+    dishIngredientId: null,
+    storeId: null,
+    storeOverridden: false,
+    checked: false,
+    checkedAt: null,
+    notUrgent: null,
+    notUrgentAt: null,
+  };
+
+  it("keeps the rows of before as they are, valid, and reads the server again", async () => {
+    const v12 = version12();
+    await v12.table("shoppingItems").add({ ...synced3, id: item, ...manual });
+    await v12.table(META_STORE).put({ key: "cursor", value: 3 });
+    v12.close();
+
+    const row = await db.shoppingItems.get(item);
+    expect(row).toEqual({ ...synced3, id: item, ...manual });
+    expect(ROW_SCHEMAS.shoppingItems.safeParse(row).success).toBe(true);
+    expect(await readPullFrom(db)).toBe(0);
+  });
+
+  it("reads nothing again on a device that never synchronised", async () => {
+    const v12 = version12();
+    await v12.table("shoppingItems").add({ ...synced3, id: item, ...manual });
+    v12.close();
+
+    expect(await db.shoppingItems.count()).toBe(1);
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+  });
+});
+
 const NOW = "2026-12-20T10:00:00.000Z";
 
 /** A dish row as the server sent it, before the columns added later. */

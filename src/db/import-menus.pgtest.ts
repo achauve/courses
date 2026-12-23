@@ -143,6 +143,13 @@ describe("importMenus", () => {
       mealNotesInserted: 2,
     });
 
+    // The order of creation is the server's: the default fills it (ticket
+    // #158).
+    const { rows: unordered } = await client.query(
+      "select id from meal_dishes where created_version is null",
+    );
+    expect(unordered).toEqual([]);
+
     const soup = importedDishId("Soupe orange");
     const { rows: dishes } = await client.query(
       "select id, name from dishes order by name",

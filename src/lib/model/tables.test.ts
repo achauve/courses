@@ -15,6 +15,7 @@ import {
   TABLES,
   TABLE_NAMES,
   allColumns,
+  serverOnlyColumns,
   conflictPolicy,
   gestureTimeColumns,
   gestureTimeOf,
@@ -44,7 +45,7 @@ describe("catalogue and validation schemas", () => {
         string,
         { safeParse: (value: unknown) => { success: boolean } }
       > = ROW_SCHEMAS[table].shape;
-      const serverOnly: readonly string[] = SERVER_ONLY_COLUMNS;
+      const serverOnly = serverOnlyColumns(table);
       for (const [name, column] of Object.entries(allColumns(table))) {
         // Server-set columns are null on a device until the first synchronisation.
         const expected = serverOnly.includes(name) ? true : column.nullable;
@@ -57,6 +58,23 @@ describe("catalogue and validation schemas", () => {
 });
 
 describe("catalogue structure", () => {
+  it("has a column only the server writes, the order of creation, on meal dishes and shopping items only (ticket #158)", () => {
+    for (const table of TABLE_NAMES) {
+      const extra = serverOnlyColumns(table).filter(
+        (name) => !(SERVER_ONLY_COLUMNS as readonly string[]).includes(name),
+      );
+      expect(extra, table).toEqual(
+        table === "mealDishes" || table === "shoppingItems"
+          ? ["createdVersion"]
+          : [],
+      );
+      // Never a business column: no device writes it.
+      expect(Object.keys(TABLES[table].columns)).not.toContain(
+        "createdVersion",
+      );
+    }
+  });
+
   it("gives a column added later a value its row schema accepts", () => {
     for (const table of TABLE_NAMES) {
       const columns: Record<string, ColumnDef> = tables[table].columns;
