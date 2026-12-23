@@ -36,6 +36,8 @@ import { OrderingList } from "./ordering-list";
 import {
   allTakenLabel,
   checkState,
+  CLEAR_ACTION,
+  clearTakenLabel,
   lineMeta,
   storeName,
   takenLabel,
@@ -57,6 +59,8 @@ type ShoppingSectionProps = {
   onToggle: () => void;
   onCheck: (line: ShoppingLineView, checked: boolean) => void;
   onOptions: (line: ShoppingLineView) => void;
+  /** « Vider »: takes the lines shown under « Pris » out of the list. */
+  onClear: (taken: ShoppingLineView[]) => void;
   /** « Pas urgent » is unfolded: a setting of the device, per store. */
   laterOpen: boolean;
   onLaterToggle: () => void;
@@ -88,6 +92,7 @@ export function ShoppingSection({
   onToggle,
   onCheck,
   onOptions,
+  onClear,
   laterOpen,
   onLaterToggle,
   onBackToBuy,
@@ -291,11 +296,22 @@ export function ShoppingSection({
 
       {!ordering && taken.length > 0 && (done ? open : !hideTaken) ? (
         <div>
-          {done ? null : (
-            <h3 className="mt-3 mb-1 text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <h3 className="text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
               {takenLabel(taken.length)}
             </h3>
-          )}
+            <Button
+              variant="ghost"
+              aria-label={clearTakenLabel(section.store)}
+              className={cn(
+                BUTTON,
+                "-mr-2 flex-none px-2 text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => onClear(taken)}
+            >
+              {CLEAR_ACTION}
+            </Button>
+          </div>
           {rows(taken, `Pris · ${name}`)}
         </div>
       ) : null}
