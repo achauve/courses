@@ -58,8 +58,9 @@ plan() {
     # shellcheck disable=SC2086 # one argument per package
     uris="$(apt-get install --print-uris -y --no-install-recommends $packages)"
     sed -En "s/^'[^']*' ([^ ]+\.deb) [0-9]+ .*/\1/p" <<<"$uris" >"$manifest.files"
-    # shellcheck disable=SC2086
-    apt-cache show --no-all-versions $packages |
+    # The names of all the packages apt would install, dependencies included.
+    # shellcheck disable=SC2046
+    apt-cache show --no-all-versions $(sed -E 's/_.*//' "$manifest.files" | sort -u) |
       awk 'BEGIN { RS = ""; FS = "\n" }
         {
           name = ""; version = ""; arch = ""; sha = ""
@@ -115,7 +116,9 @@ put_cached_packages() {
     else
       rm -f "$file"
       dropped=$((dropped + 1))
-      echo "Cached package not used (not the one of the index): $name"
+      if [ "$dropped" -le 5 ]; then
+        echo "Cached package not used (not the one of the index): $name"
+      fi
     fi
   done
   echo "Cached packages checked against the index: $kept used, $dropped dropped."
