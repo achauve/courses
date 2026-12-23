@@ -779,6 +779,19 @@ describe("ShoppingScreen", () => {
       );
     });
 
+    it("still offers a cleared article typed by hand while typing (ticket #139)", async () => {
+      const user = await renderScreen();
+      await clear(user, "Boulangerie");
+      await screen.findByText("1 article pris retiré de Boulangerie.");
+      await user.type(
+        screen.getByRole("combobox", { name: "Nouvel article" }),
+        "bag",
+      );
+      expect(
+        await screen.findByRole("option", { name: "Baguette, Boulangerie" }),
+      ).toBeInTheDocument();
+    });
+
     it("clears « Sans magasin » too", async () => {
       const user = await renderScreen();
       const box = within(section("Sans magasin")).getAllByRole("checkbox")[0];
@@ -859,6 +872,8 @@ describe("ShoppingScreen", () => {
           bought("Levure boulangère", closed.id, "2026-09-12"),
           // Deleted by hand: a typing error, not offered.
           bought("Lesive", null, "2026-11-07", {
+            checked: false,
+            checkedAt: null,
             deletedAt: "2026-11-07T09:01:00.000Z",
           }),
         ],

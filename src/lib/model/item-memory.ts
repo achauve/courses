@@ -6,7 +6,7 @@
  * is read from them.
  */
 import { normalizeLabel, searchKey } from "./labels";
-import { isLiveOriginal, type ShoppingItem } from "./schema";
+import type { ShoppingItem } from "./schema";
 
 /** At most this many suggestions under the field. */
 export const MAX_SUGGESTIONS = 6;
@@ -27,9 +27,11 @@ export interface RememberedItem {
 
 /**
  * The articles typed by hand, from the rows of `shoppingItems`: the most
- * often added first, then the most recently added. A deleted article is left
- * out: most often a typing error or a mistake. So is a conflict copy, a
- * second version of the same row.
+ * often added first, then the most recently added. An article deleted while
+ * it was still to buy is left out: most often a typing error or a mistake.
+ * One deleted once taken was bought, then cleared from its store (« Vider »,
+ * ticket #162): it stays in the memory. A conflict copy is left out, a second
+ * version of the same row.
  *
  * `addedAt` orders the rows in time. A row not sent yet has no `createdAt`
  * (the server writes it): it is newer than every row the server has.
@@ -41,7 +43,8 @@ export function rememberItems(
   const memory = new Map<string, RememberedItem & { lastAt: number }>();
   for (const item of items) {
     if (item.kind !== "manual" || item.label === null) continue;
-    if (!isLiveOriginal(item)) continue;
+    if (item.conflictOf !== null) continue;
+    if (item.deletedAt !== null && !item.checked) continue;
     const key = normalizeLabel(item.label);
     if (key === "") continue;
     const at = addedAt(item);

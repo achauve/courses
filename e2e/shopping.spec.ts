@@ -612,7 +612,11 @@ test("an article bought long ago is offered again while typing, and added to its
     shoppingItems: [
       ...data.shoppingItems,
       bought("Lessive"),
-      bought("Lesive", `${long}T09:01:00.000Z`),
+      {
+        ...bought("Lesive", `${long}T09:01:00.000Z`),
+        checked: false,
+        checkedAt: null,
+      },
     ],
   });
   await context.setOffline(true);
