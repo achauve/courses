@@ -32,8 +32,8 @@ type UndoToastProps = {
  * tab bar on mobile, at the bottom right on desktop. It announces itself to
  * screen readers, stays while the pointer or the focus is on it, and takes
  * the focus when it appears: the element that had it is usually gone (the
- * dish just taken out of a meal). It never takes it from a field: the person
- * is typing there already (ticket #174).
+ * dish just taken out of a meal). It never takes it from a text entry
+ * (`isTextEntry`): the person is typing there already (ticket #174).
  */
 export function UndoToast({
   notice,
@@ -64,6 +64,30 @@ export function UndoToast({
   );
 }
 
+/** Inputs that hold no text: a box just checked is not a text being typed. */
+const NOT_TEXT = [
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+];
+
+/** Where a person types: a text input, a text area, a combobox, editable text. */
+function isTextEntry(element: Element | null): boolean {
+  if (element === null) return false;
+  if (element instanceof HTMLInputElement) {
+    return !NOT_TEXT.includes(element.type);
+  }
+  return element.matches(
+    'textarea, [role="combobox"], [contenteditable]:not([contenteditable="false"])',
+  );
+}
+
 /** One message: its own state starts again with each notice. */
 function Toast({
   notice,
@@ -86,7 +110,9 @@ function Toast({
     if (keepFocus) return;
     // After the panel that was open has given the focus back.
     const timer = setTimeout(() => {
-      if (document.activeElement?.matches("input, textarea")) return;
+      // Read now, not when the message appeared: the person may have gone to
+      // a field in between.
+      if (isTextEntry(document.activeElement)) return;
       undoRef.current?.focus();
     }, 50);
     return () => clearTimeout(timer);
