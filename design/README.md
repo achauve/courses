@@ -15,7 +15,8 @@ Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance
 | [`mockups/categories.html`](mockups/categories.html) | La gestion des catégories. |
 | [`mockups/ajout-plat.html`](mockups/ajout-plat.html) | L'ajout d'un plat à un repas depuis la vue semaine, et le retrait. |
 | [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique. |
-| [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article ; « Pas urgent » et ordre des articles (ticket #137). |
+| [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article ; « Pas urgent » et ordre des articles (ticket #137) ; articles réguliers à cocher (ticket #163). |
+| [`mockups/reguliers.html`](mockups/reguliers.html) | La gestion des articles réguliers : ajout, nom, magasin, ordre, suppression (ticket #163). |
 | [`mockups/magasins.html`](mockups/magasins.html) | La gestion des magasins et de leur ordre. |
 | [`mockups/historique.html`](mockups/historique.html) | L'historique des repas passés, en lecture. |
 | [`mockups/conflits.html`](mockups/conflits.html) | Proposition : la liste des conflits de synchronisation à trier. |
@@ -46,8 +47,9 @@ semaine.html?etat=hors-ligne
 | `categories.html` | `liste`, `edition`, `suppression` |
 | `ajout-plat.html` | `choix`, `recherche`, `aucun`, `libre`, `creation`, `detail`, `retire`, `texte`, `texte-retire`, `derniere` |
 | `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
-| `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` ; ticket #137 : `article-urgent`, `pasurgent`, `pasurgent-ouvert`, `article-pasurgent`, `remis`, `ordre`, `ordre-glisser`, `ordre-menu`, `ordre-clavier`, `ordre-retenu`, `ajoute` |
-| `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `vide` |
+| `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` ; ticket #137 : `article-urgent`, `pasurgent`, `pasurgent-ouvert`, `article-pasurgent`, `remis`, `ordre`, `ordre-glisser`, `ordre-menu`, `ordre-clavier`, `ordre-retenu`, `ajoute` ; ticket #163 : `reguliers-entree`, `reguliers`, `reguliers-coches`, `reguliers-magasins`, `reguliers-ajoutes`, `reguliers-vide`, `article-regulier`, `article-rendu`, `article-deja-regulier` |
+| `reguliers.html` | `liste`, `ajout`, `ajoute`, `doublon`, `modifier`, `magasin`, `reordonner`, `deplacer`, `supprime`, `sans-magasin`, `vide` |
+| `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `suppression-reguliers`, `vide` |
 | `historique.html` | `liste`, `reprise`, `repris`, `vide` |
 | `conflits.html` | `liste`, `resolu`, `vide` |
 
@@ -252,6 +254,7 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Mode Tableau : liste ou tableau, tri, lien de recette, erreur | `List`, `Table2`, `ArrowUpDown`, `ExternalLink`, `CircleAlert` |
 | Mode Tableau : ouvrir le panneau, nettoyer, fusionner (lot 2) | `PanelRightOpen`, `BrushCleaning`, `Merge` |
 | Liste de courses : ordonner, passer en pas urgent, remettre à acheter | `ArrowUpDown`, `ArrowDownToLine`, `ArrowUpToLine` |
+| Articles réguliers, importer une liste | `Repeat`, `ListPlus` |
 | Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
 | Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
 
@@ -636,6 +639,124 @@ Chaque étape s'annonce dans une région `role="status"` : « « Pâtes » saisi
 | `.shoplater`, `.shoplater--open`, `.shoplater__toggle`, `.shoplater__preview`, `.shoplater__label` | Section « Pas urgent » : repliée avec aperçu, dépliée ; intitulé en mode Ordonner |
 | `.dropzone`, `.dropzone--over` | Zone « Pas urgent » vide, ou survolée pendant un glissement |
 
+### Articles réguliers (ticket #163)
+
+Écrans `courses.html?vue=…` : `reguliers-entree`, `reguliers`, `reguliers-coches`, `reguliers-magasins` (variante), `reguliers-ajoutes`, `reguliers-vide`, `article-regulier`, `article-rendu`, `article-deja-regulier`. Gestion : [`reguliers.html`](mockups/reguliers.html). Suppression d'un magasin : `magasins.html?vue=suppression-reguliers`.
+
+Décisions du client : à la demande (rien ne s'ajoute tout seul, pas de rappel) ; un magasin par article régulier, choisi une fois pour toutes, ou « Sans magasin » ; maquette validée avant le développement.
+
+Ces écrans montrent la liste comme elle est dans l'application aujourd'hui : dans l'ordre d'ajout (#158), avec « Importer une liste » (#140). Les écrans plus anciens de `courses.html` ne sont pas repris.
+
+#### L'entrée
+
+Sous le champ d'ajout, une ligne porte les deux façons d'ajouter plusieurs articles d'un coup : **Articles réguliers** (`Repeat`), puis **Importer une liste** (`ListPlus`), qui y est déjà. Deux boutons discrets, 44 px de haut, côte à côte dès 375 px ; en dessous, le second passe à la ligne. « Articles réguliers » vient en premier : on s'en sert chaque semaine, on importe plus rarement. Sur téléphone, l'écran ne gagne aucune ligne.
+
+La ligne reste là quand la liste est vide et quand tout est pris, comme le champ d'ajout. Les suggestions (#139) gardent leur place, entre le champ et cette ligne.
+
+#### Faire le point
+
+Un panneau (presque tout l'écran sur téléphone, boîte de dialogue sur ordinateur), titre « Articles réguliers », sous-titre « Cochez ce qui manque à la maison. »
+
+- **Une seule liste, dans l'ordre choisi par le foyer.** On fait le point chez soi, en ouvrant le frigo puis les placards, pas en magasin : l'ordre utile est celui du tour de la maison. Le magasin est écrit sous chaque nom.
+- **Cocher** : toute la ligne est la cible (56 px). Cocher ne change rien à la liste de courses tant qu'on n'a pas ajouté.
+- **Ajouter 4 articles** : bouton plein, toujours visible en bas du panneau. Il compte les coches (« Ajouter 1 article ») ; sans coche, il dit « Ajouter » et ne fait rien (`aria-disabled`).
+- **Gérer**, dans l'en-tête, mène à l'écran de gestion.
+- **Fermer sans ajouter** : les coches restent sur cet appareil jusqu'à la fin de la journée. On peut poser le téléphone, ou passer par « Gérer », sans tout recommencer. Le lendemain, le panneau s'ouvre sans coche.
+
+**Un article déjà dans la liste de courses** garde sa place dans le panneau. L'article est reconnu à son nom, quel que soit le magasin où la liste le range.
+
+| Dans la liste de courses | Dans le panneau | Se coche ? |
+| --- | --- | --- |
+| Absent | Case, nom, « Supermarché » | Oui |
+| **À acheter** (ou coché en partie) | Panier à la place de la case, nom en gris, « Déjà à acheter · Magasin bio » (le magasin où il est dans la liste) | Non : il y est déjà |
+| **Pas urgent** | Case, « Supermarché · pas urgent dans la liste » ; une fois coché, « Supermarché · reviendra à acheter » | Oui : il sort de « Pas urgent » |
+| **Déjà pris** | Case, « Supermarché · déjà pris » ; une fois coché, « Supermarché · reviendra à acheter » | Oui : on le rachète |
+
+Ces deux derniers cas suivent la règle de l'ajout à la main : un article ajouté de nouveau revient à acheter.
+
+**Après l'ajout** : le panneau se ferme et les coches se vident. Chaque article arrive dans son magasin, à la fin des articles à acheter (#158), avec le fond `--today` un instant ; un magasin où tout était pris se rouvre. Le message « 4 articles ajoutés à la liste. » propose **Annuler**, qui retire exactement ces articles et remet dans leur état d'avant ceux qui étaient pas urgents ou pris. Dans la liste, ce sont des articles « Ajouté à la main » comme les autres : on les coche, les déplace, les renomme ou les supprime sans toucher aux articles réguliers.
+
+**Aucun article régulier** (`?vue=reguliers-vide`) : le panneau explique à quoi il sert, et « Créer ma liste » ouvre l'écran de gestion.
+
+#### Gérer les articles réguliers
+
+Un écran à part, comme Magasins, avec le retour « Liste de courses ». Route proposée : `/courses/reguliers`. Il s'ouvre sans réseau comme les autres.
+
+- **Ajouter** : le même champ que dans la liste de courses, avec son magasin. Entrée ajoute et garde le curseur, pour saisir toute la liste d'une traite ; le magasin reste celui du dernier article. Le nouvel article va à la fin, et une ligne sous le champ le dit : « « Miel » ajouté à la fin de la liste. » Le champ est en haut, et non sous la liste comme dans Magasins : la liste est plus longue, et on y enchaîne les ajouts.
+- **Un nom déjà présent** est refusé, sans tenir compte des majuscules ni des accents : « « Lait » est déjà dans vos articles réguliers. » Le texte reste dans le champ.
+- **Nom et magasin** : le crayon ouvre les deux champs sur place, avec Annuler et Enregistrer. Le choix du magasin est celui d'un ingrédient ; on peut y créer un magasin.
+- **Ordre** : la poignée se glisse, ou s'ouvre sur « Monter / Descendre ». Chaque déplacement est enregistré aussitôt. Un seul ordre pour le foyer, le même sur les deux téléphones.
+- **Supprimer** : tout de suite, avec le message « « Lessive » supprimé des articles réguliers. » et **Annuler**, comme un article de la liste de courses.
+- **Rien ici ne touche à la liste de courses en cours** : renommer, changer de magasin ou supprimer vaut pour les prochains ajouts.
+
+#### Rendre régulier un article de la liste
+
+Dans la fiche d'un article (« … »), un bouton **Ajouter aux articles réguliers**, après le magasin, avec la note « Pour le retrouver chaque fois que vous faites le point, rangé à Supermarché. Cette liste ne change pas. » Il prend le magasin habituel de l'article, pas celui choisi « pour cette fois ». La fiche se ferme, et le message « « Sacs poubelle » ajouté aux articles réguliers. » propose **Annuler**.
+
+- Un article déjà régulier (même nom) porte à la place « Déjà dans vos articles réguliers », avec **Gérer**.
+- Proposé pour un article ajouté à la main et pour l'ingrédient d'un plat. Pas pour un plat sans ingrédient (« Plat à prévoir ») : ce n'est pas un article.
+
+#### Un magasin supprimé
+
+La confirmation de Magasins compte aussi les articles réguliers : « Ses 6 ingrédients et ses 3 articles réguliers passeront « Sans magasin », dans vos plats comme dans la liste de courses. Aucun plat, ingrédient ni article régulier n'est supprimé. » Ils gardent leur place et affichent « Sans magasin » (`reguliers.html?vue=sans-magasin`), dans le panneau comme dans l'écran de gestion. On peut toujours les cocher : ils arrivent dans « Sans magasin ».
+
+#### Place laissée à ce qui arrive
+
+- **Vider** (#162) : l'en-tête « Pris · 8 » de chaque magasin n'est pas touché ; sa droite reste libre.
+- **Supprimer un article venu d'un plat** (#159) : « Supprimer l'article » reste le dernier bouton de la fiche, sous « Article régulier », avec sa note.
+
+#### Clavier et lecteur d'écran
+
+| Élément | Rôle et nom | Clavier |
+| --- | --- | --- |
+| Entrée | `button`, `aria-haspopup="dialog"`, « Articles réguliers » | Après le champ d'ajout et son magasin, avant « Importer une liste » |
+| Panneau | `dialog` nommé par son titre ; fond inerte | Le focus va au titre, est retenu dans le panneau, puis revient au bouton d'entrée. Échap ferme |
+| Liste | `ul` « Articles réguliers » | Tab : Gérer, Fermer, puis chaque case, puis « Ajouter » |
+| Article à cocher | `checkbox`, nom = article, magasin, état : « Moutarde, Supermarché, pas urgent dans la liste » | Espace coche et décoche |
+| Article déjà à acheter | Texte d'un élément de liste, sans rôle de case : « Pâtes, Déjà à acheter, Supermarché » | Non focalisable |
+| Nombre de coches | Région `role="status"` masquée : « 4 articles cochés » | — |
+| Message après l'ajout | `role="status"` ; « Annuler » atteignable au clavier | Le focus va au champ d'ajout quand le message part, comme après un import |
+| Gestion, chaque ligne | « Déplacer Lait » (menu), « Modifier Lait », « Supprimer Lait » | Poignée : Entrée ouvre le menu ; Espace saisit, flèches, Espace pose, Échap annule |
+| Gestion, déplacement | Annonce « Café, position 3 sur 12 » | — |
+| Gestion, nom refusé | `aria-invalid`, message en `role="alert"` relié par `aria-describedby` | Le focus reste dans le champ |
+| Gestion, suppression | Message en `role="status"` | Le focus va à l'article suivant, ou au champ si la liste est vide |
+
+#### Variantes écartées
+
+- **Tout gérer dans le panneau** (poignée, crayon et corbeille à côté de chaque case) : cinq cibles par ligne pour des réglages rares, et une corbeille sous le pouce de qui coche.
+- **Articles réguliers toujours affichés dans la liste de courses**, en gris : la liste s'allonge en magasin de ce qu'on n'a pas à acheter.
+- **Décocher un article pour l'enlever de la liste de courses** depuis le panneau : une coche voudrait dire deux choses. Pour l'enlever, on passe par sa fiche.
+- **Cacher les articles déjà dans la liste** : on croirait les avoir oubliés, et on les ajouterait à la main.
+- **Les regrouper en bas du panneau** : l'ordre du tour de la maison serait rompu.
+
+#### À valider
+
+| # | Question | Recommandation |
+| --- | --- | --- |
+| 1 | **Le nom** : « Articles réguliers », « Habituels » ou « Indispensables » ? | « Articles réguliers » : ce sont vos mots. « Habituel » désigne déjà le magasin d'un article dans sa fiche. |
+| 2 | **Faire le point** dans une seule liste, rangée dans l'ordre du tour de la maison ? Ou groupée par magasin (`?vue=reguliers-magasins`) ? | Une seule liste, le magasin écrit sous chaque nom. |
+| 3 | Un article **déjà à acheter** reste visible, sans case à cocher ? | Oui. |
+| 4 | Un article **pas urgent ou déjà pris** peut être coché, et revient alors à acheter ? | Oui. |
+| 5 | **Après l'ajout**, le panneau se ferme et les coches se vident, avec « Annuler » ? | Oui. |
+| 6 | **Gérer** la liste dans un écran à part, comme Magasins ? Ou dans le panneau ? | Un écran à part. |
+| 7 | Si on **ferme sans ajouter**, les coches restent jusqu'à la fin de la journée, sur cet appareil ? | Oui. |
+| 8 | **Rendre régulier** un article depuis sa fiche, ingrédients des plats compris ? | Oui. |
+| 9 | **Supprimer** un article régulier sans confirmation, avec « Annuler » ? | Oui, comme dans la liste de courses. |
+| 10 | Quand un **magasin est supprimé**, ses articles réguliers restent, « Sans magasin » ? | Oui, comme les ingrédients. |
+
+#### Ajouts au design system
+
+| Classe | Rôle |
+| --- | --- |
+| `.shopactions` | Ligne de commandes sous le champ d'ajout |
+| `.pickrow__main--stack` | Ligne à cocher avec le détail sous le nom |
+| `.pickrow--listed`, `.pickrow__listed` | Article déjà à acheter : panier à la place de la case, sans action |
+| `.sheet__manage` | « Gérer » dans l'en-tête d'un panneau |
+| `.regularline` | Fiche : « Déjà dans vos articles réguliers » |
+| `.shopadd__note` | Message ou erreur sous un champ d'ajout |
+| `.catrow--new` | Ligne tout juste ajoutée à une liste de gestion |
+| `.regularstore`, `.regularstore__btn` | Magasin en champ pleine largeur, dans l'éditeur sur place |
+
 ## Magasins
 
 [`magasins.html`](mockups/magasins.html), depuis la liste de courses (icône magasin sur mobile, bouton « Magasins » sur desktop).
@@ -647,6 +768,7 @@ Chaque étape s'annonce dans une région `role="status"` : « « Pâtes » saisi
 - **Renommer** : le crayon ouvre le champ sur place.
 - **Supprimer** : une confirmation dit combien d'ingrédients passent « Sans magasin », dans les plats comme dans la liste de courses. Aucun plat ni ingrédient n'est supprimé.
 - Chaque magasin indique combien d'ingrédients le portent.
+- **Articles réguliers** (ticket #163) : la confirmation de suppression les compte aussi quand le magasin en porte (`?vue=suppression-reguliers`).
 
 ## Historique
 
@@ -734,6 +856,8 @@ Le compteur de conflits est global : il est maquetté sur les écrans Plats, Lis
 | `.shopsection` | Titre collant propre à l'application ; section repliable : `Collapsible` |
 | `.shoplater` | `Collapsible`, déclencheur avec aperçu des noms |
 | `.shoprow--order`, `.shoprow__grip`, `.dropzone` | Tri vertical avec `dnd-kit` (capteurs pointeur sur la poignée seule, et clavier), deux conteneurs : à acheter, pas urgent ; menu de la poignée en `DropdownMenu` |
+| `.pickrow--listed` | Élément de liste sans rôle de case, dans la même liste que les `Checkbox` |
+| `.regularstore__btn` | Le bouton « Magasin » d'« Importer une liste », qui ouvre `StorePicker` |
 | `.hmeal`, `.slotpick` | Lignes propres à l'application ; créneaux en `ToggleGroup` à choix unique |
 | `.conflict`, `.version` | `Card` |
 | `.ingredient` | Ligne propre à l'application ; glissement avec `dnd-kit` (tri vertical, capteurs pointeur et clavier) |
@@ -779,7 +903,10 @@ Autres états des nouveaux écrans :
 | Section « Pas urgent » | Absente (vide), repliée avec aperçu, dépliée ; en mode Ordonner : zone vide, zone survolée |
 | Ligne en mode Ordonner | Au repos, soulevée (doigt, souris), saisie au clavier, menu de la poignée ouvert |
 | Liste de courses | En cours, articles pris masqués, vide, tout est pris, hors ligne |
-| Magasins | Liste, renommage, glissement, menu de déplacement, suppression, aucun magasin |
+| Magasins | Liste, renommage, glissement, menu de déplacement, suppression (avec ou sans articles réguliers), aucun magasin |
+| Panneau « Articles réguliers » | Rien de coché, plusieurs cochés, vide |
+| Article régulier, dans le panneau | À cocher, coché, déjà à acheter (sans case), pas urgent, déjà pris |
+| Gestion des articles réguliers | Liste, ajout, ajouté, nom refusé, modification, choix du magasin, glissement, menu de déplacement, supprimé, magasin supprimé, vide |
 | Historique | Rempli (avec un plat supprimé), vide |
 | Conflits à trier | Plusieurs conflits, un conflit réglé, aucun |
 | Code de connexion | En cours de saisie (case active), incorrect, expiré (cases désactivées) |
@@ -992,5 +1119,7 @@ Ticket #52 : écrans touchés (semaine, ajout à un repas, historique, liste de 
 Ticket #102 : `tableau.html` (16 écrans), `plats.html` et `plat.html` mesurés de la même façon à 375, 1024 et 1280 px, dans les deux thèmes, sur 174 combinaisons, sans écart. Rendu vérifié dans Chromium à 1024 et 1280 px. Le clavier est décrit, pas simulé : la maquette fige survol, focus et édition.
 
 Ticket #137 : les 19 écrans de `courses.html` mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 152 combinaisons, sans écart. Rendu vérifié dans Chromium à 390 et 1280 px. Contrastes des nouveaux couples (texte sur `--today`, sur `--accent`, contour `--ring`) au-dessus de 4,5:1 dans les deux thèmes. Glissement, défilement automatique et annonces du clavier sont décrits, pas simulés.
+
+Ticket #163 : les 28 écrans de `courses.html`, les 11 de `reguliers.html` et les 7 de `magasins.html` mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 368 combinaisons, sans écart. Rendu vérifié dans Chromium à 375, 390 et 1280 px. Contrastes de texte des nouveaux écrans au-dessus de 4,5:1 dans les deux thèmes. Le maintien des coches, le focus et les annonces sont décrits, pas simulés.
 
 Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.
