@@ -4198,3 +4198,97 @@ describe("a dish moved while its articles are used elsewhere (ticket #180)", () 
     ).toHaveLength(1);
   });
 });
+
+describe("a dish moved on one device, its meals changed on the other (ticket #180)", () => {
+  const ORDERS = ["A first", "B first"] as const;
+
+  /** A dish both devices have in a meal, and two meals to move it to. */
+  async function planned() {
+    const dishId = newId();
+    const from = mealDish("2026-12-24", "dinner", dishId);
+    await a.apply(
+      a.create("dishes", dishId, fields.dish(`Plat ${dishId}`)),
+      a.create("mealDishes", from.id, from.fields),
+    );
+    await bothSync();
+    return {
+      from,
+      to: mealDish("2026-12-25", "dinner", dishId),
+      elsewhere: mealDish("2026-12-26", "lunch", dishId),
+    };
+  }
+
+  const move = (
+    device: TestDevice,
+    from: { id: string },
+    to: ReturnType<typeof mealDish>,
+  ): PushedMutation[] => [
+    device.create("mealDishes", to.id, to.fields),
+    { ...device.remove("mealDishes", from.id), movedTo: to.id },
+  ];
+
+  async function inOrder(
+    order: (typeof ORDERS)[number],
+    fromA: PushedMutation[],
+    fromB: PushedMutation[],
+  ) {
+    const pushA = async () => statuses(await a.push(fromA));
+    const pushB = async () => statuses(await b.push(fromB));
+    return order === "A first"
+      ? [...(await pushA()), ...(await pushB())]
+      : [...(await pushB()), ...(await pushA())];
+  }
+
+  const read = (id: string) => readRow(database, "mealDishes", id);
+  const there = { deletedAt: null, ...NO_MENTION };
+  const gone = { deletedAt: at("10:00"), ...NO_MENTION };
+
+  describe.each(ORDERS)("%s", (order) => {
+    it("moved to two meals: the dish is in both, without a mention", async () => {
+      const { from, to, elsewhere } = await planned();
+      expect(
+        await inOrder(order, move(a, from, to), move(b, from, elsewhere)),
+      ).toEqual(Array(4).fill("applied"));
+      expect(await read(from.id)).toMatchObject(gone);
+      expect(await read(to.id)).toMatchObject(there);
+      expect(await read(elsewhere.id)).toMatchObject(there);
+    });
+
+    it("moved to the same meal on both sides: once, nothing to sort", async () => {
+      const { from, to } = await planned();
+      expect(
+        await inOrder(order, move(a, from, to), move(b, from, to)),
+      ).toEqual(Array(4).fill("applied"));
+      expect(await read(from.id)).toMatchObject(gone);
+      expect(await read(to.id)).toMatchObject(there);
+    });
+
+    it("taken out of its first meal by the other: it stays in the new one, without a mention", async () => {
+      const { from, to } = await planned();
+      expect(
+        await inOrder(order, move(a, from, to), [
+          b.remove("mealDishes", from.id),
+        ]),
+      ).toEqual(Array(3).fill("applied"));
+      expect(await read(from.id)).toMatchObject(gone);
+      expect(await read(to.id)).toMatchObject(there);
+    });
+
+    it("already in the new meal, and taken out of it by the other: it stays there, flagged", async () => {
+      const { from, to } = await planned();
+      await b.apply(b.create("mealDishes", to.id, to.fields));
+      await b.sync();
+      // A has not received that B planned it there: it creates it again.
+      const moved = move(a, from, to);
+      expect(
+        await inOrder(order, moved, [b.remove("mealDishes", to.id)]),
+      ).toContain("conflict");
+      expect(await read(from.id)).toMatchObject(gone);
+      expect(await read(to.id)).toMatchObject({
+        deletedAt: null,
+        conflictKind: "delete",
+        conflictBy: BOB.userId,
+      });
+    });
+  });
+});
