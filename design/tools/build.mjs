@@ -147,9 +147,26 @@ const DAYS = [
     diner: [D("Omelette aux champignons")] } },
   { id: "jeu-24", dow: "jeu.", name: "Jeudi", num: 24, de: "de jeudi", meals: {
     dejeuner: [F("Chez les parents")],
-    diner: [D("Huîtres"), D("Chapon rôti aux marrons"), D("Bûche glacée")] } },
-  { id: "ven-25", dow: "ven.", name: "Vendredi", num: 25, de: "de vendredi", meals: {} },
+    diner: [D("Huîtres"), D("Chapon rôti aux marrons"), D("Bûche glacée")] }, notes: { diner: "6 personnes, invités" } },
+  // Une note peut précéder le menu : le créneau reste « Rien de prévu » (ticket #177).
+  { id: "ven-25", dow: "ven.", name: "Vendredi", num: 25, de: "de vendredi", meals: {}, notes: { dejeuner: "8 personnes, menu à décider" } },
 ];
+const NOTE_MAX = 120;
+const LONG_NOTE = "Alex rentre tard : garder une part au chaud. Sortir le gratin du congélateur samedi soir, sans oublier la crème.";
+const dayById = (id) => DAYS.find((d) => d.id === id);
+// Une semaine où une note change ; text vide : la note est retirée.
+const withNote = (id, slot, text) => DAYS.map((d) => (d.id === id ? { ...d, notes: { ...d.notes, [slot]: text } } : d));
+// Déplacer, c'est toujours échanger le contenu de deux créneaux, l'un pouvant être vide.
+const swapped = ([dayA, slotA], [dayB, slotB]) => {
+  const content = (id, slot) => [dayById(id).meals[slot], dayById(id).notes?.[slot]];
+  const put = (d, slot, [dishes, note]) => ({ ...d, meals: { ...d.meals, [slot]: dishes }, notes: { ...d.notes, [slot]: note } });
+  return DAYS.map((d) => {
+    let day = d;
+    if (d.id === dayA) day = put(day, slotA, content(dayB, slotB));
+    if (d.id === dayB) day = put(day, slotB, content(dayA, slotA));
+    return day;
+  });
+};
 
 /* ------------------------------------------------------------------ Briques */
 
@@ -322,33 +339,52 @@ const weekDish = (d, vues) => `              <li${only(vues)}>
                   <span class="dish__tags">${d.tags.map(tag).join("")}</span>
                 </a>
               </li>`;
-const weekMeal = (day, [slot, label, au], removed) => {
+// Note d'un repas (ticket #177) : une seule par créneau, sous les plats ; un appui ouvre la note.
+const mealNote = (text, label, day) => `
+            <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du ${label.toLowerCase()} ${day.de} : ${text}. Modifier">${icon("message-square-text")}<span>${text}</span></button>`;
+const mealMenu = (label, day, { note, dishes, vues }) => `
+                <div class="menu mealmenu" role="menu" aria-label="${label} ${day.de}"${only(vues)}>
+                  <button class="menu__item" type="button" role="menuitem">${icon("message-square-text")}${note ? "Modifier la note" : "Ajouter une note"}</button>${dishes || note ? `
+                  <button class="menu__item" type="button" role="menuitem">${icon("arrow-right-left")}Déplacer ${dishes ? "le repas" : "la note"}</button>` : ""}
+                </div>`;
+/*
+ * ctx : ce qui change d'un écran à l'autre d'une même maquette.
+ *   removed  plat retiré ou menu d'un texte libre (ajout-plat.html)
+ *   menu     { day, slot, vues } : menu « … » ouvert sur ce repas
+ *   drag     { from, to } : repas en cours de glissement (ordinateur)
+ */
+const weekMeal = (day, [slot, label, au], { removed, menu, drag } = {}) => {
   const dishes = day.meals[slot] ?? [];
-  if (!dishes.length) {
-    return `          <section class="meal meal--empty">
+  const note = day.notes?.[slot];
+  const is = (target) => target && target[0] === day.id && target[1] === slot;
+  const open = menu && is([menu.day, menu.slot]);
+  const classes = ["meal", dishes.length ? "" : "meal--empty", open ? "meal--open" : "", is(drag?.from) ? "meal--source" : "", is(drag?.to) ? "meal--target" : ""].filter(Boolean).join(" ");
+  return `          <section class="${classes}">
             <div class="meal__head">
-              <h3 class="meal__label">${label}</h3>
-              <span class="meal__none">Rien de prévu</span>
-              <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat ${au} ${day.de}">${icon("plus")}</button>
-            </div>
-          </section>`;
-  }
-  return `          <section class="meal">
-            <div class="meal__head">
-              <h3 class="meal__label">${label}</h3>
-              <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat ${au} ${day.de}">${icon("plus")}</button>
-            </div>
+              <h3 class="meal__label">${label}</h3>${dishes.length ? "" : `
+              <span class="meal__none">Rien de prévu</span>`}
+              <span class="meal__actions">
+                <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="${label} ${day.de} : note, déplacer">${icon("ellipsis")}</button>
+                <button class="iconbtn ${dishes.length ? "iconbtn--add" : "iconbtn--quiet"}" type="button" aria-label="Ajouter un plat ${au} ${day.de}">${icon("plus")}</button>${open ? mealMenu(label, day, { note, dishes: dishes.length, vues: menu.vues }) : ""}
+              </span>
+            </div>${dishes.length ? `
             <ul class="dishes">
 ${dishes.map((d) => (d.free ? weekFree(d, label, removed && removed.menu === d.free ? removed.menuVues : "") : weekDish(d, removed && removed.day === day.id && removed.name === d.name ? removed.vues : ""))).join("\n")}
-            </ul>
+            </ul>` : ""}${note ? mealNote(note, label, day) : ""}${is(drag?.to) ? `
+            <div class="dropcue" aria-hidden="true"><span class="dropcue__text">${icon("arrow-right-left")}Échanger</span></div>
+            <div class="dragcard" aria-hidden="true">${dragged(drag.from)}</div>` : ""}
           </section>`;
 };
-const weekDay = (d, removed) => `        <section class="day${d.today ? " day--today" : ""}" id="${d.id}" aria-labelledby="${d.id}-titre">
+const dragged = ([id, slot]) => {
+  const day = dayById(id);
+  return `<strong>${day.meals[slot].map((d) => d.free ?? d.name).join(", ")}</strong>${day.notes?.[slot] ? `<span>${icon("message-square-text")}${day.notes[slot]}</span>` : ""}`;
+};
+const weekDay = (d, ctx, suffix) => `        <section class="day${d.today ? " day--today" : ""}" id="${d.id}${suffix}" aria-labelledby="${d.id}${suffix}-titre">
           <header class="day__head">
-            <h2 class="day__name" id="${d.id}-titre">${d.name} <span class="day__date">${d.num} décembre</span></h2>${d.today ? '\n            <span class="badge badge--today">Aujourd’hui</span>' : ""}${d.tomorrow ? '\n            <span class="badge badge--quiet">Demain</span>' : ""}
+            <h2 class="day__name" id="${d.id}${suffix}-titre">${d.name} <span class="day__date">${d.num} décembre</span></h2>${d.today ? '\n            <span class="badge badge--today">Aujourd’hui</span>' : ""}${d.tomorrow ? '\n            <span class="badge badge--quiet">Demain</span>' : ""}
           </header>
           <div class="day__meals">
-${SLOTS.map((s) => weekMeal(d, s, removed)).join("\n")}
+${SLOTS.map((s) => weekMeal(d, s, ctx)).join("\n")}
           </div>
         </section>`;
 const plannedSlots = (d) => SLOTS.filter(([s]) => (d.meals[s] ?? []).length);
@@ -357,7 +393,7 @@ const pillText = (d) => {
   if (p.length === 2) return "déjeuner et dîner prévus";
   return p.length === 1 ? `${p[0]} prévu` : "aucun repas prévu";
 };
-const pill = (d) => `        <a class="daypill${d.today ? " daypill--today" : ""}" href="#${d.id}"${d.today ? ' aria-current="date"' : ""}>
+const pill = (d, suffix) => `        <a class="daypill${d.today ? " daypill--today" : ""}" href="#${d.id}${suffix}"${d.today ? ' aria-current="date"' : ""}>
           <span class="daypill__dow">${d.dow}</span>
           <span class="daypill__num">${d.num}</span>
           <span class="daypill__dots" aria-hidden="true">${SLOTS.map(([s]) => `<i class="dot${(d.meals[s] ?? []).length ? " dot--on" : ""}"></i>`).join("")}</span>
@@ -365,28 +401,92 @@ const pill = (d) => `        <a class="daypill${d.today ? " daypill--today" : ""
         </a>`;
 const plannedTotal = DAYS.reduce((sum, d) => sum + plannedSlots(d).length, 0);
 
+// weeks : une semaine par état montré, { vues, suffix, days, …ctx } ; suffix rend ses ancres uniques.
 // removed : { day, name, vues } — plat masqué hors de ces vues (écran « plat retiré »).
-const weekMain = (removed) => `${topbar({
-  title: "Cette semaine",
-  sub: ["<span>Du sam. 19 au ven. 25 décembre</span>", `<span>${plannedTotal} repas prévus</span>`],
-  actionsComment: "raccourci vers la liste de courses",
-  actions: `            <a class="btn btn--outline" href="courses.html">${icon("shopping-basket")}Liste de courses<span class="count" aria-label="${SHOP_LEFT} articles">${SHOP_LEFT}</span></a>`,
-})}
-
-        <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
-        <nav class="daystrip" aria-label="Jours de la semaine">
-${DAYS.map(pill).join("\n")}
+const weekBody = ({ vues, suffix = "", days = DAYS, ...ctx }) => `        <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
+        <nav class="daystrip" aria-label="Jours de la semaine"${only(vues)}>
+${days.map((d) => pill(d, suffix)).join("\n")}
         </nav>
 
-        <main class="week">
+        <main class="week"${only(vues)}>
           <!-- En-têtes de colonnes — desktop -->
           <div class="week__cols" aria-hidden="true">
             <span class="week__col"></span>
 ${SLOTS.map(([, l]) => `            <span class="week__col">${l}</span>`).join("\n")}
           </div>
 
-${indent(DAYS.map((d) => weekDay(d, removed)).join("\n\n"), 2)}
+${indent(days.map((d) => weekDay(d, ctx, suffix)).join("\n\n"), 2)}
         </main>`;
+const weekMain = (weeks) => `${topbar({
+  title: "Cette semaine",
+  sub: ["<span>Du sam. 19 au ven. 25 décembre</span>", `<span>${plannedTotal} repas prévus</span>`],
+  actionsComment: "raccourci vers la liste de courses",
+  actions: `            <a class="btn btn--outline" href="courses.html">${icon("shopping-basket")}Liste de courses<span class="count" aria-label="${SHOP_LEFT} articles">${SHOP_LEFT}</span></a>`,
+})}
+
+${weeks.map(weekBody).join("\n\n")}`;
+
+/* ---------------------------------------- Note et déplacement d'un repas (ticket #177) */
+
+// Clavier du téléphone, dessiné : il montre la place qui reste à l'écran, il ne fait pas partie de l'interface.
+const keyboard = (vues, enter) => `    <div class="kbd" aria-hidden="true"${only(vues)}>
+${["azertyuiop", "qsdfghjklm", "wxcvbn’"].map((keys) => `      <div class="kbd__row">${[...keys].map((k) => `<span>${k}</span>`).join("")}</div>`).join("\n")}
+      <div class="kbd__row"><span class="kbd__wide">123</span><span class="kbd__space">espace</span><span class="kbd__wide kbd__enter">${enter}</span></div>
+    </div>`;
+
+const noteSheet = ({ vues, id, title, sub, text, saved }) => `    <div class="scrim"${only(vues)}></div>
+    <section class="sheet sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="${id}-titre">${title}</h2>
+          <p class="sheet__sub">${sub}</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer">${icon("x")}</button>
+      </header>
+      <div class="sheet__body">
+        <textarea class="input notefield is-focus" rows="3" maxlength="${NOTE_MAX}" aria-labelledby="${id}-titre" aria-describedby="${id}-aide" enterkeyhint="done">${text}</textarea>
+        <p class="hint" id="${id}-aide">Visible dans Menus et dans l'historique, jamais dans la liste de courses.${text.length >= NOTE_MAX - 20 ? ` <span class="notefield__left">Encore ${NOTE_MAX - text.length} caractères.</span>` : ""}</p>
+      </div>
+      <footer class="sheet__foot">
+        ${saved ? `<button class="btn btn--danger btn--start" type="button">Retirer la note</button>` : `<button class="btn btn--outline" type="button">Annuler</button>`}
+        <button class="btn btn--primary" type="button">Enregistrer</button>
+      </footer>
+    </section>`;
+
+// Le repas déplacé dans les exemples : ses trois plats et sa note, le jeudi soir.
+const MOVED = ["jeu-24", "diner"];
+const slotContent = (d, slot) => [...(d.meals[slot] ?? []).map((x) => x.free ?? x.name), ...((d.meals[slot] ?? []).length ? [] : [d.notes?.[slot]].filter(Boolean).map((text) => `Note : ${text}`))].join(", ");
+const moveCell = (d, [slot, label]) => {
+  const content = slotContent(d, slot);
+  const name = `${label} ${d.de} ${d.num}`;
+  if (d.id === MOVED[0] && slot === MOVED[1]) return `<button class="movecell movecell--here" type="button" disabled aria-label="${name} : le repas est ici"><span class="movecell__what">Le repas est ici</span></button>`;
+  if (!content) return `<button class="movecell movecell--free" type="button" aria-label="${name}, libre : déplacer ici"><span class="movecell__what">Libre</span></button>`;
+  return `<button class="movecell" type="button" aria-label="${name} : échanger avec ${content}"><span class="movecell__swap">${icon("arrow-right-left")}Échanger avec</span><span class="movecell__what">${content}</span></button>`;
+};
+const moveSheet = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="deplacer-titre" aria-describedby="deplacer-aide"${only(vues)}>
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="deplacer-titre">Déplacer le dîner de jeudi</h2>
+          <p class="sheet__sub" id="deplacer-aide">Touchez un créneau, le repas y va tout de suite avec sa note. S'il est pris, les deux repas s'échangent.</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans déplacer">${icon("x")}</button>
+      </header>
+      <div class="sheet__body">
+        <div class="movegrid__cols" aria-hidden="true"><span></span>${SLOTS.map(([, l]) => `<span>${l}</span>`).join("")}</div>
+        <ul class="movegrid" aria-label="Créneaux de la période">
+${DAYS.map((d) => `          <li>
+            <span class="movegrid__day">${d.today ? "Auj." : d.dow}<small>${d.num}</small></span>
+            ${SLOTS.map((slot) => moveCell(d, slot)).join("\n            ")}
+          </li>`).join("\n")}
+        </ul>
+        <p class="hint">Ce qui est déjà coché dans la liste de courses le reste.</p>
+      </div>
+    </section>`;
+
+const WEEK_VUES = "semaine menu note note-modifier deplacer";
 
 const semaine = () =>
   htmlPage({
@@ -398,8 +498,48 @@ mobile jusqu'à 1023 px, desktop à partir de 1024 px.
 Chaque jour a deux créneaux, déjeuner et dîner, chacun facultatif : la
 semaine montre les quatre cas (les deux, déjeuner seul, dîner seul, aucun).
 
+Ticket #177 : le bouton « … » d'un repas porte sa note et son déplacement.
+
+  ?vue=semaine|menu|note|note-modifier|note-longue|note-retiree|deplacer|deplace|echange|glisser
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
-    body: shell({ page: "semaine", main: weekMain() }),
+    vues: [
+      ["semaine", "Semaine"],
+      ["menu", "Menu « … »"],
+      ["note", "Ajouter une note"],
+      ["note-modifier", "Modifier la note"],
+      ["note-longue", "Note longue"],
+      ["note-retiree", "Note retirée"],
+      ["deplacer", "Déplacer"],
+      ["deplace", "Déplacé"],
+      ["echange", "Échangé"],
+      ["glisser", "Glisser (ordinateur)"],
+    ],
+    body: `${shell({
+      page: "semaine",
+      behind: "note note-modifier deplacer",
+      main: weekMain([
+        { vues: WEEK_VUES, menu: { day: "mer-23", slot: "diner", vues: "menu" } },
+        { vues: "note-longue", suffix: "-longue", days: withNote("dim-20", "dejeuner", LONG_NOTE) },
+        { vues: "note-retiree", suffix: "-retiree", days: withNote("jeu-24", "diner", "") },
+        { vues: "deplace", suffix: "-deplace", days: swapped(MOVED, ["ven-25", "diner"]) },
+        { vues: "echange", suffix: "-echange", days: swapped(MOVED, ["mer-23", "diner"]) },
+        { vues: "glisser", suffix: "-glisser", drag: { from: MOVED, to: ["mer-23", "diner"] } },
+      ]),
+    })}
+
+${noteSheet({ vues: "note", id: "note", title: "Note du dîner", sub: "Mercredi 23 décembre", text: "Alex rentre à 21 h" })}
+
+${noteSheet({ vues: "note-modifier", id: "note-modifier", title: "Note du dîner", sub: "Jeudi 24 décembre", text: "6 personnes, invités", saved: true })}
+
+${keyboard("note note-modifier", "terminé")}
+
+${moveSheet({ vues: "deplacer" })}
+
+${toast({ vues: "note-retiree", text: "Note retirée du dîner de jeudi.", action: "Annuler" })}
+
+${toast({ vues: "deplace", text: "Repas déplacé au dîner de vendredi.", action: "Annuler" })}
+
+${toast({ vues: "echange", text: "Dîner de jeudi échangé avec le dîner de mercredi.", action: "Annuler" })}`,
   });
 
 /* -------------------------------------------------- Panneaux et dialogues */
@@ -459,12 +599,22 @@ const ingredientRow = ({ text, store, state }, index, id) => `              <li 
                 </div>` : ""}${state === "store" ? storePicker(id, text, store) : ""}
               </li>`;
 
+// Variante écartée du ticket #177 : des lignes vides ajoutées d'avance par un bouton.
+const blankRow = (index, store, focus) => `              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer l'ingrédient ${index + 1}">${icon("grip-vertical")}</button>
+                <input class="input${focus ? " is-focus" : ""}" type="text" value="" placeholder="Ingrédient" aria-label="Ingrédient ${index + 1}" autocomplete="off">
+                ${storeButton(`Magasin de l'ingrédient ${index + 1}`, store)}
+                <button class="iconbtn" type="button" aria-label="Supprimer l'ingrédient ${index + 1}">${icon("x")}</button>
+              </li>`;
+
 /*
+ * draft : texte en cours de saisie dans la ligne d'ajout ; typing : le curseur y est, clavier
+ * du téléphone ouvert ; blanks : nombre de lignes vides (variante écartée du ticket #177).
  * variant : "categorie" (création d'une catégorie à la volée), "reordonner"
  * (ligne en cours de glissement), "deplacer" (menu Monter / Descendre),
  * "magasin" (choix du magasin d'une ligne).
  */
-const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = [], stores = [], primary, variant, notice = "", removable = false }) => {
+const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = [], stores = [], primary, variant, notice = "", removable = false, draft = "", typing = false, blanks = 0, draftStore }) => {
   const rows = ingredients.map((text, i) => ({ text, store: stores[i] ?? null, state: "" }));
   if (variant === "reordonner") {
     // « Ail » remonte de la quatrième à la troisième place : les autres lignes lui font déjà de la place.
@@ -474,9 +624,9 @@ const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = []
   if (variant === "deplacer") rows[3].state = "menu";
   if (variant === "magasin") rows[1].state = "store";
   // Une nouvelle ligne reprend le magasin de la précédente.
-  const nextStore = rows.length ? rows[rows.length - 1].store : null;
+  const nextStore = rows.length ? rows[rows.length - 1].store : draftStore ?? null;
   return `    <div class="scrim"${only(vues)}></div>
-    <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
+    <section class="sheet sheet--full${typing ? " sheet--kbd" : ""}" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
       <header class="sheet__head">
         <div class="sheet__titles">
           <h2 class="sheet__title" id="${id}-titre">${title}</h2>${sub ? `
@@ -484,7 +634,7 @@ const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = []
         </div>
         <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer">${icon("x")}</button>
       </header>
-      <div class="sheet__body">
+      <div class="sheet__body"${typing ? " data-scroll-end" : ""}>
         <form class="form" id="${id}-form">${notice}
           <div class="field">
             <label class="label" for="${id}-nom">Nom</label>
@@ -511,12 +661,13 @@ const dishForm = ({ vues, id, title, sub, name = "", cats = [], ingredients = []
             <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
             <ul class="ingredients">
 ${rows.map((row, i) => ingredientRow(row, i, id)).join("\n")}
-              <li class="ingredient ingredient--new">
-                ${icon("plus")}
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+${blanks ? Array.from({ length: blanks }, (_, i) => blankRow(rows.length + i, nextStore, i === 0)).join("\n") : `              <li class="ingredient ingredient--new">
+                <button class="iconbtn ingredient__add${draft ? " ingredient__add--ready" : ""}" type="button" aria-label="Ajouter l'ingrédient">${icon("plus")}</button>
+                <input class="input${typing ? " is-focus" : ""}" type="text" value="${draft}" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 ${storeButton("Magasin du nouvel ingrédient", nextStore)}
-              </li>
-            </ul>
+              </li>`}
+            </ul>${blanks ? `
+            <button class="btn btn--outline addline" type="button">${icon("plus")}Ajouter une ligne</button>` : ""}
           </div>${removable ? `
 
           <div class="dangerzone">
@@ -671,6 +822,10 @@ const conflictNotice = `
             </div>
           </div>`;
 
+// Trois ingrédients enchaînés avec le « + » ; la quatrième saisie est vide : prêt pour la suite.
+const TART = { title: "Nouveau plat", name: "Tarte aux pommes", cats: ["four"], primary: "Créer le plat", draftStore: "supermarche" };
+const TYPED = ["Pâte brisée", "Pommes", "Cannelle", ""];
+
 const plat = () =>
   htmlPage({
     title: "Plat",
@@ -681,7 +836,11 @@ boîte de dialogue sur desktop. Nom, catégories (plusieurs possibles, création
 modification, suppression, ordre, choix et création d'un magasin), suppression
 du plat, fiche d'un doublon né d'un conflit.
 
+Ticket #177 : le « + » de la ligne d'ajout est un bouton (écrans saisie-1 à
+saisie-4, trois ingrédients enchaînés) ; « lignes » est une variante écartée.
+
   ?vue=modifier|nouveau|categorie|reordonner|deplacer|magasin|suppression|conflit
+      |saisie-1|saisie-2|saisie-3|saisie-4|lignes
   ?theme=light|dark`,
     vues: [
       ["modifier", "Modifier"],
@@ -692,6 +851,11 @@ du plat, fiche d'un doublon né d'un conflit.
       ["magasin", "Magasin"],
       ["suppression", "Supprimer"],
       ["conflit", "Doublon"],
+      ["saisie-1", "« + » : 1er"],
+      ["saisie-2", "« + » : 2e"],
+      ["saisie-3", "« + » : 3e"],
+      ["saisie-4", "« + » : suite"],
+      ["lignes", "Variante : lignes"],
     ],
     body: `${shell({ page: "plats", behind: true, fab: true, main: platsMainBehind() })}
 
@@ -706,6 +870,12 @@ ${dishForm({ vues: "reordonner", id: "reordonner", title: "Modifier le plat", na
 ${dishForm({ vues: "magasin", id: "magasin", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true, variant: "magasin" })}
 
 ${dishForm({ vues: "deplacer", id: "deplacer", title: "Modifier le plat", name: GRATIN.name, cats: GRATIN.cats, ingredients: GRATIN.ingredients, stores: GRATIN.stores, primary: "Enregistrer", removable: true, variant: "deplacer" })}
+
+${TYPED.map((draft, i) => dishForm({ ...TART, vues: `saisie-${i + 1}`, id: `saisie-${i + 1}`, ingredients: TYPED.slice(0, i), stores: TYPED.slice(0, i).map(() => "supermarche"), draft, typing: true })).join("\n\n")}
+
+${dishForm({ ...TART, vues: "lignes", id: "lignes", ingredients: TYPED.slice(0, 1), stores: ["supermarche"], typing: true, blanks: 3 })}
+
+${keyboard("saisie-1 saisie-2 saisie-3 saisie-4 lignes", "suivant")}
 
 ${dishForm({ vues: "conflit", id: "conflit", title: "Modifier le plat", sub: conflictFlag(GRATIN_COPY.conflict), name: GRATIN_COPY.name, primary: "Enregistrer", removable: true, notice: conflictNotice })}
 
@@ -806,13 +976,13 @@ ${confirmDialog({ vues: "suppression", id: "suppression", title: "Supprimer la c
 /* ------------------------------------------------------- Repas déjà passés */
 
 const MONTH_SHORT = { novembre: "nov.", décembre: "déc." };
-const H = (dow, num, month, meals) => ({ dow, num, month, meals });
+const H = (dow, num, month, meals, notes = {}) => ({ dow, num, month, meals, notes });
 // Les repas déjà passés, de la semaine la plus récente à la plus ancienne.
 // « Tajine d'agneau » a été supprimé depuis : l'historique garde son nom.
 const HISTORY = [
   { title: "Du 14 au 18 décembre", note: "Semaine en cours, jusqu'à hier", days: [
     H("lun.", 14, "décembre", { diner: ["Soupe de potimarron"] }),
-    H("mar.", 15, "décembre", { dejeuner: ["Salade de lentilles"], diner: ["Pâtes au pesto", "Salade verte"] }),
+    H("mar.", 15, "décembre", { dejeuner: ["Salade de lentilles"], diner: ["Pâtes au pesto", "Salade verte"] }, { diner: "6 personnes, invités" }),
     H("mer.", 16, "décembre", { dejeuner: [F("Restaurant")], diner: ["Omelette aux champignons"] }),
     H("jeu.", 17, "décembre", { dejeuner: ["Croque-monsieur"], diner: ["Poulet rôti", "Gratin dauphinois"] }),
     H("ven.", 18, "décembre", { diner: ["Quiche lorraine", "Salade verte"] }),
@@ -821,6 +991,7 @@ const HISTORY = [
     H("lun.", 7, "décembre", { diner: ["Pâtes au pesto"] }),
     H("mar.", 8, "décembre", { diner: ["Tajine d'agneau"] }),
     H("mer.", 9, "décembre", { dejeuner: ["Salade verte"], diner: ["Soupe de potimarron"] }),
+    H("jeu.", 10, "décembre", {}, { diner: "Rentrés trop tard pour cuisiner" }),
     H("ven.", 11, "décembre", { diner: ["Croque-monsieur", F("Restes de soupe")] }),
     H("sam.", 12, "décembre", { dejeuner: ["Omelette aux champignons"], diner: ["Bœuf bourguignon"] }),
     H("dim.", 13, "décembre", { dejeuner: ["Poulet rôti", "Gratin dauphinois"], diner: [F("Chez les parents")] }),
@@ -989,7 +1160,7 @@ d'un repas ouvre sa fiche, d'où on le retire du repas.
       ["derniere", "Dernière fois"],
     ],
     body: `    <!-- La semaine, en fond. Dans l'écran « retire », le gratin a quitté le déjeuner de dimanche. -->
-${shell({ page: "semaine", behind: PICK_VUES, main: weekMain({ day: "dim-20", name: GRATIN.name, vues: PICK_VUES, menu: "Restes du bourguignon", menuVues: "texte" }) })}
+${shell({ page: "semaine", behind: PICK_VUES, main: weekMain([{ removed: { day: "dim-20", name: GRATIN.name, vues: PICK_VUES, menu: "Restes du bourguignon", menuVues: "texte" } }]) })}
 
 ${picker({ vues: "choix", id: "choix", value: "", pressed: "tous", dishes: DISHES, checked: ["Omelette aux champignons", "Soupe de potimarron"], count: 2 })}
 
@@ -2072,11 +2243,12 @@ const pastDish = (name) => {
 };
 
 const pastMeal = (day, [slot, label]) => {
-  const names = day.meals[slot];
-  if (!names) return `                  <span class="hmeal hmeal--none" aria-hidden="true"></span>`;
+  const names = day.meals[slot] ?? [];
+  const note = day.notes[slot];
+  if (!names.length && !note) return `                  <span class="hmeal hmeal--none" aria-hidden="true"></span>`;
   return `                  <button class="hmeal" type="button" aria-haspopup="dialog">
                     <span class="hmeal__slot">${label}</span>
-                    <span class="hmeal__dishes">${names.map(pastDish).join(", ")}</span>
+                    <span class="hmeal__dishes">${names.length ? names.map(pastDish).join(", ") : `<span class="hmeal__gone">Rien de prévu</span>`}${note ? `<span class="hmeal__note">${icon("message-square-text")}<span><span class="sr-only">Note : </span>${note}</span></span>` : ""}</span>
                   </button>`;
 };
 
@@ -2096,7 +2268,7 @@ ${SLOTS.map((slot) => pastMeal(day, slot)).join("\n")}
           </section>`;
 
 // Proposition : reprendre un repas passé dans un créneau des sept jours affichés.
-const REPRISE = { title: "Dîner de mardi 15 décembre", dishes: ["Pâtes au pesto", "Salade verte"], day: "lun-21", slot: "diner" };
+const REPRISE = { title: "Dîner de mardi 15 décembre", dishes: ["Pâtes au pesto", "Salade verte"], note: "6 personnes, invités", day: "lun-21", slot: "diner" };
 const dayLabel = (d) => (d.today ? "Aujourd'hui" : d.tomorrow ? "Demain" : `${d.name} ${d.num}`);
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -2111,6 +2283,7 @@ const repriseSheet = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
         <button class="iconbtn" type="button" aria-label="Fermer">${icon("x")}</button>
       </header>
       <div class="sheet__body">
+        <p class="mealnote mealnote--read">${icon("message-square-text")}<span><span class="sr-only">Note : </span>${REPRISE.note}</span></p>
         <h3 class="sectionlabel" id="reprise-ou">Reprendre ce repas</h3>
         <ul class="slotpick" aria-labelledby="reprise-ou">
 ${DAYS.map((d) => `          <li>
@@ -2123,7 +2296,7 @@ ${DAYS.map((d) => `          <li>
             </span>
           </li>`).join("\n")}
         </ul>
-        <p class="hint">Les plats s'ajoutent à ceux déjà prévus&nbsp;; un plat déjà présent n'est pas ajouté deux fois.</p>
+        <p class="hint">Les plats s'ajoutent à ceux déjà prévus&nbsp;; un plat déjà présent n'est pas ajouté deux fois. La note, elle, reste au repas passé.</p>
       </div>
       <footer class="sheet__foot">
         <button class="btn btn--primary btn--wide" type="button">Ajouter au dîner de lundi 21</button>
@@ -2187,6 +2360,8 @@ const version = ({ label, value, meta, keep }) => `                <div class="v
                   <button class="btn btn--outline" type="button">${keep}</button>
                 </div>`;
 
+const noteValue = (text) => `<span class="noteline">${icon("message-square-text")}${text}</span>`;
+
 const conflictCard = ({ vues, id, kind, title, text, versions, foot }) => `            <li class="conflict"${only(vues)} aria-labelledby="${id}">
               <div class="conflict__head">
                 <span class="conflict__kind">${kind}</span>
@@ -2202,15 +2377,17 @@ ${versions.map(version).join("\n")}
               </div>` : ""}
             </li>`;
 
+const CONFLICT_VUES = [["liste", CONFLICT_COUNT], ["resolu", CONFLICT_COUNT - 1], ["note", 2]];
+
 const conflitsMain = () => `${topbar({
   title: "Conflits à trier",
   sub: [
-    `<span${only("liste resolu")}>Deux modifications faites en même temps&nbsp;: rien n'a été écrasé. Choisissez ce que vous gardez, quand vous voulez.</span>`,
+    `<span${only("liste resolu note")}>Deux modifications faites en même temps&nbsp;: rien n'a été écrasé. Choisissez ce que vous gardez, quand vous voulez.</span>`,
     `<span${only("vide")}>Rien à trier</span>`,
   ],
   actionsComment: "aucune action d'en-tête",
   actions: "",
-  conflicts: [["liste", CONFLICT_COUNT], ["resolu", CONFLICT_COUNT - 1]],
+  conflicts: CONFLICT_VUES,
 })}
 
         <main class="content narrow">
@@ -2251,6 +2428,32 @@ ${conflictCard({
 })}
           </ul>
 
+          <!-- Ticket #177 : la note d'un repas. Une seule par repas : pas de « Garder les deux ». -->
+          <ul class="conflicts"${only("note")}>
+${conflictCard({
+  id: "conflit-note",
+  kind: "Note d'un repas",
+  title: "Dîner de jeudi 24 décembre",
+  text: "Alex et vous avez modifié la note de ce repas en même temps.",
+  versions: [
+    { label: "Version en place", value: noteValue("6 personnes, invités"), meta: "Affichée dans Menus", keep: "Garder cette version" },
+    { label: "Version d'Alex, mise de côté", value: noteValue("8 personnes, dont deux enfants"), meta: "Elle remplacera l'autre note", keep: "Garder cette version" },
+  ],
+  foot: `<a class="btn btn--link" href="semaine.html#jeu-24">Voir le repas</a>`,
+})}
+${conflictCard({
+  id: "conflit-note-retiree",
+  kind: "Note d'un repas",
+  title: "Déjeuner de vendredi 25 décembre",
+  text: "Alex a retiré la note de ce repas pendant que vous la modifiiez. Elle a été conservée.",
+  versions: [
+    { label: "Votre version, conservée", value: noteValue("8 personnes, menu à décider"), meta: "Affichée dans Menus", keep: "Garder la note" },
+    { label: "Choix d'Alex", value: "Retirer la note", meta: "Les plats du repas ne changent pas", keep: "Retirer la note" },
+  ],
+  foot: `<a class="btn btn--link" href="semaine.html#ven-25">Voir le repas</a>`,
+})}
+          </ul>
+
           <div class="empty"${only("vide")}>
             <span class="empty__mark">${icon("check")}</span>
             <h2 class="empty__title">Aucun conflit à trier</h2>
@@ -2266,14 +2469,15 @@ Proposition pour l'écran vers lequel mène le compteur « conflits à trier » 
 tous les conflits de synchronisation au même endroit, chacun avec ses deux
 versions et les choix possibles. Rien n'est écrasé ni supprimé sans ce choix.
 
-  ?vue=liste|resolu|vide
+  ?vue=liste|resolu|note|vide
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
     vues: [
       ["liste", "Liste"],
       ["resolu", "Un conflit réglé"],
+      ["note", "Note d'un repas"],
       ["vide", "Aucun conflit"],
     ],
-    body: `${shell({ page: "conflits", conflicts: [["liste", CONFLICT_COUNT], ["resolu", CONFLICT_COUNT - 1]], main: conflitsMain() })}
+    body: `${shell({ page: "conflits", conflicts: CONFLICT_VUES, main: conflitsMain() })}
 
 ${toast({ vues: "resolu", text: "«&nbsp;Gratin dauphinois&nbsp;» gardé, le doublon est supprimé.", action: "Annuler" })}`,
   });
@@ -2700,6 +2904,30 @@ const BOARD = [
     ],
   },
   {
+    id: "repas",
+    title: "Note et déplacement d'un repas (ticket #177)",
+    text: "Le bouton «&nbsp;…&nbsp;» de chaque créneau ouvre un menu : la note et le déplacement. La note se place sous les plats, dans un encart ; elle peut aussi précéder le menu (vendredi midi). Pour déplacer, chaque case dit d'avance ce qui se passera : «&nbsp;Libre&nbsp;» ou «&nbsp;Échanger avec…&nbsp;».",
+    rows: [
+      [
+        phone("Une note, un créneau à note seule", "semaine.html?theme=light#jeu-24", "Menus, notes de repas, mobile"),
+        phone("Menu « … »", "semaine.html?theme=light&vue=menu#mer-23", "Menus, menu d'un repas"),
+        phone("Ajouter une note", "semaine.html?theme=light&vue=note#mer-23", "Menus, ajout d'une note"),
+        phone("Modifier ou retirer (sombre)", "semaine.html?theme=dark&vue=note-modifier#jeu-24", "Menus, modification d'une note, thème sombre"),
+        phone("Note retirée", "semaine.html?theme=light&vue=note-retiree#jeu-24-retiree", "Menus, note retirée"),
+        phone("Note longue", "semaine.html?theme=light&vue=note-longue#dim-20-longue", "Menus, note longue"),
+      ],
+      [
+        phone("Déplacer : choisir le créneau", "semaine.html?theme=light&vue=deplacer#jeu-24", "Menus, choix du créneau"),
+        phone("Déplacer (sombre)", "semaine.html?theme=dark&vue=deplacer#jeu-24", "Menus, choix du créneau, thème sombre"),
+        phone("Déplacé", "semaine.html?theme=light&vue=deplace#jeu-24-deplace", "Menus, repas déplacé"),
+        phone("Échangé", "semaine.html?theme=light&vue=echange#mer-23-echange", "Menus, repas échangés"),
+      ],
+      [desktop("Menu « … » — desktop", "semaine.html?theme=light&vue=menu", "Menus, desktop, menu d'un repas")],
+      [desktop("Déplacer — desktop, sombre", "semaine.html?theme=dark&vue=deplacer", "Menus, desktop, choix du créneau, thème sombre")],
+      [desktop("Glisser un repas — desktop", "semaine.html?theme=light&vue=glisser", "Menus, desktop, glissement d'un repas")],
+    ],
+  },
+  {
     id: "plats",
     title: "Plats — la liste",
     text: "Le carnet de plats du foyer, par ordre alphabétique. Recherche par nom, filtre par catégorie, et deux états vides : aucun résultat (on propose de créer le plat cherché) et premier lancement. Sur mobile, la création est un bouton flottant à portée de pouce ; sur desktop, elle est dans l'en-tête.",
@@ -2762,6 +2990,22 @@ const BOARD = [
       [desktop("Modifier — desktop", "plat.html?theme=light", "Plat, modification, desktop, thème clair")],
       [desktop("Magasin d'un ingrédient — desktop, sombre", "plat.html?theme=dark&vue=magasin", "Plat, choix du magasin, desktop, thème sombre")],
       [desktop("Suppression — desktop, sombre", "plat.html?theme=dark&vue=suppression", "Plat, confirmation de suppression, desktop, thème sombre")],
+    ],
+  },
+  {
+    id: "plus",
+    title: "Bouton « + » des ingrédients (ticket #177)",
+    text: "Le «&nbsp;+&nbsp;» de la ligne d'ajout devient un bouton de 44&nbsp;px. Trois ingrédients enchaînés : on tape, on touche «&nbsp;+&nbsp;», la ligne monte, une ligne vide la remplace, le clavier reste ouvert. La dernière maquette est une variante écartée.",
+    rows: [
+      [
+        phone("Premier ingrédient", "plat.html?theme=light&vue=saisie-1", "Formulaire de plat, premier ingrédient"),
+        phone("Deuxième", "plat.html?theme=light&vue=saisie-2", "Formulaire de plat, deuxième ingrédient"),
+        phone("Troisième", "plat.html?theme=light&vue=saisie-3", "Formulaire de plat, troisième ingrédient"),
+        phone("Prêt pour la suite", "plat.html?theme=light&vue=saisie-4", "Formulaire de plat, ligne vide prête"),
+        phone("Troisième (sombre)", "plat.html?theme=dark&vue=saisie-3", "Formulaire de plat, troisième ingrédient, thème sombre"),
+        phone("Variante écartée", "plat.html?theme=light&vue=lignes", "Formulaire de plat, plusieurs lignes vides"),
+      ],
+      [desktop("Troisième ingrédient — desktop", "plat.html?theme=light&vue=saisie-3", "Formulaire de plat, desktop, troisième ingrédient")],
     ],
   },
   {
@@ -2964,6 +3208,10 @@ const BOARD = [
         phone("Aucun conflit", "conflits.html?theme=light&vue=vide", "Conflits à trier, aucun conflit"),
       ],
       [desktop("Conflits à trier — desktop", "conflits.html?theme=light", "Conflits à trier, desktop, thème clair")],
+      [
+        phone("Note d'un repas", "conflits.html?theme=light&vue=note", "Conflits à trier, note d'un repas"),
+        phone("Note d'un repas (sombre)", "conflits.html?theme=dark&vue=note", "Conflits à trier, note d'un repas, thème sombre"),
+      ],
     ],
   },
   {
@@ -3035,15 +3283,17 @@ const board = () => `<!doctype html>
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137 et #163. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163 et #177. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
     <div class="links">
       <a href="#semaine">Vue semaine</a>
+      <a href="#repas">Note et déplacement</a>
       <a href="#plats">Plats</a>
       <a href="#tableau">Plats en tableau</a>
       <a href="#plat">Formulaire de plat</a>
+      <a href="#plus">Bouton « + »</a>
       <a href="#conflit">Conflit</a>
       <a href="#categories">Catégories</a>
       <a href="#ajout">Ajout à un repas</a>

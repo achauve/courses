@@ -128,7 +128,7 @@
                   </button>
                   <button class="hmeal" type="button" aria-haspopup="dialog">
                     <span class="hmeal__slot">Dîner</span>
-                    <span class="hmeal__dishes">Pâtes au pesto, Salade verte</span>
+                    <span class="hmeal__dishes">Pâtes au pesto, Salade verte<span class="hmeal__note"><span class="icon icon-message-square-text" aria-hidden="true"></span><span><span class="sr-only">Note : </span>6 personnes, invités</span></span></span>
                   </button>
                 </div>
               </li>
@@ -206,6 +206,16 @@
                   <button class="hmeal" type="button" aria-haspopup="dialog">
                     <span class="hmeal__slot">Dîner</span>
                     <span class="hmeal__dishes">Soupe de potimarron</span>
+                  </button>
+                </div>
+              </li>
+              <li class="hday">
+                <span class="hday__date">jeu. 10<span class="sr-only"> décembre</span></span>
+                <div class="hday__meals">
+                  <span class="hmeal hmeal--none" aria-hidden="true"></span>
+                  <button class="hmeal" type="button" aria-haspopup="dialog">
+                    <span class="hmeal__slot">Dîner</span>
+                    <span class="hmeal__dishes"><span class="hmeal__gone">Rien de prévu</span><span class="hmeal__note"><span class="icon icon-message-square-text" aria-hidden="true"></span><span><span class="sr-only">Note : </span>Rentrés trop tard pour cuisiner</span></span></span>
                   </button>
                 </div>
               </li>
@@ -341,6 +351,7 @@
         <button class="iconbtn" type="button" aria-label="Fermer"><span class="icon icon-x" aria-hidden="true"></span></button>
       </header>
       <div class="sheet__body">
+        <p class="mealnote mealnote--read"><span class="icon icon-message-square-text" aria-hidden="true"></span><span><span class="sr-only">Note : </span>6 personnes, invités</span></p>
         <h3 class="sectionlabel" id="reprise-ou">Reprendre ce repas</h3>
         <ul class="slotpick" aria-labelledby="reprise-ou">
           <li>
@@ -393,7 +404,7 @@
             </span>
           </li>
         </ul>
-        <p class="hint">Les plats s'ajoutent à ceux déjà prévus&nbsp;; un plat déjà présent n'est pas ajouté deux fois.</p>
+        <p class="hint">Les plats s'ajoutent à ceux déjà prévus&nbsp;; un plat déjà présent n'est pas ajouté deux fois. La note, elle, reste au repas passé.</p>
       </div>
       <footer class="sheet__foot">
         <button class="btn btn--primary btn--wide" type="button">Ajouter au dîner de lundi 21</button>

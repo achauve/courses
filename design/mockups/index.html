@@ -44,15 +44,17 @@
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137 et #163. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163 et #177. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
     <div class="links">
       <a href="#semaine">Vue semaine</a>
+      <a href="#repas">Note et déplacement</a>
       <a href="#plats">Plats</a>
       <a href="#tableau">Plats en tableau</a>
       <a href="#plat">Formulaire de plat</a>
+      <a href="#plus">Bouton « + »</a>
       <a href="#conflit">Conflit</a>
       <a href="#categories">Catégories</a>
       <a href="#ajout">Ajout à un repas</a>
@@ -135,6 +137,71 @@
       <figure class="phone">
         <figcaption>Thème sombre <a href="semaine.html?theme=dark#lun-21">Ouvrir</a></figcaption>
         <iframe src="semaine.html?theme=dark#lun-21" title="Vue semaine, mobile, jours avec un seul repas, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="repas">Note et déplacement d'un repas (ticket #177)</h2>
+    <p>Le bouton «&nbsp;…&nbsp;» de chaque créneau ouvre un menu : la note et le déplacement. La note se place sous les plats, dans un encart ; elle peut aussi précéder le menu (vendredi midi). Pour déplacer, chaque case dit d'avance ce qui se passera : «&nbsp;Libre&nbsp;» ou «&nbsp;Échanger avec…&nbsp;».</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Une note, un créneau à note seule <a href="semaine.html?theme=light#jeu-24">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light#jeu-24" title="Menus, notes de repas, mobile" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Menu « … » <a href="semaine.html?theme=light&amp;vue=menu#mer-23">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=menu#mer-23" title="Menus, menu d'un repas" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Ajouter une note <a href="semaine.html?theme=light&amp;vue=note#mer-23">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=note#mer-23" title="Menus, ajout d'une note" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Modifier ou retirer (sombre) <a href="semaine.html?theme=dark&amp;vue=note-modifier#jeu-24">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark&amp;vue=note-modifier#jeu-24" title="Menus, modification d'une note, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Note retirée <a href="semaine.html?theme=light&amp;vue=note-retiree#jeu-24-retiree">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=note-retiree#jeu-24-retiree" title="Menus, note retirée" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Note longue <a href="semaine.html?theme=light&amp;vue=note-longue#dim-20-longue">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=note-longue#dim-20-longue" title="Menus, note longue" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Déplacer : choisir le créneau <a href="semaine.html?theme=light&amp;vue=deplacer#jeu-24">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=deplacer#jeu-24" title="Menus, choix du créneau" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Déplacer (sombre) <a href="semaine.html?theme=dark&amp;vue=deplacer#jeu-24">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark&amp;vue=deplacer#jeu-24" title="Menus, choix du créneau, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Déplacé <a href="semaine.html?theme=light&amp;vue=deplace#jeu-24-deplace">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=deplace#jeu-24-deplace" title="Menus, repas déplacé" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Échangé <a href="semaine.html?theme=light&amp;vue=echange#mer-23-echange">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=echange#mer-23-echange" title="Menus, repas échangés" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Menu « … » — desktop <a href="semaine.html?theme=light&amp;vue=menu">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=menu" title="Menus, desktop, menu d'un repas" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Déplacer — desktop, sombre <a href="semaine.html?theme=dark&amp;vue=deplacer">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=dark&amp;vue=deplacer" title="Menus, desktop, choix du créneau, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Glisser un repas — desktop <a href="semaine.html?theme=light&amp;vue=glisser">Ouvrir</a></figcaption>
+        <iframe src="semaine.html?theme=light&amp;vue=glisser" title="Menus, desktop, glissement d'un repas" loading="lazy"></iframe>
       </figure>
     </div>
 
@@ -338,6 +405,41 @@
       <figure class="desktop">
         <figcaption>Suppression — desktop, sombre <a href="plat.html?theme=dark&amp;vue=suppression">Ouvrir</a></figcaption>
         <iframe src="plat.html?theme=dark&amp;vue=suppression" title="Plat, confirmation de suppression, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="plus">Bouton « + » des ingrédients (ticket #177)</h2>
+    <p>Le «&nbsp;+&nbsp;» de la ligne d'ajout devient un bouton de 44&nbsp;px. Trois ingrédients enchaînés : on tape, on touche «&nbsp;+&nbsp;», la ligne monte, une ligne vide la remplace, le clavier reste ouvert. La dernière maquette est une variante écartée.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Premier ingrédient <a href="plat.html?theme=light&amp;vue=saisie-1">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=saisie-1" title="Formulaire de plat, premier ingrédient" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Deuxième <a href="plat.html?theme=light&amp;vue=saisie-2">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=saisie-2" title="Formulaire de plat, deuxième ingrédient" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Troisième <a href="plat.html?theme=light&amp;vue=saisie-3">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=saisie-3" title="Formulaire de plat, troisième ingrédient" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Prêt pour la suite <a href="plat.html?theme=light&amp;vue=saisie-4">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=saisie-4" title="Formulaire de plat, ligne vide prête" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Troisième (sombre) <a href="plat.html?theme=dark&amp;vue=saisie-3">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=dark&amp;vue=saisie-3" title="Formulaire de plat, troisième ingrédient, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Variante écartée <a href="plat.html?theme=light&amp;vue=lignes">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=lignes" title="Formulaire de plat, plusieurs lignes vides" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Troisième ingrédient — desktop <a href="plat.html?theme=light&amp;vue=saisie-3">Ouvrir</a></figcaption>
+        <iframe src="plat.html?theme=light&amp;vue=saisie-3" title="Formulaire de plat, desktop, troisième ingrédient" loading="lazy"></iframe>
       </figure>
     </div>
 
@@ -825,6 +927,16 @@
       <figure class="desktop">
         <figcaption>Conflits à trier — desktop <a href="conflits.html?theme=light">Ouvrir</a></figcaption>
         <iframe src="conflits.html?theme=light" title="Conflits à trier, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Note d'un repas <a href="conflits.html?theme=light&amp;vue=note">Ouvrir</a></figcaption>
+        <iframe src="conflits.html?theme=light&amp;vue=note" title="Conflits à trier, note d'un repas" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Note d'un repas (sombre) <a href="conflits.html?theme=dark&amp;vue=note">Ouvrir</a></figcaption>
+        <iframe src="conflits.html?theme=dark&amp;vue=note" title="Conflits à trier, note d'un repas, thème sombre" loading="lazy"></iframe>
       </figure>
     </div>
 

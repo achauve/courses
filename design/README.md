@@ -8,9 +8,9 @@ Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance
 | Fichier | Contenu |
 | --- | --- |
 | [`mockups/index.html`](mockups/index.html) | Planche de revue : tous les écrans et leurs variantes côte à côte, à largeur réelle (375 px et 1280 px). |
-| [`mockups/semaine.html`](mockups/semaine.html) | La vue semaine. |
+| [`mockups/semaine.html`](mockups/semaine.html) | La vue semaine ; note et déplacement d'un repas (ticket #177). |
 | [`mockups/plats.html`](mockups/plats.html) | La liste des plats : recherche, filtre, états vides, doublon né d'un conflit. |
-| [`mockups/plat.html`](mockups/plat.html) | Le formulaire de plat : création, modification, ingrédients, suppression. |
+| [`mockups/plat.html`](mockups/plat.html) | Le formulaire de plat : création, modification, ingrédients, suppression ; bouton « + » des ingrédients (ticket #177). |
 | [`mockups/tableau.html`](mockups/tableau.html) | Le mode Tableau des plats, sur ordinateur : édition dans la cellule, actions en lot, nettoyage (ticket #102). |
 | [`mockups/categories.html`](mockups/categories.html) | La gestion des catégories. |
 | [`mockups/ajout-plat.html`](mockups/ajout-plat.html) | L'ajout d'un plat à un repas depuis la vue semaine, et le retrait. |
@@ -41,8 +41,9 @@ semaine.html?etat=hors-ligne
 
 | Page | Valeurs de `vue` (la première est celle par défaut) |
 | --- | --- |
+| `semaine.html` | `semaine` ; ticket #177 : `menu`, `note`, `note-modifier`, `note-longue`, `note-retiree`, `deplacer`, `deplace`, `echange`, `glisser` (ordinateur) |
 | `plats.html` | `liste`, `filtre`, `aucun`, `vide`, `conflit` |
-| `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `magasin`, `suppression`, `conflit` |
+| `plat.html` | `modifier`, `nouveau`, `categorie`, `reordonner`, `deplacer`, `magasin`, `suppression`, `conflit` ; ticket #177 : `saisie-1` à `saisie-4`, `lignes` (variante écartée) |
 | `tableau.html` | `repos`, `tri`, `nom`, `erreur-nom`, `type`, `categories`, `recette`, `erreur-lien`, `panneau`, `selection`, `menu`, `annuler`, `nettoyage`, `suppression`, `proches`, `rien` |
 | `categories.html` | `liste`, `edition`, `suppression` |
 | `ajout-plat.html` | `choix`, `recherche`, `aucun`, `libre`, `creation`, `detail`, `retire`, `texte`, `texte-retire`, `derniere` |
@@ -51,7 +52,7 @@ semaine.html?etat=hors-ligne
 | `reguliers.html` | `liste`, `ajout`, `ajoute`, `doublon`, `modifier`, `magasin`, `reordonner`, `deplacer`, `supprime`, `sans-magasin`, `vide` |
 | `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `suppression-reguliers`, `vide` |
 | `historique.html` | `liste`, `reprise`, `repris`, `vide` |
-| `conflits.html` | `liste`, `resolu`, `vide` |
+| `conflits.html` | `liste`, `resolu`, `note` (ticket #177), `vide` |
 
 - `outils=0` masque le bouton « Maquette »
 
@@ -248,8 +249,9 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Catégories, modifier, supprimer | `Tags`, `Pencil`, `Trash2` |
 | Poignée d'ingrédient, monter, descendre | `GripVertical`, `ArrowUp`, `ArrowDown` |
 | Magasin d'un ingrédient, ouvrir le choix | `Store`, `ChevronDown` |
-| Options d'un article, ligne cochée en partie | `Ellipsis`, `Minus` |
+| Options d'un article ou d'un repas, ligne cochée en partie | `Ellipsis`, `Minus` |
 | Texte libre dans un repas | `StickyNote` |
+| Note d'un repas, déplacer ou échanger un repas | `MessageSquareText`, `ArrowRightLeft` |
 | Conflit (doublon), noms proches | `Copy` |
 | Mode Tableau : liste ou tableau, tri, lien de recette, erreur | `List`, `Table2`, `ArrowUpDown`, `ExternalLink`, `CircleAlert` |
 | Mode Tableau : ouvrir le panneau, nettoyer, fusionner (lot 2) | `PanelRightOpen`, `BrushCleaning`, `Merge` |
@@ -293,6 +295,114 @@ Les deux créneaux restent toujours affichés, dans le même ordre : la position
 
 Sur très petit écran, quand un créneau fait moins de 18 rem de large, les étiquettes passent sous le nom du plat et les points de conduite disparaissent (requête de conteneur dans `mockup.css`).
 
+### Note d'un repas (ticket #177)
+
+Écrans [`semaine.html`](mockups/semaine.html) (jeudi soir et vendredi midi), `?vue=menu`, `note`, `note-modifier`, `note-longue`, `note-retiree` ; [`historique.html`](mockups/historique.html) (mardi 15 et jeudi 10), `?vue=reprise` ; [`conflits.html?vue=note`](mockups/conflits.html?vue=note).
+
+Décisions du client : une note par repas (« 6 personnes, invités »), visible dans Menus et dans l'historique, jamais dans la liste de courses.
+
+#### La reconnaître
+
+| | Ce que c'est | Rendu |
+| --- | --- | --- |
+| Plat | Ce qu'on mange, avec une fiche et des ingrédients | 16 px, points de conduite, étiquettes |
+| Texte libre | Ce qui prend la place d'un plat (« Restaurant ») | 16 px, italique, icône de feuille |
+| **Note** | Une précision sur le repas, qui ne remplace rien | 14 px, droit, dans un encart teinté, icône de message, toujours après les plats |
+
+L'interface dit « note » pour elle seule ; l'autre reste un « texte libre ».
+
+#### L'ajouter, la modifier, la retirer
+
+- **Un bouton « … »** apparaît dans chaque créneau, à gauche du « + », en gris. Son menu ([`?vue=menu`](mockups/semaine.html?vue=menu)) contient « Ajouter une note » (ou « Modifier la note ») et « Déplacer le repas ».
+- **La note s'écrit dans un panneau** ([`?vue=note`](mockups/semaine.html?vue=note)) : en bas de l'écran sur téléphone, au-dessus du clavier ; boîte de dialogue sur ordinateur. Le curseur est déjà dans le champ. « Enregistrer » ou Entrée valide ; Échap ou la croix ferme sans enregistrer.
+- **Toucher une note** ouvre directement ce panneau ([`?vue=note-modifier`](mockups/semaine.html?vue=note-modifier)), sans passer par le menu. « Retirer la note » s'y trouve ; vider le champ et enregistrer la retire aussi.
+- **Retirer est immédiat**, avec « Note retirée du dîner de jeudi. Annuler » ([`?vue=note-retiree`](mockups/semaine.html?vue=note-retiree)).
+- **Un créneau sans plat peut porter une note** (vendredi midi : « 8 personnes, menu à décider »). Il affiche toujours « Rien de prévu », son point reste vide dans le ruban et il ne compte pas dans les repas prévus : on sait qui vient, pas encore ce qu'on mange.
+- **120 caractères au plus**, comme un plat ou un texte libre, sans retour à la ligne. Le nombre de caractères restants s'affiche pour les 20 derniers. La note va à la ligne et se lit **toujours en entier** ([`?vue=note-longue`](mockups/semaine.html?vue=note-longue)) : trois ou quatre lignes sur un téléphone, jamais de « … ».
+
+#### Historique et conflits
+
+- **Historique** : la note est sous les plats du repas, en 14 px avec son icône. Un créneau qui n'avait qu'une note apparaît, avec « Rien de prévu », sans compter comme un repas. La note s'y lit, elle ne s'y modifie pas.
+- **« Reprendre ce repas »** ne reprend pas la note : « 6 personnes, invités » vaut pour ce soir-là. Le panneau le dit.
+- **Conflits à trier** : type « Note d'un repas », titre « Dîner de jeudi 24 décembre ». Deux cas :
+  - « Alex et vous avez modifié la note de ce repas en même temps. » Deux versions, « Garder cette version » sous chacune.
+  - « Alex a retiré la note de ce repas pendant que vous la modifiiez. Elle a été conservée. » « Garder la note » ou « Retirer la note ».
+- Pas de « Garder les deux » : un repas n'a qu'une note. En attendant le tri, Menus affiche la version en place.
+
+À valider :
+
+| # | Question | Recommandation |
+| --- | --- | --- |
+| 1 | **L'encart sous les plats**, en petit et droit, pour ne pas confondre la note avec un texte libre ? | Oui. |
+| 2 | **Un bouton « … » par créneau**, qui sert à la note et au déplacement ? Il prend 44 px : sur un petit écran d'ordinateur, les étiquettes passent plus souvent sous le nom du plat. | Oui : un seul bouton pour les deux demandes, le même partout. |
+| 3 | **Un créneau sans plat** peut porter une note seule, sans compter comme un repas prévu ? | Oui. |
+| 4 | **120 caractères**, affichés en entier ? Ou une note plus longue, coupée à deux lignes ? | 120 caractères, en entier. |
+| 5 | Dans l'**historique**, une note sans plat apparaît aussi ? | Oui. |
+| 6 | **« Reprendre ce repas »** laisse la note au repas passé ? | Oui. |
+| 7 | **Deux notes modifiées en même temps** : on choisit l'une ou l'autre, sans « Garder les deux » ? | Oui. |
+
+### Déplacer un repas (ticket #177)
+
+Écrans `semaine.html` : [`?vue=deplacer`](mockups/semaine.html?vue=deplacer), `deplace`, `echange`, `glisser` (ordinateur).
+
+Décisions du client : le repas entier se déplace (plats, textes libres, note) ; si le créneau d'arrivée est pris, les deux repas s'échangent ; ce qui est déjà coché dans la liste de courses pour ce repas le reste.
+
+#### Par les boutons, sur téléphone et ordinateur
+
+1. « … » du repas, puis « Déplacer le repas ».
+2. Un panneau montre la période en deux colonnes, déjeuner et dîner, un jour par ligne ([`?vue=deplacer`](mockups/semaine.html?vue=deplacer)). **Chaque case dit d'avance ce qui se passera** : « Libre », ou « ⇄ Échanger avec Omelette aux champignons ». Le créneau de départ est marqué « Le repas est ici ».
+3. Un appui sur une case, et c'est fait : pas de bouton à valider, pas de confirmation.
+4. Un message dit le résultat, avec « Annuler » : « Repas déplacé au dîner de vendredi. » ([`?vue=deplace`](mockups/semaine.html?vue=deplace)) ou « Dîner de jeudi échangé avec le dîner de mercredi. » ([`?vue=echange`](mockups/semaine.html?vue=echange)). « Annuler » remet les deux créneaux comme avant, d'un seul coup.
+
+- **Créneaux proposés** : tous ceux de la période prévue, aujourd'hui compris, y compris quand elle dépasse 7 jours (le panneau défile). Pas les jours passés, qui appartiennent à l'historique, ni les jours après la période, qu'on ne verrait plus dans Menus.
+- **Le contenu d'une case** tient sur deux lignes au plus ; son nom accessible dit tout.
+- **La page ne défile pas** après le déplacement.
+
+#### Cas particuliers
+
+| Le créneau | Ce qui se passe |
+| --- | --- |
+| N'a que des textes libres (« Restaurant ») | Se déplace comme un repas |
+| N'a qu'une note | Le menu dit « Déplacer la note » ; message « Note déplacée au dîner de vendredi. » |
+| Est vide | Le menu ne propose pas de déplacer |
+| D'arrivée n'a qu'une note | Il est pris : la case dit « Échanger avec Note : 8 personnes, menu à décider » |
+
+#### À la souris, en plus
+
+Sur ordinateur, on peut aussi saisir un repas dans sa case et le glisser vers une autre ([`?vue=glisser`](mockups/semaine.html?vue=glisser)). La case visée est entourée de pointillés et dit « Échanger » ou « Déplacer ici » avant qu'on relâche ; Échap annule. Même résultat, même message que par les boutons. Un clic sans mouvement ouvre toujours la fiche du plat.
+
+Pas de glissement sur le téléphone : la semaine y fait plusieurs écrans de haut, et l'appui long gênerait le défilement.
+
+#### Clavier et lecteur d'écran
+
+- Le chemin par les boutons est l'équivalent complet du glissement : « … » se nomme « Dîner de jeudi : note, déplacer » et ouvre un menu ; chaque case est un bouton : « Dîner de mercredi 23 : échanger avec Omelette aux champignons », « Dîner de vendredi 25, libre : déplacer ici ».
+- À l'ouverture, le focus va sur la première case ; Échap ferme sans rien déplacer. Après le déplacement, il revient au « … » du créneau de départ, qui existe toujours, et le message est annoncé (`role="status"`).
+
+Variantes écartées : choisir la case puis valider (un appui de plus, alors que la case annonce déjà l'échange et qu'« Annuler » rattrape une erreur) ; une boîte « Échanger ces deux repas ? » à chaque fois ; ajouter le repas à celui déjà prévu (contraire à la décision d'échanger).
+
+À valider :
+
+| # | Question | Recommandation |
+| --- | --- | --- |
+| 1 | **Une case annonce l'échange, un appui le fait**, sans confirmation, avec « Annuler » ? | Oui. |
+| 2 | **Seulement la période prévue**, à partir d'aujourd'hui ? | Oui. |
+| 3 | **Le glissement à la souris** sur ordinateur, en plus des boutons ? | Oui, mais après les boutons, qui suffisent seuls. |
+| 4 | **Pas de glissement sur le téléphone** ? | Oui, les boutons seulement. |
+| 5 | **Une note seule** peut être déplacée, et échangée avec un repas ? | Oui : même règle pour tout ce que contient un créneau. |
+
+#### Ajouts au design system (ticket #177)
+
+| Classe | Rôle |
+| --- | --- |
+| `.ingredient__add`, `.ingredient__add--ready` | Le « + » de la ligne d'ajout ; plein quand il y a un texte à ajouter |
+| `.meal__actions`, `.mealmenu` | « … » et « + » d'un créneau, et le menu du « … » |
+| `.mealnote`, `.mealnote--read` | Note d'un repas, à toucher ou en lecture |
+| `.hmeal__note`, `.noteline` | Note dans l'historique, dans une carte de conflit |
+| `.notefield` | Champ de la note |
+| `.movegrid`, `.movecell` | Choix du créneau d'arrivée : `--free` (libre), `--here` (départ) |
+| `.meal--source`, `.meal--target`, `.dropcue`, `.dragcard` | Glissement à la souris |
+| `.kbd`, `.sheet--kbd`, `.is-focus` | Outils de maquette : clavier du téléphone, panneau au-dessus de lui, curseur dessiné |
+
 ## Plats
 
 Le carnet de plats du foyer ([`plats.html`](mockups/plats.html)), deuxième entrée de la navigation.
@@ -318,6 +428,29 @@ Un seul formulaire pour créer et modifier ([`plat.html`](mockups/plat.html)). I
 - **Supprimer une ligne** est immédiat : rien n'est écrit tant qu'on n'a pas enregistré.
 - **Enregistrer** écrit toutes les modifications d'un coup. Fermer avec des modifications non enregistrées demande confirmation (non maquetté : même boîte que la suppression, « Quitter sans enregistrer ? »).
 - **Supprimer le plat** : en bas du formulaire, en rouge discret. Une confirmation nomme le plat et dit ce que la suppression entraîne (les repas à venir où il est prévu).
+
+### Bouton « + » des ingrédients (ticket #177)
+
+Écrans [`plat.html?vue=saisie-1`](mockups/plat.html?vue=saisie-1) à `saisie-4` (trois ingrédients enchaînés, clavier ouvert), `lignes` (variante écartée).
+
+Demande du client : « un bouton plus pour ajouter une ligne ». Le « + » à gauche de la ligne d'ajout n'était qu'un dessin : il devient un bouton de 44 px, au même endroit.
+
+- **La ligne contient un texte** : le « + » est plein, couleur d'accent. L'appui ajoute l'ingrédient au-dessus et vide la ligne ; le curseur y reste, le clavier du téléphone ne se ferme pas.
+- **La ligne est vide** : le « + » est gris. L'appui met le curseur dans la ligne et ouvre le clavier. Il n'ajoute pas d'ingrédient vide et n'affiche pas d'erreur.
+- **Entrée** (« suivant » sur le téléphone) fait exactement la même chose que le « + » : rien ne change pour qui l'utilise.
+- **Magasin** : la nouvelle ligne reprend celui de la précédente, comme aujourd'hui.
+- **La ligne d'ajout reste visible au-dessus du clavier** : la liste défile d'une ligne à chaque ajout, le « + » garde sa place sous le doigt.
+- **Clavier et lecteur d'écran** : le bouton s'appelle « Ajouter l'ingrédient » et précède le champ ; après l'ajout, le focus est dans le champ et une région `aria-live` annonce « Pommes ajouté, 2 ingrédients ». Pour que le clavier du téléphone reste ouvert, le bouton ne doit pas prendre le focus au toucher.
+
+Variante écartée, plusieurs lignes vides d'avance ([`?vue=lignes`](mockups/plat.html?vue=lignes)) : un bouton « Ajouter une ligne » sous la liste, autant de lignes que d'appuis. Elle suit vos mots à la lettre, mais il faut un appui de plus avant le premier ingrédient, passer d'un champ à l'autre, et que faire des lignes laissées vides. Écarté aussi : le « + » à droite du champ. La croix « Supprimer » de l'ingrédient ajouté viendrait juste au-dessus, à portée d'un second appui trop rapide.
+
+À valider :
+
+| # | Question | Recommandation |
+| --- | --- | --- |
+| 1 | **Le « + » à gauche de la ligne** devient un bouton qui ajoute l'ingrédient et prépare la ligne suivante ? Ou un bouton « Ajouter une ligne » sous la liste, avec plusieurs lignes vides (`?vue=lignes`) ? | Le « + » à gauche : une ligne vide est toujours prête. |
+| 2 | **Ligne vide** : le « + » place le curseur et ouvre le clavier, sans rien ajouter ? | Oui. |
+| 3 | **Le même « + »** dans la liste de courses et dans les articles réguliers, où il est aussi un dessin et où une coche à droite valide ? | Oui, à la place de la coche, pour un seul geste partout. Non maquetté. |
 
 ### Magasin d'un ingrédient
 
@@ -846,6 +979,10 @@ Le compteur de conflits est global : il est maquetté sur les écrans Plats, Lis
 | `.sheet` | `Drawer` sur mobile et `Dialog` sur desktop (le motif « responsive dialog » de la documentation shadcn/ui) |
 | `.sheet--full` | `Dialog` plein écran sur mobile |
 | `.dialog` | `AlertDialog` |
+| `.mealmenu` | `DropdownMenu` |
+| `.notefield` | `Textarea` |
+| `.movegrid`, `.movecell` | Grille propre à l'application, une case = un `Button` `outline` |
+| `.meal--target`, `.dragcard` | `dnd-kit`, capteur souris seul, avec `DragOverlay` |
 | `.menu` | `DropdownMenu` |
 | `.toast` | `Sonner` |
 | `.pickrow` | `Checkbox` dont le libellé occupe toute la ligne |
@@ -897,7 +1034,9 @@ Autres états des nouveaux écrans :
 | Champ | Vide (exemple en gris), rempli, en erreur (contour et message rouges, icône) |
 | Puce | Inactive, active (pleine et cochée), création (pointillés) |
 | Bouton | Normal, désactivé (`aria-disabled`, fond neutre) |
-| Ligne d'ingrédient | Normale, en cours de glissement, menu de déplacement ouvert, ligne d'ajout |
+| Ligne d'ingrédient | Normale, en cours de glissement, menu de déplacement ouvert, ligne d'ajout (vide ou prête à ajouter) |
+| Note d'un repas | Absente, courte, longue, seule dans un créneau, ajout, modification, retirée |
+| Repas | Menu ouvert, choix du créneau, déplacé, échangé, en cours de glissement (ordinateur) |
 | Article de la liste de courses | À acheter, pas urgent, pris (barré, grisé), coché en partie (tiret), déplacé, ajouté à la main, tout juste arrivé, en attente d'envoi, doublon de conflit |
 | Section de la liste de courses | Ouverte, repliée (tout est pris, ou seulement des pas urgents), en mode Ordonner |
 | Section « Pas urgent » | Absente (vide), repliée avec aperçu, dépliée ; en mode Ordonner : zone vide, zone survolée |
@@ -908,7 +1047,7 @@ Autres états des nouveaux écrans :
 | Article régulier, dans le panneau | À cocher, coché, déjà à acheter (sans case), pas urgent, déjà pris |
 | Gestion des articles réguliers | Liste, ajout, ajouté, nom refusé, modification, choix du magasin, glissement, menu de déplacement, supprimé, magasin supprimé, vide |
 | Historique | Rempli (avec un plat supprimé), vide |
-| Conflits à trier | Plusieurs conflits, un conflit réglé, aucun |
+| Conflits à trier | Plusieurs conflits, un conflit réglé, note d'un repas, aucun |
 | Code de connexion | En cours de saisie (case active), incorrect, expiré (cases désactivées) |
 
 ## Accessibilité
@@ -1121,5 +1260,7 @@ Ticket #102 : `tableau.html` (16 écrans), `plats.html` et `plat.html` mesurés 
 Ticket #137 : les 19 écrans de `courses.html` mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 152 combinaisons, sans écart. Rendu vérifié dans Chromium à 390 et 1280 px. Contrastes des nouveaux couples (texte sur `--today`, sur `--accent`, contour `--ring`) au-dessus de 4,5:1 dans les deux thèmes. Glissement, défilement automatique et annonces du clavier sont décrits, pas simulés.
 
 Ticket #163 : les 28 écrans de `courses.html`, les 11 de `reguliers.html` et les 7 de `magasins.html` mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 368 combinaisons, sans écart. Rendu vérifié dans Chromium à 375, 390 et 1280 px. Contrastes de texte des nouveaux écrans au-dessus de 4,5:1 dans les deux thèmes. Le maintien des coches, le focus et les annonces sont décrits, pas simulés.
+
+Ticket #177 : tous les écrans de `semaine.html` (10), `plat.html` (13), `ajout-plat.html` (10), `historique.html` (4) et `conflits.html` (4) mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 328 combinaisons, sans écart. Rendu des nouveaux écrans vérifié dans Chromium, pas dans chaque combinaison. Le clavier du téléphone est dessiné : son maintien ouvert après un appui sur « + » est à vérifier sur un vrai iPhone. Glissement, focus et annonces sont décrits, pas simulés.
 
 Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.

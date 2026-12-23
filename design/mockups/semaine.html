@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-etat="a-jour">
+<html lang="fr" data-etat="a-jour" data-vue="semaine" data-vues="semaine:Semaine|menu:Menu « … »|note:Ajouter une note|note-modifier:Modifier la note|note-longue:Note longue|note-retiree:Note retirée|deplacer:Déplacer|deplace:Déplacé|echange:Échangé|glisser:Glisser (ordinateur)">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,6 +11,9 @@
       Chaque jour a deux créneaux, déjeuner et dîner, chacun facultatif : la
       semaine montre les quatre cas (les deux, déjeuner seul, dîner seul, aucun).
 
+      Ticket #177 : le bouton « … » d'un repas porte sa note et son déplacement.
+
+        ?vue=semaine|menu|note|note-modifier|note-longue|note-retiree|deplacer|deplace|echange|glisser
         ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -21,9 +24,25 @@
     <link rel="stylesheet" href="tokens.css">
     <link rel="stylesheet" href="icons.css">
     <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="semaine"]):not([data-vue="menu"]):not([data-vue="note"]):not([data-vue="note-modifier"]):not([data-vue="deplacer"]) [data-vue-only="semaine menu note note-modifier deplacer"],
+      html:not([data-vue="menu"]) [data-vue-only="menu"],
+      html:not([data-vue="note-longue"]) [data-vue-only="note-longue"],
+      html:not([data-vue="note-retiree"]) [data-vue-only="note-retiree"],
+      html:not([data-vue="deplace"]) [data-vue-only="deplace"],
+      html:not([data-vue="echange"]) [data-vue-only="echange"],
+      html:not([data-vue="glisser"]) [data-vue-only="glisser"],
+      html:not([data-vue="note"]) [data-vue-only="note"],
+      html:not([data-vue="note-modifier"]) [data-vue-only="note-modifier"],
+      html:not([data-vue="note"]):not([data-vue="note-modifier"]) [data-vue-only="note note-modifier"],
+      html:not([data-vue="deplacer"]) [data-vue-only="deplacer"] {
+        display: none !important;
+      }
+    </style>
   </head>
   <body>
-    <div class="app">
+    <div class="app" data-inert-vues="note note-modifier deplacer">
       <!-- Navigation principale — desktop -->
       <aside class="sidebar">
         <a class="brand" href="semaine.html">
@@ -93,7 +112,7 @@
         </div>
 
         <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
-        <nav class="daystrip" aria-label="Jours de la semaine">
+        <nav class="daystrip" aria-label="Jours de la semaine" data-vue-only="semaine menu note note-modifier deplacer">
         <a class="daypill daypill--today" href="#sam-19" aria-current="date">
           <span class="daypill__dow">sam.</span>
           <span class="daypill__num">19</span>
@@ -138,7 +157,7 @@
         </a>
         </nav>
 
-        <main class="week">
+        <main class="week" data-vue-only="semaine menu note note-modifier deplacer">
           <!-- En-têtes de colonnes — desktop -->
           <div class="week__cols" aria-hidden="true">
             <span class="week__col"></span>
@@ -155,7 +174,10 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -175,7 +197,10 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Dîner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -198,7 +223,10 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -218,7 +246,10 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Dîner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -245,7 +276,10 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -260,7 +294,10 @@
               <div class="meal__head">
                 <h3 class="meal__label">Dîner</h3>
                 <span class="meal__none">Rien de prévu</span>
-                <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
             </section>
             </div>
@@ -275,13 +312,19 @@
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
                 <span class="meal__none">Rien de prévu</span>
-                <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
             </section>
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Dîner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -303,7 +346,10 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -320,10 +366,17 @@
                 </li>
               </ul>
             </section>
-            <section class="meal">
+            <section class="meal meal--open">
               <div class="meal__head">
                 <h3 class="meal__label">Dîner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                  <div class="menu mealmenu" role="menu" aria-label="Dîner de mercredi" data-vue-only="menu">
+                    <button class="menu__item" type="button" role="menuitem"><span class="icon icon-message-square-text" aria-hidden="true"></span>Ajouter une note</button>
+                    <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Déplacer le repas</button>
+                  </div>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -345,7 +398,10 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li class="dishes__free">
@@ -358,7 +414,729 @@
             <section class="meal">
               <div class="meal__head">
                 <h3 class="meal__label">Dîner</h3>
-                <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Huîtres</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Chapon rôti aux marrons</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bûche glacée</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du dîner de jeudi : 6 personnes, invités. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>6 personnes, invités</span></button>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="ven-25" aria-labelledby="ven-25-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="ven-25-titre">Vendredi <span class="day__date">25 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du déjeuner de vendredi : 8 personnes, menu à décider. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>8 personnes, menu à décider</span></button>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+        </main>
+
+        <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
+        <nav class="daystrip" aria-label="Jours de la semaine" data-vue-only="note-longue">
+        <a class="daypill daypill--today" href="#sam-19-longue" aria-current="date">
+          <span class="daypill__dow">sam.</span>
+          <span class="daypill__num">19</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">aujourd’hui, déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#dim-20-longue">
+          <span class="daypill__dow">dim.</span>
+          <span class="daypill__num">20</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#lun-21-longue">
+          <span class="daypill__dow">lun.</span>
+          <span class="daypill__num">21</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot"></i></span>
+          <span class="sr-only">déjeuner prévu</span>
+        </a>
+        <a class="daypill" href="#mar-22-longue">
+          <span class="daypill__dow">mar.</span>
+          <span class="daypill__num">22</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">dîner prévu</span>
+        </a>
+        <a class="daypill" href="#mer-23-longue">
+          <span class="daypill__dow">mer.</span>
+          <span class="daypill__num">23</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#jeu-24-longue">
+          <span class="daypill__dow">jeu.</span>
+          <span class="daypill__num">24</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#ven-25-longue">
+          <span class="daypill__dow">ven.</span>
+          <span class="daypill__num">25</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot"></i></span>
+          <span class="sr-only">aucun repas prévu</span>
+        </a>
+        </nav>
+
+        <main class="week" data-vue-only="note-longue">
+          <!-- En-têtes de colonnes — desktop -->
+          <div class="week__cols" aria-hidden="true">
+            <span class="week__col"></span>
+            <span class="week__col">Déjeuner</span>
+            <span class="week__col">Dîner</span>
+          </div>
+
+          <section class="day day--today" id="sam-19-longue" aria-labelledby="sam-19-longue-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="sam-19-longue-titre">Samedi <span class="day__date">19 décembre</span></h2>
+              <span class="badge badge--today">Aujourd’hui</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Croque-monsieur</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bœuf bourguignon</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="dim-20-longue" aria-labelledby="dim-20-longue-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="dim-20-longue-titre">Dimanche <span class="day__date">20 décembre</span></h2>
+              <span class="badge badge--quiet">Demain</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Poulet rôti</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Gratin dauphinois</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du déjeuner de dimanche : Alex rentre tard : garder une part au chaud. Sortir le gratin du congélateur samedi soir, sans oublier la crème.. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>Alex rentre tard : garder une part au chaud. Sortir le gratin du congélateur samedi soir, sans oublier la crème.</span></button>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Soupe de potimarron</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Restes du bourguignon<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="lun-21-longue" aria-labelledby="lun-21-longue-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="lun-21-longue-titre">Lundi <span class="day__date">21 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade de lentilles</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mar-22-longue" aria-labelledby="mar-22-longue-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mar-22-longue-titre">Mardi <span class="day__date">22 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Pâtes au pesto<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mer-23-longue" aria-labelledby="mer-23-longue-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mer-23-longue-titre">Mercredi <span class="day__date">23 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Quiche lorraine</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Omelette aux champignons</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="jeu-24-longue" aria-labelledby="jeu-24-longue-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="jeu-24-longue-titre">Jeudi <span class="day__date">24 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Chez les parents<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Huîtres</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Chapon rôti aux marrons</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bûche glacée</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du dîner de jeudi : 6 personnes, invités. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>6 personnes, invités</span></button>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="ven-25-longue" aria-labelledby="ven-25-longue-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="ven-25-longue-titre">Vendredi <span class="day__date">25 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du déjeuner de vendredi : 8 personnes, menu à décider. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>8 personnes, menu à décider</span></button>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+        </main>
+
+        <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
+        <nav class="daystrip" aria-label="Jours de la semaine" data-vue-only="note-retiree">
+        <a class="daypill daypill--today" href="#sam-19-retiree" aria-current="date">
+          <span class="daypill__dow">sam.</span>
+          <span class="daypill__num">19</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">aujourd’hui, déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#dim-20-retiree">
+          <span class="daypill__dow">dim.</span>
+          <span class="daypill__num">20</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#lun-21-retiree">
+          <span class="daypill__dow">lun.</span>
+          <span class="daypill__num">21</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot"></i></span>
+          <span class="sr-only">déjeuner prévu</span>
+        </a>
+        <a class="daypill" href="#mar-22-retiree">
+          <span class="daypill__dow">mar.</span>
+          <span class="daypill__num">22</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">dîner prévu</span>
+        </a>
+        <a class="daypill" href="#mer-23-retiree">
+          <span class="daypill__dow">mer.</span>
+          <span class="daypill__num">23</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#jeu-24-retiree">
+          <span class="daypill__dow">jeu.</span>
+          <span class="daypill__num">24</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#ven-25-retiree">
+          <span class="daypill__dow">ven.</span>
+          <span class="daypill__num">25</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot"></i></span>
+          <span class="sr-only">aucun repas prévu</span>
+        </a>
+        </nav>
+
+        <main class="week" data-vue-only="note-retiree">
+          <!-- En-têtes de colonnes — desktop -->
+          <div class="week__cols" aria-hidden="true">
+            <span class="week__col"></span>
+            <span class="week__col">Déjeuner</span>
+            <span class="week__col">Dîner</span>
+          </div>
+
+          <section class="day day--today" id="sam-19-retiree" aria-labelledby="sam-19-retiree-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="sam-19-retiree-titre">Samedi <span class="day__date">19 décembre</span></h2>
+              <span class="badge badge--today">Aujourd’hui</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Croque-monsieur</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bœuf bourguignon</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="dim-20-retiree" aria-labelledby="dim-20-retiree-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="dim-20-retiree-titre">Dimanche <span class="day__date">20 décembre</span></h2>
+              <span class="badge badge--quiet">Demain</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Poulet rôti</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Gratin dauphinois</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Soupe de potimarron</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Restes du bourguignon<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="lun-21-retiree" aria-labelledby="lun-21-retiree-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="lun-21-retiree-titre">Lundi <span class="day__date">21 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade de lentilles</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mar-22-retiree" aria-labelledby="mar-22-retiree-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mar-22-retiree-titre">Mardi <span class="day__date">22 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Pâtes au pesto<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mer-23-retiree" aria-labelledby="mer-23-retiree-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mer-23-retiree-titre">Mercredi <span class="day__date">23 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Quiche lorraine</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Omelette aux champignons</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="jeu-24-retiree" aria-labelledby="jeu-24-retiree-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="jeu-24-retiree-titre">Jeudi <span class="day__date">24 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Chez les parents<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
               <ul class="dishes">
                 <li>
@@ -384,23 +1162,1109 @@
             </div>
           </section>
 
-          <section class="day" id="ven-25" aria-labelledby="ven-25-titre">
+          <section class="day" id="ven-25-retiree" aria-labelledby="ven-25-retiree-titre">
             <header class="day__head">
-              <h2 class="day__name" id="ven-25-titre">Vendredi <span class="day__date">25 décembre</span></h2>
+              <h2 class="day__name" id="ven-25-retiree-titre">Vendredi <span class="day__date">25 décembre</span></h2>
             </header>
             <div class="day__meals">
             <section class="meal meal--empty">
               <div class="meal__head">
                 <h3 class="meal__label">Déjeuner</h3>
                 <span class="meal__none">Rien de prévu</span>
-                <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du déjeuner de vendredi : 8 personnes, menu à décider. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>8 personnes, menu à décider</span></button>
             </section>
             <section class="meal meal--empty">
               <div class="meal__head">
                 <h3 class="meal__label">Dîner</h3>
                 <span class="meal__none">Rien de prévu</span>
-                <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+        </main>
+
+        <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
+        <nav class="daystrip" aria-label="Jours de la semaine" data-vue-only="deplace">
+        <a class="daypill daypill--today" href="#sam-19-deplace" aria-current="date">
+          <span class="daypill__dow">sam.</span>
+          <span class="daypill__num">19</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">aujourd’hui, déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#dim-20-deplace">
+          <span class="daypill__dow">dim.</span>
+          <span class="daypill__num">20</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#lun-21-deplace">
+          <span class="daypill__dow">lun.</span>
+          <span class="daypill__num">21</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot"></i></span>
+          <span class="sr-only">déjeuner prévu</span>
+        </a>
+        <a class="daypill" href="#mar-22-deplace">
+          <span class="daypill__dow">mar.</span>
+          <span class="daypill__num">22</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">dîner prévu</span>
+        </a>
+        <a class="daypill" href="#mer-23-deplace">
+          <span class="daypill__dow">mer.</span>
+          <span class="daypill__num">23</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#jeu-24-deplace">
+          <span class="daypill__dow">jeu.</span>
+          <span class="daypill__num">24</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot"></i></span>
+          <span class="sr-only">déjeuner prévu</span>
+        </a>
+        <a class="daypill" href="#ven-25-deplace">
+          <span class="daypill__dow">ven.</span>
+          <span class="daypill__num">25</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">dîner prévu</span>
+        </a>
+        </nav>
+
+        <main class="week" data-vue-only="deplace">
+          <!-- En-têtes de colonnes — desktop -->
+          <div class="week__cols" aria-hidden="true">
+            <span class="week__col"></span>
+            <span class="week__col">Déjeuner</span>
+            <span class="week__col">Dîner</span>
+          </div>
+
+          <section class="day day--today" id="sam-19-deplace" aria-labelledby="sam-19-deplace-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="sam-19-deplace-titre">Samedi <span class="day__date">19 décembre</span></h2>
+              <span class="badge badge--today">Aujourd’hui</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Croque-monsieur</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bœuf bourguignon</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="dim-20-deplace" aria-labelledby="dim-20-deplace-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="dim-20-deplace-titre">Dimanche <span class="day__date">20 décembre</span></h2>
+              <span class="badge badge--quiet">Demain</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Poulet rôti</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Gratin dauphinois</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Soupe de potimarron</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Restes du bourguignon<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="lun-21-deplace" aria-labelledby="lun-21-deplace-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="lun-21-deplace-titre">Lundi <span class="day__date">21 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade de lentilles</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mar-22-deplace" aria-labelledby="mar-22-deplace-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mar-22-deplace-titre">Mardi <span class="day__date">22 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Pâtes au pesto<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mer-23-deplace" aria-labelledby="mer-23-deplace-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mer-23-deplace-titre">Mercredi <span class="day__date">23 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Quiche lorraine</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Omelette aux champignons</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="jeu-24-deplace" aria-labelledby="jeu-24-deplace-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="jeu-24-deplace-titre">Jeudi <span class="day__date">24 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Chez les parents<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="ven-25-deplace" aria-labelledby="ven-25-deplace-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="ven-25-deplace-titre">Vendredi <span class="day__date">25 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du déjeuner de vendredi : 8 personnes, menu à décider. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>8 personnes, menu à décider</span></button>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Huîtres</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Chapon rôti aux marrons</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bûche glacée</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du dîner de vendredi : 6 personnes, invités. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>6 personnes, invités</span></button>
+            </section>
+            </div>
+          </section>
+        </main>
+
+        <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
+        <nav class="daystrip" aria-label="Jours de la semaine" data-vue-only="echange">
+        <a class="daypill daypill--today" href="#sam-19-echange" aria-current="date">
+          <span class="daypill__dow">sam.</span>
+          <span class="daypill__num">19</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">aujourd’hui, déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#dim-20-echange">
+          <span class="daypill__dow">dim.</span>
+          <span class="daypill__num">20</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#lun-21-echange">
+          <span class="daypill__dow">lun.</span>
+          <span class="daypill__num">21</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot"></i></span>
+          <span class="sr-only">déjeuner prévu</span>
+        </a>
+        <a class="daypill" href="#mar-22-echange">
+          <span class="daypill__dow">mar.</span>
+          <span class="daypill__num">22</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">dîner prévu</span>
+        </a>
+        <a class="daypill" href="#mer-23-echange">
+          <span class="daypill__dow">mer.</span>
+          <span class="daypill__num">23</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#jeu-24-echange">
+          <span class="daypill__dow">jeu.</span>
+          <span class="daypill__num">24</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#ven-25-echange">
+          <span class="daypill__dow">ven.</span>
+          <span class="daypill__num">25</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot"></i></span>
+          <span class="sr-only">aucun repas prévu</span>
+        </a>
+        </nav>
+
+        <main class="week" data-vue-only="echange">
+          <!-- En-têtes de colonnes — desktop -->
+          <div class="week__cols" aria-hidden="true">
+            <span class="week__col"></span>
+            <span class="week__col">Déjeuner</span>
+            <span class="week__col">Dîner</span>
+          </div>
+
+          <section class="day day--today" id="sam-19-echange" aria-labelledby="sam-19-echange-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="sam-19-echange-titre">Samedi <span class="day__date">19 décembre</span></h2>
+              <span class="badge badge--today">Aujourd’hui</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Croque-monsieur</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bœuf bourguignon</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="dim-20-echange" aria-labelledby="dim-20-echange-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="dim-20-echange-titre">Dimanche <span class="day__date">20 décembre</span></h2>
+              <span class="badge badge--quiet">Demain</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Poulet rôti</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Gratin dauphinois</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Soupe de potimarron</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Restes du bourguignon<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="lun-21-echange" aria-labelledby="lun-21-echange-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="lun-21-echange-titre">Lundi <span class="day__date">21 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade de lentilles</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mar-22-echange" aria-labelledby="mar-22-echange-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mar-22-echange-titre">Mardi <span class="day__date">22 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Pâtes au pesto<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mer-23-echange" aria-labelledby="mer-23-echange-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mer-23-echange-titre">Mercredi <span class="day__date">23 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Quiche lorraine</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Huîtres</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Chapon rôti aux marrons</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bûche glacée</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du dîner de mercredi : 6 personnes, invités. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>6 personnes, invités</span></button>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="jeu-24-echange" aria-labelledby="jeu-24-echange-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="jeu-24-echange-titre">Jeudi <span class="day__date">24 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Chez les parents<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Omelette aux champignons</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="ven-25-echange" aria-labelledby="ven-25-echange-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="ven-25-echange-titre">Vendredi <span class="day__date">25 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du déjeuner de vendredi : 8 personnes, menu à décider. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>8 personnes, menu à décider</span></button>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+        </main>
+
+        <!-- Ruban de semaine — mobile : repère + raccourci vers un jour ; point plein = repas prévu -->
+        <nav class="daystrip" aria-label="Jours de la semaine" data-vue-only="glisser">
+        <a class="daypill daypill--today" href="#sam-19-glisser" aria-current="date">
+          <span class="daypill__dow">sam.</span>
+          <span class="daypill__num">19</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">aujourd’hui, déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#dim-20-glisser">
+          <span class="daypill__dow">dim.</span>
+          <span class="daypill__num">20</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#lun-21-glisser">
+          <span class="daypill__dow">lun.</span>
+          <span class="daypill__num">21</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot"></i></span>
+          <span class="sr-only">déjeuner prévu</span>
+        </a>
+        <a class="daypill" href="#mar-22-glisser">
+          <span class="daypill__dow">mar.</span>
+          <span class="daypill__num">22</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">dîner prévu</span>
+        </a>
+        <a class="daypill" href="#mer-23-glisser">
+          <span class="daypill__dow">mer.</span>
+          <span class="daypill__num">23</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#jeu-24-glisser">
+          <span class="daypill__dow">jeu.</span>
+          <span class="daypill__num">24</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot dot--on"></i><i class="dot dot--on"></i></span>
+          <span class="sr-only">déjeuner et dîner prévus</span>
+        </a>
+        <a class="daypill" href="#ven-25-glisser">
+          <span class="daypill__dow">ven.</span>
+          <span class="daypill__num">25</span>
+          <span class="daypill__dots" aria-hidden="true"><i class="dot"></i><i class="dot"></i></span>
+          <span class="sr-only">aucun repas prévu</span>
+        </a>
+        </nav>
+
+        <main class="week" data-vue-only="glisser">
+          <!-- En-têtes de colonnes — desktop -->
+          <div class="week__cols" aria-hidden="true">
+            <span class="week__col"></span>
+            <span class="week__col">Déjeuner</span>
+            <span class="week__col">Dîner</span>
+          </div>
+
+          <section class="day day--today" id="sam-19-glisser" aria-labelledby="sam-19-glisser-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="sam-19-glisser-titre">Samedi <span class="day__date">19 décembre</span></h2>
+              <span class="badge badge--today">Aujourd’hui</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Croque-monsieur</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de samedi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de samedi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bœuf bourguignon</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="dim-20-glisser" aria-labelledby="dim-20-glisser-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="dim-20-glisser-titre">Dimanche <span class="day__date">20 décembre</span></h2>
+              <span class="badge badge--quiet">Demain</span>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Poulet rôti</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Gratin dauphinois</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de dimanche : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de dimanche"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Soupe de potimarron</span>
+                    <span class="dish__tags"><span class="tag tag--plum"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Restes du bourguignon<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="lun-21-glisser" aria-labelledby="lun-21-glisser-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="lun-21-glisser-titre">Lundi <span class="day__date">21 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade de lentilles</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de lundi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de lundi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mar-22-glisser" aria-labelledby="mar-22-glisser-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mar-22-glisser-titre">Mardi <span class="day__date">22 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+            </section>
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mardi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mardi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Pâtes au pesto<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span><span class="tag tag--sand"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="mer-23-glisser" aria-labelledby="mer-23-glisser-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="mer-23-glisser-titre">Mercredi <span class="day__date">23 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Quiche lorraine</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Salade verte</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--target">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de mercredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de mercredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Omelette aux champignons</span>
+                    <span class="dish__tags"><span class="tag tag--honey"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</span></span>
+                  </a>
+                </li>
+              </ul>
+              <div class="dropcue" aria-hidden="true"><span class="dropcue__text"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger</span></div>
+              <div class="dragcard" aria-hidden="true"><strong>Huîtres, Chapon rôti aux marrons, Bûche glacée</strong><span><span class="icon icon-message-square-text" aria-hidden="true"></span>6 personnes, invités</span></div>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="jeu-24-glisser" aria-labelledby="jeu-24-glisser-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="jeu-24-glisser-titre">Jeudi <span class="day__date">24 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au déjeuner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li class="dishes__free">
+                  <button class="dish dish--free" type="button" aria-haspopup="menu">
+                    <span class="dish__name"><span class="icon icon-sticky-note" aria-hidden="true"></span><span>Chez les parents<span class="sr-only"> (texte libre, sans plat)</span></span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="meal meal--source">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de jeudi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--add" type="button" aria-label="Ajouter un plat au dîner de jeudi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <ul class="dishes">
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Huîtres</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Chapon rôti aux marrons</span>
+                    <span class="dish__tags"><span class="tag tag--sage"><span class="icon icon-flame" aria-hidden="true"></span>Au four</span></span>
+                  </a>
+                </li>
+                <li>
+                  <a class="dish" href="#">
+                    <span class="dish__name">Bûche glacée</span>
+                    <span class="dish__tags"><span class="tag tag--sky"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</span></span>
+                  </a>
+                </li>
+              </ul>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du dîner de jeudi : 6 personnes, invités. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>6 personnes, invités</span></button>
+            </section>
+            </div>
+          </section>
+
+          <section class="day" id="ven-25-glisser" aria-labelledby="ven-25-glisser-titre">
+            <header class="day__head">
+              <h2 class="day__name" id="ven-25-glisser-titre">Vendredi <span class="day__date">25 décembre</span></h2>
+            </header>
+            <div class="day__meals">
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Déjeuner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Déjeuner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au déjeuner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <button class="mealnote" type="button" aria-haspopup="dialog" aria-label="Note du déjeuner de vendredi : 8 personnes, menu à décider. Modifier"><span class="icon icon-message-square-text" aria-hidden="true"></span><span>8 personnes, menu à décider</span></button>
+            </section>
+            <section class="meal meal--empty">
+              <div class="meal__head">
+                <h3 class="meal__label">Dîner</h3>
+                <span class="meal__none">Rien de prévu</span>
+                <span class="meal__actions">
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-haspopup="menu" aria-label="Dîner de vendredi : note, déplacer"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
+                  <button class="iconbtn iconbtn--quiet" type="button" aria-label="Ajouter un plat au dîner de vendredi"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                </span>
               </div>
             </section>
             </div>
@@ -415,6 +2279,121 @@
         <a class="tab" href="courses.html"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
         <a class="tab" href="historique.html"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
       </nav>
+    </div>
+
+    <div class="scrim" data-vue-only="note"></div>
+    <section class="sheet sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="note-titre" data-vue-only="note">
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="note-titre">Note du dîner</h2>
+          <p class="sheet__sub">Mercredi 23 décembre</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <textarea class="input notefield is-focus" rows="3" maxlength="120" aria-labelledby="note-titre" aria-describedby="note-aide" enterkeyhint="done">Alex rentre à 21 h</textarea>
+        <p class="hint" id="note-aide">Visible dans Menus et dans l'historique, jamais dans la liste de courses.</p>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="button">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="note-modifier"></div>
+    <section class="sheet sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="note-modifier-titre" data-vue-only="note-modifier">
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="note-modifier-titre">Note du dîner</h2>
+          <p class="sheet__sub">Jeudi 24 décembre</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <textarea class="input notefield is-focus" rows="3" maxlength="120" aria-labelledby="note-modifier-titre" aria-describedby="note-modifier-aide" enterkeyhint="done">6 personnes, invités</textarea>
+        <p class="hint" id="note-modifier-aide">Visible dans Menus et dans l'historique, jamais dans la liste de courses.</p>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--danger btn--start" type="button">Retirer la note</button>
+        <button class="btn btn--primary" type="button">Enregistrer</button>
+      </footer>
+    </section>
+
+    <div class="kbd" aria-hidden="true" data-vue-only="note note-modifier">
+      <div class="kbd__row"><span>a</span><span>z</span><span>e</span><span>r</span><span>t</span><span>y</span><span>u</span><span>i</span><span>o</span><span>p</span></div>
+      <div class="kbd__row"><span>q</span><span>s</span><span>d</span><span>f</span><span>g</span><span>h</span><span>j</span><span>k</span><span>l</span><span>m</span></div>
+      <div class="kbd__row"><span>w</span><span>x</span><span>c</span><span>v</span><span>b</span><span>n</span><span>’</span></div>
+      <div class="kbd__row"><span class="kbd__wide">123</span><span class="kbd__space">espace</span><span class="kbd__wide kbd__enter">terminé</span></div>
+    </div>
+
+    <div class="scrim" data-vue-only="deplacer"></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="deplacer-titre" aria-describedby="deplacer-aide" data-vue-only="deplacer">
+      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="deplacer-titre">Déplacer le dîner de jeudi</h2>
+          <p class="sheet__sub" id="deplacer-aide">Touchez un créneau, le repas y va tout de suite avec sa note. S'il est pris, les deux repas s'échangent.</p>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans déplacer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body">
+        <div class="movegrid__cols" aria-hidden="true"><span></span><span>Déjeuner</span><span>Dîner</span></div>
+        <ul class="movegrid" aria-label="Créneaux de la période">
+          <li>
+            <span class="movegrid__day">Auj.<small>19</small></span>
+            <button class="movecell" type="button" aria-label="Déjeuner de samedi 19 : échanger avec Croque-monsieur, Salade verte"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Croque-monsieur, Salade verte</span></button>
+            <button class="movecell" type="button" aria-label="Dîner de samedi 19 : échanger avec Bœuf bourguignon"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Bœuf bourguignon</span></button>
+          </li>
+          <li>
+            <span class="movegrid__day">dim.<small>20</small></span>
+            <button class="movecell" type="button" aria-label="Déjeuner de dimanche 20 : échanger avec Poulet rôti, Gratin dauphinois"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Poulet rôti, Gratin dauphinois</span></button>
+            <button class="movecell" type="button" aria-label="Dîner de dimanche 20 : échanger avec Soupe de potimarron, Restes du bourguignon"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Soupe de potimarron, Restes du bourguignon</span></button>
+          </li>
+          <li>
+            <span class="movegrid__day">lun.<small>21</small></span>
+            <button class="movecell" type="button" aria-label="Déjeuner de lundi 21 : échanger avec Salade de lentilles"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Salade de lentilles</span></button>
+            <button class="movecell movecell--free" type="button" aria-label="Dîner de lundi 21, libre : déplacer ici"><span class="movecell__what">Libre</span></button>
+          </li>
+          <li>
+            <span class="movegrid__day">mar.<small>22</small></span>
+            <button class="movecell movecell--free" type="button" aria-label="Déjeuner de mardi 22, libre : déplacer ici"><span class="movecell__what">Libre</span></button>
+            <button class="movecell" type="button" aria-label="Dîner de mardi 22 : échanger avec Pâtes au pesto"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Pâtes au pesto</span></button>
+          </li>
+          <li>
+            <span class="movegrid__day">mer.<small>23</small></span>
+            <button class="movecell" type="button" aria-label="Déjeuner de mercredi 23 : échanger avec Quiche lorraine, Salade verte"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Quiche lorraine, Salade verte</span></button>
+            <button class="movecell" type="button" aria-label="Dîner de mercredi 23 : échanger avec Omelette aux champignons"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Omelette aux champignons</span></button>
+          </li>
+          <li>
+            <span class="movegrid__day">jeu.<small>24</small></span>
+            <button class="movecell" type="button" aria-label="Déjeuner de jeudi 24 : échanger avec Chez les parents"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Chez les parents</span></button>
+            <button class="movecell movecell--here" type="button" disabled aria-label="Dîner de jeudi 24 : le repas est ici"><span class="movecell__what">Le repas est ici</span></button>
+          </li>
+          <li>
+            <span class="movegrid__day">ven.<small>25</small></span>
+            <button class="movecell" type="button" aria-label="Déjeuner de vendredi 25 : échanger avec Note : 8 personnes, menu à décider"><span class="movecell__swap"><span class="icon icon-arrow-right-left" aria-hidden="true"></span>Échanger avec</span><span class="movecell__what">Note : 8 personnes, menu à décider</span></button>
+            <button class="movecell movecell--free" type="button" aria-label="Dîner de vendredi 25, libre : déplacer ici"><span class="movecell__what">Libre</span></button>
+          </li>
+        </ul>
+        <p class="hint">Ce qui est déjà coché dans la liste de courses le reste.</p>
+      </div>
+    </section>
+
+    <div class="toast" role="status" data-vue-only="note-retiree">
+      <span class="toast__text">Note retirée du dîner de jeudi.</span>
+      <button class="toast__action" type="button">Annuler</button>
+    </div>
+
+    <div class="toast" role="status" data-vue-only="deplace">
+      <span class="toast__text">Repas déplacé au dîner de vendredi.</span>
+      <button class="toast__action" type="button">Annuler</button>
+    </div>
+
+    <div class="toast" role="status" data-vue-only="echange">
+      <span class="toast__text">Dîner de jeudi échangé avec le dîner de mercredi.</span>
+      <button class="toast__action" type="button">Annuler</button>
     </div>
   </body>
 </html>
