@@ -6,9 +6,9 @@
 import type { ClientBase } from "pg";
 
 import {
-  SERVER_ONLY_COLUMNS,
   TABLES,
   allColumns,
+  serverOnlyColumns,
   toSqlName,
   type ColumnDef,
   type TableName,
@@ -26,8 +26,6 @@ export type ServerRow = Record<string, unknown> & {
   conflictBy: string | null;
   conflictAt: string | null;
 };
-
-const serverOnly: readonly string[] = SERVER_ONLY_COLUMNS;
 
 const ISO_FORMAT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
 
@@ -83,6 +81,7 @@ export async function readRows(
 
 /** Columns a mutation may end up writing: everything the server does not set. */
 function writableColumns(table: TableName): string[] {
+  const serverOnly = serverOnlyColumns(table);
   return Object.keys(allColumns(table)).filter(
     (column) => !serverOnly.includes(column),
   );

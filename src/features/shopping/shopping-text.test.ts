@@ -55,6 +55,7 @@ const line = (
   notUrgent: false,
   labelKey: "œufs",
   position: null,
+  addedRank: 0,
   conflictOf: null,
   sources,
   pending: false,

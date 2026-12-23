@@ -8,7 +8,8 @@
  *
  * Ticket #138: « pas urgent » is set on those same states, for this list
  * only (`isNotUrgent`), and the order of a store is the place of each label
- * in it (`shoppingPlaces`), from A to Z for the labels without one.
+ * in it (`shoppingPlaces`). Ticket #158: the labels without one come after,
+ * in the order they were added to the list (`compareAdded`).
  */
 import { WEEK_LENGTH, isInWindow, type CivilDate } from "./dates";
 import {
@@ -23,6 +24,7 @@ import {
   isLiveOriginal,
   type Dataset,
   type DishIngredient,
+  type MealDish,
   type ShoppingDish,
   type ShoppingItem,
   type ShoppingOrder,
@@ -76,9 +78,16 @@ export interface ShoppingLine {
   labelKey: string;
   /**
    * Its place in the store, chosen by hand (`placeOf`); null: none, the line
-   * comes after the placed ones, from A to Z.
+   * comes after the placed ones, in the order of addition.
    */
   position: number | null;
+  /**
+   * When the line was added to the list, as a rank among all the sources of
+   * the list (`compareAdded`): that of its oldest source still to buy, or of
+   * its oldest source for a line checked (ticket #158). A meal added later
+   * does not move it; an article bought and asked for again goes to the end.
+   */
+  addedRank: number;
   /** Set for a manual item kept aside after a conflict: it is never merged. */
   conflictOf: string | null;
   sources: ShoppingLineSource[];
@@ -91,8 +100,14 @@ export type ShoppingListInput = Pick<
   // Optional: a caller that knows nothing of the dishes without ingredient
   // gets them with no state.
   Partial<Pick<Dataset, "shoppingDishes">> &
-  // Optional too: without them, every store is from A to Z (ticket #138).
+  // Optional too: without them, no line has a place (ticket #138).
   Partial<Pick<Dataset, "shoppingPlaces" | "shoppingOrders">> & {
+    /**
+     * Place in the queue of the device of the first pending mutation of each
+     * row (`Snapshot.pending`): the order of creation of the rows not sent
+     * yet (ticket #158). Without it, they come after the others, by label.
+     */
+    pendingOrder?: ReadonlyMap<string, number>;
     /**
      * Where the dishes without ingredient go when not moved and without a
      * store of their own (ticket #101): the default store of the household,
@@ -167,7 +182,8 @@ export function isLineNotUrgent(
 
 /**
  * The place of a label in a store, if it still counts: chosen after the
- * store last went back to A to Z (`shoppingOrders.resetAt`), or at the same
+ * store last went back to the order of addition
+ * (`shoppingOrders.resetAt`), or at the same
  * time, which only the clock of the server can make (going back, then
  * arranging, sent from a device whose clock is ahead).
  */
@@ -186,21 +202,86 @@ export function placeOf(
     : null;
 }
 
+/** Compares two numbers, Infinity included. */
+const compareNumbers = (a: number, b: number): number =>
+  a < b ? -1 : a > b ? 1 : 0;
+
+/** Compares two texts the same way on every device. */
+const compareIds = (a: string, b: string): number =>
+  a < b ? -1 : a > b ? 1 : 0;
+
 /**
- * Order of the lines: the placed ones by their place, then the others from
- * A to Z. Within a store it is the order shown; lines of different stores
- * are only ever shown apart.
+ * When a source was added to the list (ticket #158), from the row that
+ * brought it: the article typed by hand, or the dish planned in the meal for
+ * an ingredient and for a dish without ingredient.
+ */
+export interface AddedMoment {
+  /**
+   * 0: synchronised before the order of creation was kept (migration
+   * `0017`); 1: synchronised since; 2: not sent yet.
+   */
+  tier: 0 | 1 | 2;
+  /**
+   * Within its tier: `createdAt` (0), `createdVersion` (1), the place in the
+   * queue of the device (2, Infinity if unknown).
+   */
+  at: number;
+  /** Place of the ingredient in the sheet of its dish; 0 for the others. */
+  position: number;
+  label: string;
+  /** The identifier of the state of the source: unique in the list. */
+  id: string;
+}
+
+/** The tier and time of a row, as `AddedMoment` holds them. */
+export function rowMoment(
+  row: Pick<MealDish | ShoppingItem, "id" | "createdAt" | "createdVersion">,
+  pendingOrder: ReadonlyMap<string, number> | undefined,
+): Pick<AddedMoment, "tier" | "at"> {
+  if (row.createdAt === null) {
+    return { tier: 2, at: pendingOrder?.get(row.id) ?? Infinity };
+  }
+  if (row.createdVersion == null) {
+    return { tier: 0, at: Date.parse(row.createdAt) };
+  }
+  return { tier: 1, at: row.createdVersion };
+}
+
+/**
+ * Order of addition to the list (ticket #158): the rows synchronised before
+ * the order of creation was kept, by `createdAt`; then those since, by
+ * `createdVersion`, which follows the queue of each device and the order of
+ * the pushes; then those not sent yet, in the order of the queue. Then the
+ * place in the sheet of the dish, the label and the identifier: the same
+ * order on every device, to the end.
+ */
+export function compareAdded(a: AddedMoment, b: AddedMoment): number {
+  return (
+    a.tier - b.tier ||
+    compareNumbers(a.at, b.at) ||
+    compareNumbers(a.position, b.position) ||
+    a.label.localeCompare(b.label, "fr") ||
+    compareIds(a.id, b.id)
+  );
+}
+
+/**
+ * Order of the lines: the placed ones by their place, then the others in
+ * the order of addition (`addedRank`). Within a store it is the order shown;
+ * lines of different stores are only ever shown apart.
  */
 export function compareLines(
-  a: Pick<ShoppingLine, "label" | "position">,
-  b: Pick<ShoppingLine, "label" | "position">,
+  a: Pick<ShoppingLine, "key" | "label" | "position" | "addedRank">,
+  b: Pick<ShoppingLine, "key" | "label" | "position" | "addedRank">,
 ): number {
-  if (a.position !== null && b.position !== null) {
-    return a.position - b.position || a.label.localeCompare(b.label, "fr");
-  }
-  if (a.position !== null) return -1;
-  if (b.position !== null) return 1;
-  return a.label.localeCompare(b.label, "fr");
+  if (a.position !== null && b.position === null) return -1;
+  if (a.position === null && b.position !== null) return 1;
+  return (
+    compareNumbers(a.position ?? 0, b.position ?? 0) ||
+    compareNumbers(a.addedRank, b.addedRank) ||
+    a.label.localeCompare(b.label, "fr") ||
+    compareIds(a.key, b.key)
+  );
 }
 
 /**
@@ -245,12 +326,14 @@ export function buildShoppingList(
   );
 
   const lines = new Map<string, ShoppingLine>();
+  const moments = new Map<ShoppingLineSource, AddedMoment>();
   const addSource = (
     key: string,
     label: string,
     storeId: string | null,
     conflictOf: string | null,
     source: ShoppingLineSource,
+    moment: AddedMoment,
   ) => {
     const line = lines.get(key) ?? {
       key,
@@ -260,10 +343,12 @@ export function buildShoppingList(
       notUrgent: false,
       labelKey: normalizeLabel(label),
       position: null,
+      addedRank: Infinity,
       conflictOf,
       sources: [],
     };
     line.sources.push(source);
+    moments.set(source, moment);
     line.checked = line.checked && source.checked;
     lines.set(key, line);
   };
@@ -299,24 +384,35 @@ export function buildShoppingList(
       // Nothing to buy for it but the dish itself.
       const itemId = shoppingDishId(mealDish.id);
       const state = dishStates.get(itemId);
+      const moment = rowMoment(mealDish, data.pendingOrder);
       const storeId = dishLineStore(
         state,
         dishStores.get(mealDish.dishId) ?? null,
         data.defaultStoreId ?? null,
       );
-      addSource(mergeKey(dishName, storeId), dishName, storeId, null, {
-        kind: "dish",
-        itemId,
-        mealDishId: mealDish.id,
-        dishId: mealDish.dishId,
+      addSource(
+        mergeKey(dishName, storeId),
         dishName,
-        date: mealDish.date,
-        slot: mealDish.slot,
-        checked: state?.checked ?? false,
-        notUrgent: isNotUrgent(state),
-      });
+        storeId,
+        null,
+        {
+          kind: "dish",
+          itemId,
+          mealDishId: mealDish.id,
+          dishId: mealDish.dishId,
+          dishName,
+          date: mealDish.date,
+          slot: mealDish.slot,
+          checked: state?.checked ?? false,
+          notUrgent: isNotUrgent(state),
+        },
+        { ...moment, position: 0, label: dishName, id: itemId },
+      );
       continue;
     }
+    // The ingredients of a dish come when it is planned, in the order of its
+    // sheet; one added to the sheet later takes its place among them.
+    const moment = rowMoment(mealDish, data.pendingOrder);
     for (const ingredient of ingredients) {
       const itemId = plannedShoppingItemId(mealDish.id, ingredient.id);
       const state = plannedStates.get(itemId);
@@ -340,6 +436,12 @@ export function buildShoppingList(
           checked: state?.checked ?? false,
           notUrgent: isNotUrgent(state),
         },
+        {
+          ...moment,
+          position: ingredient.position,
+          label: ingredient.label,
+          id: itemId,
+        },
       );
     }
   }
@@ -351,18 +453,42 @@ export function buildShoppingList(
       item.conflictOf === null
         ? mergeKey(item.label, item.storeId)
         : `conflict|${item.id}`;
-    addSource(key, item.label, item.storeId, item.conflictOf, {
-      kind: "manual",
-      itemId: item.id,
-      checked: item.checked,
-      notUrgent: isNotUrgent(item),
-    });
+    addSource(
+      key,
+      item.label,
+      item.storeId,
+      item.conflictOf,
+      {
+        kind: "manual",
+        itemId: item.id,
+        checked: item.checked,
+        notUrgent: isNotUrgent(item),
+      },
+      {
+        ...rowMoment(item, data.pendingOrder),
+        position: 0,
+        label: item.label,
+        id: item.id,
+      },
+    );
   }
 
+  const ranks = new Map(
+    [...moments.entries()]
+      .sort(([, a], [, b]) => compareAdded(a, b))
+      .map(([source], rank) => [source, rank]),
+  );
+
   for (const line of lines.values()) {
-    line.notUrgent =
-      !line.checked &&
-      isLineNotUrgent(line.sources.filter((source) => !source.checked));
+    const toBuy = line.sources.filter((source) => !source.checked);
+    line.notUrgent = !line.checked && isLineNotUrgent(toBuy);
+    // A line to buy is as old as its oldest source still to buy: an article
+    // bought, then asked for again, goes to the end (ticket #158).
+    line.addedRank = Math.min(
+      ...(line.checked ? line.sources : toBuy).map((source) =>
+        ranks.get(source)!,
+      ),
+    );
     // A copy kept aside after a conflict shows by its label, at the place
     // of that label.
     line.position = placeOf(

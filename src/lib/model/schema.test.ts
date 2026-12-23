@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   dishCategoryId,
@@ -464,5 +465,48 @@ describe("shopping item", () => {
         shoppingItemSchema.safeParse({ ...planned, dishIngredientId: null }),
       ),
     ).toEqual(["dishIngredientId"]);
+  });
+});
+
+describe("the order of creation (ticket #158)", () => {
+  const meal = {
+    ...newRowDefaults(),
+    createdAt: NOW,
+    updatedAt: NOW,
+    serverVersion: 8,
+    id: mealDishId(
+      "2026-12-21",
+      "dinner",
+      "00000000-0000-4000-8000-000000000001",
+    ),
+    date: "2026-12-21",
+    slot: "dinner",
+    dishId: "00000000-0000-4000-8000-000000000001",
+  };
+
+  it("is a positive integer, null or absent", () => {
+    for (const createdVersion of [7, null, undefined]) {
+      expect(
+        mealDishSchema.safeParse({ ...meal, createdVersion }).success,
+      ).toBe(true);
+    }
+    for (const createdVersion of [0, 1.5, "7"]) {
+      expect(
+        issuePaths(mealDishSchema.safeParse({ ...meal, createdVersion })),
+      ).toEqual(["createdVersion"]);
+    }
+  });
+
+  it("is dropped by a device of the previous version, which keeps the row", () => {
+    // The previous version's schema of the table: the same object, without
+    // the column, which Zod drops instead of refusing the row.
+    const previous = z.object(
+      Object.fromEntries(
+        Object.entries(mealDishSchema.shape).filter(
+          ([name]) => name !== "createdVersion",
+        ),
+      ),
+    );
+    expect(previous.parse({ ...meal, createdVersion: 7 })).toEqual(meal);
   });
 });

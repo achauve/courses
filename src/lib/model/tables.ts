@@ -73,7 +73,25 @@ export interface TableDef {
    * wrote nothing of them. One of them set otherwise is a gesture.
    */
   startState?: Record<string, string | boolean | null>;
+  /**
+   * Columns of this table that only the server writes, besides the sync
+   * columns (`SERVER_ONLY_COLUMNS`): never sent by a device, refused in a
+   * mutation, left out of every insertion and modification, read by a pull.
+   */
+  serverColumns?: Record<string, ColumnDef>;
 }
+
+/**
+ * The order of creation of a row, on the server (ticket #158): a number of
+ * the version sequence drawn when it is inserted, by the default of its
+ * column, and never changed after, a restoration included. It orders the
+ * creations of one push, which share one `createdAt`, in the order of the
+ * queue of the device. Null for a row of before the column (migration
+ * `0017`), and for a row not synchronised yet.
+ */
+const CREATED_VERSION = {
+  createdVersion: { type: "bigint", nullable: true },
+} as const satisfies Record<string, ColumnDef>;
 
 /**
  * Columns present in every synchronised table, as stored by the server.
@@ -186,9 +204,11 @@ export const TABLES = {
         indexed: true,
       },
     },
+    serverColumns: CREATED_VERSION,
   },
   shoppingItems: {
     sqlName: "shopping_items",
+    serverColumns: CREATED_VERSION,
     columns: {
       kind: { type: "text", nullable: false },
       label: { type: "text", nullable: true },
@@ -357,7 +377,7 @@ export const TABLES = {
   /**
    * The order of a store as a whole (ticket #138): one row per store,
    * « Sans magasin » included (`shoppingOrderId`). « Revenir à l'ordre
-   * alphabétique » sets `resetAt`: the places chosen before it no longer
+   * d'ajout » sets `resetAt`: the places chosen before it no longer
    * count, and none is written.
    */
   shoppingOrders: {
@@ -425,9 +445,24 @@ export type TableName = keyof typeof TABLES;
 
 export const TABLE_NAMES = Object.keys(TABLES) as TableName[];
 
-/** Every column of a table: sync columns first, then business columns. */
+/**
+ * Every column of a table: sync columns first, then the columns only the
+ * server writes, then business columns.
+ */
 export function allColumns(table: TableName): Record<string, ColumnDef> {
-  return { ...SYNC_COLUMNS, ...TABLES[table].columns };
+  return {
+    ...SYNC_COLUMNS,
+    ...(TABLES[table] as TableDef).serverColumns,
+    ...TABLES[table].columns,
+  };
+}
+
+/** The columns of a table that only the server writes. */
+export function serverOnlyColumns(table: TableName): string[] {
+  return [
+    ...SERVER_ONLY_COLUMNS,
+    ...Object.keys((TABLES[table] as TableDef).serverColumns ?? {}),
+  ];
 }
 
 /** Conflict policy of a column of a table. */

@@ -76,7 +76,7 @@ type OrderingListProps = {
   name: string;
   /** A move made: the new arrangement, to write. */
   onArrange: (after: Arrangement) => void;
-  /** « Revenir à l'ordre alphabétique ». */
+  /** « Revenir à l'ordre d'ajout ». */
   onReset: () => void;
 };
 
@@ -96,7 +96,7 @@ export function OrderingList({
   const hintId = useId();
   const fromProps = arrangementOf(lines);
   // The arrangement made here is shown until the database answers anything
-  // new: the move itself, or another gesture (a return to A to Z, the other
+  // new: the move itself, or another gesture (a return to the order of addition, the other
   // phone) that came first.
   // Each answer of the database is a new list of lines.
   const [draft, setDraftState] = useState<{

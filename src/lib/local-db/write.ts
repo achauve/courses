@@ -170,7 +170,8 @@ export function write<Result>(
       // A new time of a last-gesture group sends the whole group: the server
       // writes only what it receives, and the time alone would keep the
       // value of an older gesture (ticket #138: marked « pas urgent » again,
-      // a place chosen again after the order went back to A to Z).
+      // a place chosen again after the order went back to the order of
+      // addition).
       const times = new Set(
         changed.filter((name) => gestureTimeOf(table, name) === name),
       );

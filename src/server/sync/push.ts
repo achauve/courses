@@ -132,7 +132,7 @@ function clamp(context: Context, time: string): string {
 /**
  * A time held as a value of a last-gesture group, never later than the
  * clock of the server either, like the time of the gesture: the time a
- * store went back to A to Z (ticket #138).
+ * store went back to the order of addition (ticket #138).
  */
 function clampedValue(
   context: Context,

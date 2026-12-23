@@ -194,6 +194,31 @@ describe("ShoppingScreen", () => {
     });
   });
 
+  it("shows the articles added by hand in the order they were added, the new one at the end (ticket #158)", async () => {
+    const user = await renderScreen({
+      ...buildDemoData(TODAY),
+      mealDishes: [],
+      shoppingItems: [],
+    });
+    const field = screen.getByRole("combobox", { name: "Nouvel article" });
+    const shown = () =>
+      within(toBuy("Sans magasin"))
+        .getAllByRole("checkbox")
+        .map((box) => box.textContent ?? "");
+    const startsWith = (...labels: string[]) =>
+      labels.map((label) => expect.stringMatching(new RegExp(`^${label}`)));
+
+    for (const label of ["Yaourts", "Beurre", "Pain"]) {
+      await user.type(field, `${label}{Enter}`);
+      await screen.findByRole("checkbox", { name: new RegExp(`^${label}`) });
+    }
+    expect(shown()).toEqual(startsWith("Yaourts", "Beurre", "Pain"));
+
+    await user.type(field, "Ail{Enter}");
+    await screen.findByRole("checkbox", { name: /^Ail/ });
+    expect(shown()).toEqual(startsWith("Yaourts", "Beurre", "Pain", "Ail"));
+  });
+
   it("adds articles by hand one after the other, in the last store used", async () => {
     const user = await renderScreen();
     const field = screen.getByRole("combobox", { name: "Nouvel article" });
