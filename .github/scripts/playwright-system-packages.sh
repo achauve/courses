@@ -49,15 +49,34 @@ plan() {
 
   : >"$manifest"
   if [ -n "$packages" ]; then
-    # One line per file to download: 'uri' file-name size ALGORITHM:checksum.
-    # Kept as "ALGORITHM:checksum  file-name". Only the SHA-2 family is kept.
+    # The files apt would download, and the SHA-2 checksum of each in the
+    # index. `apt-get --print-uris` gives only an MD5 sum, so the checksums come
+    # from `apt-cache show`, and the file name is the one apt gives a download:
+    # name_version_architecture.deb, with ":" written "%3a" in the version.
+    # Kept as "SHA256:checksum  file-name".
     local uris
     # shellcheck disable=SC2086 # one argument per package
     uris="$(apt-get install --print-uris -y --no-install-recommends $packages)"
-    sed -En "s/^'[^']*' ([^ ]+) [0-9]+ (SHA(256|512):[0-9a-f]+)\$/\2  \1/p" <<<"$uris" |
+    sed -En "s/^'[^']*' ([^ ]+\.deb) [0-9]+ .*/\1/p" <<<"$uris" >"$manifest.files"
+    # shellcheck disable=SC2086
+    apt-cache show --no-all-versions $packages |
+      awk 'BEGIN { RS = ""; FS = "\n" }
+        {
+          name = ""; version = ""; arch = ""; sha = ""
+          for (i = 1; i <= NF; i++) {
+            if ($i ~ /^Package: /) name = substr($i, 10)
+            if ($i ~ /^Version: /) version = substr($i, 10)
+            if ($i ~ /^Architecture: /) arch = substr($i, 15)
+            if ($i ~ /^SHA256: /) sha = substr($i, 9)
+          }
+          gsub(":", "%3a", version)
+          if (name != "" && version != "" && arch != "" && sha != "")
+            print "SHA256:" sha "  " name "_" version "_" arch ".deb"
+        }' |
+      awk 'NR == FNR { wanted[$0]; next } ($2 in wanted)' "$manifest.files" - |
       sort -k2 >"$manifest"
     if [ ! -s "$manifest" ]; then
-      echo "::warning::No checksum found for the system packages, the cache is not used. Last lines of apt: $(tail -n 3 <<<"$uris" | cut -c1-300 | tr '\n' '|')"
+      echo "::warning::No checksum found for the system packages, the cache is not used. Files of apt: $(head -n 2 "$manifest.files" | tr '\n' '|')"
     fi
   fi
 
