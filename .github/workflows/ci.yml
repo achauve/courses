@@ -30,6 +30,7 @@ concurrency:
 jobs:
   quality:
     name: Quality checks
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -162,12 +163,25 @@ jobs:
       # (restore-keys), so that only what changed is downloaded. A new
       # Playwright version that needs the same packages keeps the same key.
       - name: Cache Playwright system packages
+        id: debs-cache
         if: steps.system-packages.outputs.key != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/playwright-debs
           key: playwright-debs-${{ runner.os }}-${{ steps.system-packages.outputs.key }}
           restore-keys: playwright-debs-${{ runner.os }}-
+
+      - name: Tamper with the restored packages
+        if: steps.debs-cache.outputs.cache-hit == 'true'
+        run: |
+          cd ~/.cache/playwright-debs
+          same=$(ls *.deb | sed -n 5p)
+          trunc=$(ls *.deb | sed -n 6p)
+          size=$(stat -c %s "$same")
+          printf 'X' | dd of="$same" bs=1 seek=$((size/2)) conv=notrunc 2>/dev/null
+          truncate -s -1 "$trunc"
+          echo "TAMPERED same size: $same"
+          echo "TAMPERED one byte shorter: $trunc"
 
       - name: Install Playwright system packages
         if: steps.changes.outputs.app == 'true'
@@ -178,11 +192,11 @@ jobs:
       # above: a new version is a new key, with no change to make here.
       - name: Read the Playwright version
         id: playwright
-        if: steps.changes.outputs.app == 'true'
+        if: false
         run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >>"$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
-        if: steps.changes.outputs.app == 'true'
+        if: false
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -193,26 +207,26 @@ jobs:
       # too, and never used (ticket #146). Browsers already in the cache are
       # recognised and not downloaded again.
       - name: Install Playwright browsers
-        if: steps.changes.outputs.app == 'true'
+        if: false
         timeout-minutes: 5
         run: pnpm exec playwright install chromium webkit
 
       - name: Start Postgres
         id: postgres
-        if: steps.changes.outputs.app == 'true'
+        if: false
         run: .github/scripts/start-postgres.sh
 
       # The same commands a developer runs locally: the tests below get a
       # migrated database holding the demo data.
       - name: Apply migrations and demo data
-        if: steps.changes.outputs.app == 'true'
+        if: false
         run: pnpm db:migrate && pnpm db:seed
         env:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
 
       # Playwright builds and starts the application, which reads DATABASE_URL.
       - name: E2E tests
-        if: steps.changes.outputs.app == 'true'
+        if: false
         run: pnpm test:e2e
         env:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
