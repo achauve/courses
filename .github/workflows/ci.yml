@@ -144,8 +144,9 @@ jobs:
       # Scope: a run reads the caches of its own branch and of main. What a
       # pull request saves (a fork included, which has no write access and does
       # not use pull_request_target) is only readable by that pull request, so
-      # main never restores a cache written by a pull request. The restored
-      # .deb files are checked by apt against its signed index.
+      # main never restores a cache written by a pull request. The script
+      # gives apt only the restored .deb files whose SHA-256 is the one of the
+      # signed apt index; apt alone checks only their size.
 
       # The packages the install would add, as the index lists them today. If
       # this fails, there is no cache for the packages and the install below
@@ -175,11 +176,19 @@ jobs:
         run: .github/scripts/playwright-system-packages.sh install
 
       # The version of @playwright/test locked in pnpm-lock.yaml and installed
-      # above: a new version is a new key, with no change to make here.
+      # above: a new version is a new key, with no change to make here. The step
+      # fails if there is no version (a command that fails inside the pipe would
+      # not stop it): an empty one would make a key shared by every version.
       - name: Read the Playwright version
         id: playwright
         if: steps.changes.outputs.app == 'true'
-        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >>"$GITHUB_OUTPUT"
+        run: |
+          version="$(pnpm exec playwright --version | awk '{print $2}')"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Unexpected Playwright version: '$version'"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
         if: steps.changes.outputs.app == 'true'
