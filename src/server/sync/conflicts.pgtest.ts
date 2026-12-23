@@ -18,7 +18,7 @@ import type {
   ShoppingOrder,
   ShoppingPlace,
 } from "@/lib/model/schema";
-import { isNotUrgent, placeOf } from "@/lib/model/shopping-list";
+import { isNotUrgent, isRemoved, placeOf } from "@/lib/model/shopping-list";
 import type { PushedMutation } from "@/lib/sync/protocol";
 
 import {
@@ -2584,6 +2584,430 @@ describe("the order and « pas urgent » of the list: the last gesture wins (tic
           { storeId: null, storeOverridden: true },
           { storeId: byA, storeOverridden: true },
         );
+      },
+    );
+  });
+});
+
+describe("an article of the menu taken out of the list: the last gesture wins (ticket #159)", () => {
+  const ORDERS = ["A first", "B first"] as const;
+
+  type Line = {
+    table: "shoppingItems" | "shoppingDishes";
+    id: string;
+    dishId: string;
+    mealDishRowId: string;
+    /** A creation as the engine sends it, in the start state. */
+    start: Record<string, unknown>;
+  };
+
+  /** A planned ingredient never touched: no state row yet. */
+  async function ingredientLine(): Promise<Line> {
+    const dishId = newId();
+    const ingredientId = newId();
+    const meal = mealDish("2026-12-24", "lunch", dishId);
+    await a.apply(
+      a.create("dishes", dishId, fields.dish(`Plat ${newId()}`)),
+      a.create(
+        "dishIngredients",
+        ingredientId,
+        fields.ingredient(dishId, "Câpres"),
+      ),
+      a.create("mealDishes", meal.id, meal.fields),
+    );
+    await bothSync();
+    const line = plannedItem(meal.id, ingredientId, false, null);
+    return {
+      table: "shoppingItems",
+      id: line.id,
+      dishId,
+      mealDishRowId: meal.id,
+      start: line.fields,
+    };
+  }
+
+  /** A planned dish without ingredient never touched, sent as `toPushed` does. */
+  async function dishLine(): Promise<Line> {
+    const dishId = newId();
+    const meal = mealDish("2026-12-24", "dinner", dishId);
+    await a.apply(
+      a.create("dishes", dishId, fields.dish(`Plat ${newId()}`)),
+      a.create("mealDishes", meal.id, meal.fields),
+    );
+    await bothSync();
+    const line = shoppingDish(meal.id, false, null);
+    const { storeOverridden, ...sent } = line.fields;
+    expect(storeOverridden).toBe(false);
+    return {
+      table: "shoppingDishes",
+      id: line.id,
+      dishId,
+      mealDishRowId: meal.id,
+      start: sent,
+    };
+  }
+
+  /** The same line, already checked by A at 09:00 and seen by both. */
+  async function touched(make: () => Promise<Line>): Promise<Line> {
+    const line = await make();
+    await a.apply(
+      a.create(
+        line.table,
+        line.id,
+        { ...line.start, checked: true, checkedAt: at("09:00") },
+        { at: at("09:00") },
+      ),
+    );
+    await bothSync();
+    return line;
+  }
+
+  const LINES = [
+    ["a planned ingredient", ingredientLine],
+    ["a dish without ingredient", dishLine],
+  ] as const;
+  /** Every kind of line, never touched and touched, in both orders. */
+  const CASES = LINES.flatMap(([name, make]) =>
+    (["never touched", "touched"] as const).flatMap((history) =>
+      ORDERS.map(
+        (order) =>
+          [
+            `${name} ${history}`,
+            order,
+            () => (history === "touched" ? touched(make) : make()),
+            history,
+          ] as const,
+      ),
+    ),
+  );
+
+  async function pushInOrder(
+    order: (typeof ORDERS)[number],
+    fromA: PushedMutation[],
+    fromB: PushedMutation[],
+  ) {
+    const responses =
+      order === "A first"
+        ? [await a.push(fromA), await b.push(fromB)]
+        : [await b.push(fromB), await a.push(fromA)];
+    return responses.flatMap(statuses);
+  }
+
+  /** A gesture on the line: a creation if never touched, else a modification. */
+  function gesture(
+    device: TestDevice,
+    line: Line,
+    history: "never touched" | "touched",
+    changes: Record<string, unknown>,
+    time: string,
+  ): PushedMutation {
+    return history === "never touched"
+      ? device.create(
+          line.table,
+          line.id,
+          { ...line.start, ...changes },
+          {
+            at: at(time),
+          },
+        )
+      : device.update(line.table, line.id, changes, { at: at(time) });
+  }
+  const removal = (time: string) => ({ removed: true, removedAt: at(time) });
+
+  /** The one row of the line, without a copy nor a mention. */
+  async function onlyRow(line: Line) {
+    const rows = [
+      ...(await rowsWhere(database, line.table, "id", line.id)),
+      ...(await rowsWhere(database, line.table, "conflictOf", line.id)),
+    ];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject(NO_MENTION);
+    return rows[0] as ShoppingItem;
+  }
+
+  it.each(CASES)(
+    "%s: taken out by A, then checked or unchecked by B later: both kept, it is back (%s)",
+    async (_, order, make, history) => {
+      const line = await make();
+      const check = { checked: history === "touched" ? false : true };
+
+      const statusList = await pushInOrder(
+        order,
+        [gesture(a, line, history, removal("10:00"), "10:00")],
+        [
+          gesture(
+            b,
+            line,
+            history,
+            { ...check, checkedAt: at("10:02") },
+            "10:02",
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      const row = await onlyRow(line);
+      expect(row).toMatchObject({
+        ...check,
+        checkedAt: at("10:02"),
+        removed: true,
+        removedAt: at("10:00"),
+      });
+      expect(isRemoved(row)).toBe(false);
+    },
+  );
+
+  it.each(CASES)(
+    "%s: checked or unchecked by B, then taken out by A later: taken out (%s)",
+    async (_, order, make, history) => {
+      const line = await make();
+      const check = { checked: history === "touched" ? false : true };
+
+      const statusList = await pushInOrder(
+        order,
+        [gesture(a, line, history, removal("10:02"), "10:02")],
+        [
+          gesture(
+            b,
+            line,
+            history,
+            { ...check, checkedAt: at("10:00") },
+            "10:00",
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      const row = await onlyRow(line);
+      expect(row).toMatchObject({
+        ...check,
+        removed: true,
+        removedAt: at("10:02"),
+      });
+      expect(isRemoved(row)).toBe(true);
+    },
+  );
+
+  it.each(CASES)(
+    "%s: taken out by A against « pas urgent » by B: the latest wins, both kept (%s)",
+    async (_, order, make, history) => {
+      for (const [removedAt, markedAt, out] of [
+        ["10:00", "10:02", false],
+        ["10:02", "10:00", true],
+      ] as const) {
+        const line = await make();
+
+        const statusList = await pushInOrder(
+          order,
+          [gesture(a, line, history, removal(removedAt), removedAt)],
+          [
+            gesture(
+              b,
+              line,
+              history,
+              { notUrgent: true, notUrgentAt: at(markedAt) },
+              markedAt,
+            ),
+          ],
+        );
+
+        expect(statusList).toEqual(["applied", "applied"]);
+        const row = await onlyRow(line);
+        expect(row).toMatchObject({
+          removed: true,
+          removedAt: at(removedAt),
+          notUrgent: true,
+          notUrgentAt: at(markedAt),
+        });
+        expect(isRemoved(row), `${removedAt} against ${markedAt}`).toBe(out);
+      }
+    },
+  );
+
+  it.each(CASES)(
+    "%s: taken out by A, moved by B: both kept, it stays out, with the store of B for the day it comes back (%s)",
+    async (_, order, make, history) => {
+      const line = await make();
+      const storeId = newId();
+      await a.apply(a.create("stores", storeId, fields.store("Marché")));
+      await bothSync();
+
+      const statusList = await pushInOrder(
+        order,
+        [gesture(a, line, history, removal("10:00"), "10:00")],
+        [
+          gesture(
+            b,
+            line,
+            history,
+            { storeId, storeOverridden: true },
+            "10:02",
+          ),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      const row = await onlyRow(line);
+      expect(row).toMatchObject({
+        storeId,
+        storeOverridden: true,
+        removed: true,
+        removedAt: at("10:00"),
+      });
+      expect(isRemoved(row)).toBe(true);
+    },
+  );
+
+  it.each(CASES)(
+    "%s: taken out on both: taken out, at the latest time (%s)",
+    async (_, order, make, history) => {
+      const line = await make();
+
+      const statusList = await pushInOrder(
+        order,
+        [gesture(a, line, history, removal("10:00"), "10:00")],
+        [gesture(b, line, history, removal("10:02"), "10:02")],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      const row = await onlyRow(line);
+      expect(row).toMatchObject({ removed: true, removedAt: at("10:02") });
+    },
+  );
+
+  it.each(CASES)(
+    "%s: « Annuler » of A after a check of B made meanwhile: both gestures kept, it is back checked (%s)",
+    async (_, order, make, history) => {
+      const line = await make();
+      await a.apply(gesture(a, line, history, removal("10:00"), "10:00"));
+      // B had not seen it: it checks the article it still shows.
+      const checkedByB = gesture(
+        b,
+        line,
+        history,
+        { checked: true, checkedAt: at("10:02") },
+        "10:02",
+      );
+      await a.sync();
+
+      const statusList = await pushInOrder(
+        order,
+        [
+          a.update(
+            line.table,
+            line.id,
+            { removed: false, removedAt: at("10:05") },
+            { at: at("10:05") },
+          ),
+        ],
+        [checkedByB],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      const row = await onlyRow(line);
+      expect(row).toMatchObject({
+        checked: true,
+        checkedAt: at("10:02"),
+        removed: false,
+        removedAt: at("10:05"),
+      });
+      expect(isRemoved(row)).toBe(false);
+    },
+  );
+
+  it.each(CASES)(
+    "%s: taken out by A while B takes the dish out of the meal: nothing comes back, the meal stays out (%s)",
+    async (_, order, make, history) => {
+      const line = await make();
+
+      const statusList = await pushInOrder(
+        order,
+        [gesture(a, line, history, removal("10:00"), "10:00")],
+        [b.remove("mealDishes", line.mealDishRowId, { at: at("10:02") })],
+      );
+
+      expect(statusList).toEqual(["applied", "applied"]);
+      // The state is not a child of the meal: the mark, like a check, does
+      // not bring it back (no `ownedBy`, `reviveParent` does nothing).
+      expect(
+        await readRow(database, "mealDishes", line.mealDishRowId),
+      ).toMatchObject({ deletedAt: expect.any(String), ...NO_MENTION });
+      expect(await onlyRow(line)).toMatchObject({ removed: true });
+    },
+  );
+
+  it.each(CASES)(
+    "%s: taken out by A while B deletes the dish: nothing comes back, the dish stays deleted (%s)",
+    async (_, order, make, history) => {
+      const line = await make();
+
+      const statusList = await pushInOrder(
+        order,
+        [gesture(a, line, history, removal("10:00"), "10:00")],
+        [
+          b.remove("mealDishes", line.mealDishRowId, { at: at("10:02") }),
+          b.remove("dishes", line.dishId, { at: at("10:02") }),
+        ],
+      );
+
+      expect(statusList).toEqual(["applied", "applied", "applied"]);
+      for (const [table, id] of [
+        ["mealDishes", line.mealDishRowId],
+        ["dishes", line.dishId],
+      ] as const) {
+        expect(await readRow(database, table, id), table).toMatchObject({
+          deletedAt: expect.any(String),
+          ...NO_MENTION,
+        });
+      }
+      expect(await onlyRow(line)).toMatchObject({ removed: true });
+    },
+  );
+
+  describe("a device of before, that does not know the mark, checks the article", () => {
+    const BEFORE = LINES.flatMap(([name, make]) =>
+      ORDERS.map((order) => [name, order, make] as const),
+    );
+
+    it.each(BEFORE)(
+      "%s: after the removal, it is back on the other device; before it, the removal wins (%s)",
+      async (_, order, make) => {
+        for (const [checkedAt, out] of [
+          ["10:02", false],
+          ["09:58", true],
+        ] as const) {
+          const line = await make();
+          // B, of before: a creation without the columns of the mark.
+          const statusList = await pushInOrder(
+            order,
+            [
+              a.create(
+                line.table,
+                line.id,
+                { ...line.start, ...removal("10:00") },
+                { at: at("10:00") },
+              ),
+            ],
+            [
+              b.create(
+                line.table,
+                line.id,
+                { ...line.start, checked: true, checkedAt: at(checkedAt) },
+                { at: at(checkedAt) },
+              ),
+            ],
+          );
+
+          expect(statusList).toEqual(["applied", "applied"]);
+          const row = await onlyRow(line);
+          expect(row).toMatchObject({
+            checked: true,
+            checkedAt: at(checkedAt),
+            removed: true,
+            removedAt: at("10:00"),
+          });
+          expect(isRemoved(row), `checked at ${checkedAt}`).toBe(out);
+        }
       },
     );
   });

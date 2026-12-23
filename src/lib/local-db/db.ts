@@ -343,5 +343,44 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Version 14, ticket #159: an article of the menu taken out of the list,
+  // on the states of the list. The rows and the creations still queued of
+  // before have no mark (null), which says nothing of a mark set on another
+  // device. The previous version left the mark out of the rows it received:
+  // the next pulls read everything again from the beginning, as for
+  // version 6.
+  db.version(14)
+    .stores({})
+    .upgrade(async (transaction) => {
+      for (const table of ["shoppingItems", "shoppingDishes"] as const) {
+        await transaction
+          .table<Rows[typeof table]>(table)
+          .toCollection()
+          .modify((row) => {
+            row.removed ??= null;
+            row.removedAt ??= null;
+          });
+      }
+      await transaction
+        .table<Mutation>(MUTATIONS_STORE)
+        .toCollection()
+        .modify((mutation) => {
+          if (
+            (mutation.table === "shoppingItems" ||
+              mutation.table === "shoppingDishes") &&
+            mutation.type === "create"
+          ) {
+            mutation.fields = {
+              removed: null,
+              removedAt: null,
+              ...mutation.fields,
+            };
+          }
+        });
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

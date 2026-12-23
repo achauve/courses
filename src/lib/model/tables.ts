@@ -260,6 +260,29 @@ export const TABLES = {
         addedLater: { value: null },
         leftOutOfCopy: true,
       },
+      /**
+       * Taken out of the list, for this occurrence only (ticket #159): an
+       * article that comes from the menu, without touching the menu. Null:
+       * never set; false: put back by « Annuler ». It counts only while set
+       * after the last check or uncheck and the last « pas urgent »
+       * (`isRemoved`, `shopping-list.ts`).
+       */
+      removed: {
+        type: "boolean",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "removedAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
+      removedAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "removedAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
     },
     // Where the article goes as usual: its ingredient's store (ticket #148).
     startState: { storeId: null, storeOverridden: false },
@@ -333,6 +356,29 @@ export const TABLES = {
         nullable: true,
         conflict: "last-gesture-wins",
         gestureTime: "notUrgentAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
+      /**
+       * Taken out of the list, for this occurrence only (ticket #159): an
+       * article that comes from the menu, without touching the menu. Null:
+       * never set; false: put back by « Annuler ». It counts only while set
+       * after the last check or uncheck and the last « pas urgent »
+       * (`isRemoved`, `shopping-list.ts`).
+       */
+      removed: {
+        type: "boolean",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "removedAt",
+        addedLater: { value: null },
+        leftOutOfCopy: true,
+      },
+      removedAt: {
+        type: "timestamp",
+        nullable: true,
+        conflict: "last-gesture-wins",
+        gestureTime: "removedAt",
         addedLater: { value: null },
         leftOutOfCopy: true,
       },

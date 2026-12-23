@@ -304,6 +304,8 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         checkedAt: null,
         notUrgent: null,
         notUrgentAt: null,
+        removed: null,
+        removedAt: null,
       },
       {
         ...defaults,
@@ -318,6 +320,8 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         checkedAt: `${startDate}T08:30:00.000Z`,
         notUrgent: null,
         notUrgentAt: null,
+        removed: null,
+        removedAt: null,
       },
       // The eggs of the carbonara are already bought.
       {
@@ -333,6 +337,8 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         checkedAt: `${startDate}T08:35:00.000Z`,
         notUrgent: null,
         notUrgentAt: null,
+        removed: null,
+        removedAt: null,
       },
       // This week the tomatoes of the salade niçoise come from the market,
       // without changing the default store of the ingredient.
@@ -349,6 +355,8 @@ export function buildDemoData(startDate: CivilDate): Dataset {
         checkedAt: null,
         notUrgent: null,
         notUrgentAt: null,
+        removed: null,
+        removedAt: null,
       },
     ],
     // Every demo dish has ingredients: no line of a dish of its own.

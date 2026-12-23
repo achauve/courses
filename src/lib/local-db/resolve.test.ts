@@ -102,6 +102,8 @@ describe("resolutionChoices", () => {
       checkedAt: null,
       notUrgent: null,
       notUrgentAt: null,
+      removed: null,
+      removedAt: null,
     };
     expect(
       resolutionChoices({
@@ -151,6 +153,8 @@ describe("carriedValues", () => {
       checkedAt: null,
       notUrgent: null,
       notUrgentAt: null,
+      removed: null,
+      removedAt: null,
     };
     const copy = {
       ...original,

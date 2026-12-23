@@ -33,6 +33,8 @@ function manual(
     checkedAt: "2024-03-02T10:00:00.000Z",
     notUrgent: null,
     notUrgentAt: null,
+    removed: null,
+    removedAt: null,
     ...fields,
   };
 }
