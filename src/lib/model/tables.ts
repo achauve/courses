@@ -53,6 +53,14 @@ export interface ColumnDef {
    * « pas urgent »). The column may be null.
    */
   leftOutOfCopy?: true;
+  /**
+   * The columns of a table that share this name are one value in several
+   * columns (ticket #180): the day and the slot of a meal. A device sends
+   * them together, and the server settles them together: changed on both
+   * sides, they never mix into a value nobody chose. For the "duplicate"
+   * policy.
+   */
+  together?: string;
 }
 
 export interface TableDef {
@@ -316,8 +324,8 @@ export const TABLES = {
   mealNotes: {
     sqlName: "meal_notes",
     columns: {
-      date: { type: "date", nullable: false, indexed: true },
-      slot: { type: "text", nullable: false },
+      date: { type: "date", nullable: false, indexed: true, together: "meal" },
+      slot: { type: "text", nullable: false, together: "meal" },
       label: { type: "text", nullable: false },
     },
   },
@@ -329,8 +337,13 @@ export const TABLES = {
   mealRemarks: {
     sqlName: "meal_remarks",
     columns: {
-      date: { type: "date", nullable: false, indexed: true },
-      slot: { type: "text", nullable: false },
+      date: {
+        type: "date",
+        nullable: false,
+        indexed: true,
+        together: "meal",
+      },
+      slot: { type: "text", nullable: false, together: "meal" },
       label: { type: "text", nullable: false },
     },
   },
@@ -568,6 +581,17 @@ export function gestureTimeOf(
 ): string | undefined {
   const def = allColumns(table)[column];
   return def?.conflict === "last-gesture-wins" ? def.gestureTime : undefined;
+}
+
+/**
+ * The columns that make one value with this one (`together`), itself
+ * included; the column alone when it stands by itself.
+ */
+export function togetherWith(table: TableName, column: string): string[] {
+  const columns = allColumns(table);
+  const name = columns[column]?.together;
+  if (name === undefined) return [column];
+  return Object.keys(columns).filter((key) => columns[key]!.together === name);
 }
 
 /**

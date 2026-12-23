@@ -72,6 +72,13 @@ export const pushedMutationSchema = z.object({
    */
   knownVersion: z.number().int().min(0),
   actedAt: timestampSchema,
+  /**
+   * With the deletion of a dish of a meal: the row of the same dish in the
+   * meal it was moved to (ticket #180). A hint, not a wish: beside the
+   * fields, so that a server of before leaves it out, and dropped rather
+   * than refused when it is not an identifier.
+   */
+  movedTo: idSchema.optional().catch(undefined),
 });
 
 export type PushedMutation = z.infer<typeof pushedMutationSchema>;

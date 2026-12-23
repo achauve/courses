@@ -1932,18 +1932,23 @@ describe("an article of the menu taken out of the list (ticket #159)", () => {
     ]);
   });
 
-  it("comes back to buy when the same dish is planned in another meal, not when it is planned again in the same one", async () => {
+  it("comes back to buy when the same dish is planned in another meal, or again in the same one (ticket #180)", async () => {
     const { withIngredient } = await planned();
     await timed.shopping.removeLine((await lineOf("Câpres"))!);
 
-    // Taken out of the meal, then planned again in it: the same row, the
-    // same state, still taken out of the list (as a check stays).
-    await store.meals.removeDish(MONDAY_DINNER, withIngredient);
-    await store.meals.addDishes(MONDAY_DINNER, [withIngredient]);
-    expect(await lineOf("Câpres")).toBeUndefined();
-
     // Another meal: a new occurrence, to buy.
     await store.meals.addDishes(TUESDAY_LUNCH, [withIngredient]);
+    expect((await lineOf("Câpres"))!.sources).toHaveLength(1);
+    await store.meals.removeDish(TUESDAY_LUNCH, withIngredient);
+
+    // Taken out of the meal, then back by « Annuler »: as it was.
+    await store.meals.removeDish(MONDAY_DINNER, withIngredient);
+    await store.meals.restoreDish(MONDAY_DINNER, withIngredient);
+    expect(await lineOf("Câpres")).toBeUndefined();
+
+    // Planned again in it: to buy.
+    await store.meals.removeDish(MONDAY_DINNER, withIngredient);
+    await store.meals.addDishes(MONDAY_DINNER, [withIngredient]);
     const line = (await lineOf("Câpres"))!;
     expect(line.sources).toHaveLength(1);
     expect(line).toMatchObject({ checked: false, notUrgent: false });

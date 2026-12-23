@@ -3704,3 +3704,497 @@ describe("the note of a meal (ticket #179)", () => {
     });
   });
 });
+
+describe.each([
+  ["mealNotes", fields.mealNote],
+  ["mealRemarks", fields.mealRemark],
+] as const)(
+  "a text of %s moved to another meal (ticket #180)",
+  (table, make) => {
+    const HOME = ["2026-12-24", "dinner"] as const;
+    const place = (date: string, slot: "lunch" | "dinner") => ({ date, slot });
+
+    async function text(): Promise<string> {
+      const id = newId();
+      await a.apply(a.create(table, id, make(...HOME, "Restes")));
+      await bothSync();
+      return id;
+    }
+    const copiesOf = async (id: string) =>
+      (await rowsWhere(database, table, "conflictOf", id)).filter(
+        (row) => row.deletedAt === null,
+      );
+
+    // The day and the slot are one value: changed on both sides, they never
+    // mix into a meal nobody chose.
+    it.each([
+      [
+        "the slot on one side, the day on the other",
+        place("2026-12-24", "lunch"),
+        place("2026-12-25", "dinner"),
+      ],
+      [
+        "the same new day, two slots",
+        place("2026-12-25", "dinner"),
+        place("2026-12-25", "lunch"),
+      ],
+      [
+        "two days and two slots",
+        place("2026-12-25", "dinner"),
+        place("2026-12-26", "lunch"),
+      ],
+    ])("to two meals: each version whole (%s)", async (_, one, other) => {
+      for (const [first, second] of [
+        [one, other],
+        [other, one],
+      ]) {
+        const id = await text();
+        await a.apply(a.update(table, id, first));
+        const response = await b.push([b.update(table, id, second)]);
+
+        expect(statuses(response)).toEqual(["conflict"]);
+        expect(await readRow(database, table, id)).toMatchObject({
+          ...first,
+          ...NO_MENTION,
+        });
+        expect(await copiesOf(id)).toMatchObject([
+          { ...second, label: "Restes", conflictKind: "edit" },
+        ]);
+      }
+    });
+
+    it("to the same meal on both sides: nothing to sort", async () => {
+      const id = await text();
+      const there = place("2026-12-25", "lunch");
+      await a.apply(a.update(table, id, there));
+      await b.apply(b.update(table, id, there));
+      expect(await readRow(database, table, id)).toMatchObject({
+        ...there,
+        ...NO_MENTION,
+      });
+      expect(await copiesOf(id)).toEqual([]);
+    });
+
+    it("while the other corrects it: moved and corrected, in both orders", async () => {
+      const there = place("2026-12-25", "dinner");
+      for (const order of ["A first", "B first"]) {
+        const id = await text();
+        const moved = a.update(table, id, there);
+        const corrected = b.update(table, id, { label: "Restaurant" });
+        if (order === "A first") {
+          await a.apply(moved);
+          await b.apply(corrected);
+        } else {
+          await b.apply(corrected);
+          await a.apply(moved);
+        }
+        expect(await readRow(database, table, id)).toMatchObject({
+          ...there,
+          label: "Restaurant",
+          ...NO_MENTION,
+        });
+      }
+    });
+
+    it("while the other takes it out: kept in its new meal, flagged, in both orders", async () => {
+      const there = place("2026-12-25", "dinner");
+      for (const order of ["A first", "B first"]) {
+        const id = await text();
+        const moved = a.update(table, id, there);
+        const removed = b.remove(table, id);
+        if (order === "A first") {
+          await a.apply(moved);
+          await b.push([removed]);
+        } else {
+          await b.apply(removed);
+          await a.push([moved]);
+        }
+        expect(await readRow(database, table, id)).toMatchObject({
+          ...there,
+          deletedAt: null,
+          conflictKind: "delete",
+          conflictBy: BOB.userId,
+        });
+      }
+    });
+
+    it("a version set aside for its text follows, one set aside for its meal does not", async () => {
+      const there = place("2026-12-26", "lunch");
+      // Corrected on both sides: the copy is in the same meal.
+      const id = await text();
+      await a.apply(a.update(table, id, { label: "Restaurant" }));
+      await b.push([b.update(table, id, { label: "Pizzeria" })]);
+      // A has not received the copy: it moves the text it knows.
+      const response = await a.push([a.update(table, id, there)]);
+      expect(statuses(response)).toEqual(["applied"]);
+      const [copy] = await copiesOf(id);
+      expect(copy).toMatchObject({ ...there, label: "Pizzeria" });
+      // The device that moves it learns it at once.
+      expect(response.rows[table]!.map((row) => row.id).sort()).toEqual(
+        [id, copy.id].sort(),
+      );
+
+      // Moved on both sides: the meal is what is to be sorted.
+      const other = await text();
+      await a.apply(a.update(table, other, place("2026-12-25", "dinner")));
+      await b.push([b.update(table, other, place("2026-12-27", "dinner"))]);
+      await a.apply(a.update(table, other, there));
+      expect(await copiesOf(other)).toMatchObject([
+        { ...place("2026-12-27", "dinner"), conflictKind: "edit" },
+      ]);
+    });
+  },
+);
+
+describe("a dish moved while its articles are used elsewhere (ticket #180)", () => {
+  const ORDERS = ["A first", "B first"] as const;
+  type StateTable = "shoppingItems" | "shoppingDishes";
+
+  interface Moved {
+    table: StateTable;
+    /** The rows of the dish: in its meal, where A moves it, and further. */
+    from: ReturnType<typeof mealDish>;
+    to: ReturnType<typeof mealDish>;
+    next: ReturnType<typeof mealDish>;
+    /** The state of the article for a row of the dish. */
+    state: (
+      mealDishRowId: string,
+      changes?: Record<string, unknown>,
+    ) => { id: string; fields: Record<string, unknown> };
+    market: string;
+    grocer: string;
+  }
+
+  async function planned(table: StateTable): Promise<Moved> {
+    const dishId = newId();
+    const ingredientId = newId();
+    const [market, grocer] = [newId(), newId()];
+    const from = mealDish("2026-12-24", "dinner", dishId);
+    await a.apply(
+      a.create("stores", market, fields.store("Marché")),
+      a.create("stores", grocer, fields.store("Primeur")),
+      a.create("dishes", dishId, fields.dish(`Plat ${dishId}`)),
+      a.create("mealDishes", from.id, from.fields),
+    );
+    if (table === "shoppingItems") {
+      await a.apply(
+        a.create(
+          "dishIngredients",
+          ingredientId,
+          fields.ingredient(dishId, "Câpres"),
+        ),
+      );
+    }
+    await bothSync();
+    return {
+      table,
+      from,
+      to: mealDish("2026-12-25", "dinner", dishId),
+      next: mealDish("2026-12-26", "lunch", dishId),
+      state: (mealDishRowId, changes = {}) => {
+        const line =
+          table === "shoppingItems"
+            ? plannedItem(mealDishRowId, ingredientId, false, null)
+            : shoppingDish(mealDishRowId, false, null);
+        return { id: line.id, fields: { ...line.fields, ...changes } };
+      },
+      market,
+      grocer,
+    };
+  }
+
+  const LEFT_OUT = Symbol("left out");
+
+  /** The move as the device sends it, with the state it knew. */
+  function move(
+    { table, from, to, state }: Moved,
+    known: Record<string, unknown> | null,
+    movedTo: unknown = to.id,
+  ): PushedMutation[] {
+    const copied = state(to.id, known ?? {});
+    return [
+      a.create("mealDishes", to.id, to.fields),
+      ...(known === null ? [] : [a.create(table, copied.id, copied.fields)]),
+      {
+        ...a.remove("mealDishes", from.id),
+        ...(movedTo === LEFT_OUT ? {} : { movedTo: movedTo as string }),
+      },
+    ];
+  }
+
+  const CASES = (["shoppingItems", "shoppingDishes"] as const).flatMap(
+    (table) => ORDERS.map((order) => [table, order] as const),
+  );
+
+  async function inOrder(
+    order: (typeof ORDERS)[number],
+    fromA: PushedMutation[],
+    fromB: PushedMutation[],
+  ) {
+    const responses =
+      order === "A first"
+        ? [await a.push(fromA), await b.push(fromB)]
+        : [await b.push(fromB), await a.push(fromA)];
+    return responses.flatMap(statuses);
+  }
+
+  describe.each(CASES)("%s, %s", (table, order) => {
+    const read = (id: string) => readRow(database, table, id);
+
+    it.each([
+      ["checked", { checked: true, checkedAt: at("09:30") }],
+      ["« pas urgent »", { notUrgent: true, notUrgentAt: at("09:30") }],
+      ["taken out of the list", { removed: true, removedAt: at("09:30") }],
+    ])("never touched, %s: the gesture follows", async (_, gesture) => {
+      const moved = await planned(table);
+      const line = moved.state(moved.from.id, gesture);
+      expect(
+        await inOrder(order, move(moved, null), [
+          b.create(table, line.id, line.fields),
+        ]),
+      ).toEqual(["applied", "applied", "applied"]);
+
+      expect(await read(moved.state(moved.to.id).id)).toMatchObject({
+        ...gesture,
+        mealDishId: moved.to.id,
+        storeOverridden: false,
+        ...NO_MENTION,
+      });
+    });
+
+    it("already touched: the latest gesture wins, whichever arrives first", async () => {
+      const moved = await planned(table);
+      const known = { checked: true, checkedAt: at("09:00") };
+      const line = moved.state(moved.from.id, known);
+      await a.apply(a.create(table, line.id, line.fields));
+      await bothSync();
+
+      expect(
+        await inOrder(order, move(moved, known), [
+          b.update(table, line.id, { checked: false, checkedAt: at("09:30") }),
+          b.update(table, line.id, {
+            notUrgent: true,
+            notUrgentAt: at("09:31"),
+          }),
+        ]),
+      ).toEqual(Array(5).fill("applied"));
+
+      expect(await read(moved.state(moved.to.id).id)).toMatchObject({
+        checked: false,
+        checkedAt: at("09:30"),
+        notUrgent: true,
+        notUrgentAt: at("09:31"),
+        ...NO_MENTION,
+      });
+    });
+
+    it("moved to another store: the store follows, and what the move carried is no gesture against it", async () => {
+      const moved = await planned(table);
+      const known = { storeId: moved.market, storeOverridden: true };
+      const line = moved.state(moved.from.id, known);
+      await a.apply(a.create(table, line.id, line.fields));
+      await bothSync();
+
+      expect(
+        await inOrder(order, move(moved, known), [
+          b.update(table, line.id, { storeId: moved.grocer }),
+        ]),
+      ).toEqual(Array(4).fill("applied"));
+
+      expect(await read(moved.state(moved.to.id).id)).toMatchObject({
+        storeId: moved.grocer,
+        storeOverridden: true,
+        ...NO_MENTION,
+      });
+    });
+
+    it("moved twice in a row: it follows to the end", async () => {
+      const moved = await planned(table);
+      const line = moved.state(moved.from.id, {
+        checked: true,
+        checkedAt: at("09:30"),
+      });
+      await inOrder(
+        order,
+        [
+          ...move(moved, null),
+          a.create("mealDishes", moved.next.id, moved.next.fields),
+          {
+            ...a.remove("mealDishes", moved.to.id),
+            movedTo: moved.next.id,
+          },
+        ],
+        [b.create(table, line.id, line.fields)],
+      );
+      expect(await read(moved.state(moved.next.id).id)).toMatchObject({
+        checked: true,
+        checkedAt: at("09:30"),
+      });
+    });
+
+    it("moved then back by « Annuler »: the gesture is on the first meal", async () => {
+      const moved = await planned(table);
+      const line = moved.state(moved.from.id, {
+        checked: true,
+        checkedAt: at("09:30"),
+      });
+      expect(
+        await inOrder(
+          order,
+          [
+            ...move(moved, null),
+            a.update("mealDishes", moved.from.id, { deletedAt: null }),
+            { ...a.remove("mealDishes", moved.to.id), movedTo: moved.from.id },
+          ],
+          [b.create(table, line.id, line.fields)],
+        ),
+      ).toEqual(Array(5).fill("applied"));
+      expect(await read(line.id)).toMatchObject({
+        checked: true,
+        checkedAt: at("09:30"),
+      });
+      expect(
+        await readRow(database, "mealDishes", moved.from.id),
+      ).toMatchObject({ deletedAt: null, ...NO_MENTION });
+    });
+
+    // What a device says of a move is checked: whatever does not hold is
+    // left out, the push goes on, and the deletion is an ordinary one.
+    it.each([
+      ["left out", () => LEFT_OUT],
+      ["not an identifier", () => "nowhere"],
+      ["not a text", () => 42],
+      ["a row that does not exist", () => newId()],
+      ["the row itself", (moved: Moved) => moved.from.id],
+      [
+        "another dish",
+        async () => {
+          const dishId = newId();
+          const meal = mealDish("2026-12-25", "dinner", dishId);
+          await a.apply(
+            a.create("dishes", dishId, fields.dish(`Autre ${dishId}`)),
+            a.create("mealDishes", meal.id, meal.fields),
+          );
+          return meal.id;
+        },
+      ],
+    ])("a destination that does not hold: %s", async (_, destination) => {
+      const moved = await planned(table);
+      const line = moved.state(moved.from.id, {
+        checked: true,
+        checkedAt: at("09:30"),
+      });
+      const movedTo = await destination(moved);
+      expect(
+        await inOrder(order, move(moved, null, movedTo), [
+          b.create(table, line.id, line.fields),
+        ]),
+      ).toEqual(["applied", "applied", "applied"]);
+
+      // As without the ticket: the gesture stays on the first meal.
+      expect(await read(line.id)).toMatchObject({ checked: true });
+      expect(await read(moved.state(moved.to.id).id)).toBeUndefined();
+      expect(
+        await readRow(database, "mealDishes", moved.from.id),
+      ).toMatchObject({ deletedAt: at("10:00") });
+    });
+  });
+
+  it("known by the device, the move no longer redirects what it writes on the first meal", async () => {
+    const moved = await planned("shoppingItems");
+    await a.apply(...move(moved, null));
+    await bothSync();
+    const line = moved.state(moved.from.id, {
+      checked: true,
+      checkedAt: at("10:30"),
+    });
+    await b.apply(b.create("shoppingItems", line.id, line.fields));
+    expect(await readRow(database, "shoppingItems", line.id)).toMatchObject({
+      checked: true,
+    });
+    expect(
+      await readRow(database, "shoppingItems", moved.state(moved.to.id).id),
+    ).toBeUndefined();
+  });
+
+  it("a gesture that cannot hold is refused alone, and the rest of the push goes on", async () => {
+    const moved = await planned("shoppingItems");
+    await a.apply(...move(moved, null));
+    const line = moved.state(moved.from.id, {
+      storeId: newId(),
+      storeOverridden: true,
+    });
+    const text = newId();
+    const response = await b.push([
+      b.create("shoppingItems", line.id, line.fields),
+      b.create(
+        "mealNotes",
+        text,
+        fields.mealNote("2026-12-27", "lunch", "Restes"),
+      ),
+    ]);
+    expect(statuses(response)).toEqual(["rejected", "applied"]);
+    expect(await readRow(database, "shoppingItems", line.id)).toBeUndefined();
+    expect(
+      await readRow(database, "shoppingItems", moved.state(moved.to.id).id),
+    ).toBeUndefined();
+    expect(await readRow(database, "mealNotes", text)).toMatchObject({
+      label: "Restes",
+    });
+  });
+
+  it("a push received twice carries the gestures once", async () => {
+    const moved = await planned("shoppingItems");
+    const line = moved.state(moved.from.id, {
+      checked: true,
+      checkedAt: at("09:30"),
+    });
+    await b.apply(b.create("shoppingItems", line.id, line.fields));
+    const push = move(moved, null);
+    const first = await a.push(push);
+    const carried = await readRow(
+      database,
+      "shoppingItems",
+      moved.state(moved.to.id).id,
+    );
+    expect(await a.push(push)).toMatchObject({ results: first.results });
+    expect(await readRow(database, "shoppingItems", carried!.id)).toEqual(
+      carried,
+    );
+  });
+
+  it("two stores chosen, one after the move and one without having received it: to be sorted, on the new meal", async () => {
+    const moved = await planned("shoppingItems");
+    await a.apply(...move(moved, null));
+    await a.sync();
+    const there = moved.state(moved.to.id, {
+      storeId: moved.market,
+      storeOverridden: true,
+    });
+    await a.apply(
+      a.create("shoppingItems", there.id, there.fields, { at: at("10:30") }),
+    );
+    const line = moved.state(moved.from.id, {
+      storeId: moved.grocer,
+      storeOverridden: true,
+    });
+    const chosen = b.create("shoppingItems", line.id, line.fields);
+    // Two gestures of one offline session: one version set aside.
+    const response = await b.push([
+      chosen,
+      b.update("shoppingItems", line.id, { storeId: null }),
+    ]);
+    expect(statuses(response)).toEqual(["conflict", "conflict"]);
+    const copyId = response.results[0].conflict!.rowId;
+    expect(await readRow(database, "shoppingItems", there.id)).toMatchObject({
+      storeId: moved.market,
+    });
+    expect(await readRow(database, "shoppingItems", copyId)).toMatchObject({
+      conflictOf: there.id,
+      storeId: null,
+    });
+    expect(
+      await rowsWhere(database, "shoppingItems", "conflictOf", there.id),
+    ).toHaveLength(1);
+  });
+});

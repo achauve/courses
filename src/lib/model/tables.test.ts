@@ -16,6 +16,7 @@ import {
   TABLE_NAMES,
   allColumns,
   serverOnlyColumns,
+  togetherWith,
   conflictPolicy,
   gestureTimeColumns,
   gestureTimeOf,
@@ -214,6 +215,28 @@ describe("conflict policy", () => {
     expect(gestureTimeColumns("shoppingPlaces")).toEqual(["positionChosenAt"]);
     expect(gestureTimeColumns("shoppingOrders")).toEqual(["resetChosenAt"]);
     expect(gestureTimeColumns("dishes")).toEqual([]);
+  });
+});
+
+describe("one value in several columns (ticket #180)", () => {
+  it("is the day and the slot of a free text and of a note, under the copy rule", () => {
+    const declared = TABLE_NAMES.flatMap((table) =>
+      Object.entries(tables[table].columns)
+        .filter(([, column]) => column.together !== undefined)
+        .map(([name]) => {
+          expect(conflictPolicy(table, name)).toBe("duplicate");
+          return `${table}.${name}`;
+        }),
+    );
+    expect(declared).toEqual([
+      "mealNotes.date",
+      "mealNotes.slot",
+      "mealRemarks.date",
+      "mealRemarks.slot",
+    ]);
+    expect(togetherWith("mealNotes", "slot")).toEqual(["date", "slot"]);
+    expect(togetherWith("mealNotes", "label")).toEqual(["label"]);
+    expect(togetherWith("mealDishes", "date")).toEqual(["date"]);
   });
 });
 

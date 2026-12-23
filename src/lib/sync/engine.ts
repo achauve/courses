@@ -132,11 +132,23 @@ class SessionRefused extends Error {
 function toPushed(mutation: Mutation): PushedMutation {
   const { id, table, rowId, type, baseVersion, knownVersion, actedAt } =
     mutation;
+  const movedTo =
+    mutation.movedTo === undefined ? {} : { movedTo: mutation.movedTo };
   const fields =
     type === "create"
       ? withoutUnsetLateColumns(table, mutation.fields)
       : mutation.fields;
-  return { id, table, rowId, type, fields, baseVersion, knownVersion, actedAt };
+  return {
+    id,
+    table,
+    rowId,
+    type,
+    fields,
+    baseVersion,
+    knownVersion,
+    actedAt,
+    ...movedTo,
+  };
 }
 
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {

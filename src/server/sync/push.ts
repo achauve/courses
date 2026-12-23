@@ -12,10 +12,14 @@
  * The exceptions are the columns of the catalogue where the most recent
  * gesture wins: the checked state and « pas urgent » of a shopping item, the
  * order of the list, the settings of the household.
+ *
+ * A dish moved to another meal is deleted and created again (ticket #180):
+ * what another device did meanwhile on its articles in the shopping list
+ * follows it, under the same rules (`moves.ts`).
  */
 import type { ClientBase } from "pg";
 
-import { conflictCopyId } from "@/lib/model/ids";
+import { conflictCopyId, deterministicId } from "@/lib/model/ids";
 import {
   ROW_SCHEMAS,
   isCategoryIcon,
@@ -34,6 +38,7 @@ import {
   isStartState,
   leftOutOfCopy,
   startStateColumns,
+  togetherWith,
   withoutStartState,
   type ColumnDef,
   type TableDef,
@@ -52,12 +57,25 @@ import {
   concurrentWrites,
   findProcessed,
   hasConcurrentChildWrite,
+  movesInto,
   record,
   type JournalEntry,
+  type Move,
   type Outcome,
 } from "./journal";
 import {
+  carriedWrite,
+  isSameDishElsewhere,
+  isStateTable,
+  isWriteOfMove,
+  lateStateWrites,
+  moveCopiesOfStates,
+  moveStateCopies,
+  unseenMove,
+} from "./moves";
+import {
   insertRow,
+  liveCopies,
   lockRow,
   readRows,
   updateRow,
@@ -107,6 +125,12 @@ interface Context {
 }
 
 type Fields = Record<string, unknown>;
+
+/** A write carried to the row that takes over after a move (`moves.ts`). */
+interface Carried {
+  /** The state rows it went through. */
+  seen: ReadonlySet<string>;
+}
 
 function businessColumns(table: TableName): Record<string, ColumnDef> {
   return TABLES[table].columns;
@@ -430,14 +454,47 @@ function journalledChanges(
 }
 
 /**
+ * Makes the copies of a row follow it when it changes meal (ticket #180): a
+ * copy holds the day and the slot its row had when it was set aside, and
+ * keeping its text would bring the row back there. So a copy is in another
+ * meal than its row only when the move itself is what is to be sorted. Not
+ * journalled: it is no gesture on the copy, and must not contest that of
+ * whoever sorts it meanwhile.
+ */
+async function moveCopies(
+  context: Context,
+  { table }: PushedMutation,
+  current: ServerRow,
+  changes: Fields,
+): Promise<void> {
+  const place = Object.keys(changes)
+    .map((name) => togetherWith(table, name))
+    .find((names) => names.length > 1);
+  if (place === undefined) return;
+  for (const copy of await liveCopies(context.db, table, current.id)) {
+    const columns = allColumns(table);
+    const beside = place.every((name) =>
+      sameValue(columns[name]!, copy[name], current[name]),
+    );
+    if (!beside) continue;
+    const fields = pick({ ...current, ...changes }, place);
+    await updateRow(context.db, table, copy.id, fields);
+    touch(context, table, copy.id);
+  }
+}
+
+/**
  * A modification, or a creation of a row that already exists: the same thing
  * created on two devices merges, field by field, like two modifications made
- * without knowing the row.
+ * without knowing the row. `carried`: the mutation follows a dish that moved.
+ * What the moves of this dish wrote in the row only carried its state over,
+ * and is no gesture on it.
  */
 async function applyChange(
   context: Context,
   mutation: PushedMutation,
   current: ServerRow,
+  carried?: Carried,
 ): Promise<Outcome> {
   const { db, deviceId, session } = context;
   const { table } = mutation;
@@ -454,12 +511,13 @@ async function applyChange(
     checkUpdatedFields(mutation);
   }
 
-  const writes = await concurrentWrites(
-    db,
-    current.id,
-    mutation.baseVersion,
-    deviceId,
-  );
+  const moves =
+    carried === undefined
+      ? []
+      : await movesInto(db, current.mealDishId as string);
+  const writes = (
+    await concurrentWrites(db, current.id, mutation.baseVersion, deviceId)
+  ).filter((entry) => !moves.some((move) => isWriteOfMove(entry, move)));
   const changes = resolveChanges(context, mutation, current, wanted);
   const parentId = parentIdOf(table, { ...current, ...changes });
   const journalled = journalledChanges(mutation, current, changes);
@@ -468,6 +526,16 @@ async function applyChange(
   // with the modification, flagged in the name of who deleted it.
   const deletion =
     current.deletedAt === null ? undefined : concurrentDeletion(writes);
+  if (
+    deletion !== undefined &&
+    current.conflictOf !== null &&
+    Object.keys(changes).length > 0 &&
+    Object.keys(changes).every((name) => togetherWith(table, name).length > 1)
+  ) {
+    // A version set aside, sorted meanwhile: that its meal moved is no
+    // reason to bring it back (ticket #180).
+    return { status: "applied", ...NOTHING_WRITTEN, parentId };
+  }
   if (deletion !== undefined) {
     const row = validate(table, {
       ...current,
@@ -486,6 +554,7 @@ async function applyChange(
       current.id,
       pick(row, [...new Set(written)]),
     );
+    await moveCopies(context, mutation, current, changes);
     await reviveParent(context, mutation, row);
     return {
       status: "conflict",
@@ -503,7 +572,10 @@ async function applyChange(
     (name) =>
       Object.hasOwn(businessColumns(table), name) &&
       conflictPolicy(table, name) === "duplicate" &&
-      writes.some((entry) => wrote(table, entry, name)),
+      // A value in several columns is contested whole (ticket #180).
+      writes.some((entry) =>
+        togetherWith(table, name).some((part) => wrote(table, entry, part)),
+      ),
   );
   if (contested.length > 0) {
     const copyId = conflictCopyId(mutation.id);
@@ -552,6 +624,7 @@ async function applyChange(
     current.id,
     pick(row, Object.keys(changes)),
   );
+  await moveCopies(context, mutation, current, changes);
   const conflict = await reviveParent(context, mutation, row);
   return {
     status: conflict === undefined ? "applied" : "conflict",
@@ -614,9 +687,10 @@ async function applyDeletion(
   const current = await lockRow(db, table, mutation.rowId);
   if (current === undefined) throw new Rejection("unknown_row");
   const parentId = parentIdOf(table, current);
+  const movedTo = await checkedMove(context, mutation, current);
   // Deleted on both sides: nothing to do, and nothing to flag.
   if (current.deletedAt !== null) {
-    return { status: "applied", ...NOTHING_WRITTEN, parentId };
+    return { status: "applied", ...NOTHING_WRITTEN, parentId, movedTo };
   }
 
   // Condition 3: another device wrote something else than a deletion, in the
@@ -644,7 +718,13 @@ async function applyDeletion(
     const kind: ConflictKind = current.conflictKind ?? "delete";
     const conflict = { kind, table, rowId: current.id };
     if (Object.keys(mention).length === 0) {
-      return { status: "conflict", conflict, ...NOTHING_WRITTEN, parentId };
+      return {
+        status: "conflict",
+        conflict,
+        ...NOTHING_WRITTEN,
+        parentId,
+        movedTo,
+      };
     }
     const serverVersion = await updateRow(db, table, current.id, mention);
     return {
@@ -653,6 +733,7 @@ async function applyDeletion(
       writtenRowId: current.id,
       serverVersion,
       parentId,
+      movedTo,
     };
   }
 
@@ -664,12 +745,30 @@ async function applyDeletion(
     writtenRowId: current.id,
     serverVersion,
     parentId,
+    movedTo,
   };
+}
+
+/**
+ * The meal a deletion says its dish was moved to, if it holds: the same dish
+ * in another meal. Anything else is left out, and the deletion stays an
+ * ordinary one.
+ */
+async function checkedMove(
+  context: Context,
+  mutation: PushedMutation,
+  current: ServerRow,
+): Promise<string | undefined> {
+  const { movedTo, table } = mutation;
+  if (movedTo === undefined || table !== "mealDishes") return undefined;
+  const target = await lockRow(context.db, table, movedTo);
+  return isSameDishElsewhere(current, target) ? movedTo : undefined;
 }
 
 async function apply(
   context: Context,
   mutation: PushedMutation,
+  carried?: Carried,
 ): Promise<Outcome> {
   if (mutation.type === "delete") return applyDeletion(context, mutation);
 
@@ -683,9 +782,64 @@ async function apply(
   }
 
   const current = await lockRow(context.db, mutation.table, mutation.rowId);
-  if (current !== undefined) return applyChange(context, mutation, current);
+  if (current !== undefined) {
+    const outcome = await applyChange(context, mutation, current, carried);
+    return followMove(context, mutation, outcome, carried);
+  }
   if (mutation.type === "update") throw new Rejection("unknown_row");
-  return applyCreation(context, mutation);
+  const outcome = await applyCreation(context, mutation);
+  return followMove(context, mutation, outcome, carried);
+}
+
+/**
+ * After a write in the state of an article: if its dish had left for another
+ * meal without the device knowing, what the write left there is written
+ * where the dish went, from move to move (`moves.ts`).
+ */
+async function followMove(
+  context: Context,
+  mutation: PushedMutation,
+  outcome: Outcome,
+  carried?: Carried,
+): Promise<Outcome> {
+  const { db } = context;
+  const { table, rowId } = mutation;
+  if (!isStateTable(table)) return outcome;
+  let state = await lockRow(db, table, rowId);
+  // A version set aside is sorted where it is.
+  if (state === undefined || state.conflictOf !== null) return outcome;
+  const seen = new Set(carried?.seen).add(state.id);
+  let move = await unseenMove(db, state, mutation.knownVersion);
+
+  if (outcome.conflict?.kind === "edit") {
+    // Set aside: that version goes, not the one in place.
+    while (move !== undefined) {
+      const [copyId] = await moveStateCopies(db, table, state, move.movedTo);
+      const copy = copyId && (await lockRow(db, table, copyId));
+      if (!copy || seen.has(copy.conflictOf!)) break;
+      seen.add(copy.conflictOf!);
+      state = (await lockRow(db, table, copy.conflictOf!))!;
+      move = await unseenMove(db, state, mutation.knownVersion);
+    }
+    return outcome;
+  }
+
+  if (move === undefined) return outcome;
+  const next = await carriedWrite(
+    db,
+    table,
+    state,
+    [mutation],
+    move.movedTo,
+    mutation,
+  );
+  if (next === undefined || seen.has(next.rowId)) return outcome;
+  const there = await processMutation(context, next, { seen });
+  touch(context, table, next.rowId);
+  if (there.conflict?.kind !== "edit") return outcome;
+  // Contested where the dish is now: the device learns it, so that what it
+  // does next on the article continues the version set aside.
+  return { ...outcome, status: "conflict", conflict: there.conflict };
 }
 
 /**
@@ -713,6 +867,7 @@ function dataErrorReason(error: unknown): string | undefined {
 async function processMutation(
   context: Context,
   mutation: PushedMutation,
+  carried?: Carried,
 ): Promise<Outcome> {
   const { db } = context;
   const author = {
@@ -722,7 +877,7 @@ async function processMutation(
   let rejected: Outcome;
   await db.query("savepoint mutation");
   try {
-    const outcome = await apply(context, mutation);
+    const outcome = await apply(context, mutation, carried);
     // Foreign keys are deferred: check them now, while the mutation that
     // breaks one can still be undone alone.
     await db.query("set constraints all immediate");
@@ -733,7 +888,10 @@ async function processMutation(
     await db.query("release savepoint mutation");
     return outcome;
   } catch (error) {
+    // Released too: a mutation may be processed inside another (`followMove`),
+    // whose own rollback must not stop at the savepoint of this one.
     await db.query("rollback to savepoint mutation");
+    await db.query("release savepoint mutation");
     const reason =
       error instanceof Rejection ? error.reason : dataErrorReason(error);
     if (reason === undefined) throw error;
@@ -753,11 +911,100 @@ async function processMutation(
     await db.query("release savepoint mutation");
   } catch (error) {
     await db.query("rollback to savepoint mutation");
+    await db.query("release savepoint mutation");
     // Not recordable either: it leaves no trace, and will be refused the
     // same way if it comes back.
     if (dataErrorReason(error) === undefined) throw error;
   }
   return rejected;
+}
+
+/**
+ * The dish was already in the meal it is moved to: the move wrote nothing
+ * there. It counts as a write all the same: whoever takes the dish out of
+ * that meal without knowing of the move would leave it in none.
+ */
+async function claimDestination(
+  context: Context,
+  mutation: PushedMutation,
+  movedTo: string,
+): Promise<void> {
+  const { db, deviceId, session } = context;
+  const { table } = mutation;
+  const target = await lockRow(db, table, movedTo);
+  if (target === undefined || target.deletedAt !== null) return;
+  const move: Move = { movedTo, deviceId, actedAt: mutation.actedAt };
+  // By any device: none is left out of the search.
+  const writes = await concurrentWrites(db, movedTo, 0, null);
+  if (writes.some((entry) => isWriteOfMove(entry, move))) return;
+  // The same row, with a version that says it was wanted there again.
+  const serverVersion = await updateRow(db, table, movedTo, {
+    deletedAt: null,
+  });
+  await record(
+    db,
+    { userId: session.userId, deviceId },
+    {
+      ...mutation,
+      id: deterministicId("moved-here", mutation.id, movedTo),
+      rowId: movedTo,
+      type: "update",
+      fields: {},
+    },
+    {
+      status: "applied",
+      writtenRowId: movedTo,
+      serverVersion,
+      parentId: null,
+    },
+  );
+  touch(context, table, movedTo);
+}
+
+/**
+ * After a dish left a meal for another one: what the other devices did on
+ * its articles, that the device that moved it had not received, is done
+ * again on the row that takes over, in their name. The same outcome as when
+ * those gestures arrive after the move (`followMove`). `left`: the dish did
+ * leave, and the versions set aside on its articles go with it.
+ */
+async function carryLateWrites(
+  context: Context,
+  mutation: PushedMutation,
+  movedTo: string,
+  left: boolean,
+): Promise<void> {
+  const move: Move = {
+    movedTo,
+    deviceId: context.deviceId,
+    actedAt: mutation.actedAt,
+  };
+  for (const late of await lateStateWrites(context.db, mutation, move)) {
+    const outcome = await processMutation(
+      {
+        ...context,
+        session: { ...context.session, userId: late.userId },
+        deviceId: late.deviceId,
+        // Copies of this device's own mutations, not of theirs.
+        copies: new Map(),
+      },
+      late.mutation,
+      { seen: new Set() },
+    );
+    touch(context, late.mutation.table, late.mutation.rowId);
+    if (outcome.conflict !== undefined) {
+      touch(context, outcome.conflict.table, outcome.conflict.rowId);
+    }
+  }
+  if (!left) return;
+  const { rowId } = mutation;
+  for (const { table, ids } of await moveCopiesOfStates(
+    context.db,
+    rowId,
+    movedTo,
+  )) {
+    for (const id of ids) touch(context, table, id);
+  }
 }
 
 function toResult(id: string, outcome: Outcome): MutationResult {
@@ -826,6 +1073,15 @@ export async function processPush(
       }
       const mutation = parsed.data;
       const outcome = await processMutation(context, mutation);
+      if (outcome.movedTo !== undefined) {
+        await claimDestination(context, mutation, outcome.movedTo);
+        await carryLateWrites(
+          context,
+          mutation,
+          outcome.movedTo,
+          outcome.status === "applied",
+        );
+      }
       results.push(toResult(mutation.id, outcome));
       aimed.push({ table: mutation.table, id: mutation.rowId });
       touch(context, mutation.table, mutation.rowId);

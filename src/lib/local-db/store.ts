@@ -52,6 +52,13 @@ import {
   type BulkResult,
 } from "./bulk";
 import type { LocalDb } from "./db";
+import {
+  addDishes,
+  moveMeal,
+  restoreDish,
+  undoMealMove,
+  type MealMove,
+} from "./meals";
 import { forgetRegularChecks } from "./meta";
 import { regularItemRoots } from "./queries";
 import { NO_MENTION } from "./resolve";
@@ -258,10 +265,24 @@ export interface LocalStore {
   meals: {
     /**
      * Adds dishes to a meal. A dish already in the meal is left alone; one
-     * that was taken out comes back (this is also how a removal is undone).
+     * that was taken out, or moved elsewhere, comes back with its articles
+     * to buy (ticket #180).
      */
     addDishes(meal: MealRef, dishIds: string[]): Promise<void>;
     removeDish(meal: MealRef, dishId: string): Promise<void>;
+    /**
+     * Puts back a dish taken out, its articles as they were: the "Annuler"
+     * of a removal.
+     */
+    restoreDish(meal: MealRef, dishId: string): Promise<void>;
+    /**
+     * Moves everything a meal holds to another one (ticket #180), and what
+     * that one holds, if anything, to the first. The state of the articles
+     * in the shopping list follows. Null when there is nothing to move.
+     */
+    move(from: MealRef, to: MealRef): Promise<MealMove | null>;
+    /** Puts both meals back as they were: the "Annuler" of a move. */
+    undoMove(move: MealMove): Promise<void>;
     /** Adds a free text entry to a meal ("Restaurant"). Returns its id. */
     addNote(meal: MealRef, label: string): Promise<string>;
     /** Corrects the text of a free text entry. */
@@ -1101,22 +1122,14 @@ export function createLocalStore(
     },
 
     meals: {
-      addDishes: ({ date, slot }, dishIds) =>
-        run(async (tx) => {
-          for (const dishId of new Set(dishIds)) {
-            const id = mealDishId(date, slot, dishId);
-            const current = await tx.get("mealDishes", id);
-            if (current === undefined) {
-              await tx.create("mealDishes", id, { date, slot, dishId });
-            } else if (!isLive(current)) {
-              await tx.update("mealDishes", id, { deletedAt: null });
-            }
-          }
-        }),
+      addDishes: (meal, dishIds) => run((tx) => addDishes(tx, meal, dishIds)),
       removeDish: ({ date, slot }, dishId) =>
         run(async (tx) => {
           await tx.remove("mealDishes", mealDishId(date, slot, dishId));
         }),
+      restoreDish: (meal, dishId) => run((tx) => restoreDish(tx, meal, dishId)),
+      move: (from, to) => run((tx) => moveMeal(tx, from, to)),
+      undoMove: (move) => run((tx) => undoMealMove(tx, move)),
       addNote: ({ date, slot }, label) =>
         run(async (tx) => {
           const id = newId();

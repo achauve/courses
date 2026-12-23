@@ -17,6 +17,7 @@ Ce que fait le code du ticket #18, d'après l'[ADR 0001](adr/0001-offline-sync.m
 | `src/app/api/sync/push`, `pull` | Les deux routes. Elles ne font qu'appeler `src/server/sync/http.ts`. |
 | `src/server/auth/session.ts` | `requireSession` : le garde unique des routes (voir [auth.md](auth.md)). |
 | `src/server/sync/push.ts` | Application d'un push et **règle de conflit**. |
+| `src/server/sync/moves.ts` | Un plat déplacé dans un autre repas : ce que l'autre appareil fait pendant ce temps sur ses articles le suit. |
 | `src/server/sync/journal.ts` | Journal des écritures (`sync_journal`). |
 | `src/server/sync/pull.ts` | Lecture des changements au-dessus d'un curseur. |
 | `src/db/migrations/0003_sync_journal.sql` | Table du journal. |
@@ -48,7 +49,7 @@ Deux routes `POST`, en JSON. Chaque requête porte `schemaVersion` (`SYNC_SCHEMA
 }
 ```
 
-Une mutation envoyée est une entrée de la file sans `seq` ni `batchId` : `id`, `table`, `rowId`, `type`, `fields`, `baseVersion`, `knownVersion`, `actedAt`.
+Une mutation envoyée est une entrée de la file sans `seq` ni `batchId` : `id`, `table`, `rowId`, `type`, `fields`, `baseVersion`, `knownVersion`, `actedAt`, et `movedTo` pour un plat déplacé (#180, voir « Un plat déplacé pendant qu'on coche ses articles »).
 
 Les trois statuts veulent dire « traitée » : l'appareil retire la mutation de sa file dans tous les cas. `rows` donne l'état du serveur pour les lignes concernées (y compris la copie créée par un conflit), `missing` les lignes visées que le serveur n'a pas (création rejetée) : l'appareil les retire.
 
@@ -100,6 +101,8 @@ Les articles réguliers (#164) ne changent pas la version. Un client qui ne conn
 
 La note d'un repas (#179) ne change pas la version. Un client qui ne connaît pas la table `mealRemarks` l'écarte de ses pulls et n'en envoie rien : il ne montre pas les notes, ne peut ni les changer ni les effacer, et ce qu'il fait aux plats d'un repas n'y touche pas. Une note en conflit ne se voit et ne se trie que sur un téléphone à jour. La version 16 de sa base locale demande la relecture depuis le début à la mise à jour. Le test : `src/lib/sync/two-devices.pgtest.ts` (« the note of a meal, on two devices »).
 
+Déplacer un repas (#180) ne change pas la version. Un client de la version précédente reçoit des créations, des modifications et des suppressions ordinaires : il voit le repas à sa nouvelle place, articles cochés compris, sans pouvoir en déplacer un. Ce qu'il coche sans avoir reçu le déplacement suit le repas comme pour un client à jour, puisque c'est le serveur qui le fait suivre. `movedTo` est à côté des champs de la ligne : le serveur précédent, après un retour arrière, l'ignore. Les déplacements passent encore ; les coches tardives ne suivent plus, et la date et le créneau d'un texte sont de nouveau comparés séparément. Un client de la version précédente qui remet un plat dans un repas qu'il a quitté ne remet pas ses articles « à acheter » : ils reviennent avec l'état qu'ils y avaient, donc peut-être pris alors que les achats sont partis avec le repas déplacé, jusqu'à sa mise à jour. La version de la base locale ne change pas.
+
 Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), chaque téléphone voit ceci :
 
 - **Le téléphone à jour** montre les 14 jours, et une liste qui couvre les 14 jours.
@@ -135,7 +138,7 @@ Ce qu'un client peut écrire : les champs métier ; `deletedAt: null` (restaurer
 
 ### Journal (`sync_journal`)
 
-Une ligne par mutation traitée : identifiant de mutation (unique), auteur, appareil, table et ligne visées, parent de la ligne (pour les ingrédients et les liens plat–catégorie), type, **champs réellement écrits** (un champ envoyé avec la valeur que le serveur a déjà n'est pas une écriture), version de base, version connue, résultat, ligne en conflit, ligne réellement écrite et version qu'elle a reçue, heure de l'action, date de réception.
+Une ligne par mutation traitée : identifiant de mutation (unique), auteur, appareil, table et ligne visées, parent de la ligne (pour les ingrédients et les liens plat–catégorie), type, **champs réellement écrits** (un champ envoyé avec la valeur que le serveur a déjà n'est pas une écriture), version de base, version connue, résultat, ligne en conflit, ligne réellement écrite et version qu'elle a reçue, heure de l'action, date de réception ; avec la suppression d'un plat déplacé, la ligne où il est allé (`moved_to`, migration `0021`).
 
 ### Règle de conflit
 
@@ -248,6 +251,35 @@ Réécrire une note retirée efface la mention de conflit qu'elle portait encore
 - retirée puis remise par « Annuler », contre une modification : si la modification arrive d'abord, la note porte un retrait à trier, alors qu'il a été annulé ;
 - retirée puis réécrite, contre une modification : les deux textes sont gardés ; si la modification arrive d'abord, la note en place porte en plus le retrait à trier ;
 - écrite puis retirée, contre une note écrite de l'autre côté : cette dernière reste, avec le retrait à trier ; si elle arrive d'abord, le texte retiré est en plus dans une copie.
+
+**Une valeur en plusieurs colonnes** (`together` au catalogue, #180) : la date et le créneau d'un texte libre, et ceux de la note d'un repas. L'appareil envoie toujours les deux, et une écriture concurrente de l'une conteste l'autre : déplacé des deux côtés vers deux repas, le texte reste où le premier l'a mis et la version du second, avec son repas entier, va dans une copie. Comparés séparément, « jeudi midi » et « vendredi soir » donneraient un vendredi midi que personne n'a choisi. Vers le même repas, rien à trier ; corrigé pendant ce temps, il est déplacé et corrigé.
+
+Une copie naît avec le repas de son original. Quand l'original change de repas, le serveur y déplace aussi ses copies qui étaient dans le même (`moveCopies`) : **une copie n'est donc dans un autre repas que si c'est le déplacement qui est à trier**, et « Garder cette version », qui reporte tout ce qui diffère, ne ramène pas un texte corrigé à son ancien créneau.
+
+**Un plat déplacé pendant qu'on coche ses articles** (#180, `src/server/sync/moves.ts`). Le plat est supprimé d'un repas et créé dans l'autre ; un téléphone qui n'a pas reçu le déplacement coche encore l'article du premier, que plus personne ne voit. La suppression porte donc `movedTo`, la ligne du même plat dans l'autre repas, et le geste suit.
+
+Dans les deux ordres, le geste est d'abord jugé **sur la ligne qu'il vise**, sous les règles de cette page, contre ce qui y a été fait. Ce qu'il y laisse est ensuite reporté sur la ligne du repas d'arrivée, au nom de son auteur, sous les mêmes règles :
+
+- **le geste arrive après** : dès qu'il est appliqué, si le plat est parti par un déplacement au-dessus de sa `knownVersion` (`followMove`), de déplacement en déplacement jusqu'au dernier. Un plat revenu dans le premier repas (« Annuler ») y garde ses gestes ;
+- **le geste est arrivé avant** : à la suppression (`carryLateWrites`), pour les écritures d'état des autres appareils au-dessus de la `knownVersion` de celui qui déplace.
+
+Le dernier geste gagne donc quel que soit l'ordre d'arrivée (à l'exception des heures renouvelées, voir les limites dans [data-model.md](data-model.md), « Déplacer un repas, ou en échanger deux »), et un magasin choisi des deux côtés va dans une copie. Une version mise de côté sur un article **suit le plat elle aussi** (`moveStateCopies`) : la trier agit sur l'article du repas d'arrivée. Ce que les déplacements ont eux-mêmes recopié n'est pas un geste, et ne conteste rien (`isWriteOfMove`). Déplacer une copie n'est pas un geste non plus : ce n'est pas inscrit au journal, et ne fait pas revenir une copie que l'autre trie pendant ce temps.
+
+`movedTo` est vérifié : un identifiant, une ligne de `meal_dishes` existante, un autre repas, le même plat. Sinon il est ignoré, la suppression reste ordinaire et l'envoi continue. **Sans `movedTo`, aucun cas ne change.** Testé dans `conflicts.pgtest.ts` (« a dish moved while its articles are used elsewhere ») et `two-devices.pgtest.ts` (« a meal moved to another slot », dont des suites de gestes au hasard).
+
+| L'un déplace le repas hors ligne, l'autre… | Résultat | À trier |
+|---|---|---|
+| le déplace vers un autre créneau | les plats sont dans les deux créneaux | un texte libre ou la note, s'il y en a |
+| le déplace vers le même créneau, ou fait le même échange | une seule fois | rien |
+| déplace un autre repas vers le même créneau libre | les deux repas y sont | rien |
+| ajoute un plat, au départ ou à l'arrivée | il reste où il a été ajouté | rien |
+| retire de l'arrivée le même plat, qui y était déjà | le plat y reste (`claimDestination`) | la suppression |
+| retire un plat | le plat reste, à l'arrivée | rien |
+| coche, passe en pas urgent, retire de la liste ou change de magasin un article | le geste suit le repas | rien |
+| corrige un texte libre ou la note | déplacé et corrigé | rien |
+| écrit une note dans le créneau d'arrivée | les deux notes y sont | rien |
+| retire un texte libre ou la note | il reste, à l'arrivée | la suppression |
+| le déplace aussi, puis annule | le repas est au départ et à l'arrivée | la suppression, pour chaque plat des deux côtés |
 
 **Trier un conflit** est une écriture ordinaire : supprimer la ligne, ou retirer sa mention (voir « Trier un conflit » plus bas).
 

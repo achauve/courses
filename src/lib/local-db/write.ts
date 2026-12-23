@@ -13,7 +13,12 @@ import {
   type Fields,
   type Rows,
 } from "@/lib/model/schema";
-import { TABLE_NAMES, gestureTimeOf, type TableName } from "@/lib/model/tables";
+import {
+  TABLE_NAMES,
+  gestureTimeOf,
+  togetherWith,
+  type TableName,
+} from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
 import { readCursor, refuseIfLocked } from "./meta";
@@ -75,8 +80,20 @@ export interface WriteContext {
     id: string,
     changes: Changes<Table>,
   ): Promise<boolean>;
-  /** Logical deletion. Returns false when the row is already deleted. */
-  remove(table: TableName, id: string): Promise<boolean>;
+  /**
+   * Logical deletion. Returns false when the row is already deleted.
+   * `movedTo`: the row that takes over from it (`Mutation.movedTo`).
+   */
+  remove(
+    table: TableName,
+    id: string,
+    options?: { movedTo?: string },
+  ): Promise<boolean>;
+  /**
+   * Place in the queue of the first pending mutation of each row: the order
+   * of creation of the rows the server does not know yet.
+   */
+  pendingOrder(): Promise<Map<string, number>>;
 }
 
 export interface WriteOptions {
@@ -106,6 +123,7 @@ export function write<Result>(
     type: MutationType,
     row: AnyRow,
     fields: Record<string, unknown>,
+    movedTo?: string,
   ) =>
     db.mutations.add({
       id: newId(),
@@ -117,6 +135,7 @@ export function write<Result>(
       baseVersion: row.serverVersion ?? 0,
       knownVersion: await (cursor ??= readCursor(db)),
       actedAt: now,
+      ...(movedTo === undefined ? {} : { movedTo }),
     });
 
   const existing = async (table: TableName, id: string) => {
@@ -181,6 +200,13 @@ export function write<Result>(
           changed.push(name);
         }
       }
+      // Nor does one half of a value held in several columns go alone
+      // (ticket #180): the server would mix it with the other half.
+      for (const name of [...changed]) {
+        for (const other of togetherWith(table, name)) {
+          if (!changed.includes(other)) changed.push(other);
+        }
+      }
       await rows(table).put(after);
       await enqueue(
         table,
@@ -191,12 +217,20 @@ export function write<Result>(
       return true;
     },
 
-    async remove(table, id) {
+    async remove(table, id, { movedTo } = {}) {
       const before = await existing(table, id);
       if (before.deletedAt !== null) return false;
       await rows(table).put({ ...before, deletedAt: now });
-      await enqueue(table, "delete", before, {});
+      await enqueue(table, "delete", before, {}, movedTo);
       return true;
+    },
+
+    async pendingOrder() {
+      const order = new Map<string, number>();
+      await db.mutations.orderBy("seq").each((mutation) => {
+        if (!order.has(mutation.rowId)) order.set(mutation.rowId, mutation.seq);
+      });
+      return order;
     },
   };
 

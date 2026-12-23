@@ -25,6 +25,8 @@ export interface Outcome {
    */
   fields?: Record<string, unknown>;
   reason?: string;
+  /** With a deletion: the row that takes over (`moves.ts`), once checked. */
+  movedTo?: string;
 }
 
 /** A write found in the journal. */
@@ -111,10 +113,10 @@ export async function record(
        mutation_id, user_id, device_id, table_name, row_id, parent_id, type,
        fields, base_version, known_version, outcome, conflict_kind,
        conflict_table, conflict_row_id, written_row_id, server_version,
-       reason, acted_at
+       reason, acted_at, moved_to
      ) values (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-       $17, $18
+       $17, $18, $19
      )`,
     [
       mutation.id,
@@ -135,6 +137,7 @@ export async function record(
       outcome.serverVersion,
       outcome.reason ?? null,
       mutation.actedAt,
+      outcome.movedTo ?? null,
     ],
   );
 }
@@ -142,17 +145,18 @@ export async function record(
 /**
  * Concurrent writes of a row: those recorded above the version the device
  * knew, by another device. Writes of the same device are never concurrent
- * with one another.
+ * with one another. `deviceId` null: those of every device.
  */
 export async function concurrentWrites(
   db: Db,
   rowId: string,
   baseVersion: number,
-  deviceId: string,
+  deviceId: string | null,
 ): Promise<JournalEntry[]> {
   const { rows } = await db.query<JournalEntry>(
     `select ${ENTRY_COLUMNS} from sync_journal
-     where written_row_id = $1 and server_version > $2 and device_id <> $3
+     where written_row_id = $1 and server_version > $2
+       and ($3::uuid is null or device_id <> $3)
      order by server_version`,
     [rowId, baseVersion, deviceId],
   );
@@ -177,4 +181,46 @@ export async function hasConcurrentChildWrite(
     [parentId, knownVersion, deviceId],
   );
   return (rowCount ?? 0) > 0;
+}
+
+/** The move that took a dish out of a meal. */
+export interface Move {
+  movedTo: string;
+  deviceId: string;
+  actedAt: string;
+}
+
+/**
+ * The move that deleted a row, when a device had not received it yet; none
+ * when the last deletion of the row was not a move, or was known to the
+ * device.
+ */
+export async function findUnseenMove(
+  db: Db,
+  rowId: string,
+  knownVersion: number,
+): Promise<Move | undefined> {
+  const { rows } = await db.query<
+    Omit<Move, "movedTo"> & { movedTo: string | null; serverVersion: number }
+  >(
+    `select moved_to as "movedTo", ${ENTRY_COLUMNS} from sync_journal
+     where written_row_id = $1 and type = 'delete' and outcome = 'applied'
+     order by server_version desc
+     limit 1`,
+    [rowId],
+  );
+  const last = rows[0];
+  if (last === undefined || last.movedTo === null) return undefined;
+  if (last.serverVersion <= knownVersion) return undefined;
+  return { ...last, movedTo: last.movedTo };
+}
+
+/** Every move that brought a dish in the meal of this row. */
+export async function movesInto(db: Db, rowId: string): Promise<Move[]> {
+  const { rows } = await db.query<Move>(
+    `select moved_to as "movedTo", ${ENTRY_COLUMNS} from sync_journal
+     where moved_to = $1`,
+    [rowId],
+  );
+  return rows;
 }

@@ -1,0 +1,398 @@
+/**
+ * Moving a meal to another slot of the week, or swapping two meals (ticket
+ * #180).
+ *
+ * The identifier of a dish in a meal derives from the meal, so a dish does
+ * not change meal: its row is created (or brought back) in the other one,
+ * with the state of its articles in the shopping list, then deleted from the
+ * first. The deletion names the row that takes over (`movedTo`), for the
+ * server to make follow what another device does meanwhile (`docs/sync.md`).
+ * A free text and the note of a meal (ticket #179) keep their row, and only
+ * their day and slot change.
+ *
+ * The first meal keeps its state rows as they are: « Annuler » brings its
+ * dishes back on them, and writes only what was done since.
+ */
+import {
+  mealDishId,
+  plannedShoppingItemId,
+  shoppingDishId,
+} from "@/lib/model/ids";
+import type {
+  Fields,
+  MealDish,
+  MealNote,
+  MealRemark,
+  Rows,
+} from "@/lib/model/schema";
+import { isNotUrgent, isRemoved } from "@/lib/model/shopping-list";
+
+import { compareMealRows } from "./meal-order";
+import type { MealRef } from "./store";
+import type { WriteContext } from "./write";
+
+/** What a move wrote: what « Annuler » takes back. */
+export interface MealMove {
+  from: MealRef;
+  to: MealRef;
+  /** The other meal was not empty, and took the place of this one. */
+  swapped: boolean;
+  dishes: { dishId: string; from: MealRef; to: MealRef }[];
+  notes: { id: string; from: MealRef; to: MealRef }[];
+  /** The notes of the two meals (`mealRemarks`). */
+  remarks: { id: string; from: MealRef; to: MealRef }[];
+}
+
+/** The tables whose rows change meal, each with its part of a move. */
+const TEXT_TABLES = [
+  ["mealNotes", "notes"],
+  ["mealRemarks", "remarks"],
+] as const;
+
+type StateTable = "shoppingItems" | "shoppingDishes";
+type StateRow = Rows[StateTable];
+/** The columns of a state, the same in the two tables that hold one. */
+type State = Pick<
+  StateRow,
+  | "storeId"
+  | "storeOverridden"
+  | "checked"
+  | "checkedAt"
+  | "notUrgent"
+  | "notUrgentAt"
+  | "removed"
+  | "removedAt"
+>;
+
+/** The state of an article nobody touched. */
+const UNTOUCHED: State = {
+  storeId: null,
+  storeOverridden: false,
+  checked: false,
+  checkedAt: null,
+  notUrgent: null,
+  notUrgentAt: null,
+  removed: null,
+  removedAt: null,
+};
+
+/** The gestures of a state, each with the column of its time. */
+const GESTURES = [
+  ["checked", "checkedAt"],
+  ["notUrgent", "notUrgentAt"],
+  ["removed", "removedAt"],
+] as const;
+
+const isLive = (row: { deletedAt: string | null }) => row.deletedAt === null;
+
+const sameMeal = (left: MealRef, right: MealRef) =>
+  left.date === right.date && left.slot === right.slot;
+
+const mealOf = ({ date, slot }: MealRef): MealRef => ({ date, slot });
+
+const stateOf = (row: StateRow | undefined): State =>
+  row === undefined || !isLive(row) ? UNTOUCHED : row;
+
+const timeOf = (time: string | null) =>
+  time === null ? null : Date.parse(time);
+
+/** Whether two states show the same in the list, and hold the same marks. */
+function sameState(left: State, right: State): boolean {
+  return (
+    left.storeId === right.storeId &&
+    left.storeOverridden === right.storeOverridden &&
+    GESTURES.every(
+      ([mark]) => (left[mark] ?? false) === (right[mark] ?? false),
+    ) &&
+    isNotUrgent(left) === isNotUrgent(right) &&
+    isRemoved(left) === isRemoved(right)
+  );
+}
+
+/**
+ * What to write over `target` for it to show `source`. The gestures keep
+ * their own time, so that a later one made on another device still wins.
+ * When the target holds a later gesture, the server would keep that one: the
+ * gestures then take new times, later than any of the target and in the same
+ * order, since that order is what tells a mark that still counts.
+ */
+function overwriting(source: State, target: State, now: string): State {
+  const outdated = GESTURES.some(([, at]) => {
+    const [ours, theirs] = [timeOf(source[at]), timeOf(target[at])];
+    return theirs !== null && (ours === null || ours < theirs);
+  });
+  const state = { ...UNTOUCHED, ...pickState(source) };
+  if (!outdated) return state;
+
+  const times = [...new Set(GESTURES.map(([, at]) => timeOf(source[at]) ?? 0))];
+  times.sort((a, b) => a - b);
+  const latest = Math.max(...GESTURES.map(([, at]) => timeOf(target[at]) ?? 0));
+  const first = Math.max(Date.parse(now) - times.length + 1, latest + 1);
+  const renewed = Object.fromEntries(
+    GESTURES.flatMap(([mark, at]) => {
+      const rank = times.indexOf(timeOf(source[at]) ?? 0);
+      return [
+        [mark, source[mark] ?? false],
+        [at, new Date(first + rank).toISOString()],
+      ];
+    }),
+  );
+  return { ...state, ...renewed };
+}
+
+function pickState(row: State): State {
+  return Object.fromEntries(
+    Object.keys(UNTOUCHED).map((name) => [name, row[name as keyof State]]),
+  ) as unknown as State;
+}
+
+/** Gives the articles of `to`, a row of a dish, the state they have in `from`. */
+async function carryState(
+  tx: WriteContext,
+  from: string,
+  to: string,
+): Promise<void> {
+  const planned = async (id: string) =>
+    (await tx.where("shoppingItems", "mealDishId", id)).filter(
+      (row) => row.kind === "planned" && row.conflictOf === null,
+    );
+  const sources = await planned(from);
+  const ingredients = new Set(
+    [...sources, ...(await planned(to))].map((row) => row.dishIngredientId!),
+  );
+  for (const dishIngredientId of ingredients) {
+    const source = sources.find(
+      (row) => row.dishIngredientId === dishIngredientId,
+    );
+    const id = plannedShoppingItemId(to, dishIngredientId);
+    const target = await tx.get("shoppingItems", id);
+    const state = stateToWrite(stateOf(source), target, tx.now);
+    if (state === undefined) continue;
+    if (target === undefined) {
+      await tx.create("shoppingItems", id, {
+        kind: "planned",
+        label: null,
+        mealDishId: to,
+        dishIngredientId,
+        ...state,
+      } satisfies Fields["shoppingItems"]);
+    } else {
+      await tx.update("shoppingItems", id, { ...state, deletedAt: null });
+    }
+  }
+
+  const id = shoppingDishId(to);
+  const source = await tx.get("shoppingDishes", shoppingDishId(from));
+  const target = await tx.get("shoppingDishes", id);
+  const state = stateToWrite(stateOf(source), target, tx.now);
+  if (state === undefined) return;
+  if (target === undefined) {
+    await tx.create("shoppingDishes", id, { mealDishId: to, ...state });
+  } else {
+    await tx.update("shoppingDishes", id, { ...state, deletedAt: null });
+  }
+}
+
+/** Undefined when the target already shows the source: nothing to write. */
+function stateToWrite(
+  source: State,
+  target: StateRow | undefined,
+  now: string,
+): State | undefined {
+  if (sameState(source, stateOf(target))) return undefined;
+  return target === undefined
+    ? pickState(source)
+    : overwriting(source, target, now);
+}
+
+/** Puts a dish in a meal, whether it was there before or not. */
+async function placeDish(
+  tx: WriteContext,
+  { date, slot }: MealRef,
+  dishId: string,
+): Promise<string> {
+  const id = mealDishId(date, slot, dishId);
+  const current = await tx.get("mealDishes", id);
+  if (current === undefined) {
+    await tx.create("mealDishes", id, { date, slot, dishId });
+  } else if (!isLive(current)) {
+    await tx.update("mealDishes", id, { deletedAt: null });
+  }
+  return id;
+}
+
+/**
+ * Adds dishes to a meal. One that left it comes back « à acheter » (ticket
+ * #180): its articles may have gone with a meal moved elsewhere, and would
+ * otherwise pass for bought. The store they were put in stays.
+ */
+export async function addDishes(
+  tx: WriteContext,
+  meal: MealRef,
+  dishIds: string[],
+): Promise<void> {
+  for (const dishId of new Set(dishIds)) {
+    const id = mealDishId(meal.date, meal.slot, dishId);
+    const current = await tx.get("mealDishes", id);
+    if (current !== undefined && isLive(current)) continue;
+    await placeDish(tx, meal, dishId);
+    if (current === undefined) continue;
+    for (const row of await tx.where("shoppingItems", "mealDishId", id)) {
+      if (row.conflictOf !== null) continue;
+      const state = toBuyAgain(row, tx.now);
+      if (state !== undefined) await tx.update("shoppingItems", row.id, state);
+    }
+    const line = await tx.get("shoppingDishes", shoppingDishId(id));
+    const state = line && toBuyAgain(line, tx.now);
+    if (state !== undefined) await tx.update("shoppingDishes", line!.id, state);
+  }
+}
+
+function toBuyAgain(row: StateRow, now: string): State | undefined {
+  const { storeId, storeOverridden } = row;
+  const wanted = { ...UNTOUCHED, storeId, storeOverridden };
+  return stateToWrite(wanted, row, now);
+}
+
+/** Brings back a dish taken out of a meal, as it was: « Annuler ». */
+export async function restoreDish(
+  tx: WriteContext,
+  meal: MealRef,
+  dishId: string,
+): Promise<void> {
+  await placeDish(tx, meal, dishId);
+}
+
+interface MealContent {
+  dishes: MealDish[];
+  notes: MealNote[];
+  remarks: MealRemark[];
+}
+
+/** What a meal holds, as the screen shows it, in order of addition. */
+async function contentOf(
+  tx: WriteContext,
+  { date, slot }: MealRef,
+  pending: ReadonlyMap<string, number>,
+): Promise<MealContent> {
+  const dishes: MealDish[] = [];
+  for (const row of await tx.where("mealDishes", "date", date)) {
+    if (row.slot !== slot || !isLive(row) || row.conflictOf !== null) continue;
+    // A dish deleted from the list of dishes shows nowhere: it stays there.
+    const dish = await tx.get("dishes", row.dishId);
+    if (dish !== undefined && isLive(dish)) dishes.push(row);
+  }
+  const order = compareMealRows(pending);
+  // Versions set aside included: they are those of this meal, and follow it.
+  // An original before its copies, which follow it on the server.
+  const textsOf = <Row extends MealNote | MealRemark>(rows: Row[]) =>
+    rows
+      .filter((row) => row.slot === slot && isLive(row))
+      .sort(
+        (a, b) =>
+          Number(a.conflictOf !== null) - Number(b.conflictOf !== null) ||
+          order(a, b),
+      );
+  return {
+    dishes: dishes.sort(order),
+    notes: textsOf(await tx.where("mealNotes", "date", date)),
+    remarks: textsOf(await tx.where("mealRemarks", "date", date)),
+  };
+}
+
+/**
+ * Moves everything a meal holds to another one, whose content takes its
+ * place if there is any. Both are read here, in the transaction: what is
+ * done is what they hold now, whatever the screen showed. A dish that is in
+ * both stays in both, and nothing is written for it. Null when there is
+ * nothing to move.
+ */
+export async function moveMeal(
+  tx: WriteContext,
+  from: MealRef,
+  to: MealRef,
+): Promise<MealMove | null> {
+  if (sameMeal(from, to)) return null;
+  const pending = await tx.pendingOrder();
+  const leaving = await contentOf(tx, from, pending);
+  const coming = await contentOf(tx, to, pending);
+  // A note alone is no planned meal, and it moves all the same.
+  const isEmpty = ({ dishes, notes, remarks }: MealContent) =>
+    dishes.length + notes.length + remarks.length === 0;
+  if (isEmpty(leaving)) return null;
+
+  const move: MealMove = {
+    from: mealOf(from),
+    to: mealOf(to),
+    swapped: !isEmpty(coming),
+    dishes: [],
+    notes: [],
+    remarks: [],
+  };
+  const transfer = async (
+    content: MealContent,
+    other: MealContent,
+    source: MealRef,
+    target: MealRef,
+  ) => {
+    for (const { dishId } of content.dishes) {
+      if (other.dishes.some((row) => row.dishId === dishId)) continue;
+      await moveDish(tx, dishId, source, target);
+      move.dishes.push({ dishId, from: source, to: target });
+    }
+    for (const [table, part] of TEXT_TABLES) {
+      for (const { id } of content[part]) {
+        await tx.update(table, id, target);
+        move[part].push({ id, from: source, to: target });
+      }
+    }
+  };
+  await transfer(leaving, coming, move.from, move.to);
+  await transfer(coming, leaving, move.to, move.from);
+  return move;
+}
+
+async function moveDish(
+  tx: WriteContext,
+  dishId: string,
+  from: MealRef,
+  to: MealRef,
+): Promise<void> {
+  const source = mealDishId(from.date, from.slot, dishId);
+  // Created before the other is deleted: sent in two parts, the dish is in
+  // both meals for a moment, never in none.
+  const target = await placeDish(tx, to, dishId);
+  await carryState(tx, source, target);
+  await tx.remove("mealDishes", source, { movedTo: target });
+}
+
+/**
+ * « Annuler » of a move: its dishes and its texts go back, with what was
+ * done on their articles since. What was added to either meal meanwhile
+ * stays; a dish or a text taken out or moved again meanwhile is left alone.
+ */
+export async function undoMealMove(
+  tx: WriteContext,
+  move: MealMove,
+): Promise<void> {
+  for (const { dishId, from, to } of move.dishes) {
+    const there = mealDishId(to.date, to.slot, dishId);
+    const moved = await tx.get("mealDishes", there);
+    if (moved === undefined || !isLive(moved)) continue;
+    const id = mealDishId(from.date, from.slot, dishId);
+    const row = await tx.get("mealDishes", id);
+    if (row !== undefined && isLive(row)) {
+      // Planned there again meanwhile, with a state of its own.
+      await tx.remove("mealDishes", there);
+    } else {
+      await moveDish(tx, dishId, to, from);
+    }
+  }
+  for (const [table, part] of TEXT_TABLES) {
+    for (const { id, from, to } of move[part]) {
+      const row = await tx.get(table, id);
+      if (row === undefined || !isLive(row) || !sameMeal(row, to)) continue;
+      await tx.update(table, id, from);
+    }
+  }
+}

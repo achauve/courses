@@ -34,6 +34,7 @@ import {
 import { TABLE_NAMES } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
+import { compareMealRows } from "./meal-order";
 
 /** Every row of the local database, and what is still waiting to be sent. */
 export interface Snapshot extends Dataset {
@@ -641,23 +642,13 @@ export function selectMeals(
     });
   }
 
-  // Order of addition: rows known to the server by creation time, then the
-  // rows created on this device, in the order of the queue.
-  const addedAt = (row: { id: string; createdAt: string | null }) =>
-    [row.createdAt ?? "9999", snapshot.pending.get(row.id) ?? 0] as const;
+  const added = compareMealRows(snapshot.pending);
   const itemRow = (item: MealItem) =>
     item.kind === "dish" ? item.mealDish : item.note;
   const itemName = (item: MealItem) =>
     item.kind === "dish" ? item.dish.name : item.note.label;
-  const byAddition = (a: MealItem, b: MealItem) => {
-    const [aTime, aSeq] = addedAt(itemRow(a));
-    const [bTime, bSeq] = addedAt(itemRow(b));
-    return (
-      aTime.localeCompare(bTime) ||
-      aSeq - bSeq ||
-      collator.compare(itemName(a), itemName(b))
-    );
-  };
+  const byAddition = (a: MealItem, b: MealItem) =>
+    added(itemRow(a), itemRow(b)) || collator.compare(itemName(a), itemName(b));
 
   for (const note of snapshot.mealNotes) {
     const day = days.get(note.date);
@@ -681,13 +672,10 @@ export function selectMeals(
   const slots: MealSlot[] = ["lunch", "dinner"];
   for (const day of days.values()) {
     for (const slot of slots) {
-      day.remarks[slot].sort(({ remark: a }, { remark: b }) => {
-        const [aTime, aSeq] = addedAt(a);
-        const [bTime, bSeq] = addedAt(b);
-        return (
-          aTime.localeCompare(bTime) || aSeq - bSeq || a.id.localeCompare(b.id)
-        );
-      });
+      day.remarks[slot].sort(
+        ({ remark: a }, { remark: b }) =>
+          added(a, b) || a.id.localeCompare(b.id),
+      );
       day.items[slot].push(
         ...day[slot].map((entry) => ({ kind: "dish" as const, ...entry })),
       );
