@@ -424,6 +424,45 @@ test("the form requires a name and keeps what was typed", async ({ page }) => {
   expect(await ingredientLabels(form)).toEqual(["Potiron"]);
 });
 
+test("ingredients are chained with the « + », which stays under the finger", async ({
+  page,
+}) => {
+  await page.goto("/plats");
+  const form = await openNewDishForm(page, "Ajouter un premier plat");
+  await form.getByRole("textbox", { name: "Nom" }).fill("Tarte aux pommes");
+  const add = form.getByRole("button", { name: "Ajouter l’ingrédient" });
+  const draft = form.getByRole("textbox", { name: "Nouvel ingrédient" });
+  // Empty, the line takes the cursor and nothing else.
+  await press(add);
+  await expect(draft).toBeFocused();
+  expect(await ingredientLabels(form)).toEqual([]);
+
+  const labels = ["Pâte brisée", "Pommes", "Cannelle", "Beurre", "Sucre"];
+  await draft.evaluate((field) => {
+    field.addEventListener("blur", () => (field.dataset.left = "true"));
+  });
+  for (const [index, label] of labels.entries()) {
+    await page.keyboard.type(label);
+    const before = await add.boundingBox();
+    await press(add);
+    await expect(draft).toHaveValue("");
+    await expect(draft).toBeFocused();
+    const after = await add.boundingBox();
+    // The first lines may fit without scrolling the form. After them, the
+    // list scrolls and the button does not move.
+    if (index >= 2) {
+      expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1);
+    }
+  }
+  await expect(form.getByText("Sucre ajouté, 5 ingrédients")).toBeAttached();
+  // The keyboard of the phone would have closed.
+  await expect(draft).not.toHaveAttribute("data-left");
+  await saveForm(page, form);
+
+  const saved = await openEditForm(page, "Tarte aux pommes");
+  expect(await ingredientLabels(saved)).toEqual(labels);
+});
+
 test("a line of the form is moved by dragging its handle", async ({ page }) => {
   await page.goto("/plats");
   const form = await openNewDishForm(page, "Ajouter un premier plat");

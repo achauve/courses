@@ -21,6 +21,7 @@ import { cn } from "cn";
 import { ArrowDown, ArrowUp, GripVertical, Plus, X } from "lucide-react";
 import {
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -64,6 +65,15 @@ function keep<Element>(
 ) {
   if (element) elements.current.set(key, element);
   else elements.current.delete(key);
+}
+
+/** The element that scrolls `element`: the body of the form. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  let parent = element.parentElement;
+  while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+    parent = parent.parentElement;
+  }
+  return parent;
 }
 
 function isEnter(event: KeyboardEvent<HTMLInputElement>): boolean {
@@ -204,7 +214,7 @@ type IngredientLinesProps = {
 
 /**
  * The ingredients of the dish form: one editable line each, the last line
- * adds one. A line is moved by dragging its handle, with the keyboard, or
+ * adds one, with its « + » or Enter. A line is moved by dragging its handle, with the keyboard, or
  * with the "Monter / Descendre" menu that a press on the handle opens.
  */
 export function IngredientLines({
@@ -228,6 +238,19 @@ export function IngredientLines({
     null,
   );
   const [announcement, setAnnouncement] = useState("");
+  const draftRow = useRef<HTMLLIElement>(null);
+  /** Where the adding line was on the screen when it added an ingredient. */
+  const draftTop = useRef<number | null>(null);
+
+  // The new line pushes the adding line down, towards the keyboard of the
+  // phone: scrolled by as much, it stays where it was, under the finger.
+  useLayoutEffect(() => {
+    const row = draftRow.current;
+    if (row === null || draftTop.current === null) return;
+    const moved = row.getBoundingClientRect().top - draftTop.current;
+    draftTop.current = null;
+    scrollerOf(row)?.scrollBy({ top: moved, behavior: "instant" });
+  }, [lines.length]);
 
   useImperativeHandle(
     ref,
@@ -301,6 +324,25 @@ export function IngredientLines({
     target?.focus();
   }
 
+  const draftReady = draftLabel.trim() !== "";
+
+  /**
+   * The « + » and Enter: adds the ingredient typed, if any, and leaves the
+   * cursor in the adding line. The focus is given here, during the gesture:
+   * later, an iPhone would not open its keyboard.
+   */
+  function addDraft() {
+    if (draftReady) {
+      draftTop.current = draftRow.current?.getBoundingClientRect().top ?? null;
+      onCommitDraft();
+      const count = lines.length + 1;
+      setAnnouncement(
+        `${draftLabel.trim()} ajouté, ${count} ${count > 1 ? "ingrédients" : "ingrédient"}`,
+      );
+    }
+    draftInputRef.current?.focus();
+  }
+
   const menuIndex = menu ? indexOf(menu.key) : -1;
 
   return (
@@ -339,18 +381,35 @@ export function IngredientLines({
               />
             ))}
           </SortableContext>
-          <li className={ROW}>
-            <span className="grid size-11 place-items-center text-muted-foreground">
-              <Plus aria-hidden="true" className="size-5" />
-            </span>
+          <li ref={draftRow} className={ROW}>
+            <button
+              type="button"
+              aria-label="Ajouter l’ingrédient"
+              // A press on the button does not take the focus from the field:
+              // the keyboard of the phone stays open for the next ingredient.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={addDraft}
+              className={cn(
+                ICON_BUTTON,
+                draftReady &&
+                  "text-primary-foreground before:bg-primary hover:before:bg-primary",
+              )}
+            >
+              <Plus aria-hidden="true" />
+            </button>
             <Input
               ref={draftInputRef}
               value={draftLabel}
-              onChange={(event) => onDraftChange(event.target.value)}
+              onChange={(event) => {
+                // Emptied, so that the same ingredient added again is
+                // announced again.
+                setAnnouncement("");
+                onDraftChange(event.target.value);
+              }}
               onKeyDown={(event) => {
                 if (!isEnter(event)) return;
                 event.preventDefault();
-                onCommitDraft();
+                addDraft();
               }}
               placeholder="Ajouter un ingrédient"
               aria-label="Nouvel ingrédient"
