@@ -321,6 +321,14 @@ export const shoppingItemFieldsSchema = z.object({
   notUrgent: z.boolean().nullable(),
   /** When « pas urgent » was last set or taken off, on the device. */
   notUrgentAt: timestampSchema.nullable(),
+  /**
+   * Taken out of the list (ticket #159), an article of the menu only; null:
+   * never set, false: put back. Counts only while set after the last check
+   * or uncheck and the last « pas urgent » (`isRemoved`).
+   */
+  removed: z.boolean().nullable(),
+  /** When it was last taken out or put back, on the device. */
+  removedAt: timestampSchema.nullable(),
 });
 
 export const shoppingItemSchema = z
@@ -332,6 +340,7 @@ export const shoppingItemSchema = z
   .superRefine((row, ctx) => {
     checkConflictMarker(row, ctx);
     checkTimed(row, "notUrgent", "notUrgentAt", ctx);
+    checkTimed(row, "removed", "removedAt", ctx);
     const issue = (path: string, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
 
@@ -391,6 +400,14 @@ export const shoppingDishFieldsSchema = z.object({
   notUrgent: z.boolean().nullable(),
   /** When « pas urgent » was last set or taken off, on the device. */
   notUrgentAt: timestampSchema.nullable(),
+  /**
+   * Taken out of the list (ticket #159), an article of the menu only; null:
+   * never set, false: put back. Counts only while set after the last check
+   * or uncheck and the last « pas urgent » (`isRemoved`).
+   */
+  removed: z.boolean().nullable(),
+  /** When it was last taken out or put back, on the device. */
+  removedAt: timestampSchema.nullable(),
 });
 
 export const shoppingDishSchema = z
@@ -398,6 +415,7 @@ export const shoppingDishSchema = z
   .superRefine((row, ctx) => {
     checkConflictMarker(row, ctx);
     checkTimed(row, "notUrgent", "notUrgentAt", ctx);
+    checkTimed(row, "removed", "removedAt", ctx);
     checkDeterministicId(row, shoppingDishId(row.mealDishId), ctx);
   });
 

@@ -44,7 +44,7 @@
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52 et #102. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137 et #163. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -58,6 +58,7 @@
       <a href="#ajout">Ajout à un repas</a>
       <a href="#courses">Liste de courses</a>
       <a href="#pas-urgent">Pas urgent et ordre</a>
+      <a href="#reguliers">Articles réguliers</a>
       <a href="#magasins">Magasins</a>
       <a href="#historique">Historique</a>
       <a href="#conflits">Conflits à trier</a>
@@ -600,6 +601,127 @@
       <figure class="desktop">
         <figcaption>Pas urgent déplié — desktop, sombre <a href="courses.html?theme=dark&amp;vue=pasurgent-ouvert">Ouvrir</a></figcaption>
         <iframe src="courses.html?theme=dark&amp;vue=pasurgent-ouvert" title="Liste de courses, Pas urgent déplié, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="reguliers">Liste de courses — articles réguliers (ticket #163)</h2>
+    <p>Ce que le foyer rachète souvent, chacun avec son magasin. «&nbsp;Articles réguliers&nbsp;», sous le champ d'ajout, ouvre un panneau : on coche ce qui manque à la maison, puis «&nbsp;Ajouter 4&nbsp;articles&nbsp;» les envoie dans la liste de leur magasin. Rien ne s'ajoute tout seul. Un article déjà à acheter le dit et ne se coche pas ; un article pas urgent ou déjà pris peut être coché, et revient à acheter. La liste se gère dans un écran à part. Comportement, textes et choix à valider : voir design/README.md.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>L'entrée, sous le champ d'ajout <a href="courses.html?theme=light&amp;vue=reguliers-entree">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=reguliers-entree" title="Liste de courses, commande Articles réguliers" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Faire le point : rien de coché <a href="courses.html?theme=light&amp;vue=reguliers">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=reguliers" title="Panneau Articles réguliers" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Quatre articles cochés <a href="courses.html?theme=light&amp;vue=reguliers-coches">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=reguliers-coches" title="Panneau Articles réguliers, quatre articles cochés" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Après l'ajout <a href="courses.html?theme=light&amp;vue=reguliers-ajoutes">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=reguliers-ajoutes" title="Liste de courses, articles réguliers ajoutés" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Quatre articles cochés (sombre) <a href="courses.html?theme=dark&amp;vue=reguliers-coches">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=reguliers-coches" title="Panneau Articles réguliers, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Variante : par magasin <a href="courses.html?theme=light&amp;vue=reguliers-magasins">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=reguliers-magasins" title="Panneau Articles réguliers, variante groupée par magasin" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun article régulier <a href="courses.html?theme=light&amp;vue=reguliers-vide">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=reguliers-vide" title="Panneau Articles réguliers, vide" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Fiche : rendre un article régulier <a href="courses.html?theme=light&amp;vue=article-regulier">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=article-regulier" title="Fiche d'un article, Ajouter aux articles réguliers" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Rendu régulier (sombre) <a href="courses.html?theme=dark&amp;vue=article-rendu">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=article-rendu" title="Liste de courses, article rendu régulier, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Fiche d'un article déjà régulier <a href="courses.html?theme=light&amp;vue=article-deja-regulier">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=article-deja-regulier" title="Fiche d'un article déjà régulier" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Gérer : la liste <a href="reguliers.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light" title="Gestion des articles réguliers" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Ajouter <a href="reguliers.html?theme=light&amp;vue=ajout">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=ajout" title="Gestion des articles réguliers, ajout" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Ajouté <a href="reguliers.html?theme=light&amp;vue=ajoute">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=ajoute" title="Gestion des articles réguliers, article ajouté" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Déjà dans la liste <a href="reguliers.html?theme=light&amp;vue=doublon">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=doublon" title="Gestion des articles réguliers, doublon refusé" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Nom et magasin <a href="reguliers.html?theme=light&amp;vue=modifier">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=modifier" title="Gestion des articles réguliers, modification" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Choix du magasin (sombre) <a href="reguliers.html?theme=dark&amp;vue=magasin">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=dark&amp;vue=magasin" title="Gestion des articles réguliers, choix du magasin, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Glisser <a href="reguliers.html?theme=light&amp;vue=reordonner">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=reordonner" title="Gestion des articles réguliers, glissement" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Monter / Descendre <a href="reguliers.html?theme=light&amp;vue=deplacer">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=deplacer" title="Gestion des articles réguliers, menu déplacer" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Supprimé, avec « Annuler » <a href="reguliers.html?theme=light&amp;vue=supprime">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=supprime" title="Gestion des articles réguliers, suppression" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Supprimer un magasin <a href="magasins.html?theme=light&amp;vue=suppression-reguliers">Ouvrir</a></figcaption>
+        <iframe src="magasins.html?theme=light&amp;vue=suppression-reguliers" title="Magasins, suppression d'un magasin qui porte des articles réguliers" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Son magasin a été supprimé <a href="reguliers.html?theme=light&amp;vue=sans-magasin">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=sans-magasin" title="Gestion des articles réguliers, magasin supprimé" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Aucun article (sombre) <a href="reguliers.html?theme=dark&amp;vue=vide">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=dark&amp;vue=vide" title="Gestion des articles réguliers, liste vide, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Faire le point — desktop <a href="courses.html?theme=light&amp;vue=reguliers-coches">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=reguliers-coches" title="Panneau Articles réguliers, desktop" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Après l'ajout — desktop, sombre <a href="courses.html?theme=dark&amp;vue=reguliers-ajoutes">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=reguliers-ajoutes" title="Articles réguliers ajoutés, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Gérer : choix du magasin — desktop <a href="reguliers.html?theme=light&amp;vue=magasin">Ouvrir</a></figcaption>
+        <iframe src="reguliers.html?theme=light&amp;vue=magasin" title="Gestion des articles réguliers, desktop" loading="lazy"></iframe>
       </figure>
     </div>
 

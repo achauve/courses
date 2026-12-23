@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|ajout:Ajout|ajoute:Ajouté|doublon:Déjà dans la liste|modifier:Modifier|magasin:Choix du magasin|reordonner:Glisser|deplacer:Menu déplacer|supprime:Supprimé|sans-magasin:Magasin supprimé|vide:Aucun article">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Articles réguliers — maquette</title>
+    <!--
+      Gestion des articles réguliers du foyer (ticket #163), ouverte depuis le panneau
+      « Articles réguliers » de la liste de courses : ajout, nom, magasin, ordre et
+      suppression. Modifier cet écran ne change rien à la liste de courses en cours.
+
+        ?vue=liste|ajout|ajoute|doublon|modifier|magasin|reordonner|deplacer
+             |supprime|sans-magasin|vide
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="liste"]):not([data-vue="modifier"]):not([data-vue="magasin"]):not([data-vue="reordonner"]):not([data-vue="deplacer"]):not([data-vue="supprime"]):not([data-vue="sans-magasin"]):not([data-vue="vide"]) [data-vue-only="liste modifier magasin reordonner deplacer supprime sans-magasin vide"],
+      html:not([data-vue="ajout"]) [data-vue-only="ajout"],
+      html:not([data-vue="ajoute"]) [data-vue-only="ajoute"],
+      html:not([data-vue="doublon"]) [data-vue-only="doublon"],
+      html:not([data-vue="liste"]):not([data-vue="ajout"]):not([data-vue="doublon"]) [data-vue-only="liste ajout doublon"],
+      html:not([data-vue="modifier"]) [data-vue-only="modifier"],
+      html:not([data-vue="magasin"]) [data-vue-only="magasin"],
+      html:not([data-vue="reordonner"]) [data-vue-only="reordonner"],
+      html:not([data-vue="deplacer"]) [data-vue-only="deplacer"],
+      html:not([data-vue="supprime"]) [data-vue-only="supprime"],
+      html:not([data-vue="sans-magasin"]) [data-vue-only="sans-magasin"],
+      html:not([data-vue="vide"]) [data-vue-only="vide"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Semaine</a>
+          <a class="sidenav__item" href="plats.html"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="courses.html" aria-current="page"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="22 articles à acheter">22</span></a>
+          <a class="sidenav__item" href="historique.html"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <a class="backlink" href="courses.html?vue=reguliers-entree"><span class="icon icon-arrow-left" aria-hidden="true"></span>Liste de courses</a>
+            <h1 class="page-title">Articles réguliers</h1>
+            <p class="page-sub">
+              <span>Ce que vous rachetez souvent. Rangez&#8209;les dans l'ordre où vous faites le tour de la maison.</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : aucune action d'en-tête -->
+          <div class="topbar__actions">
+
+          </div>
+        </header>
+
+        <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
+        <div class="banner banner--warning" data-show="hors-ligne" role="status">
+          <span class="icon icon-cloud-off" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Hors ligne.</span> Vos 2 modifications sont enregistrées sur cet appareil et partiront au retour du réseau.</p>
+          </div>
+        </div>
+        <div class="banner banner--error" data-show="erreur" role="alert">
+          <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Synchronisation impossible.</span> Vos 2 modifications restent enregistrées sur cet appareil.</p>
+            <button class="btn btn--danger" type="button">Réessayer</button>
+          </div>
+        </div>
+        <div class="banner banner--warning" data-show="reconnexion" role="status">
+          <span class="icon icon-key-round" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Reconnexion requise.</span> Votre session a expiré. Vos 2 modifications restent enregistrées sur cet appareil et partiront dès que vous serez reconnecté.</p>
+            <a class="btn btn--outline" href="connexion.html?vue=session">Se reconnecter</a>
+          </div>
+        </div>
+
+        <main class="content narrow">
+          <!-- Même champ que dans la liste de courses : Entrée ajoute et garde le curseur, pour enchaîner -->
+          <form class="shopadd" aria-label="Ajouter un article régulier" data-vue-only="liste modifier magasin reordonner deplacer supprime sans-magasin vide">
+            <div class="ingredient ingredient--new">
+              <span class="icon icon-plus" aria-hidden="true"></span>
+              <input class="input" type="text" value="" placeholder="Ajouter un article régulier" aria-label="Nouvel article régulier" autocomplete="off" enterkeyhint="done">
+              <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article régulier : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+            </div>
+          </form>
+          <form class="shopadd shopadd--filled" aria-label="Ajouter un article régulier" data-vue-only="ajout">
+            <div class="ingredient ingredient--new">
+              <span class="icon icon-plus" aria-hidden="true"></span>
+              <input class="input" type="text" value="Miel" placeholder="Ajouter un article régulier" aria-label="Nouvel article régulier" autocomplete="off" enterkeyhint="done">
+              <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article régulier : Magasin bio"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Magasin bio</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              <button class="iconbtn iconbtn--add" type="submit" aria-label="Ajouter Miel"><span class="icon icon-check" aria-hidden="true"></span></button>
+            </div>
+          </form>
+          <form class="shopadd" aria-label="Ajouter un article régulier" data-vue-only="ajoute">
+            <div class="ingredient ingredient--new">
+              <span class="icon icon-plus" aria-hidden="true"></span>
+              <input class="input" type="text" value="" placeholder="Ajouter un article régulier" aria-label="Nouvel article régulier" autocomplete="off" enterkeyhint="done">
+              <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article régulier : Magasin bio"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Magasin bio</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+            </div>
+            <p class="hint shopadd__note" role="status">«&nbsp;Miel&nbsp;» ajouté à la fin de la liste.</p>
+          </form>
+          <form class="shopadd shopadd--filled" aria-label="Ajouter un article régulier" data-vue-only="doublon">
+            <div class="ingredient ingredient--new">
+              <span class="icon icon-plus" aria-hidden="true"></span>
+              <input class="input" type="text" value="lait" placeholder="Ajouter un article régulier" aria-label="Nouvel article régulier" autocomplete="off" enterkeyhint="done" aria-invalid="true" aria-describedby="regulier-erreur">
+              <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article régulier : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              <button class="iconbtn iconbtn--add" type="submit" aria-label="Ajouter lait"><span class="icon icon-check" aria-hidden="true"></span></button>
+            </div>
+            <p class="field-error shopadd__note" id="regulier-erreur" role="alert"><span class="icon icon-circle-alert" aria-hidden="true"></span><span>«&nbsp;Lait&nbsp;» est déjà dans vos articles réguliers.</span></p>
+          </form>
+
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="liste ajout doublon">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Céréales"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Céréales</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Céréales"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Céréales"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lessive"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lessive</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lessive"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lessive"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Nouvel article : à la fin -->
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="ajoute">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Céréales"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Céréales</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Céréales"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Céréales"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lessive"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lessive</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lessive"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lessive"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable catrow--new">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Miel"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Miel</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Miel"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Miel"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Nom et magasin modifiés sur place -->
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="modifier">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <form class="cateditor" aria-label="Modifier Céréales">
+                <div class="field">
+                  <label class="label" for="regulier-nom">Nom</label>
+                  <input class="input" id="regulier-nom" type="text" value="Céréales" autocomplete="off" enterkeyhint="done">
+                </div>
+                <div class="field regularstore">
+                  <span class="label" aria-hidden="true">Magasin</span>
+                  <button class="input regularstore__btn" type="button" aria-haspopup="dialog" aria-label="Magasin de Céréales : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span>Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                </div>
+                <div class="cateditor__foot">
+                  <span class="cateditor__actions">
+                    <button class="btn btn--outline" type="button">Annuler</button>
+                    <button class="btn btn--primary" type="submit">Enregistrer</button>
+                  </span>
+                </div>
+              </form>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lessive"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lessive</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lessive"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lessive"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="magasin">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <form class="cateditor" aria-label="Modifier Céréales">
+                <div class="field">
+                  <label class="label" for="regulier-mag-nom">Nom</label>
+                  <input class="input" id="regulier-mag-nom" type="text" value="Céréales" autocomplete="off" enterkeyhint="done">
+                </div>
+                <div class="field regularstore">
+                  <span class="label" aria-hidden="true">Magasin</span>
+                  <button class="input regularstore__btn" type="button" aria-haspopup="dialog" aria-expanded="true" aria-label="Magasin de Céréales : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span>Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <div class="scrim scrim--local"></div>
+                <div class="storepick" role="dialog" aria-modal="true" aria-labelledby="regulier-mag-magasin">
+                  <span class="sheet__grabber" aria-hidden="true"></span>
+                  <div class="storepick__head">
+                    <h3 class="sheet__title" id="regulier-mag-magasin">Magasin</h3>
+                    <p class="sheet__sub">Céréales</p>
+                  </div>
+                  <div role="radiogroup" aria-labelledby="regulier-mag-magasin">
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-ban" aria-hidden="true"></span>Sans magasin</button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-store" aria-hidden="true"></span>Marché</button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="true"><span class="icon icon-store" aria-hidden="true"></span>Supermarché<span class="icon icon-check menu__check" aria-hidden="true"></span></button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-store" aria-hidden="true"></span>Boucherie</button>
+                    <button class="menu__item" type="button" role="radio" aria-checked="false"><span class="icon icon-store" aria-hidden="true"></span>Magasin bio</button>
+                  </div>
+                  <div class="inline-create storepick__new">
+                    <input class="input" type="text" placeholder="Nouveau magasin" aria-label="Nom du nouveau magasin" autocomplete="off" enterkeyhint="done">
+                    <button class="btn btn--outline" type="button">Ajouter</button>
+                  </div>
+                </div>
+                </div>
+                <div class="cateditor__foot">
+                  <span class="cateditor__actions">
+                    <button class="btn btn--outline" type="button">Annuler</button>
+                    <button class="btn btn--primary" type="submit">Enregistrer</button>
+                  </span>
+                </div>
+              </form>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lessive"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lessive</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lessive"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lessive"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Ordre : glisser la poignée, ou la toucher pour « Monter / Descendre » -->
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="reordonner">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable catrow--dragging">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Céréales"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Céréales</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Céréales"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Céréales"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lessive"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lessive</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lessive"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lessive"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="deplacer">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature" aria-expanded="true"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+                <div class="menu" role="menu" aria-label="Déplacer Yaourts nature">
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-up" aria-hidden="true"></span>Monter</button>
+                  <button class="menu__item" type="button" role="menuitem"><span class="icon icon-arrow-down" aria-hidden="true"></span>Descendre</button>
+                </div>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Céréales"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Céréales</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Céréales"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Céréales"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lessive"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lessive</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lessive"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lessive"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Lessive supprimée : tout de suite, avec « Annuler » -->
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="supprime">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Céréales"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Céréales</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Céréales"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Céréales"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Magasin bio</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Magasin bio supprimé : ses trois articles restent, « Sans magasin » -->
+          <ul class="catlist catlist--sortable" aria-label="Articles réguliers, dans l'ordre du foyer" data-vue-only="sans-magasin">
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lait"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lait</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lait"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lait"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Yaourts nature"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Yaourts nature</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Yaourts nature"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Yaourts nature"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Œufs"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Œufs</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Œufs"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Œufs"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Compotes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Compotes</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Compotes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Compotes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Céréales"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Céréales</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Céréales"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Céréales"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Pâtes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Pâtes</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Pâtes"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâtes"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Café"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Café</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Café"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Café"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Thé"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Thé</span><span class="catrow__count">Sans magasin</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Thé"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Thé"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Moutarde"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Moutarde</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Moutarde"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Moutarde"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Papier toilette"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Papier toilette</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Papier toilette"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Papier toilette"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Savon"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Savon</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Savon"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Savon"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow catrow--sortable">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer Lessive"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <span class="catrow__name"><span class="catrow__label">Lessive</span><span class="catrow__count">Supermarché</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier Lessive"><span class="icon icon-pencil" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Lessive"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+              </div>
+            </li>
+          </ul>
+
+          <div class="empty" data-vue-only="vide">
+            <span class="empty__mark"><span class="icon icon-repeat" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Pas encore d'article régulier</h2>
+            <p class="empty__text">Ajoutez ce que vous rachetez souvent&nbsp;: lait, yaourts, céréales… Choisissez le magasin de chacun, une fois pour toutes.</p>
+          </div>
+        </main>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Semaine</a>
+        <a class="tab" href="plats.html"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="courses.html" aria-current="page"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="22 articles à acheter">22</span></span>Courses</a>
+        <a class="tab" href="historique.html"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="toast" role="status" data-vue-only="supprime">
+      <span class="toast__text">«&nbsp;Lessive&nbsp;» supprimé des articles réguliers.</span>
+      <button class="toast__action" type="button">Annuler</button>
+    </div>
+  </body>
+</html>

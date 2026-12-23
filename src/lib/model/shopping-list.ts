@@ -9,7 +9,9 @@
  * Ticket #138: « pas urgent » is set on those same states, for this list
  * only (`isNotUrgent`), and the order of a store is the place of each label
  * in it (`shoppingPlaces`). Ticket #158: the labels without one come after,
- * in the order they were added to the list (`compareAdded`).
+ * in the order they were added to the list (`compareAdded`). Ticket #159:
+ * an article of the menu taken out of the list is marked on its state, and
+ * left out (`isRemoved`); the menu is not touched.
  */
 import { WEEK_LENGTH, isInWindow, type CivilDate } from "./dates";
 import {
@@ -165,6 +167,35 @@ export function isNotUrgent(
     state.notUrgentAt !== null &&
     Date.parse(state.notUrgentAt) > Date.parse(state.checkedAt)
   );
+}
+
+/** When a gesture of a state was made, in ms; null: never. */
+const timeOf = (time: string | null) =>
+  time === null ? null : Date.parse(time);
+
+/**
+ * Whether an article of the menu is taken out of the list now (ticket #159):
+ * set, and set strictly after the last check or uncheck and after the last
+ * « pas urgent » taken or set. A later gesture on it — from a device of
+ * before too — brings it back, in the state that gesture gives; at the same
+ * millisecond, the purchase and « pas urgent » win. Null: never set; false:
+ * put back by « Annuler ».
+ */
+export function isRemoved(
+  state:
+    | Pick<
+        ShoppingItem | ShoppingDish,
+        "checkedAt" | "notUrgentAt" | "removed" | "removedAt"
+      >
+    | undefined,
+): boolean {
+  if (state?.removed !== true) return false;
+  const removedAt = timeOf(state.removedAt);
+  if (removedAt === null) return false;
+  return [state.checkedAt, state.notUrgentAt].every((time) => {
+    const other = timeOf(time);
+    return other === null || removedAt > other;
+  });
 }
 
 /**
@@ -384,6 +415,8 @@ export function buildShoppingList(
       // Nothing to buy for it but the dish itself.
       const itemId = shoppingDishId(mealDish.id);
       const state = dishStates.get(itemId);
+      // Taken out of the list for this meal: the menu keeps it.
+      if (isRemoved(state)) continue;
       const moment = rowMoment(mealDish, data.pendingOrder);
       const storeId = dishLineStore(
         state,
@@ -416,6 +449,7 @@ export function buildShoppingList(
     for (const ingredient of ingredients) {
       const itemId = plannedShoppingItemId(mealDish.id, ingredient.id);
       const state = plannedStates.get(itemId);
+      if (isRemoved(state)) continue;
       const storeId = state?.storeOverridden
         ? state.storeId
         : ingredient.defaultStoreId;

@@ -133,6 +133,100 @@ test("an article typed by hand is deleted at once, and « Annuler » puts it bac
   await expect(article).toBeVisible();
 });
 
+test("an article of the menu is taken out of the list, the menu keeps its dish, without network (ticket #159)", async ({
+  page,
+  context,
+}) => {
+  // In the demo week, tomorrow has a dinner and no lunch.
+  const tomorrow = addDays(today, 1);
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.reload();
+
+  // A dish without ingredient, planned for tomorrow's lunch.
+  await press(
+    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
+  );
+  const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
+  await picker
+    .getByRole("searchbox", { name: "Rechercher un plat" })
+    .fill("velouté de saison");
+  await press(
+    picker.getByRole("button", {
+      name: /^Créer le plat « Velouté de saison »/,
+    }),
+  );
+  const form = page.getByRole("dialog", { name: "Nouveau plat" });
+  await press(form.getByRole("button", { name: "Créer et ajouter" }));
+  await expect(form).toBeHidden();
+  await expect(
+    picker.getByRole("checkbox", { name: /^Velouté de saison/ }),
+  ).toContainText("Déjà au déjeuner");
+  await press(picker.getByRole("button", { name: "Fermer" }));
+
+  await page.goto("/courses");
+  const navigation = page.getByRole("navigation", {
+    name: "Navigation principale",
+  });
+  const badge = (count: number) =>
+    navigation.getByRole("link", {
+      name: new RegExp(`^Courses\\s+${count} articles à acheter$`),
+    });
+  // The 32 articles of the demo, and the dish just planned.
+  await expect(badge(33)).toBeVisible();
+  const thyme = page.getByRole("checkbox", { name: /^Thym/ });
+  const velvet = page.getByRole("checkbox", { name: /^Velouté de saison/ });
+  await expect(thyme).toBeVisible();
+  await expect(velvet).toBeVisible();
+
+  // An ingredient of a planned dish: the same command as an article typed
+  // by hand, at once, with « Annuler ».
+  await press(page.getByRole("button", { name: "Options pour Thym" }));
+  const sheet = page.getByRole("dialog", { name: "Thym" });
+  await expect(
+    sheet.getByText("Le plat reste prévu dans le menu."),
+  ).toBeVisible();
+  await press(sheet.getByRole("button", { name: "Supprimer l’article" }));
+  await expect(thyme).toHaveCount(0);
+  await expect(page.getByText("« Thym » supprimé de la liste.")).toBeVisible();
+  await press(page.getByRole("button", { name: "Annuler" }));
+  await expect(thyme).toBeVisible();
+  await expect(thyme).toBeFocused();
+
+  // For good this time, and the dish without ingredient too.
+  await press(page.getByRole("button", { name: "Options pour Thym" }));
+  await press(sheet.getByRole("button", { name: "Supprimer l’article" }));
+  await expect(thyme).toHaveCount(0);
+  await press(
+    page.getByRole("button", { name: "Options pour Velouté de saison" }),
+  );
+  await press(
+    page
+      .getByRole("dialog", { name: "Velouté de saison" })
+      .getByRole("button", { name: "Supprimer l’article" }),
+  );
+  await expect(velvet).toHaveCount(0);
+  await expect(badge(31)).toBeVisible();
+
+  // Kept on the device.
+  await page.reload();
+  await expect(
+    page.getByRole("checkbox", { name: /^Papier toilette/ }),
+  ).toBeVisible();
+  await expect(thyme).toHaveCount(0);
+  await expect(velvet).toHaveCount(0);
+
+  // The menu keeps both dishes.
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: /Velouté de saison/ }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Poulet rôti et légumes/ }).first(),
+  ).toBeVisible();
+});
+
 test("a dish without ingredient is on the list under its name while it is planned, without network", async ({
   page,
   context,

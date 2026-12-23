@@ -89,7 +89,8 @@ describe("migration 0017, the order of creation (ticket #158)", () => {
     await migrateBefore();
     const before = await insertAsBefore("Avant");
 
-    expect(await migrate(database.client)).toEqual([MIGRATION]);
+    // The first one to run; the later ones follow it.
+    expect((await migrate(database.client))[0]).toBe(MIGRATION);
 
     expect(await createdVersions(before)).toEqual({ meal: null, item: null });
     // The server of the previous version, after a rollback, does not name

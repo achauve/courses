@@ -1131,7 +1131,8 @@ const SHOP_CONFLICT = { label: "Papier cadeau doré", store: null, conflict: CON
 const SECTION_KEYS = [...Object.keys(STORES), null];
 const storeName = (key) => (key ? STORES[key] : "Sans magasin");
 
-const buildShop = ({ moved, extra = [], takeAll = false } = {}) => {
+// added : lignes dans l'ordre d'ajout, comme dans l'application depuis le ticket #158 ; sinon, de A à Z.
+const buildShop = ({ moved, extra = [], takeAll = false, added = false } = {}) => {
   const lines = new Map();
   const add = (store, label, patch, source) => {
     const key = `${store}|${label.toLowerCase()}`;
@@ -1156,12 +1157,14 @@ const buildShop = ({ moved, extra = [], takeAll = false } = {}) => {
   for (const item of [...SHOP_MANUAL, ...extra]) {
     add(item.store, item.label, { manual: true, conflict: item.conflict }, { taken: takeAll });
   }
-  const all = [...lines.values()].sort((a, b) => a.label.localeCompare(b.label, "fr"));
+  const all = [...lines.values()];
+  if (!added) all.sort((a, b) => a.label.localeCompare(b.label, "fr"));
   const sections = SECTION_KEYS.map((key) => {
     const mine = all.filter((line) => line.store === key);
     return { key, todo: mine.filter((line) => lineState(line) !== "true"), done: mine.filter((line) => lineState(line) === "true") };
   }).filter((section) => section.todo.length + section.done.length);
   return {
+    added,
     sections,
     left: sections.reduce((n, s) => n + s.todo.length, 0),
     taken: sections.reduce((n, s) => n + s.done.length, 0),
@@ -1300,7 +1303,7 @@ const arrange = (shop, { later = [], order = {} } = {}) => {
   const isLater = (line) => later.some(([store, label]) => store === line.store && label === line.label);
   const sections = shop.sections.map(({ key, todo, done }) => {
     const all = [...todo, ...done]
-      .sort((a, b) => a.label.localeCompare(b.label, "fr"))
+      .sort((a, b) => (shop.added ? 0 : a.label.localeCompare(b.label, "fr")))
       .map((line) => (isLater(line) ? { ...line, later: true, sources: line.sources.map((s) => ({ ...s, taken: false })) } : line));
     const lines = order[key] ? order[key](all) : all;
     return {
@@ -1383,7 +1386,7 @@ ${later.map((line) => laterRow(line)).join("\n")}
 
 /*
  * Une section de magasin, avec ses trois parts. o.laterOpen : « Pas urgent » déplié ;
- * o.fresh : libellé tout juste ajouté ou remis ; o.ordering : mode Ordonner, avec
+ * o.fresh : libellé(s) tout juste ajouté(s) ou remis ; o.ordering : mode Ordonner, avec
  * { drag : libellé en cours de glissement vers « Pas urgent », menu : libellé dont le menu est
  * ouvert, key : libellé saisi au clavier, status : texte annoncé }.
  */
@@ -1418,7 +1421,7 @@ const section137 = ({ key, urgent, later, done }, id, o = {}) => {
     return `          <section class="shopsection" aria-labelledby="${id}">
 ${head}
             <ul class="shoplist" aria-label="À acheter · ${name}">
-${urgent.map((line) => laterRow(line, { fresh: line.label === o.fresh })).join("\n")}
+${urgent.map((line) => laterRow(line, { fresh: [o.fresh].flat().includes(line.label) })).join("\n")}
             </ul>${later.length ? laterBlock(later, id, o.laterOpen) : ""}${done.length ? takenBlock(done, name) : ""}
           </section>`;
   }
@@ -1456,13 +1459,13 @@ ${shop.sections.map((s) => section137(s, `${prefix}-${s.key ?? "sans"}`, s.key =
 // Fiche d'un article : « Passer en pas urgent » ou « Remettre à acheter » vient en premier,
 // au-dessus de ce qui existe (pour quels plats, magasin pour cette fois).
 const sheetLine = (shop, label) => shop.sections.flatMap((s) => [...s.urgent, ...s.later, ...s.done]).find((l) => l.label === label);
-const sheet137 = ({ vues, line, id }) => `    <div class="scrim"${only(vues)}></div>
+const sheet137 = ({ vues, line, id, extra = "" }) => `    <div class="scrim"${only(vues)}></div>
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
       <span class="sheet__grabber" aria-hidden="true"></span>
       <header class="sheet__head">
         <div class="sheet__titles">
           <h2 class="sheet__title" id="${id}-titre">${line.label}</h2>
-          <p class="sheet__sub">${storeName(line.store)}${line.later ? " · pas urgent" : ` · ${plural(uniqueDishes(line.sources).length, "plat", "plats")}`}</p>
+          <p class="sheet__sub">${storeName(line.store)}${line.later ? " · pas urgent" : line.manual ? " · Ajouté à la main" : ` · ${plural(uniqueDishes(line.sources).length, "plat", "plats")}`}</p>
         </div>
         <button class="iconbtn" type="button" aria-label="Fermer">${icon("x")}</button>
       </header>
@@ -1471,16 +1474,22 @@ const sheet137 = ({ vues, line, id }) => `    <div class="scrim"${only(vues)}></
           ? `<button class="btn btn--outline btn--block" type="button">${icon("arrow-up-to-line")}Remettre à acheter</button>`
           : `<button class="btn btn--outline btn--block" type="button">${icon("arrow-down-to-line")}Passer en pas urgent</button>`}
         <p class="hint sheet__note">${line.later ? "Pas urgent pour cette liste seulement : la prochaine fois, l'article reviendra à acheter." : "L'article attend en bas du magasin, sans compter dans « à acheter ». Pour cette liste seulement."}</p>
-        <h3 class="sectionlabel">Pour</h3>
+        ${line.manual ? `<label class="sectionlabel sheet__label" for="${id}-nom">Nom de l'article</label>
+        <div class="inline-create">
+          <input class="input" id="${id}-nom" type="text" value="${line.label}" autocomplete="off" enterkeyhint="done">
+          <button class="btn btn--outline" type="button" aria-disabled="true">Renommer</button>
+        </div>
+        <p class="hint">Ajouté à la main.</p>` : `<h3 class="sectionlabel">Pour</h3>
         <ul class="plainlist">
           ${line.sources.map((s) => `<li><span>${s.dish}<small class="plainlist__sub">${s.slot[1]} ${s.day.de} ${s.day.num}</small></span><span class="plainlist__meta">${line.later ? "Pas urgent" : s.taken ? "Déjà pris" : "À acheter"}</span></li>`).join("\n          ")}
-        </ul>
-        <h3 class="sectionlabel" id="${id}-magasin">Magasin, pour cette fois</h3>
+        </ul>`}
+        <h3 class="sectionlabel" id="${id}-magasin">Magasin${line.manual ? "" : ", pour cette fois"}</h3>
         <div class="optionlist" role="radiogroup" aria-labelledby="${id}-magasin">
-          ${Object.entries(STORES).map(([key, label]) => `<button class="menu__item" type="button" role="radio" aria-checked="${key === line.store}">${icon("store")}${label}${key === line.store ? `<span class="menu__note">habituel</span>${icon("check", " menu__check")}` : ""}</button>`).join("\n          ")}
+          ${Object.entries(STORES).map(([key, label]) => `<button class="menu__item" type="button" role="radio" aria-checked="${key === line.store}">${icon("store")}${label}${key === line.store ? `${line.manual ? "" : `<span class="menu__note">habituel</span>`}${icon("check", " menu__check")}` : ""}</button>`).join("\n          ")}
           <button class="menu__item" type="button" role="radio" aria-checked="false">${icon("ban")}Sans magasin</button>
         </div>
-        <p class="hint">Le déplacement vaut pour cette liste seulement. Pour changer le magasin habituel, modifiez l'ingrédient dans le plat.</p>
+        ${line.manual ? "" : `<p class="hint">Le déplacement vaut pour cette liste seulement. Pour changer le magasin habituel, modifiez l'ingrédient dans le plat.</p>`}${extra}${line.manual ? `
+        <button class="btn btn--danger btn--block sheet__delete" type="button">Supprimer l'article</button>` : ""}
       </div>
     </section>`;
 
@@ -1527,10 +1536,156 @@ ${grid137(SHOP_ORDER_KEY, "ordre-retenu", "ret")}
           <!-- Ticket #137 : un article jamais vu arrive en fin de « à acheter » -->
 ${grid137(SHOP_ADDED, "ajoute", "add", { fresh: NEW_ITEM.label })}`;
 
+/* ------------------------------------------------- Articles réguliers (ticket #163) */
+
+/*
+ * Ce que le foyer rachète souvent, chacun avec son magasin, dans l'ordre choisi par le foyer
+ * (celui du tour de la maison). Le panneau « Articles réguliers » s'ouvre sur la liste de courses :
+ * on coche ce qui manque, puis « Ajouter 4 articles ». La gestion est un écran à part, reguliers.html.
+ * La liste de démonstration montre les trois cas d'un article déjà présent : à acheter (Œufs, Pâtes),
+ * pas urgent (Moutarde), déjà pris (Lait).
+ */
+const REGULARS = [
+  ["Lait", "supermarche"],
+  ["Yaourts nature", "supermarche"],
+  ["Œufs", "bio"],
+  ["Compotes", "bio"],
+  ["Céréales", "supermarche"],
+  ["Pâtes", "supermarche"],
+  ["Café", "bio"],
+  ["Thé", null],
+  ["Moutarde", "supermarche"],
+  ["Papier toilette", "supermarche"],
+  ["Savon", "supermarche"],
+  ["Lessive", "supermarche"],
+].map(([label, store]) => ({ label, store }));
+const REG_CHECKED = ["Yaourts nature", "Céréales", "Café", "Moutarde"];
+const REG_LATER = [["supermarche", "Moutarde"]];
+
+const SHOP_REG = arrange(buildShop({ added: true }), { later: REG_LATER });
+// Après l'ajout : trois lignes nouvelles, à la fin de leur magasin ; la moutarde, déjà là, revient à acheter.
+const SHOP_REG_ADDED = arrange(buildShop({ added: true, extra: REGULARS.filter((r) => REG_CHECKED.includes(r.label) && r.label !== "Moutarde") }));
+
+// Où en est l'article dans la liste de courses, quel que soit son magasin : "todo", "later", "taken" ou null.
+const regularState = ({ label }) => {
+  const line = sheetLine(SHOP_REG, label);
+  if (!line) return [null];
+  return [line.later ? "later" : lineState(line) === "true" ? "taken" : "todo", line];
+};
+
+const REG_STATE_TEXT = { later: "pas urgent dans la liste", taken: "déjà pris" };
+const regularRow = (item, { checked, withStore }) => {
+  const [state, line] = regularState(item);
+  // Déjà à acheter : rien à cocher, la ligne le dit et n'est pas une case.
+  if (state === "todo") {
+    return `          <li class="pickrow pickrow--listed">
+            <span class="pickrow__listed">${icon("shopping-basket")}</span>
+            <span class="pickrow__main pickrow__main--stack">
+              <span class="pickrow__name">${item.label}</span>
+              <span class="pickrow__note">Déjà à acheter${withStore || line.store !== item.store ? ` · ${storeName(line.store)}` : ""}</span>
+            </span>
+          </li>`;
+  }
+  const note = [withStore && storeName(item.store), state && (checked ? "reviendra à acheter" : REG_STATE_TEXT[state])].filter(Boolean).join(" · ");
+  return `          <li>
+            <button class="pickrow" type="button" role="checkbox" aria-checked="${checked}">
+              <span class="pickrow__box">${icon("check")}</span>
+              <span class="pickrow__main pickrow__main--stack">
+                <span class="pickrow__name">${item.label}</span>${note ? `
+                <span class="pickrow__note">${capitalize(note)}</span>` : ""}
+              </span>
+            </button>
+          </li>`;
+};
+
+const regularsHead = (id, manage) => `      <span class="sheet__grabber" aria-hidden="true"></span>
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="${id}-titre">Articles réguliers</h2>
+          <p class="sheet__sub">Cochez ce qui manque à la maison.</p>
+        </div>${manage ? `
+        <a class="btn btn--ghost sheet__manage" href="reguliers.html" aria-label="Gérer les articles réguliers">Gérer</a>` : ""}
+        <button class="iconbtn" type="button" aria-label="Fermer">${icon("x")}</button>
+      </header>`;
+
+// byStore : variante groupée par magasin (choix 2), dans l'ordre des magasins du foyer.
+const regularsPanel = ({ vues, id, checked = [], byStore = false }) => {
+  const rows = (items) => items.map((item) => regularRow(item, { checked: checked.includes(item.label), withStore: !byStore })).join("\n");
+  return `    <div class="scrim"${only(vues)}></div>
+    <section class="sheet sheet--tall" role="dialog" aria-modal="true" aria-labelledby="${id}-titre"${only(vues)}>
+${regularsHead(id, true)}
+      <div class="sheet__body">${byStore
+    ? SECTION_KEYS.map((key) => [key, REGULARS.filter((r) => r.store === key)]).filter(([, items]) => items.length).map(([key, items]) => `
+        <h3 class="sectionlabel" id="${id}-${key ?? "sans"}">${storeName(key)}</h3>
+        <ul class="pick" aria-labelledby="${id}-${key ?? "sans"}">
+${rows(items)}
+        </ul>`).join("")
+    : `
+        <ul class="pick" aria-label="Articles réguliers">
+${rows(REGULARS)}
+        </ul>`}
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--primary btn--wide" type="button"${checked.length ? "" : ' aria-disabled="true"'}>${checked.length ? `Ajouter ${plural(checked.length, "article", "articles")}` : "Ajouter"}</button>
+      </footer>
+    </section>`;
+};
+
+const regularsEmpty = ({ vues }) => `    <div class="scrim"${only(vues)}></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="reg-vide-titre"${only(vues)}>
+${regularsHead("reg-vide", false).replace("Cochez ce qui manque à la maison.", "Ce que vous rachetez souvent.")}
+      <div class="sheet__body">
+        <div class="empty empty--plain">
+          <span class="empty__mark">${icon("repeat")}</span>
+          <h3 class="empty__title">Pas encore d'article régulier</h3>
+          <p class="empty__text">Notez une fois ce que vous rachetez souvent&nbsp;: lait, yaourts, céréales… Avant les courses, vous n'aurez plus qu'à cocher ce qui manque.</p>
+          <a class="btn btn--primary" href="reguliers.html?vue=vide">${icon("plus")}Créer ma liste</a>
+        </div>
+      </div>
+    </section>`;
+
+// Fiche d'un article : le rendre régulier, ou dire qu'il l'est déjà.
+const makeRegular = (line) => `
+        <h3 class="sectionlabel">Article régulier</h3>
+        <button class="btn btn--outline btn--block" type="button">${icon("repeat")}Ajouter aux articles réguliers</button>
+        <p class="hint sheet__note">Pour le retrouver chaque fois que vous faites le point, rangé à ${storeName(line.store)}. Cette liste ne change pas.</p>`;
+const alreadyRegular = `
+        <h3 class="sectionlabel">Article régulier</h3>
+        <div class="regularline">${icon("repeat")}<span>Déjà dans vos articles réguliers</span><a class="btn btn--ghost" href="reguliers.html" aria-label="Gérer les articles réguliers">Gérer</a></div>`;
+
+// Les deux commandes sous le champ d'ajout. « Importer une liste » existe déjà dans l'application (#140).
+const shopActions = (vues) => `          <div class="shopactions"${only(vues)}>
+            <button class="btn btn--ghost" type="button" aria-haspopup="dialog">${icon("repeat")}Articles réguliers</button>
+            <button class="btn btn--ghost" type="button" aria-haspopup="dialog">${icon("list-plus")}Importer une liste</button>
+          </div>`;
+
+const VUES_163 = [
+  ["reguliers-entree", "Réguliers : l'entrée"],
+  ["reguliers", "Réguliers"],
+  ["reguliers-coches", "Réguliers cochés"],
+  ["reguliers-magasins", "Variante par magasin"],
+  ["reguliers-ajoutes", "Réguliers ajoutés"],
+  ["reguliers-vide", "Aucun régulier"],
+  ["article-regulier", "Rendre régulier"],
+  ["article-rendu", "Rendu régulier"],
+  ["article-deja-regulier", "Déjà régulier"],
+];
+const VUES_163_ALL = VUES_163.map(([v]) => v).join(" ");
+const REG_BEHIND = "reguliers reguliers-coches reguliers-magasins reguliers-vide article-regulier article-deja-regulier";
+const SHOP_163 = [
+  [VUES_163_ALL.replace(" reguliers-ajoutes", ""), SHOP_REG],
+  ["reguliers-ajoutes", SHOP_REG_ADDED],
+];
+
+const main163 = () => `
+          <!-- Ticket #163 : articles réguliers ; la liste est dans l'ordre d'ajout (#158) -->
+${grid137(SHOP_REG, SHOP_163[0][0], "reg")}
+${grid137(SHOP_REG_ADDED, "reguliers-ajoutes", "rega", { fresh: REG_CHECKED })}`;
+
 const shopCounts = [
   [`${SHOP_LIST_VUES} deplace`, SHOP.left],
   ["conflit", SHOP_WITH_CONFLICT.left],
-  ...SHOP_137.map(([vues, shop]) => [vues, shop.left]),
+  ...[...SHOP_137, ...SHOP_163].map(([vues, shop]) => [vues, shop.left]),
 ];
 
 const coursesMain = () => `${topbar({
@@ -1541,7 +1696,7 @@ const coursesMain = () => `${topbar({
     `<span${only("conflit")}>${SHOP_WITH_CONFLICT.left} à acheter · ${SHOP_WITH_CONFLICT.taken} pris</span>`,
     `<span${only("vide")}>Rien à acheter</span>`,
     `<span${only("termine")}>${SHOP_ALL_TAKEN.taken} articles, tous pris</span>`,
-    ...SHOP_137.map(([vues, shop]) => `<span${only(vues)}>${listCount(shop)}</span>`),
+    ...[...SHOP_137, ...SHOP_163].map(([vues, shop]) => `<span${only(vues)}>${listCount(shop)}</span>`),
   ],
   actionsComment: "gestion des magasins",
   actions: `            <a class="btn btn--outline" href="magasins.html">${icon("store")}Magasins</a>`,
@@ -1550,11 +1705,12 @@ const coursesMain = () => `${topbar({
 
         <main class="content">
           <!-- Ajout à la main : un libellé, un magasin facultatif (même geste que pour un ingrédient) -->
-${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine ${VUES_137_ALL}` })}
+${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine ${VUES_137_ALL} ${VUES_163_ALL}` })}
 ${shopAdd({ vues: "ajout", value: "Piles AAA", store: "supermarche" })}
+${shopActions(VUES_163_ALL)}
 
-          <div class="shoptools"${only(`${SHOP_FULL_VUES} ${VUES_137_ALL}`)}>
-            <button class="chip" type="button" aria-pressed="false"${only(`${SHOP_TAKEN_VUES} ${VUES_137_ALL}`)}>Masquer les articles pris</button>
+          <div class="shoptools"${only(`${SHOP_FULL_VUES} ${VUES_137_ALL} ${VUES_163_ALL}`)}>
+            <button class="chip" type="button" aria-pressed="false"${only(`${SHOP_TAKEN_VUES} ${VUES_137_ALL} ${VUES_163_ALL}`)}>Masquer les articles pris</button>
             <button class="chip" type="button" aria-pressed="true"${only("masque")}>${icon("check")}Masquer les articles pris</button>
             <a class="iconbtn toolbar__manage" href="magasins.html" aria-label="Gérer les magasins">${icon("store")}</a>
           </div>
@@ -1569,6 +1725,7 @@ ${shopGrid(SHOP_AFTER_MOVE, "deplace", "deplace")}
           <!-- Un article ajouté à la main, modifié des deux côtés : le doublon porte la mention de conflit -->
 ${shopGrid(SHOP_WITH_CONFLICT, "conflit", "conflit")}
 ${main137()}
+${main163()}
 
           <!-- Aucun repas prévu, aucun article ajouté -->
           <div class="empty"${only("vide")}>
@@ -1602,6 +1759,13 @@ Ticket #137 : « Pas urgent » et ordre des articles, magasin par magasin.
 
   ?vue=article-urgent|pasurgent|pasurgent-ouvert|article-pasurgent|remis
        |ordre|ordre-glisser|ordre-menu|ordre-clavier|ordre-retenu|ajoute
+
+Ticket #163 : articles réguliers, cochés quand ils manquent à la maison. Leur
+gestion est dans reguliers.html.
+
+  ?vue=reguliers-entree|reguliers|reguliers-coches|reguliers-magasins
+       |reguliers-ajoutes|reguliers-vide|article-regulier|article-rendu
+       |article-deja-regulier
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
     vues: [
       ["liste", "Liste"],
@@ -1613,14 +1777,31 @@ Ticket #137 : « Pas urgent » et ordre des articles, magasin par magasin.
       ["vide", "Vide"],
       ["termine", "Tout est pris"],
       ...VUES_137,
+      ...VUES_163,
     ],
-    body: `${shell({ page: "courses", behind: "article article-urgent article-pasurgent", counts: shopCounts, conflicts: [[`conflit ${LATER_VUES} remis`, CONFLICT_COUNT]], main: coursesMain() })}
+    body: `${shell({ page: "courses", behind: `article article-urgent article-pasurgent ${REG_BEHIND}`, counts: shopCounts, conflicts: [[`conflit ${LATER_VUES} remis`, CONFLICT_COUNT]], main: coursesMain() })}
 
 ${articleSheet({ vues: "article" })}
 
 ${sheet137({ vues: "article-urgent", line: sheetLine(SHOP_ORDER, "Moutarde"), id: "urgent" })}
 
 ${sheet137({ vues: "article-pasurgent", line: sheetLine(SHOP_LATER, "Moutarde"), id: "pasurgent" })}
+
+${regularsPanel({ vues: "reguliers", id: "reg" })}
+
+${regularsPanel({ vues: "reguliers-coches", id: "reg-coches", checked: REG_CHECKED })}
+
+${regularsPanel({ vues: "reguliers-magasins", id: "reg-magasins", checked: REG_CHECKED, byStore: true })}
+
+${regularsEmpty({ vues: "reguliers-vide" })}
+
+${sheet137({ vues: "article-regulier", line: sheetLine(SHOP_REG, "Sacs poubelle"), id: "rendre", extra: makeRegular(sheetLine(SHOP_REG, "Sacs poubelle")) })}
+
+${sheet137({ vues: "article-deja-regulier", line: sheetLine(SHOP_REG, "Pâtes"), id: "deja", extra: alreadyRegular })}
+
+${toast({ vues: "reguliers-ajoutes", text: `${REG_CHECKED.length} articles ajoutés à la liste.`, action: "Annuler" })}
+
+${toast({ vues: "article-rendu", text: "«&nbsp;Sacs poubelle&nbsp;» ajouté aux articles réguliers.", action: "Annuler" })}
 
 ${toast({ vues: "pasurgent", text: "Moutarde passe en pas urgent, pour cette liste.", action: "Annuler" })}
 
@@ -1674,7 +1855,7 @@ const noStoreRow = `            <li>
               </div>
             </li>`;
 
-const STORE_LIST_VUES = "liste renommer deplacer suppression";
+const STORE_LIST_VUES = "liste renommer deplacer suppression suppression-reguliers";
 
 const magasinsMain = () => {
   const keys = Object.keys(STORES);
@@ -1693,8 +1874,8 @@ const magasinsMain = () => {
           <ul class="catlist catlist--sortable" aria-label="Magasins, dans l'ordre de la liste de courses"${only(STORE_LIST_VUES)}>
 ${keys
   .map((key) => {
-    if (key === "bio") return `${storeRow(key, { vues: "liste deplacer suppression" })}\n${storeEditor(key, "renommer")}`;
-    if (key === "boucherie") return `${storeRow(key, { vues: "liste renommer suppression" })}\n${storeRow(key, { vues: "deplacer", state: "menu" })}`;
+    if (key === "bio") return `${storeRow(key, { vues: "liste deplacer suppression suppression-reguliers" })}\n${storeEditor(key, "renommer")}`;
+    if (key === "boucherie") return `${storeRow(key, { vues: "liste renommer suppression suppression-reguliers" })}\n${storeRow(key, { vues: "deplacer", state: "menu" })}`;
     return storeRow(key);
   })
   .join("\n")}
@@ -1733,7 +1914,7 @@ Gestion des magasins du foyer : liste dans l'ordre de la tournée (c'est l'ordre
 des sections de la liste de courses), création, renommage, réordonnancement,
 suppression avec confirmation chiffrée. Aucun magasin prérempli.
 
-  ?vue=liste|renommer|reordonner|deplacer|suppression|vide
+  ?vue=liste|renommer|reordonner|deplacer|suppression|suppression-reguliers|vide
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
     vues: [
       ["liste", "Liste"],
@@ -1741,11 +1922,146 @@ suppression avec confirmation chiffrée. Aucun magasin prérempli.
       ["reordonner", "Glisser"],
       ["deplacer", "Menu déplacer"],
       ["suppression", "Supprimer"],
+      ["suppression-reguliers", "Supprimer, avec réguliers"],
       ["vide", "Aucun magasin"],
     ],
     body: `${shell({ page: "courses", main: magasinsMain() })}
 
-${confirmDialog({ vues: "suppression", id: "suppression", title: "Supprimer le magasin «&nbsp;Magasin bio&nbsp;»&nbsp;?", text: `Ses ${ingredientsIn("bio")} passeront «&nbsp;Sans magasin&nbsp;», dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n'est supprimé.`, confirm: "Supprimer" })}`,
+${confirmDialog({ vues: "suppression", id: "suppression", title: "Supprimer le magasin «&nbsp;Magasin bio&nbsp;»&nbsp;?", text: `Ses ${ingredientsIn("bio")} passeront «&nbsp;Sans magasin&nbsp;», dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n'est supprimé.`, confirm: "Supprimer" })}
+
+${confirmDialog({ vues: "suppression-reguliers", id: "suppression-reg", title: "Supprimer le magasin «&nbsp;Magasin bio&nbsp;»&nbsp;?", text: `Ses ${ingredientsIn("bio")} et ses ${REGULARS.filter((r) => r.store === "bio").length} articles réguliers passeront «&nbsp;Sans magasin&nbsp;», dans vos plats comme dans la liste de courses. Aucun plat, ingrédient ni article régulier n'est supprimé.`, confirm: "Supprimer" })}`,
+  });
+
+/* ------------------------------------------- Gestion des articles réguliers (#163) */
+
+const NEW_REGULAR = { label: "Miel", store: "bio" };
+
+// state : "dragging", "menu", "new" (tout juste ajouté) ; même ligne que celle d'un magasin.
+const regularManageRow = ({ label, store }, { vues, state } = {}) => `            <li${only(vues)}>
+              <div class="catrow catrow--sortable${state === "dragging" ? " catrow--dragging" : ""}${state === "new" ? " catrow--new" : ""}">
+                <button class="iconbtn ingredient__grip" type="button" aria-haspopup="menu" aria-label="Déplacer ${label}"${state === "menu" ? ' aria-expanded="true"' : ""}>${icon("grip-vertical")}</button>
+                <span class="catrow__name"><span class="catrow__label">${label}</span><span class="catrow__count">${storeName(store)}</span></span>
+                <button class="iconbtn" type="button" aria-label="Modifier ${label}">${icon("pencil")}</button>
+                <button class="iconbtn" type="button" aria-label="Supprimer ${label}">${icon("trash-2")}</button>${state === "menu" ? `
+                <div class="menu" role="menu" aria-label="Déplacer ${label}">
+                  <button class="menu__item" type="button" role="menuitem">${icon("arrow-up")}Monter</button>
+                  <button class="menu__item" type="button" role="menuitem">${icon("arrow-down")}Descendre</button>
+                </div>` : ""}
+              </div>
+            </li>`;
+
+// Nom et magasin se changent ensemble, sur place. open : choix du magasin ouvert.
+const regularEditor = ({ label, store }, { vues, id, open = false }) => `            <li${only(vues)}>
+              <form class="cateditor" aria-label="Modifier ${label}">
+                <div class="field">
+                  <label class="label" for="${id}-nom">Nom</label>
+                  <input class="input" id="${id}-nom" type="text" value="${label}" autocomplete="off" enterkeyhint="done">
+                </div>
+                <div class="field regularstore">
+                  <span class="label" aria-hidden="true">Magasin</span>
+                  <button class="input regularstore__btn" type="button" aria-haspopup="dialog"${open ? ' aria-expanded="true"' : ""} aria-label="Magasin de ${label} : ${store ? STORES[store] : "aucun"}">${icon("store")}<span>${storeName(store)}</span>${icon("chevron-down")}</button>${open ? storePicker(id, label, store) : ""}
+                </div>
+                <div class="cateditor__foot">
+                  <span class="cateditor__actions">
+                    <button class="btn btn--outline" type="button">Annuler</button>
+                    <button class="btn btn--primary" type="submit">Enregistrer</button>
+                  </span>
+                </div>
+              </form>
+            </li>`;
+
+const regularAdd = ({ vues, value = "", store = null, error = "", done = "" }) => `          <form class="shopadd${value ? " shopadd--filled" : ""}" aria-label="Ajouter un article régulier"${only(vues)}>
+            <div class="ingredient ingredient--new">
+              ${icon("plus")}
+              <input class="input" type="text" value="${value}" placeholder="Ajouter un article régulier" aria-label="Nouvel article régulier" autocomplete="off" enterkeyhint="done"${error ? ' aria-invalid="true" aria-describedby="regulier-erreur"' : ""}>
+              ${storeButton("Magasin du nouvel article régulier", store)}${value ? `
+              <button class="iconbtn iconbtn--add" type="submit" aria-label="Ajouter ${value}">${icon("check")}</button>` : ""}
+            </div>${error ? `
+            <p class="field-error shopadd__note" id="regulier-erreur" role="alert">${icon("circle-alert")}<span>${error}</span></p>` : ""}${done ? `
+            <p class="hint shopadd__note" role="status">${done}</p>` : ""}
+          </form>`;
+
+const REG_LABEL = "Articles réguliers, dans l'ordre du foyer";
+const REG_SAME = "liste ajout doublon";
+const reguliersMain = () => {
+  const list = (vues, rows) => `          <ul class="catlist catlist--sortable" aria-label="${REG_LABEL}"${only(vues)}>
+${rows.join("\n")}
+          </ul>`;
+  const rowsBut = (label, special) => REGULARS.map((r) => (r.label === label ? special(r) : regularManageRow(r)));
+  // « reordonner » : le café remonte juste après les yaourts.
+  const coffee = REGULARS.find((r) => r.label === "Café");
+  const dragged = REGULARS.filter((r) => r !== coffee);
+  dragged.splice(2, 0, coffee);
+  return `${topbar({
+    title: "Articles réguliers",
+    back: `
+            <a class="backlink" href="courses.html?vue=reguliers-entree">${icon("arrow-left")}Liste de courses</a>`,
+    sub: ["<span>Ce que vous rachetez souvent. Rangez&#8209;les dans l'ordre où vous faites le tour de la maison.</span>"],
+    actionsComment: "aucune action d'en-tête",
+    actions: "",
+  })}
+
+        <main class="content narrow">
+          <!-- Même champ que dans la liste de courses : Entrée ajoute et garde le curseur, pour enchaîner -->
+${regularAdd({ vues: "liste modifier magasin reordonner deplacer supprime sans-magasin vide" })}
+${regularAdd({ vues: "ajout", value: NEW_REGULAR.label, store: NEW_REGULAR.store })}
+${regularAdd({ vues: "ajoute", store: NEW_REGULAR.store, done: "«&nbsp;Miel&nbsp;» ajouté à la fin de la liste." })}
+${regularAdd({ vues: "doublon", value: "lait", store: "supermarche", error: "«&nbsp;Lait&nbsp;» est déjà dans vos articles réguliers." })}
+
+${list(REG_SAME, REGULARS.map((r) => regularManageRow(r)))}
+
+          <!-- Nouvel article : à la fin -->
+${list("ajoute", [...REGULARS.map((r) => regularManageRow(r)), regularManageRow(NEW_REGULAR, { state: "new" })])}
+
+          <!-- Nom et magasin modifiés sur place -->
+${list("modifier", rowsBut("Céréales", (r) => regularEditor(r, { id: "regulier" })))}
+${list("magasin", rowsBut("Céréales", (r) => regularEditor(r, { id: "regulier-mag", open: true })))}
+
+          <!-- Ordre : glisser la poignée, ou la toucher pour « Monter / Descendre » -->
+${list("reordonner", dragged.map((r) => regularManageRow(r, { state: r === coffee ? "dragging" : "" })))}
+${list("deplacer", rowsBut("Yaourts nature", (r) => regularManageRow(r, { state: "menu" })))}
+
+          <!-- Lessive supprimée : tout de suite, avec « Annuler » -->
+${list("supprime", REGULARS.filter((r) => r.label !== "Lessive").map((r) => regularManageRow(r)))}
+
+          <!-- Magasin bio supprimé : ses trois articles restent, « Sans magasin » -->
+${list("sans-magasin", REGULARS.map((r) => regularManageRow(r.store === "bio" ? { ...r, store: null } : r)))}
+
+          <div class="empty"${only("vide")}>
+            <span class="empty__mark">${icon("repeat")}</span>
+            <h2 class="empty__title">Pas encore d'article régulier</h2>
+            <p class="empty__text">Ajoutez ce que vous rachetez souvent&nbsp;: lait, yaourts, céréales… Choisissez le magasin de chacun, une fois pour toutes.</p>
+          </div>
+        </main>`;
+};
+
+const reguliers = () =>
+  htmlPage({
+    title: "Articles réguliers",
+    comment: `
+Gestion des articles réguliers du foyer (ticket #163), ouverte depuis le panneau
+« Articles réguliers » de la liste de courses : ajout, nom, magasin, ordre et
+suppression. Modifier cet écran ne change rien à la liste de courses en cours.
+
+  ?vue=liste|ajout|ajoute|doublon|modifier|magasin|reordonner|deplacer
+       |supprime|sans-magasin|vide
+  ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
+    vues: [
+      ["liste", "Liste"],
+      ["ajout", "Ajout"],
+      ["ajoute", "Ajouté"],
+      ["doublon", "Déjà dans la liste"],
+      ["modifier", "Modifier"],
+      ["magasin", "Choix du magasin"],
+      ["reordonner", "Glisser"],
+      ["deplacer", "Menu déplacer"],
+      ["supprime", "Supprimé"],
+      ["sans-magasin", "Magasin supprimé"],
+      ["vide", "Aucun article"],
+    ],
+    body: `${shell({ page: "courses", counts: [[null, SHOP_REG.left]], main: reguliersMain() })}
+
+${toast({ vues: "supprime", text: "«&nbsp;Lessive&nbsp;» supprimé des articles réguliers.", action: "Annuler" })}`,
   });
 
 /* ------------------------------------------------------------------ Historique */
@@ -2557,6 +2873,50 @@ const BOARD = [
     ],
   },
   {
+    id: "reguliers",
+    title: "Liste de courses — articles réguliers (ticket #163)",
+    text: "Ce que le foyer rachète souvent, chacun avec son magasin. «&nbsp;Articles réguliers&nbsp;», sous le champ d'ajout, ouvre un panneau : on coche ce qui manque à la maison, puis «&nbsp;Ajouter 4&nbsp;articles&nbsp;» les envoie dans la liste de leur magasin. Rien ne s'ajoute tout seul. Un article déjà à acheter le dit et ne se coche pas ; un article pas urgent ou déjà pris peut être coché, et revient à acheter. La liste se gère dans un écran à part. Comportement, textes et choix à valider : voir design/README.md.",
+    rows: [
+      [
+        phone("L'entrée, sous le champ d'ajout", "courses.html?theme=light&vue=reguliers-entree", "Liste de courses, commande Articles réguliers"),
+        phone("Faire le point : rien de coché", "courses.html?theme=light&vue=reguliers", "Panneau Articles réguliers"),
+        phone("Quatre articles cochés", "courses.html?theme=light&vue=reguliers-coches", "Panneau Articles réguliers, quatre articles cochés"),
+        phone("Après l'ajout", "courses.html?theme=light&vue=reguliers-ajoutes", "Liste de courses, articles réguliers ajoutés"),
+      ],
+      [
+        phone("Quatre articles cochés (sombre)", "courses.html?theme=dark&vue=reguliers-coches", "Panneau Articles réguliers, thème sombre"),
+        phone("Variante : par magasin", "courses.html?theme=light&vue=reguliers-magasins", "Panneau Articles réguliers, variante groupée par magasin"),
+        phone("Aucun article régulier", "courses.html?theme=light&vue=reguliers-vide", "Panneau Articles réguliers, vide"),
+      ],
+      [
+        phone("Fiche : rendre un article régulier", "courses.html?theme=light&vue=article-regulier", "Fiche d'un article, Ajouter aux articles réguliers"),
+        phone("Rendu régulier (sombre)", "courses.html?theme=dark&vue=article-rendu", "Liste de courses, article rendu régulier, thème sombre"),
+        phone("Fiche d'un article déjà régulier", "courses.html?theme=light&vue=article-deja-regulier", "Fiche d'un article déjà régulier"),
+      ],
+      [
+        phone("Gérer : la liste", "reguliers.html?theme=light", "Gestion des articles réguliers"),
+        phone("Ajouter", "reguliers.html?theme=light&vue=ajout", "Gestion des articles réguliers, ajout"),
+        phone("Ajouté", "reguliers.html?theme=light&vue=ajoute", "Gestion des articles réguliers, article ajouté"),
+        phone("Déjà dans la liste", "reguliers.html?theme=light&vue=doublon", "Gestion des articles réguliers, doublon refusé"),
+      ],
+      [
+        phone("Nom et magasin", "reguliers.html?theme=light&vue=modifier", "Gestion des articles réguliers, modification"),
+        phone("Choix du magasin (sombre)", "reguliers.html?theme=dark&vue=magasin", "Gestion des articles réguliers, choix du magasin, thème sombre"),
+        phone("Glisser", "reguliers.html?theme=light&vue=reordonner", "Gestion des articles réguliers, glissement"),
+        phone("Monter / Descendre", "reguliers.html?theme=light&vue=deplacer", "Gestion des articles réguliers, menu déplacer"),
+      ],
+      [
+        phone("Supprimé, avec « Annuler »", "reguliers.html?theme=light&vue=supprime", "Gestion des articles réguliers, suppression"),
+        phone("Supprimer un magasin", "magasins.html?theme=light&vue=suppression-reguliers", "Magasins, suppression d'un magasin qui porte des articles réguliers"),
+        phone("Son magasin a été supprimé", "reguliers.html?theme=light&vue=sans-magasin", "Gestion des articles réguliers, magasin supprimé"),
+        phone("Aucun article (sombre)", "reguliers.html?theme=dark&vue=vide", "Gestion des articles réguliers, liste vide, thème sombre"),
+      ],
+      [desktop("Faire le point — desktop", "courses.html?theme=light&vue=reguliers-coches", "Panneau Articles réguliers, desktop")],
+      [desktop("Après l'ajout — desktop, sombre", "courses.html?theme=dark&vue=reguliers-ajoutes", "Articles réguliers ajoutés, desktop, thème sombre")],
+      [desktop("Gérer : choix du magasin — desktop", "reguliers.html?theme=light&vue=magasin", "Gestion des articles réguliers, desktop")],
+    ],
+  },
+  {
     id: "magasins",
     title: "Magasins",
     text: "Depuis la liste de courses. Le foyer crée ses magasins : rien n'est prérempli. L'ordre de la liste est celui des sections de la liste de courses ; il se change en glissant la poignée, ou par «&nbsp;Monter / Descendre&nbsp;». Supprimer un magasin dit combien d'ingrédients passent «&nbsp;Sans magasin&nbsp;».",
@@ -2675,7 +3035,7 @@ const board = () => `<!doctype html>
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52 et #102. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137 et #163. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -2689,6 +3049,7 @@ const board = () => `<!doctype html>
       <a href="#ajout">Ajout à un repas</a>
       <a href="#courses">Liste de courses</a>
       <a href="#pas-urgent">Pas urgent et ordre</a>
+      <a href="#reguliers">Articles réguliers</a>
       <a href="#magasins">Magasins</a>
       <a href="#historique">Historique</a>
       <a href="#conflits">Conflits à trier</a>
@@ -2716,6 +3077,7 @@ write("ajout-plat.html", ajoutPlat());
 write("connexion.html", connexion());
 write("courses.html", courses());
 write("magasins.html", magasins());
+write("reguliers.html", reguliers());
 write("historique.html", historique());
 write("conflits.html", conflits());
 write("index.html", board());
