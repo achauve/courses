@@ -28,6 +28,7 @@ import { DEFAULT_PLAN_LENGTH, type PlanLength } from "@/lib/model/plan-length";
 import { assignPositions } from "@/lib/model/positions";
 import {
   isNotUrgent,
+  isRemoved,
   placeOf,
   type ShoppingLineSource,
 } from "@/lib/model/shopping-list";
@@ -132,6 +133,12 @@ export interface ShoppingLineRef {
 export interface RemovedLine {
   marked: Exclude<ShoppingLineSource, { kind: "manual" }>[];
   deleted: string[];
+}
+
+/** What « Vider » took out of a store (ticket #162), for its « Annuler ». */
+export interface ClearedLines extends RemovedLine {
+  /** How many lines it took out. */
+  count: number;
 }
 
 /**
@@ -292,8 +299,17 @@ export interface LocalStore {
      */
     removeLine(line: ShoppingLineRef): Promise<RemovedLine>;
     /**
-     * The « Annuler » of `removeLine`: an ordinary write, later than the
-     * removal. A check or « pas urgent » made elsewhere meanwhile stays.
+     * « Vider » (ticket #162): does what `removeLine` does to each of these
+     * lines, the taken ones of a store, all in one go. A line that is no
+     * longer taken whole when it is written (unchecked by a sync meanwhile)
+     * is left as it is. Returns what was written, for one « Annuler »
+     * (`restoreLine`).
+     */
+    clearTaken(lines: ShoppingLineRef[]): Promise<ClearedLines>;
+    /**
+     * The « Annuler » of `removeLine` and of `clearTaken`: an ordinary write,
+     * later than the removal. A check or « pas urgent » made elsewhere
+     * meanwhile stays.
      */
     restoreLine(removed: RemovedLine): Promise<void>;
     /** Checks or unchecks a line: every article it stands for. */
@@ -612,6 +628,53 @@ async function stateOf(tx: WriteContext, source: ShoppingLineSource) {
   return source.kind === "dish"
     ? tx.get("shoppingDishes", shoppingDishId(source.mealDishId))
     : tx.get("shoppingItems", source.itemId);
+}
+
+/**
+ * Takes sources out of the list (ticket #159): an article of the menu is
+ * marked, an article typed by hand is deleted.
+ */
+async function removeSources(
+  tx: WriteContext,
+  sources: ShoppingLineSource[],
+): Promise<RemovedLine> {
+  const removed: RemovedLine = { marked: [], deleted: [] };
+  for (const source of sources) {
+    if (source.kind === "manual") {
+      // Already deleted elsewhere: « Annuler » must not bring it back.
+      if (await tx.remove("shoppingItems", source.itemId)) {
+        removed.deleted.push(source.itemId);
+      }
+      continue;
+    }
+    await writeMark(tx, source, { removed: true, removedAt: tx.now }, true);
+    removed.marked.push(source);
+  }
+  return removed;
+}
+
+/**
+ * The sources of a line still in the list, if all of them are taken; none
+ * otherwise. Read again when « Vider » writes (ticket #162): a source
+ * already out of the list is left alone, so that « Annuler » does not bring
+ * it back.
+ */
+async function takenSources(
+  tx: WriteContext,
+  sources: ShoppingLineSource[],
+): Promise<ShoppingLineSource[]> {
+  const taken: ShoppingLineSource[] = [];
+  for (const source of sources) {
+    const row = await stateOf(tx, source);
+    // A deleted state is one never touched; a deleted article is gone.
+    const state = row !== undefined && isLive(row) ? row : undefined;
+    if (source.kind === "manual" ? state === undefined : isRemoved(state)) {
+      continue;
+    }
+    if (state?.checked !== true) return [];
+    taken.push(source);
+  }
+  return taken;
 }
 
 /**
@@ -1046,26 +1109,19 @@ export function createLocalStore(
         run(async (tx) => {
           await tx.update("shoppingItems", id, { deletedAt: null });
         }),
-      removeLine: ({ sources }) =>
+      removeLine: ({ sources }) => run((tx) => removeSources(tx, sources)),
+      clearTaken: (lines) =>
         run(async (tx) => {
-          const removed: RemovedLine = { marked: [], deleted: [] };
-          for (const source of sources) {
-            if (source.kind === "manual") {
-              // Already deleted elsewhere: « Annuler » must not bring it back.
-              if (await tx.remove("shoppingItems", source.itemId)) {
-                removed.deleted.push(source.itemId);
-              }
-              continue;
-            }
-            await writeMark(
-              tx,
-              source,
-              { removed: true, removedAt: tx.now },
-              true,
-            );
-            removed.marked.push(source);
+          const cleared: ClearedLines = { marked: [], deleted: [], count: 0 };
+          for (const { sources } of lines) {
+            const taken = await takenSources(tx, sources);
+            if (taken.length === 0) continue;
+            const { marked, deleted } = await removeSources(tx, taken);
+            cleared.marked.push(...marked);
+            cleared.deleted.push(...deleted);
+            cleared.count += 1;
           }
-          return removed;
+          return cleared;
         }),
       restoreLine: ({ marked, deleted }) =>
         run(async (tx) => {

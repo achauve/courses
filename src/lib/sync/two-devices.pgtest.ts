@@ -1556,3 +1556,124 @@ describe("the regular items, on two devices (ticket #164)", () => {
     expect(await countConflicts(b.db)).toBe(0);
   });
 });
+
+describe("the taken articles of a store cleared (ticket #162)", () => {
+  // The day of the gestures: an article typed by hand taken before the
+  // window has left the list by itself.
+  const TODAY = "2026-12-18";
+  const list = async (device: Device) =>
+    selectShoppingList(await readSnapshot(device.db), TODAY);
+  const lineOf = async (device: Device, label: string) =>
+    (await list(device)).lines.find((line) => line.label === label);
+  const labels = async (device: Device) =>
+    (await list(device)).lines.map((line) => line.label).sort();
+  const clear = async (device: Device, storeId: string | null) =>
+    device.store.shopping.clearTaken(
+      (await list(device)).lines.filter(
+        (line) => line.storeId === storeId && line.checked,
+      ),
+    );
+
+  /**
+   * In « Marché », « Câpres » of the menu and « Piles » typed by hand, both
+   * taken, and « Riz » to buy; without store, « Pain », taken.
+   */
+  async function filled() {
+    const market = await a.store.stores.create({ label: "Marché" });
+    const capers = await a.store.dishes.save({
+      name: "Plat aux câpres",
+      categoryIds: [],
+      ingredients: [{ label: "Câpres", defaultStoreId: market }],
+    });
+    await a.store.meals.addDishes(DINNER, [capers]);
+    await a.store.shopping.addItems(["Piles", "Riz"], market);
+    await a.store.shopping.addItem({ label: "Pain", storeId: null });
+    a.time = "2026-12-18T09:00:00.000Z";
+    for (const label of ["Câpres", "Piles", "Pain"]) {
+      await a.store.shopping.setChecked((await lineOf(a, label))!, true);
+    }
+    await converge();
+    return market;
+  }
+
+  it("the other device sees the store emptied, then filled again by « Annuler »", async () => {
+    const market = await filled();
+    expect(await labels(b)).toEqual(["Câpres", "Pain", "Piles", "Riz"]);
+
+    a.time = "2026-12-18T10:00:00.000Z";
+    const cleared = await clear(a, market);
+    await converge();
+    for (const device of [a, b]) {
+      expect(await labels(device)).toEqual(["Pain", "Riz"]);
+      const meals = await device.db.mealDishes.toArray();
+      expect(meals.map((meal) => meal.deletedAt)).toEqual([null]);
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+
+    a.time = "2026-12-18T10:01:00.000Z";
+    await a.store.shopping.restoreLine(cleared);
+    await converge();
+    for (const device of [a, b]) {
+      expect(await labels(device)).toEqual(["Câpres", "Pain", "Piles", "Riz"]);
+      expect(await lineOf(device, "Câpres")).toMatchObject({ checked: true });
+      expect(await lineOf(device, "Piles")).toMatchObject({ checked: true });
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
+  describe.each([
+    { first: "the clearing", sender: () => a },
+    { first: "the uncheck", sender: () => b },
+  ])("against an uncheck, $first reaching the server first", ({ sender }) => {
+    it("an uncheck made after it: the article of the menu is back to buy", async () => {
+      const market = await filled();
+      a.time = "2026-12-18T10:00:00.000Z";
+      b.time = "2026-12-18T10:02:00.000Z";
+      await clear(a, market);
+      await b.store.shopping.setChecked((await lineOf(b, "Câpres"))!, false);
+      await sender().sync();
+      await converge();
+      for (const device of [a, b]) {
+        // Article by article: the other one of the store stays cleared.
+        expect(await labels(device)).toEqual(["Câpres", "Pain", "Riz"]);
+        expect(await lineOf(device, "Câpres")).toMatchObject({
+          checked: false,
+        });
+        expect(await countConflicts(device.db)).toBe(0);
+      }
+    });
+
+    it("an uncheck made before it: the article of the menu stays cleared", async () => {
+      const market = await filled();
+      b.time = "2026-12-18T09:58:00.000Z";
+      a.time = "2026-12-18T10:00:00.000Z";
+      await b.store.shopping.setChecked((await lineOf(b, "Câpres"))!, false);
+      await clear(a, market);
+      await sender().sync();
+      await converge();
+      for (const device of [a, b]) {
+        expect(await labels(device)).toEqual(["Pain", "Riz"]);
+        expect(await countConflicts(device.db)).toBe(0);
+      }
+    });
+
+    // The rule of a deletion against a change (ADR 0001), as when one
+    // article is deleted: nothing is lost, the household sorts it.
+    it("an article typed by hand: it is back to buy, with a conflict to sort", async () => {
+      const market = await filled();
+      a.time = "2026-12-18T10:00:00.000Z";
+      b.time = "2026-12-18T10:02:00.000Z";
+      await clear(a, market);
+      await b.store.shopping.setChecked((await lineOf(b, "Piles"))!, false);
+      await sender().sync();
+      await converge();
+      for (const device of [a, b]) {
+        expect(await labels(device)).toEqual(["Pain", "Piles", "Riz"]);
+        expect(await lineOf(device, "Piles")).toMatchObject({ checked: false });
+        expect(await listConflicts(device.db)).toMatchObject([
+          { table: "shoppingItems", kind: "delete" },
+        ]);
+      }
+    });
+  });
+});

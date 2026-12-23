@@ -227,6 +227,66 @@ test("an article of the menu is taken out of the list, the menu keeps its dish, 
   ).toBeVisible();
 });
 
+test("the taken articles of one store are cleared, « Annuler » puts them back, the menu keeps its dish, without network (ticket #162)", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  const toBuy = page.getByRole("list", { name: "À acheter · Marché" });
+  const taken = page.getByRole("list", { name: "Pris · Marché" });
+  const bakery = page.getByRole("list", { name: "Pris · Boulangerie" });
+  const clear = page.getByRole("button", {
+    name: "Vider les articles pris de Marché",
+  });
+  await expect(toBuy).toBeVisible();
+  // Nothing taken in this store: no command.
+  await expect(clear).toHaveCount(0);
+
+  for (const label of [/^Citron/, /^Carottes/]) {
+    await press(toBuy.getByRole("checkbox", { name: label }));
+    await expect(taken.getByRole("checkbox", { name: label })).toBeChecked();
+  }
+
+  await press(clear);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(
+    page.getByText("2 articles pris retirés de Marché."),
+  ).toBeVisible();
+  await expect(taken).toHaveCount(0);
+  await expect(clear).toHaveCount(0);
+  await expect(
+    bakery.getByRole("checkbox", { name: /^Baguette/ }),
+  ).toBeChecked();
+  await expect(toBuy).toBeVisible();
+
+  await press(page.getByRole("button", { name: "Annuler" }));
+  await expect(taken.getByRole("checkbox")).toHaveCount(2);
+  await expect(taken.getByRole("checkbox", { name: /^Citron/ })).toBeChecked();
+  await expect(
+    taken.getByRole("checkbox", { name: /^Carottes/ }),
+  ).toBeChecked();
+
+  // For good this time: kept on the device.
+  await press(clear);
+  await expect(taken).toHaveCount(0);
+  await page.reload();
+  await expect(bakery).toBeVisible();
+  await expect(taken).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /^Carottes/ })).toHaveCount(
+    0,
+  );
+
+  // The menu keeps the dish of the carrots.
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: /Poulet rôti et légumes/ }).first(),
+  ).toBeVisible();
+});
+
 test("a dish without ingredient is on the list under its name while it is planned, without network", async ({
   page,
   context,
@@ -552,7 +612,11 @@ test("an article bought long ago is offered again while typing, and added to its
     shoppingItems: [
       ...data.shoppingItems,
       bought("Lessive"),
-      bought("Lesive", `${long}T09:01:00.000Z`),
+      {
+        ...bought("Lesive", `${long}T09:01:00.000Z`),
+        checked: false,
+        checkedAt: null,
+      },
     ],
   });
   await context.setOffline(true);

@@ -211,6 +211,8 @@ Aucun cas existant ne change d'issue.
 
 Deux articles du même nom peuvent aussi naître d'un renommage et d'une création croisés : ce sont deux lignes, sans conflit (voir [data-model.md](data-model.md), « Articles réguliers »).
 
+**Vider les articles pris d'un magasin** (#162) : les mêmes écritures, pour plusieurs articles à la fois ; aucune règle propre, chaque article est réglé seul. Pour un article du menu, vider contre décocher suit le geste le plus récent, dans les deux ordres d'arrivée. Pour un article ajouté à la main, vider est une suppression (conditions 2 et 3) : si l'autre téléphone l'a modifié (coché, décoché, déplacé) sans la connaître, il reste, dans l'état de cette modification, avec une mention à trier, comme pour « Supprimer l'article ». Testé dans `two-devices.pgtest.ts`.
+
 Trois règles valent pour tous les groupes, mises en place avec #138 :
 
 - **Un geste envoie son groupe entier.** Le serveur n'écrit que ce qu'il reçoit : une nouvelle heure seule garderait la valeur d'un geste plus ancien (repasser en pas urgent un article dont la mention est tombée, reprendre une place après le retour à l'ordre d'ajout). Quand l'heure d'un groupe change, l'appareil envoie toutes ses colonnes (`write.ts`).

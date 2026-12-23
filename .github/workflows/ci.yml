@@ -126,19 +126,85 @@ jobs:
         if: steps.changes.outputs.app == 'true'
         run: pnpm install --frozen-lockfile
 
-      # Normally 45 to 50 seconds. Twice it hung until the 20 minutes of the job
-      # (ticket #140), while the system packages of --with-deps were still
-      # being downloaded from the apt mirror, and nothing had started yet. A
-      # step that outlives its delay is killed and fails, and so does the job:
+      # The browsers and their system packages are kept from one run to the
+      # next, so that a normal run downloads neither from the apt mirror of the
+      # runner nor from the CDN of Playwright. Twice the mirror was so slow that
+      # the installation hung until the 20 minutes of the job, before any test
+      # (tickets #140 and #161). Whatever the caches hold, the two installation
+      # steps below run every time: they find what is there, download what is
+      # not, and fail if they cannot, within 5 minutes, and so does the job:
       # the run is then reported as failed (to Vercel too), never as a success.
+      # A cache that is missing or cannot be restored or saved never fails a
+      # run on its own.
       #
+      # Known limit: the apt index (about 6 MB) still comes from the mirror on
+      # every run, and so do the few packages whose version changed since the
+      # cache was saved.
+      #
+      # Scope: a run reads the caches of its own branch and of main. What a
+      # pull request saves (a fork included, which has no write access and does
+      # not use pull_request_target) is only readable by that pull request, so
+      # main never restores a cache written by a pull request. The script
+      # gives apt only the restored .deb files whose SHA-256 is the one of the
+      # signed apt index; apt alone checks only their size.
+
+      # The packages the install would add, as the index lists them today. If
+      # this fails, there is no cache for the packages and the install below
+      # asks the mirror for everything, as before.
+      - name: Plan Playwright system packages
+        id: system-packages
+        if: steps.changes.outputs.app == 'true'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: .github/scripts/playwright-system-packages.sh plan
+
+      # The key is the list of exact package versions: a newer version in the
+      # apt index gives a new key, restored from the most recent older cache
+      # (restore-keys), so that only what changed is downloaded. A new
+      # Playwright version that needs the same packages keeps the same key.
+      - name: Cache Playwright system packages
+        if: steps.system-packages.outputs.key != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-debs
+          key: playwright-debs-${{ runner.os }}-${{ steps.system-packages.outputs.key }}
+          restore-keys: playwright-debs-${{ runner.os }}-
+
+      - name: Install Playwright system packages
+        if: steps.changes.outputs.app == 'true'
+        timeout-minutes: 5
+        run: .github/scripts/playwright-system-packages.sh install
+
+      # The version of @playwright/test locked in pnpm-lock.yaml and installed
+      # above: a new version is a new key, with no change to make here. The step
+      # fails if there is no version (a command that fails inside the pipe would
+      # not stop it): an empty one would make a key shared by every version.
+      - name: Read the Playwright version
+        id: playwright
+        if: steps.changes.outputs.app == 'true'
+        run: |
+          version="$(pnpm exec playwright --version | awk '{print $2}')"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Unexpected Playwright version: '$version'"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        if: steps.changes.outputs.app == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
       # Only the browsers of the Playwright projects (playwright.config.ts):
-      # chromium, and webkit for mobile-safari. Without names, Firefox and its
-      # system packages would be installed too, and never used (ticket #146).
+      # chromium, and webkit for mobile-safari. Firefox would be downloaded
+      # too, and never used (ticket #146). Browsers already in the cache are
+      # recognised and not downloaded again.
       - name: Install Playwright browsers
         if: steps.changes.outputs.app == 'true'
         timeout-minutes: 5
-        run: pnpm exec playwright install --with-deps chromium webkit
+        run: pnpm exec playwright install chromium webkit
 
       - name: Start Postgres
         id: postgres

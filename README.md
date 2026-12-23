@@ -1,6 +1,6 @@
 # Courses
 
-Application web pour planifier les menus de la semaine et générer les listes de courses d'un foyer de deux personnes.
+Application web pour planifier les menus de la semaine et générer les listes de courses d'un foyer.
 
 Le projet en est à ses fondations : la coque de l'application (navigation, thèmes clair et sombre, tokens du design) et quatre écrans encore vides, Semaine (`/`), Plats (`/plats`), Courses (`/courses`) et Historique (`/historique`). Le nom affiché, « Menus & courses », est provisoire.
 
