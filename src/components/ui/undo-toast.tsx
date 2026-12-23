@@ -32,7 +32,8 @@ type UndoToastProps = {
  * tab bar on mobile, at the bottom right on desktop. It announces itself to
  * screen readers, stays while the pointer or the focus is on it, and takes
  * the focus when it appears: the element that had it is usually gone (the
- * dish just taken out of a meal).
+ * dish just taken out of a meal). It never takes it from a field: the person
+ * is typing there already (ticket #174).
  */
 export function UndoToast({
   notice,
@@ -84,7 +85,10 @@ function Toast({
   useEffect(() => {
     if (keepFocus) return;
     // After the panel that was open has given the focus back.
-    const timer = setTimeout(() => undoRef.current?.focus(), 50);
+    const timer = setTimeout(() => {
+      if (document.activeElement?.matches("input, textarea")) return;
+      undoRef.current?.focus();
+    }, 50);
     return () => clearTimeout(timer);
   }, [keepFocus]);
 
