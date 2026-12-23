@@ -30,8 +30,10 @@
 # production
 /build
 
-# claude code worktrees
+# claude code: worktrees and files that belong to one machine
 /.claude/worktrees/
+/.claude/settings.local.json
+/.claude/launch.json
 
 # misc
 .DS_Store
