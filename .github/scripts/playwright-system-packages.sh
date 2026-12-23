@@ -57,7 +57,7 @@ plan() {
     sed -En "s/^'[^']*' ([^ ]+) [0-9]+ (SHA(256|512):[0-9a-f]+)\$/\2  \1/p" <<<"$uris" |
       sort -k2 >"$manifest"
     if [ ! -s "$manifest" ]; then
-      echo "::warning::No checksum found for the system packages, the cache is not used. Lines of apt: $(grep -m 2 "http" <<<"$uris" | tr '\n' '|')"
+      echo "::warning::No checksum found for the system packages, the cache is not used. Last lines of apt: $(tail -n 3 <<<"$uris" | cut -c1-300 | tr '\n' '|')"
     fi
   fi
 
