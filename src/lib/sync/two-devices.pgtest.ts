@@ -16,6 +16,7 @@ import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import {
   readSnapshot,
+  selectDishes,
   selectMeals,
   selectRegularItems,
   selectShoppingList,
@@ -64,6 +65,13 @@ class Device {
   readonly engine: SyncEngine;
   /** How many pushes still reach the server before the network goes. */
   pushesBeforeFailure: number | null = null;
+  /**
+   * Runs once the server has processed the next push, before the device has
+   * its answer; the answer is lost if it throws.
+   */
+  beforePushAnswer: (() => Promise<void>) | null = null;
+  /** The same for the next pull. */
+  beforePullAnswer: (() => Promise<void>) | null = null;
 
   constructor(readonly session: Session) {
     const routes = createSyncRoutes(
@@ -80,9 +88,15 @@ class Device {
           }
           this.pushesBeforeFailure -= 1;
         }
-        return routes[path === SYNC_PATHS.push ? "push" : "pull"](
+        const push = path === SYNC_PATHS.push;
+        const answer = await routes[push ? "push" : "pull"](
           new Request(`http://localhost:3000${path}`, init),
         );
+        const before = push ? this.beforePushAnswer : this.beforePullAnswer;
+        if (push) this.beforePushAnswer = null;
+        else this.beforePullAnswer = null;
+        await before?.();
+        return answer;
       },
     });
   }
@@ -1829,6 +1843,292 @@ describe("the taken articles of a store cleared (ticket #162)", () => {
           { table: "shoppingItems", kind: "delete" },
         ]);
       }
+    });
+  });
+});
+
+describe("a version set aside, sorted before its author knows (ticket #185)", () => {
+  const rename = (device: Device, dishId: string, name: string) =>
+    write(device.db, (tx) => tx.update("dishes", dishId, { name }));
+
+  /** Both rename the dish offline; the name of A reaches the server first. */
+  async function renamedByBoth(): Promise<string> {
+    const dishId = await newDish(a, "Gratin");
+    await converge();
+    await rename(a, dishId, "Gratin de A");
+    await rename(b, dishId, "Gratin de B");
+    await a.sync();
+    return dishId;
+  }
+
+  async function loseAnswer(device: Device): Promise<void> {
+    device.beforePushAnswer = () =>
+      Promise.reject(new TypeError("Failed to fetch"));
+    await device.engine.sync();
+    expect(device.engine.getState().status).toBe("offline");
+  }
+
+  async function sortOnA(choice: ResolutionChoice): Promise<void> {
+    await a.sync();
+    const [conflict] = await listConflicts(a.db);
+    await resolveConflict(
+      a.db,
+      { table: conflict!.table, rowId: conflict!.row.id },
+      choice,
+      { today: WEEK },
+    );
+    await a.sync();
+  }
+
+  /** The next name of B is on both devices, next to the one A kept. */
+  async function expectToSort(dishId: string, kept: string): Promise<void> {
+    await converge();
+    for (const device of [a, b]) {
+      expect(await listConflicts(device.db)).toMatchObject([
+        {
+          kind: "edit",
+          row: { name: "Gratin de B, corrigé" },
+          original: { id: dishId, name: kept },
+          byName: "Bob",
+        },
+      ]);
+    }
+  }
+
+  const CHOICES = [
+    { choice: "keepCurrent", kept: "Gratin de A" },
+    { choice: "keepOther", kept: "Gratin de B" },
+  ] as const;
+
+  it.each(CHOICES)(
+    "the answer was lost, then B renames again ($choice)",
+    async ({ choice, kept }) => {
+      const dishId = await renamedByBoth();
+      await loseAnswer(b);
+      await sortOnA(choice);
+
+      await rename(b, dishId, "Gratin de B, corrigé");
+
+      await expectToSort(dishId, kept);
+    },
+  );
+
+  it.each(CHOICES)(
+    "the answer was lost, and B renames again while it asks a second time ($choice)",
+    async ({ choice, kept }) => {
+      const dishId = await renamedByBoth();
+      await loseAnswer(b);
+      await sortOnA(choice);
+
+      b.beforePushAnswer = async () => {
+        await rename(b, dishId, "Gratin de B, corrigé");
+      };
+
+      await expectToSort(dishId, kept);
+    },
+  );
+
+  it.each(CHOICES)(
+    "the answer is only slow, and B renames again meanwhile ($choice)",
+    async ({ choice, kept }) => {
+      const dishId = await renamedByBoth();
+      b.beforePushAnswer = async () => {
+        await rename(b, dishId, "Gratin de B, corrigé");
+      };
+      b.pushesBeforeFailure = 1;
+      await b.engine.sync();
+      b.pushesBeforeFailure = null;
+      await sortOnA(choice);
+
+      await expectToSort(dishId, kept);
+    },
+  );
+
+  it("the answer is only slow, and B renames twice, A having renamed the copy: one card for B, neither name overwritten", async () => {
+    const dishId = await renamedByBoth();
+    b.beforePushAnswer = async () => {
+      await rename(b, dishId, "Gratin de B, corrigé");
+      await rename(b, dishId, "Gratin de B, encore corrigé");
+    };
+    b.pushesBeforeFailure = 1;
+    await b.engine.sync();
+    b.pushesBeforeFailure = null;
+    await a.sync();
+    const [conflict] = await listConflicts(a.db);
+    await rename(a, conflict!.row.id, "Autre gratin, dit A");
+    await a.sync();
+
+    await converge();
+
+    const names = (await b.db.dishes.toArray()).map((dish) => dish.name);
+    expect(names.sort()).toEqual([
+      "Autre gratin, dit A",
+      "Gratin de A",
+      "Gratin de B, encore corrigé",
+    ]);
+    expect(await countConflicts(b.db)).toBe(2);
+  });
+
+  it("B renames while it receives the name of A, then deletes the dish before its answer comes: kept, flagged", async () => {
+    const dishId = await newDish(a, "Gratin");
+    await converge();
+    await rename(a, dishId, "Gratin de A");
+    await a.sync();
+    // The row of A comes in under the name B has just given.
+    b.beforePullAnswer = async () => {
+      await rename(b, dishId, "Gratin de B");
+    };
+    await b.engine.sync();
+    expect(await b.db.dishes.get(dishId)).toMatchObject({
+      name: "Gratin de B",
+    });
+    b.beforePushAnswer = async () => {
+      await b.store.dishes.remove(dishId, { today: WEEK });
+    };
+
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await device.db.dishes.get(dishId)).toMatchObject({
+        name: "Gratin de A",
+        deletedAt: null,
+        conflictKind: "delete",
+      });
+      expect(await countConflicts(device.db)).toBe(2);
+    }
+  });
+
+  it("the answer was lost, A keeps both and renames the copy, and B renames again while it asks a second time: neither name is overwritten", async () => {
+    const dishId = await renamedByBoth();
+    await loseAnswer(b);
+    await sortOnA("keepBoth");
+    const copy = (await a.db.dishes.toArray()).find(
+      (dish) => dish.name === "Gratin de B",
+    )!;
+    await rename(a, copy.id, "Autre gratin, dit A");
+    await a.sync();
+
+    b.beforePushAnswer = async () => {
+      await rename(b, dishId, "Gratin de B, corrigé");
+    };
+    await converge();
+
+    const names = (await b.db.dishes.toArray()).map((dish) => dish.name);
+    expect(names.sort()).toEqual([
+      "Autre gratin, dit A",
+      "Gratin de A",
+      "Gratin de B, corrigé",
+    ]);
+    expect(await countConflicts(b.db)).toBe(1);
+  });
+
+  it("a copy of a copy shows in the form of the dish, which keeps it when it is saved", async () => {
+    const dishId = await a.store.dishes.save({
+      name: "Tarte",
+      categoryIds: [],
+      ingredients: [{ label: "Pommes", defaultStoreId: null }],
+    });
+    await converge();
+    const [line] = await a.db.dishIngredients.toArray();
+    const relabel = (device: Device, id: string, label: string) =>
+      write(device.db, (tx) => tx.update("dishIngredients", id, { label }));
+    await relabel(a, line!.id, "Pommes de A");
+    await relabel(b, line!.id, "Pommes de B");
+    await a.sync();
+    await loseAnswer(b);
+    await a.sync();
+    const [conflict] = await listConflicts(a.db);
+    await relabel(a, conflict!.row.id, "Poires, dit A");
+    await a.sync();
+    await relabel(b, line!.id, "Pommes de B, corrigé");
+    await converge();
+
+    const dish = selectDishes(await readSnapshot(a.db)).find(
+      (view) => view.id === dishId,
+    )!;
+    const labels = ["Pommes de A", "Poires, dit A", "Pommes de B, corrigé"];
+    expect(dish.ingredients.map((row) => row.label)).toEqual(labels);
+    await a.store.dishes.save({
+      id: dishId,
+      name: "Tarte fine",
+      categoryIds: [],
+      ingredients: dish.ingredients,
+    });
+    await converge();
+
+    const kept = (await b.db.dishIngredients.toArray()).filter(
+      (row) => row.deletedAt === null,
+    );
+    expect(kept.map((row) => row.label).sort()).toEqual(labels.sort());
+    expect(await countConflicts(b.db)).toBe(2);
+  });
+
+  it("a note already flagged, set aside, then taken out and written again before the answer comes: still to be sorted", async () => {
+    const id = (await a.store.meals.addRemark(DINNER, "4 personnes"))!;
+    await converge();
+    // Taken out on one side, changed on the other: kept, flagged.
+    await a.store.meals.removeRemark(id);
+    await b.store.meals.changeRemark(id, "5 personnes");
+    await converge();
+    await a.store.meals.changeRemark(id, "6 personnes");
+    await b.store.meals.changeRemark(id, "7 personnes");
+    await a.sync();
+    b.beforePushAnswer = async () => {
+      await b.store.meals.removeRemark(id);
+      await b.store.meals.addRemark(DINNER, "8 personnes");
+    };
+
+    await converge();
+
+    const outcomes = await journalOutcomes();
+    expect(outcomes.rejected ?? 0).toBe(0);
+    expect(await a.db.mealRemarks.get(id)).toMatchObject({
+      label: "6 personnes",
+      deletedAt: null,
+    });
+    expect(
+      (await listConflicts(a.db)).map(({ kind, row }) => [
+        kind,
+        "label" in row ? row.label : null,
+      ]),
+    ).toContainEqual(["edit", "8 personnes"]);
+  });
+
+  it("known limit, a phone not updated yet: only what it does while it asks a second time is still lost", async () => {
+    const dishId = await renamedByBoth();
+    await loseAnswer(b);
+    await sortOnA("keepCurrent");
+    b.beforePushAnswer = async () => {
+      await rename(b, dishId, "Gratin de B, corrigé");
+    };
+    b.pushesBeforeFailure = 1;
+    await b.engine.sync();
+    b.pushesBeforeFailure = null;
+    // The code of before gave the gesture it sends to the copy the version
+    // of the copy it had just received, as if B had seen it sorted.
+    const [waiting] = await b.db.mutations.toArray();
+    const copy = (await b.db.dishes.get(waiting!.rowId))!;
+    expect(copy).toMatchObject({ conflictOf: dishId });
+    await b.db.mutations.update(waiting!.seq, {
+      baseVersion: copy.serverVersion!,
+    });
+
+    await converge();
+
+    expect(await countConflicts(b.db)).toBe(0);
+    expect(await b.db.dishes.get(dishId)).toMatchObject({
+      name: "Gratin de A",
+    });
+    expect(await b.db.dishes.get(copy.id)).toMatchObject({
+      name: "Gratin de B, corrigé",
+      deletedAt: expect.any(String) as string,
+    });
+
+    // Its next gesture on the row is an ordinary one: nothing else is lost.
+    await rename(b, dishId, "Gratin de B, enfin");
+    await converge();
+    expect(await a.db.dishes.get(dishId)).toMatchObject({
+      name: "Gratin de B, enfin",
     });
   });
 });

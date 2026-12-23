@@ -52,6 +52,8 @@ const ENTRY_COLUMNS = `
 export interface Processed {
   table: TableName;
   rowId: string;
+  /** The version of that row the device knew when it made the mutation. */
+  baseVersion: number;
   result: MutationResult;
 }
 
@@ -67,12 +69,13 @@ export async function findProcessed(
     conflictTable: TableName | null;
     tableName: TableName;
     rowId: string;
+    baseVersion: number;
     reason: string | null;
   }>(
     `select outcome, conflict_kind as "conflictKind",
             conflict_row_id as "conflictRowId",
             conflict_table as "conflictTable", table_name as "tableName",
-            row_id as "rowId", reason
+            row_id as "rowId", base_version::float8 as "baseVersion", reason
      from sync_journal where mutation_id = $1`,
     [mutationId],
   );
@@ -91,6 +94,7 @@ export async function findProcessed(
   return {
     table: entry.tableName,
     rowId: entry.rowId,
+    baseVersion: entry.baseVersion,
     result: {
       id: mutationId,
       status: entry.outcome,

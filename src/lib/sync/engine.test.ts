@@ -987,7 +987,9 @@ describe("pending mutations replayed on the state of the server", () => {
         rowId: copyId,
         type: "update",
         fields: { position: 6 },
-        baseVersion: 10,
+        // What the device knew when it wrote the version set aside, not the
+        // version of the copy: it has not seen it (ticket #185).
+        baseVersion: 4,
       },
     ]);
     expect(results).toHaveLength(1);
