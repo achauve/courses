@@ -56,7 +56,6 @@ import type { Session } from "@/server/auth/session";
 import {
   concurrentWrites,
   findProcessed,
-  findUnseenMove,
   hasConcurrentChildWrite,
   lastMoveVersion,
   record,
@@ -487,13 +486,15 @@ function isBeside(table: TableName, copy: ServerRow, original: ServerRow) {
  * corrected a text, which was set aside, and moved its meal, which nobody
  * else did. Undefined when the move itself is contested. `setAside`: the copy
  * made of the row the mutation aims at, when it does not aim at one itself.
+ * Contested by what the device had not received: on a copy, `baseVersion` is
+ * that of the copy, and says nothing of the original.
  */
 async function originalToMove(
   context: Context,
   mutation: PushedMutation,
   setAside: ServerRow | undefined,
 ): Promise<ServerRow | undefined> {
-  const { table, fields, baseVersion } = mutation;
+  const { table, fields, knownVersion } = mutation;
   const names = Object.keys(fields);
   if (names.length === 0 || !names.every((name) => isPlace(table, name))) {
     return undefined;
@@ -511,7 +512,7 @@ async function originalToMove(
   const writes = await concurrentWrites(
     context.db,
     original.id,
-    baseVersion,
+    knownVersion,
     context.deviceId,
   );
   const contested = writes.some((entry) =>
@@ -585,6 +586,7 @@ async function applyChange(
           current,
           mutation.baseVersion,
           deviceId,
+          carried.seen,
         )
       : await concurrentWrites(db, current.id, mutation.baseVersion, deviceId);
   const changes = resolveChanges(context, mutation, current, wanted);
@@ -1001,40 +1003,24 @@ async function processMutation(
 /**
  * The dish was already in the meal it is moved to: the move wrote nothing
  * there. It counts as a write all the same: whoever takes the dish out of
- * that meal without knowing of the move would leave it in none. If they did
- * already (the move came in two pushes), the dish comes back there, flagged.
+ * that meal without knowing of the move would leave it in none.
  */
 async function claimDestination(
   context: Context,
   mutation: PushedMutation,
   movedTo: string,
-  left: boolean,
 ): Promise<void> {
   const { db, deviceId, session } = context;
   const { table } = mutation;
   const target = await lockRow(db, table, movedTo);
-  if (target === undefined) return;
-  const { knownVersion, actedAt } = mutation;
-  let mention: Fields = {};
-  if (target.deletedAt !== null) {
-    const deletion = concurrentDeletion(
-      await concurrentWrites(db, movedTo, knownVersion, deviceId),
-    );
-    // Taken out by whoever moved it, or gone to yet another meal.
-    if (!left || deletion === undefined) return;
-    if ((await findUnseenMove(db, movedTo, knownVersion)) !== undefined) return;
-    mention = deleteMention(target, deletion.userId, deletion.actedAt);
-  } else {
-    // By any device: none is left out of the search.
-    const writes = await concurrentWrites(db, movedTo, 0, null);
-    if (writes.some((entry) => isWriteOfMove(entry, { deviceId, actedAt }))) {
-      return;
-    }
-  }
+  if (target === undefined || target.deletedAt !== null) return;
+  const move = { deviceId, actedAt: mutation.actedAt };
+  // By any device: none is left out of the search.
+  const writes = await concurrentWrites(db, movedTo, 0, null);
+  if (writes.some((entry) => isWriteOfMove(entry, move))) return;
   // The same row, with a version that says it was wanted there again.
   const serverVersion = await updateRow(db, table, movedTo, {
     deletedAt: null,
-    ...mention,
   });
   await record(
     db,
@@ -1084,7 +1070,7 @@ async function carryLateWrites(
         copies: new Map(),
       },
       late.mutation,
-      { seen: new Set() },
+      { seen: new Set([late.from]) },
     );
     touch(context, late.mutation.table, late.mutation.rowId);
     if (outcome.conflict !== undefined) {
@@ -1170,11 +1156,12 @@ export async function processPush(
       if (outcome.movedTo !== undefined) {
         // Moved in this very push: to be read again.
         context.lastMove = undefined;
-        const left = outcome.status === "applied";
-        await claimDestination(context, mutation, outcome.movedTo, left);
+        await claimDestination(context, mutation, outcome.movedTo);
         // Kept in its first meal by a conflict, the dish keeps there what
         // was done on its articles, as when it arrives after the move.
-        if (left) await carryLateWrites(context, mutation, outcome.movedTo);
+        if (outcome.status === "applied") {
+          await carryLateWrites(context, mutation, outcome.movedTo);
+        }
       }
       results.push(toResult(mutation.id, outcome));
       aimed.push({ table: mutation.table, id: mutation.rowId });

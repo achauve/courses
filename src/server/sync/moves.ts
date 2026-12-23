@@ -151,7 +151,8 @@ export async function moveStateCopies(
  * What other devices did on an article of a dish that moved, above what a
  * device knew: the writes of its state in the meal where the dish is, and in
  * those it came from. What a move carried from one to the other is left out:
- * the gesture is where it was made.
+ * the gesture is where it was made. `settled`: the rows the write went
+ * through, where it was judged against their own gestures already.
  */
 export async function gesturesOnState(
   db: Db,
@@ -159,24 +160,22 @@ export async function gesturesOnState(
   state: ServerRow,
   knownVersion: number,
   deviceId: string,
+  settled: ReadonlySet<string>,
 ): Promise<JournalEntry[]> {
   const gestures: JournalEntry[] = [];
   const meals = new Set([state.mealDishId as string]);
   // A set gives what is added to it while it is read.
   for (const mealDishId of meals) {
     const moves = await movesInto(db, mealDishId);
-    const writes = await concurrentWrites(
-      db,
-      stateIdIn(table, state, mealDishId),
-      knownVersion,
-      deviceId,
-    );
+    for (const move of moves) meals.add(move.movedFrom);
+    const rowId = stateIdIn(table, state, mealDishId);
+    if (settled.has(rowId)) continue;
+    const writes = await concurrentWrites(db, rowId, knownVersion, deviceId);
     gestures.push(
       ...writes.filter(
         (entry) => !moves.some((move) => isWriteOfMove(entry, move)),
       ),
     );
-    for (const move of moves) meals.add(move.movedFrom);
   }
   return gestures;
 }
@@ -242,6 +241,8 @@ export async function carriedWrite(
 
 export interface LateWrite {
   mutation: PushedMutation;
+  /** The state row it was written on. */
+  from: string;
   userId: string;
   deviceId: string;
 }
@@ -282,7 +283,12 @@ export async function lateStateWrites(
         },
       );
       if (mutation === undefined) continue;
-      late.push({ mutation, userId: last.userId, deviceId: last.deviceId });
+      late.push({
+        mutation,
+        from: state.id,
+        userId: last.userId,
+        deviceId: last.deviceId,
+      });
     }
   }
   return late;

@@ -289,7 +289,7 @@ Le dernier geste gagne donc quel que soit l'ordre d'arrivée (à l'exception des
 
 ### Un cycle
 
-1. **Push** : la file part par lots de 200, dans l'ordre de `seq`. À chaque réponse, dans une transaction : les mutations traitées quittent la file, les lignes concernées prennent l'état du serveur, puis les mutations encore en attente sur ces lignes sont **rejouées** par-dessus.
+1. **Push** : la file part par lots de 200, dans l'ordre de `seq` ; un lot s'arrête avant le déplacement d'un repas qui n'y tiendrait pas entier (`nextBatch`). À chaque réponse, dans une transaction : les mutations traitées quittent la file, les lignes concernées prennent l'état du serveur, puis les mutations encore en attente sur ces lignes sont **rejouées** par-dessus.
 2. **Pull** : page par page depuis le curseur. Les lignes reçues remplacent les lignes locales, les mutations en attente sont rejouées, le curseur avance. Une ligne reçue ne remplace jamais une version plus récente.
 
 L'état local est donc toujours « l'état du serveur, plus les mutations en attente ». Rien de ce que le serveur envoie ne crée de mutation. Les lignes créées par l'appareil sans le serveur (catégories de départ) sont remplacées par celles du serveur au premier pull : c'est ainsi qu'un appareil resté sur une version qui pose encore Normal et Long les perd, puisque le serveur les a supprimées (migration `0007`).

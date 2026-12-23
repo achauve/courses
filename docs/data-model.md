@@ -90,7 +90,7 @@ Un repas peut contenir, à côté de ses plats, des lignes de texte libre (« Re
 
 `store.meals.move(from, to)` (#180, `src/lib/local-db/meals.ts`) porte tout ce que contient un repas dans un autre créneau ; si celui-ci est pris, son contenu fait le chemin inverse. Une seule transaction, qui relit les deux créneaux : ce qui est fait dépend de ce qu'ils contiennent à ce moment, pas de ce que l'écran montrait.
 
-- **Un plat ne change pas de repas** : son identifiant en dérive. Sa ligne est créée dans l'autre créneau (ou rétablie, s'il y a déjà été), puis supprimée du premier. La création passe d'abord : si l'envoi est coupé entre deux lots, l'autre téléphone voit un instant le plat deux fois, jamais zéro.
+- **Un plat ne change pas de repas** : son identifiant en dérive. Sa ligne est créée dans l'autre créneau (ou rétablie, s'il y a déjà été), puis supprimée du premier. Un déplacement n'est jamais coupé entre deux envois (`nextBatch`, dans `src/lib/sync/engine.ts`) : l'autre téléphone ne voit pas le plat dans les deux repas entre-temps. Seul un déplacement de plus de 200 mutations à lui seul le serait ; la création passe alors d'abord, et l'autre voit un instant le plat deux fois. S'il le retire à ce moment du repas d'arrivée, le plat peut n'être plus dans aucun.
 - **L'état des courses suit le plat** : chaque ligne d'état est recopiée pour l'arrivée, **avec l'heure de ses gestes**, dont l'ordre dit si « pas urgent » et le retrait comptent encore. Celles du départ ne sont pas touchées. Un article sans état n'écrit rien.
 - **Si l'arrivée garde un état plus récent** d'un passage précédent du plat, le serveur ignorerait la copie (le dernier geste gagne). Les gestes prennent alors des heures nouvelles, après celles de cet état et dans le même ordre.
 - **Le même plat dans les deux repas échangés** : rien n'est écrit pour lui, et la liste reste la même. Son état reste attaché à la date.
@@ -105,6 +105,7 @@ Limites connues :
 - Quand l'arrivée gardait un état plus récent, une coche faite avant le déplacement par un téléphone hors ligne peut perdre contre les heures nouvelles. Si l'horloge du téléphone avance, le serveur ramène ces heures à la sienne : un article retiré de la liste peut alors y revenir, ou une mention « pas urgent » tomber.
 - Un article coché par l'un, le repas déplacé puis le même plat remis dans le premier créneau par l'autre qui n'a pas reçu la coche : l'article est pris pour les deux repas.
 - Un plat supprimé de Plats par l'autre disparaît aussi du créneau d'arrivée.
+- Un même créneau vide rempli hors ligne des deux côtés, chacun avec sa note, puis déplacé par l'un : les deux versions de la note sont au repas d'arrivée, à trier, même celle qui parlait de l'autre repas. Le serveur ne sait pas pour quel plat une note a été écrite.
 - Une carte de trop peut apparaître, sans rien perdre, quand l'un déplace, annule ou redéplace hors ligne pendant que l'autre fait le même déplacement ou choisit un autre magasin : une suppression déjà reprise, ou deux fois le même magasin à trier.
 - Un article coché, puis le repas déplacé et ramené par « Annuler » hors ligne, pendant que l'autre déplace ce repas ailleurs : le plat est dans les deux repas, et la coche n'est au second que si l'autre a envoyé en premier.
 - Un texte libre garde l'heure de sa création : après un déplacement, il passe avant les plats.

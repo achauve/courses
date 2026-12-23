@@ -70,6 +70,8 @@ class Device {
   pushesBeforeFailure: number | null = null;
   /** The next push reaches the server, and its answer is lost. */
   losesNextAnswer = false;
+  /** The pushes arrive, the pulls do not. */
+  pullsFail = false;
 
   constructor(readonly session: Session) {
     const routes = createSyncRoutes(
@@ -85,6 +87,9 @@ class Device {
             throw new TypeError("Failed to fetch");
           }
           this.pushesBeforeFailure -= 1;
+        }
+        if (path !== SYNC_PATHS.push && this.pullsFail) {
+          throw new TypeError("Failed to fetch");
         }
         const response = await routes[
           path === SYNC_PATHS.push ? "push" : "pull"
@@ -2625,7 +2630,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
     });
   });
 
-  it("moved in two pushes, and taken out of the new meal in between: the dish stays there, flagged", async () => {
+  it("never sends a move in two pushes: the network cannot leave a dish in both meals", async () => {
     const { gratin } = await planned();
     for (let index = 0; index < 199; index += 1) {
       await a.store.shopping.addItem({
@@ -2633,20 +2638,72 @@ describe("a meal moved to another slot (ticket #180)", () => {
         storeId: null,
       });
     }
+    a.time = at("10:01");
     await a.store.meals.move(THURSDAY, SATURDAY);
     a.pushesBeforeFailure = 1;
     await a.engine.sync();
     await b.sync();
-    await b.store.meals.removeDish(SATURDAY, gratin);
-    await b.sync();
+    // Nothing of the move yet, and nothing to take out of Saturday.
+    expect(await shown(b, THURSDAY)).toEqual(["Gratin", "Pain"]);
+    expect(await shown(b, SATURDAY)).toEqual([]);
+    await b.store.meals.removeDish(THURSDAY, gratin);
     a.pushesBeforeFailure = null;
     await converge();
     await onBoth(async (device) => {
       expect(await shown(device, THURSDAY)).toEqual([]);
       expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
-      expect(await listConflicts(device.db)).toMatchObject([
-        { table: "mealDishes", kind: "delete" },
-      ]);
+      expect(await countConflicts(device.db)).toBe(0);
+    });
+  });
+
+  it.each(["A first", "B first"] as const)(
+    "a store changed knowingly, while the pull of the other had failed: no conflict once the meal moves (%s)",
+    async (order) => {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Primeur" });
+      await planned();
+      await b.store.shopping.moveToStore(await lineOf(b, "Sel"), market);
+      // Its push arrives, the pull that follows does not.
+      b.pullsFail = true;
+      await b.engine.sync();
+      b.pullsFail = false;
+      await a.sync();
+      a.time = at("10:01");
+      await a.store.shopping.moveToStore(await lineOf(a, "Sel"), grocer);
+      b.time = at("10:02");
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({ storeId: grocer });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    },
+  );
+
+  it("a note moved by both, the queue of one aiming at its version set aside: the place is still contested", async () => {
+    await planned();
+    const note = await a.store.meals.addRemark(THURSDAY, "4 personnes");
+    await converge();
+    await a.store.meals.changeRemark(note, "6 personnes");
+    await a.store.meals.move(THURSDAY, FRIDAY);
+    await a.sync();
+    await b.store.meals.changeRemark(note, "8 personnes");
+    for (let index = 0; index < 199; index += 1) {
+      await b.store.shopping.addItem({
+        label: `Article ${index}`,
+        storeId: null,
+      });
+    }
+    b.time = at("10:01");
+    await b.store.meals.move(THURSDAY, SATURDAY);
+    await b.sync();
+    await converge();
+    await onBoth(async (device) => {
+      const rows = await device.db.mealRemarks.toArray();
+      expect(rows.find((row) => row.id === note)).toMatchObject(FRIDAY);
+      expect(rows.find((row) => row.conflictOf === note)).toMatchObject(
+        SATURDAY,
+      );
     });
   });
 
