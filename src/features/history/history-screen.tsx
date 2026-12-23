@@ -73,7 +73,7 @@ function HistoryOf({ today }: { today: CivilDate }) {
   }, [history]);
 
   const meal = panel?.meal;
-  const items = meal ? findItems(history, meal) : undefined;
+  const held = meal ? findMeal(history, meal) : undefined;
 
   const description =
     history === undefined
@@ -111,11 +111,12 @@ function HistoryOf({ today }: { today: CivilDate }) {
         </p>
       ) : null}
 
-      {panel?.kind === "meal" && items ? (
+      {panel?.kind === "meal" && held ? (
         <ReuseSheet
           key={`${panel.meal.date}-${panel.meal.slot}`}
           meal={panel.meal}
-          items={items}
+          items={held.items}
+          remarks={held.remarks}
           today={today}
           onClose={() => setPanel(null)}
           onOpenDish={(dishId) =>
@@ -169,10 +170,12 @@ function HistoryOf({ today }: { today: CivilDate }) {
 }
 
 /** What a past meal held, from the weeks shown. */
-function findItems(history: History | undefined, meal: MealRef) {
+function findMeal(history: History | undefined, meal: MealRef) {
   for (const week of history?.weeks ?? []) {
     const day = week.days.find((item) => item.date === meal.date);
-    if (day) return day.items[meal.slot];
+    if (day) {
+      return { items: day.items[meal.slot], remarks: day.remarks[meal.slot] };
+    }
   }
   return undefined;
 }

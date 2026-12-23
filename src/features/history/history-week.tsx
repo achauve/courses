@@ -3,7 +3,12 @@
 import { StickyNote } from "lucide-react";
 import { Fragment } from "react";
 
-import type { HistoryWeek, MealItem, MealRef } from "@/lib/local-db/hooks";
+import type {
+  HistoryWeek,
+  MealItem,
+  MealRef,
+  MealRemarkEntry,
+} from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 import { cn } from "cn";
@@ -14,6 +19,7 @@ import {
   SLOTS,
 } from "@/features/week/week-text";
 
+import { RemarkText } from "./history-remark";
 import {
   DELETED_DISH_MENTION,
   historyDayLabel,
@@ -32,7 +38,7 @@ type HistoryWeekSectionProps = {
 };
 
 /**
- * A week of the history: its days with a meal, one per line, lunch above
+ * A week of the history: its days with a meal or a note, one per line, lunch above
  * dinner on mobile, in two columns from 1024 px. A meal is read, not edited:
  * touching it opens what it held, and how to take it up again.
  */
@@ -72,11 +78,12 @@ export function HistoryWeekSection({
             </span>
             <div className="flex min-w-0 flex-col lg:grid lg:grid-cols-2 lg:gap-x-4">
               {SLOTS.map((slot) =>
-                day.items[slot].length > 0 ? (
+                day.items[slot].length > 0 || day.remarks[slot].length > 0 ? (
                   <MealButton
                     key={slot}
                     slot={slot}
                     items={day.items[slot]}
+                    remarks={day.remarks[slot]}
                     onOpen={() => onOpenMeal({ date: day.date, slot })}
                   />
                 ) : (
@@ -99,10 +106,12 @@ export function HistoryWeekSection({
 function MealButton({
   slot,
   items,
+  remarks,
   onOpen,
 }: {
   slot: MealSlot;
   items: MealItem[];
+  remarks: MealRemarkEntry[];
   onOpen: () => void;
 }) {
   return (
@@ -117,7 +126,19 @@ function MealButton({
       </span>
       {/* Read between the two: « Dîner Poulet rôti ». */}{" "}
       <span className="min-w-0">
-        <MealItems items={items} />
+        {items.length > 0 ? (
+          <MealItems items={items} />
+        ) : (
+          <span className="text-muted-foreground">Rien de prévu</span>
+        )}
+        {remarks.map(({ remark }) => (
+          <Fragment key={remark.id}>
+            {" "}
+            <span className="flex items-start gap-2 text-sm/5">
+              <RemarkText remark={remark} />
+            </span>
+          </Fragment>
+        ))}
       </span>
     </button>
   );

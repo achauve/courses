@@ -102,6 +102,60 @@ test("a dish is taken out of a meal and put back, without network", async ({
   ).not.toHaveAttribute("data-pending-changes", "0");
 });
 
+test("the note of a meal is written, changed, taken out and put back, without network (ticket #179)", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.reload();
+
+  const tonight = page
+    .getByRole("region", { name: dayTitle(0) })
+    .getByRole("region", { name: "Dîner" });
+  const note = tonight.getByRole("button", { name: /^Note du dîner de/ });
+  const panel = page.getByRole("dialog", { name: "Note du dîner" });
+  const field = panel.getByRole("textbox", { name: "Note du dîner" });
+  const more = tonight.getByRole("button", { name: /^Dîner de .* : note$/ });
+
+  await press(more);
+  await press(page.getByRole("menuitem", { name: "Ajouter une note" }));
+  // Ready to type: the menu that closes does not take the focus back.
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await page.keyboard.type("6 personnes, invités");
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeHidden();
+  await expect(note).toContainText("6 personnes, invités");
+  await expect(more).toBeFocused();
+
+  // It stays on the device, and a touch on it opens it again.
+  await page.reload();
+  await press(note);
+  await expect(field).toHaveValue("6 personnes, invités");
+  const long = "8 personnes, dont deux enfants ; prévoir ".repeat(3).trim();
+  await field.fill(long.slice(0, 120));
+  await expect(panel.getByText("0 caractère restant")).toBeVisible();
+  await press(panel.getByRole("button", { name: "Enregistrer", exact: true }));
+  // In full, on several lines, without a sideways scroll.
+  await expect(note).toContainText(long.slice(0, 120));
+  expect((await note.boundingBox())!.height).toBeGreaterThan(60);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+
+  await press(note);
+  await press(panel.getByRole("button", { name: "Retirer la note" }));
+  await expect(page.getByText(/^Note retirée du dîner de/)).toBeVisible();
+  await expect(note).toBeHidden();
+  await press(page.getByRole("button", { name: "Annuler" }));
+  await expect(note).toBeVisible();
+  await expect(page.getByText("9 repas prévus")).toBeVisible();
+});
+
 test("a longer period is chosen without network, and a shorter one keeps the meals (ticket #127)", async ({
   page,
   context,

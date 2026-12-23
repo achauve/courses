@@ -21,6 +21,7 @@ import type {
   DishIngredient,
   MealDish,
   MealNote,
+  MealRemark,
   RegularItem,
   ShoppingItem,
   Store,
@@ -106,6 +107,13 @@ export interface MealNoteEntry {
   pending: boolean;
 }
 
+/** The note of a meal (« 6 personnes, invités »), beside its lines. */
+export interface MealRemarkEntry {
+  remark: MealRemark;
+  /** True while a change of this note waits to be sent. */
+  pending: boolean;
+}
+
 /** One line of a meal: a dish, or free text. */
 export type MealItem =
   ({ kind: "dish" } & MealEntry) | ({ kind: "note" } & MealNoteEntry);
@@ -120,6 +128,13 @@ export interface DayMeals {
    * were added. Empty: no meal.
    */
   items: Record<MealSlot, MealItem[]>;
+  /**
+   * The note of each meal (ticket #179), apart from its lines: it makes no
+   * meal. One at most, unless a note was moved to a meal while another was
+   * written there: both are given, the oldest first. A version set aside in
+   * a conflict is not: only the note in place is.
+   */
+  remarks: Record<MealSlot, MealRemarkEntry[]>;
 }
 
 /** A meal to come where a dish is planned. */
@@ -605,7 +620,13 @@ export function selectMeals(
   const days = new Map<CivilDate, DayMeals>(
     windowDates(from, length).map((date) => [
       date,
-      { date, lunch: [], dinner: [], items: { lunch: [], dinner: [] } },
+      {
+        date,
+        lunch: [],
+        dinner: [],
+        items: { lunch: [], dinner: [] },
+        remarks: { lunch: [], dinner: [] },
+      },
     ]),
   );
 
@@ -647,9 +668,26 @@ export function selectMeals(
       pending: snapshot.pending.has(note.id),
     });
   }
+  for (const remark of snapshot.mealRemarks) {
+    const day = days.get(remark.date);
+    if (!isLive(remark) || remark.conflictOf !== null || day === undefined) {
+      continue;
+    }
+    day.remarks[remark.slot].push({
+      remark,
+      pending: snapshot.pending.has(remark.id),
+    });
+  }
   const slots: MealSlot[] = ["lunch", "dinner"];
   for (const day of days.values()) {
     for (const slot of slots) {
+      day.remarks[slot].sort(({ remark: a }, { remark: b }) => {
+        const [aTime, aSeq] = addedAt(a);
+        const [bTime, bSeq] = addedAt(b);
+        return (
+          aTime.localeCompare(bTime) || aSeq - bSeq || a.id.localeCompare(b.id)
+        );
+      });
       day.items[slot].push(
         ...day[slot].map((entry) => ({ kind: "dish" as const, ...entry })),
       );

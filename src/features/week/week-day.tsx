@@ -12,17 +12,23 @@ import type {
   MealItem,
   MealNote,
   MealRef,
+  MealRemark,
+  MealRemarkEntry,
 } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 
+import { MealMenu } from "./meal-menu";
 import { NoteRow } from "./note-row";
+import { RemarkBox } from "./remark-box";
 import {
   addDishLabel,
   dayAnchor,
   dayDate,
   dayName,
+  mealMenuId,
   relativeDayLabel,
+  remarkElementId,
   SLOT_TITLE,
   SLOTS,
 } from "./week-text";
@@ -35,6 +41,15 @@ type WeekDayProps = {
   onAddDish?: (meal: MealRef) => void;
   onRenameNote?: (note: MealNote, label: string) => void;
   onRemoveNote?: (meal: MealRef, note: MealNote) => void;
+  /**
+   * Opens the panel of the note of a meal (null: to write one), from the
+   * element that takes the focus back.
+   */
+  onOpenRemark: (
+    meal: MealRef,
+    remark: MealRemark | null,
+    openedFrom: string,
+  ) => void;
 };
 
 /**
@@ -91,6 +106,7 @@ export function WeekDay({ day, today, ...actions }: WeekDayProps) {
             date={day.date}
             slot={slot}
             items={day.items[slot]}
+            remarks={day.remarks[slot]}
             isToday={isToday}
             {...actions}
           />
@@ -105,6 +121,8 @@ type MealProps = Omit<WeekDayProps, "day" | "today"> & {
   slot: MealSlot;
   /** Dishes and free texts, in the order they were added. */
   items: MealItem[];
+  /** Its note: one, or rarely two (`DayMeals.remarks`). */
+  remarks: MealRemarkEntry[];
   isToday: boolean;
 };
 
@@ -112,15 +130,19 @@ function Meal({
   date,
   slot,
   items,
+  remarks,
   isToday,
   onOpenDish,
   onAddDish,
   onRenameNote,
   onRemoveNote,
+  onOpenRemark,
 }: MealProps) {
   const meal = { date, slot };
   const empty = items.length === 0;
   const headingId = `${dayAnchor(date)}-${slot}`;
+  const menuId = mealMenuId(date, slot);
+  const remark = remarks[0]?.remark ?? null;
 
   return (
     <section
@@ -146,19 +168,26 @@ function Meal({
             Rien de prévu
           </span>
         ) : null}
-        <button
-          type="button"
-          aria-label={addDishLabel(date, slot)}
-          className={cn(
-            ICON_BUTTON,
-            !empty &&
-              "text-primary before:bg-today-border/28 hover:before:bg-today-border/55",
-            "lg:col-start-2 lg:row-start-1",
-          )}
-          onClick={onAddDish ? () => onAddDish(meal) : undefined}
-        >
-          <Plus aria-hidden="true" />
-        </button>
+        <span className="flex flex-none lg:col-start-2 lg:row-start-1">
+          <MealMenu
+            meal={meal}
+            hasRemark={remark !== null}
+            isToday={isToday}
+            onOpenRemark={() => onOpenRemark(meal, remark, menuId)}
+          />
+          <button
+            type="button"
+            aria-label={addDishLabel(date, slot)}
+            className={cn(
+              ICON_BUTTON,
+              !empty &&
+                "text-primary before:bg-today-border/28 hover:before:bg-today-border/55",
+            )}
+            onClick={onAddDish ? () => onAddDish(meal) : undefined}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        </span>
       </div>
       {empty ? null : (
         <ul className="pb-1 lg:col-start-1 lg:row-start-1 lg:pb-0">
@@ -186,6 +215,25 @@ function Meal({
           )}
         </ul>
       )}
+      {remarks.length > 0 ? (
+        <div className="lg:col-start-1 lg:row-start-2">
+          {remarks.map((entry) => (
+            <RemarkBox
+              key={entry.remark.id}
+              meal={meal}
+              entry={entry}
+              isToday={isToday}
+              onOpen={() =>
+                onOpenRemark(
+                  meal,
+                  entry.remark,
+                  remarkElementId(entry.remark.id),
+                )
+              }
+            />
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }

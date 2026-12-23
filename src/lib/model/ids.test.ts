@@ -9,6 +9,7 @@ import {
   mealDishId,
   newId,
   plannedShoppingItemId,
+  mealRemarkId,
   regularItemId,
 } from "./ids";
 import { normalizeLabel } from "./labels";
@@ -94,5 +95,32 @@ describe("regularItemId (ticket #164)", () => {
       positionChosenAt: "2026-12-20T10:00:00.000Z",
     };
     expect(ROW_SCHEMAS.regularItems.parse(row)).toEqual(row);
+  });
+});
+
+describe("mealRemarkId (ticket #179)", () => {
+  it("is one per meal on every device, and another at each rank", () => {
+    const id = mealRemarkId("2026-12-24", "dinner");
+    expect(mealRemarkId("2026-12-24", "dinner", 0)).toBe(id);
+    expect(
+      new Set([
+        id,
+        mealRemarkId("2026-12-24", "lunch"),
+        mealRemarkId("2026-12-25", "dinner"),
+        mealRemarkId("2026-12-24", "dinner", 1),
+        mealRemarkId("2026-12-24", "dinner", 2),
+      ]).size,
+    ).toBe(5);
+  });
+
+  it("is not checked against the row: a note in another meal is valid", () => {
+    const row = {
+      ...newRowDefaults(),
+      id: mealRemarkId("2026-12-24", "dinner"),
+      date: "2026-12-25",
+      slot: "lunch",
+      label: "6 personnes, invités",
+    };
+    expect(ROW_SCHEMAS.mealRemarks.parse(row)).toEqual(row);
   });
 });

@@ -15,6 +15,7 @@ import {
   dishCategoryId,
   householdSettingsId,
   mealDishId,
+  mealRemarkId,
   newId,
   plannedShoppingItemId,
   regularItemId,
@@ -269,6 +270,18 @@ export interface LocalStore {
     removeNote(id: string): Promise<void>;
     /** Puts back an entry taken out: the "Annuler" of a removal. */
     restoreNote(id: string): Promise<void>;
+    /**
+     * Writes the note of a meal that has none (ticket #179), and returns its
+     * id. A note taken out of this meal comes back with the new text, without
+     * an old conflict mention.
+     */
+    addRemark(meal: MealRef, label: string): Promise<string>;
+    /** Corrects a note; taken out meanwhile, it comes back. */
+    changeRemark(id: string, label: string): Promise<void>;
+    /** Takes the note of a meal out. */
+    removeRemark(id: string): Promise<void>;
+    /** Puts back a note taken out: the "Annuler" of a removal. */
+    restoreRemark(id: string): Promise<void>;
   };
   shopping: {
     /** Adds an article typed by hand. */
@@ -691,6 +704,44 @@ async function takenSources(
 }
 
 /**
+ * The row that takes the note of a meal: the note it has (received from
+ * another device a moment ago), else its first identifier that no note of
+ * another meal holds, whose row may exist, taken out. A note moved elsewhere
+ * keeps its identifier (`mealRemarkId`), deleted there or not: writing in it
+ * would take it away from its meal, or from an « Annuler ».
+ */
+async function remarkRowOf(
+  tx: WriteContext,
+  { date, slot }: MealRef,
+): Promise<{ id: string; exists: boolean }> {
+  const current = (await tx.where("mealRemarks", "date", date)).find(
+    (row) => row.slot === slot && isLive(row) && row.conflictOf === null,
+  );
+  if (current !== undefined) return { id: current.id, exists: true };
+  for (let rank = 0; ; rank += 1) {
+    const id = mealRemarkId(date, slot, rank);
+    const row = await tx.get("mealRemarks", id);
+    if (row === undefined) return { id, exists: false };
+    if (row.date === date && row.slot === slot) return { id, exists: true };
+  }
+}
+
+/** The text of a note. Taken out, it comes back as a new one. */
+async function writeRemark(
+  tx: WriteContext,
+  id: string,
+  label: string,
+): Promise<void> {
+  const row = await tx.get("mealRemarks", id);
+  if (row === undefined) throw new RowNotFoundError("mealRemarks", id);
+  await tx.update("mealRemarks", id, {
+    label,
+    // As a new one: a conflict it had when it was taken out is over.
+    ...(isLive(row) ? {} : { deletedAt: null, ...NO_MENTION }),
+  });
+}
+
+/**
  * Puts a category on a dish: one link per category, with a deterministic
  * identifier. A link removed earlier is restored, not created again.
  * Returns whether anything was written.
@@ -1083,6 +1134,22 @@ export function createLocalStore(
       restoreNote: (id) =>
         run(async (tx) => {
           await tx.update("mealNotes", id, { deletedAt: null });
+        }),
+      addRemark: ({ date, slot }, label) =>
+        run(async (tx) => {
+          const { id, exists } = await remarkRowOf(tx, { date, slot });
+          if (exists) await writeRemark(tx, id, label);
+          else await tx.create("mealRemarks", id, { date, slot, label });
+          return id;
+        }),
+      changeRemark: (id, label) => run((tx) => writeRemark(tx, id, label)),
+      removeRemark: (id) =>
+        run(async (tx) => {
+          await tx.remove("mealRemarks", id);
+        }),
+      restoreRemark: (id) =>
+        run(async (tx) => {
+          await tx.update("mealRemarks", id, { deletedAt: null });
         }),
     },
 

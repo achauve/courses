@@ -16,13 +16,15 @@ import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import {
   readSnapshot,
+  selectMeals,
   selectRegularItems,
   selectShoppingList,
 } from "@/lib/local-db/queries";
 import { resolveConflict, type ResolutionChoice } from "@/lib/local-db/resolve";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
-import { newId } from "@/lib/model/ids";
+import { write } from "@/lib/local-db/write";
+import { mealRemarkId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
@@ -1554,6 +1556,159 @@ describe("the regular items, on two devices (ticket #164)", () => {
       storeId: bakery,
     });
     expect(await countConflicts(b.db)).toBe(0);
+  });
+});
+
+describe("the note of a meal, on two devices (ticket #179)", () => {
+  const id = mealRemarkId(DINNER.date, DINNER.slot);
+  const options = { today: WEEK };
+  /** The notes of the dinner, as the Menus view reads them. */
+  const shown = async (device: Device) =>
+    selectMeals(await readSnapshot(device.db), WEEK, 1)[0]!.remarks.dinner.map(
+      ({ remark }) => remark.label,
+    );
+  const conflicts = async (device: Device) =>
+    (await listConflicts(device.db)).map(({ kind, row, byName }) => [
+      kind,
+      (row as { label: string }).label,
+      byName,
+    ]);
+  const resolveOn = async (device: Device, choice: ResolutionChoice) => {
+    const [conflict] = await listConflicts(device.db);
+    return resolveConflict(
+      device.db,
+      { table: "mealRemarks", rowId: conflict!.row.id },
+      choice,
+      options,
+    );
+  };
+
+  /** Both send what they have, in the order given, then receive the rest. */
+  async function settle(order: "A first" | "B first") {
+    if (order === "B first") await b.sync();
+    await converge();
+    expect(await shown(b)).toEqual(await shown(a));
+    expect(await conflicts(b)).toEqual(await conflicts(a));
+  }
+
+  it("is written on one, read, changed and taken out on the other", async () => {
+    await a.store.meals.addRemark(DINNER, "6 personnes");
+    await converge();
+    expect(await shown(b)).toEqual(["6 personnes"]);
+    await b.store.meals.changeRemark(id, "8 personnes");
+    await converge();
+    expect(await shown(a)).toEqual(["8 personnes"]);
+    await a.store.meals.removeRemark(id);
+    await converge();
+    expect(await shown(b)).toEqual([]);
+    // Written again by the one who did not take it out: the same row.
+    expect(await b.store.meals.addRemark(DINNER, "10 personnes")).toBe(id);
+    await converge();
+    expect(await shown(a)).toEqual(["10 personnes"]);
+    expect(await countConflicts(a.db)).toBe(0);
+  });
+
+  describe.each(["A first", "B first"] as const)("%s", (order) => {
+    const label = { A: "6 personnes", B: "8 personnes" };
+    const name = { A: "Alice", B: "Bob" };
+    const [first, second] =
+      order === "A first" ? (["A", "B"] as const) : (["B", "A"] as const);
+
+    it.each(["written", "changed"] as const)(
+      "%s on both, offline: one in place, sorted by keeping either",
+      async (gesture) => {
+        for (const choice of ["keepCurrent", "keepOther"] as const) {
+          if (gesture === "changed" || choice === "keepOther") {
+            await a.store.meals.addRemark(DINNER, "4 personnes");
+            await converge();
+            await a.store.meals.changeRemark(id, label.A);
+            await b.store.meals.changeRemark(id, label.B);
+          } else {
+            await a.store.meals.addRemark(DINNER, label.A);
+            await b.store.meals.addRemark(DINNER, label.B);
+          }
+          await settle(order);
+          // Menus shows the one in place, the other waits to be sorted.
+          expect(await shown(a)).toEqual([label[first]]);
+          expect(await conflicts(a)).toEqual([
+            ["edit", label[second], name[second]],
+          ]);
+
+          expect(await resolveOn(b, "keepBoth")).toBe(false);
+          expect(await resolveOn(b, choice)).toBe(true);
+          await settle(order);
+          expect(await shown(a)).toEqual([
+            label[choice === "keepCurrent" ? first : second],
+          ]);
+          expect(await conflicts(a)).toEqual([]);
+        }
+      },
+    );
+
+    it.each(["keep", "remove"] as const)(
+      "taken out on one, changed on the other: kept until sorted (%s)",
+      async (choice) => {
+        await a.store.meals.addRemark(DINNER, "4 personnes");
+        await converge();
+        await a.store.meals.removeRemark(id);
+        await b.store.meals.changeRemark(id, label.B);
+        await settle(order);
+        expect(await shown(a)).toEqual([label.B]);
+        expect(await conflicts(a)).toEqual([["delete", label.B, "Alice"]]);
+
+        expect(await resolveOn(a, choice)).toBe(true);
+        await settle(order);
+        expect(await shown(b)).toEqual(choice === "keep" ? [label.B] : []);
+        expect(await conflicts(b)).toEqual([]);
+      },
+    );
+  });
+
+  it("goes to the next row of the meal, the same on both, when the first holds a note moved elsewhere", async () => {
+    await a.store.meals.addRemark(DINNER, "4 personnes");
+    await converge();
+    // What #180 will write: the note follows its meal.
+    await write(a.db, (tx) =>
+      tx.update("mealRemarks", id, { date: "2026-12-22", slot: "lunch" }),
+    );
+    await converge();
+
+    const next = mealRemarkId(DINNER.date, DINNER.slot, 1);
+    expect(await a.store.meals.addRemark(DINNER, "6 personnes")).toBe(next);
+    expect(await b.store.meals.addRemark(DINNER, "8 personnes")).toBe(next);
+    await converge();
+    expect(await shown(b)).toEqual(["6 personnes"]);
+    expect(await conflicts(b)).toEqual([["edit", "8 personnes", "Bob"]]);
+    expect(await b.db.mealRemarks.get(id)).toMatchObject({
+      date: "2026-12-22",
+      slot: "lunch",
+      label: "4 personnes",
+      deletedAt: null,
+    });
+  });
+
+  it("is left out by a device of the previous version, which gets it once updated", async () => {
+    const dish = await newDish(a, "Curry");
+    await a.store.meals.addDishes(DINNER, [dish]);
+    await a.store.meals.addRemark(DINNER, "6 personnes");
+    await converge();
+    // Bob's device on the previous version: it dropped the rows of a table
+    // it does not know, and its cursor went past them.
+    await b.db.mealRemarks.clear();
+    await b.store.meals.removeDish(DINNER, dish);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    expect(await shown(b)).toEqual([]);
+    // What it does to the meal leaves the note as it is.
+    expect(await shown(a)).toEqual(["6 personnes"]);
+    expect(await countConflicts(a.db)).toBe(0);
+
+    // Updated, version 16 of its database reads the server again.
+    await b.db.meta.put({ key: REREAD_FROM, value: 0 });
+    await b.sync();
+    expect(await shown(b)).toEqual(["6 personnes"]);
+    expect(await b.rows()).toEqual(await a.rows());
   });
 });
 

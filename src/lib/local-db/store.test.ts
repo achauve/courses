@@ -6,6 +6,7 @@ import {
   dishCategoryId,
   householdSettingsId,
   mealDishId,
+  mealRemarkId,
   newId,
   plannedShoppingItemId,
   regularItemId,
@@ -793,6 +794,104 @@ describe("free text entries of the meals", () => {
     expect(first).not.toBe(second);
     await expect(store.meals.addNote(meal, "  ")).rejects.toThrow();
     expect(await db.mealNotes.count()).toBe(2);
+  });
+});
+
+describe("the note of a meal (ticket #179)", () => {
+  const meal = { date: "2026-12-24", slot: "dinner" } as const;
+  const gestures = async () =>
+    (await mutations()).map(({ table, type, fields }) => [table, type, fields]);
+
+  it("is written, corrected, taken out and put back, one mutation each", async () => {
+    const id = await store.meals.addRemark(meal, "  6 personnes ");
+    expect(id).toBe(mealRemarkId(meal.date, meal.slot));
+    await store.meals.changeRemark(id, "8 personnes");
+    await store.meals.removeRemark(id);
+    await store.meals.restoreRemark(id);
+
+    expect(await db.mealRemarks.get(id)).toMatchObject({
+      ...meal,
+      label: "8 personnes",
+      deletedAt: null,
+    });
+    expect(await gestures()).toEqual([
+      ["mealRemarks", "create", { ...meal, label: "6 personnes" }],
+      ["mealRemarks", "update", { label: "8 personnes" }],
+      ["mealRemarks", "delete", {}],
+      ["mealRemarks", "update", { deletedAt: null }],
+    ]);
+  });
+
+  it("taken out then written again, is the same row, without its old mention", async () => {
+    const id = await store.meals.addRemark(meal, "6 personnes");
+    await db.mealRemarks.update(id, {
+      conflictKind: "delete",
+      conflictBy: newId(),
+      conflictAt: NOW,
+    });
+    await store.meals.removeRemark(id);
+
+    expect(await store.meals.addRemark(meal, "8 personnes")).toBe(id);
+    expect(await db.mealRemarks.count()).toBe(1);
+    expect(await db.mealRemarks.get(id)).toMatchObject({
+      label: "8 personnes",
+      deletedAt: null,
+      conflictKind: null,
+      conflictBy: null,
+      conflictAt: null,
+    });
+  });
+
+  it("taken out on another device while it is corrected here, comes back", async () => {
+    const id = await store.meals.addRemark(meal, "6 personnes");
+    await store.meals.removeRemark(id);
+    await store.meals.changeRemark(id, "6 personnes");
+    expect(await db.mealRemarks.get(id)).toMatchObject({ deletedAt: null });
+  });
+
+  it("goes in the note the meal has received meanwhile, never in a second one", async () => {
+    // Under the second identifier of the meal, as after a move (#180).
+    const id = mealRemarkId(meal.date, meal.slot, 1);
+    await db.mealRemarks.add({
+      ...newRowDefaults(),
+      id,
+      ...meal,
+      label: "6 personnes",
+    });
+    expect(await store.meals.addRemark(meal, "8 personnes")).toBe(id);
+    expect(await db.mealRemarks.toArray()).toMatchObject([
+      { id, label: "8 personnes" },
+    ]);
+  });
+
+  it.each([null, NOW])(
+    "never writes in a note that went to another meal (deleted there: %s)",
+    async (deletedAt) => {
+      const moved = {
+        ...newRowDefaults(),
+        id: mealRemarkId(meal.date, meal.slot),
+        date: "2026-12-26",
+        slot: "lunch" as const,
+        label: "6 personnes",
+        deletedAt,
+      };
+      await db.mealRemarks.add(moved);
+
+      const id = await store.meals.addRemark(meal, "8 personnes");
+      expect(id).toBe(mealRemarkId(meal.date, meal.slot, 1));
+      expect(await db.mealRemarks.get(moved.id)).toEqual(moved);
+      // Taken out and written again: its own row, not a third one.
+      await store.meals.removeRemark(id);
+      expect(await store.meals.addRemark(meal, "10 personnes")).toBe(id);
+    },
+  );
+
+  it("is a text of 1 to 120 characters", async () => {
+    await expect(store.meals.addRemark(meal, "  ")).rejects.toThrow(ZodError);
+    await expect(store.meals.addRemark(meal, "a".repeat(121))).rejects.toThrow(
+      ZodError,
+    );
+    expect(await db.mealRemarks.count()).toBe(0);
   });
 });
 

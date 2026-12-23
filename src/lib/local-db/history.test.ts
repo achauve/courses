@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { addDays } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
-import type { Dataset } from "@/lib/model/schema";
+import { newId } from "@/lib/model/ids";
+import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 
 import type { LocalDb } from "./db";
 import { mondayOf, selectHistory } from "./history";
@@ -21,7 +22,12 @@ beforeEach(async () => {
   db = createTestDb();
   store = createLocalStore(db);
   // The dishes of the demo, without its meals: each test plans its own.
-  data = { ...buildDemoData(TODAY), mealDishes: [], mealNotes: [] };
+  data = {
+    ...buildDemoData(TODAY),
+    mealDishes: [],
+    mealNotes: [],
+    mealRemarks: [],
+  };
   await seedLocalDb(db, data);
 });
 
@@ -150,6 +156,61 @@ describe("selectHistory", () => {
     const all = await history(8);
     expect(all.weeks).toHaveLength(5);
     expect(all.hasMore).toBe(false);
+  });
+
+  it("gives a meal that only had a note, without counting it (ticket #179)", async () => {
+    await store.meals.addDishes({ date: "2026-12-21", slot: "lunch" }, [
+      dishId("Salade niçoise"),
+    ]);
+    await store.meals.addRemark(
+      { date: "2026-12-21", slot: "dinner" },
+      "Rentrés trop tard",
+    );
+    await store.meals.addRemark({ date: "2026-12-22", slot: "dinner" }, "Seul");
+    // A week of notes alone, a note taken out, and one of today.
+    await store.meals.addRemark({ date: "2026-12-10", slot: "lunch" }, "Fête");
+    const removed = await store.meals.addRemark(
+      { date: "2026-12-02", slot: "lunch" },
+      "Erreur",
+    );
+    await store.meals.removeRemark(removed);
+    await store.meals.addRemark({ date: TODAY, slot: "lunch" }, "Invités");
+    // A version set aside in a conflict makes no week of its own.
+    await db.mealRemarks.add({
+      ...newRowDefaults(),
+      id: newId(),
+      date: "2026-12-02",
+      slot: "lunch",
+      label: "Mise de côté",
+      conflictOf: removed,
+      conflictKind: "edit",
+      conflictBy: newId(),
+      conflictAt: "2026-12-03T10:00:00.000Z",
+    });
+
+    const { weeks } = await history();
+    expect(
+      weeks.map(({ monday, mealCount, days }) => [
+        monday,
+        mealCount,
+        days.map((day) => [
+          day.date,
+          ...[...day.remarks.lunch, ...day.remarks.dinner].map(
+            ({ remark }) => remark.label,
+          ),
+        ]),
+      ]),
+    ).toEqual([
+      [
+        "2026-12-21",
+        1,
+        [
+          ["2026-12-21", "Rentrés trop tard"],
+          ["2026-12-22", "Seul"],
+        ],
+      ],
+      ["2026-12-07", 0, [["2026-12-10", "Fête"]]],
+    ]);
   });
 
   it("keeps a deleted dish in the meals it was in, and leaves out what was taken out", async () => {

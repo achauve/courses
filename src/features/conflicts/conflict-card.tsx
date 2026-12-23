@@ -1,6 +1,6 @@
 "use client";
 
-import { StickyNote } from "lucide-react";
+import { MessageSquareText, StickyNote } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 
@@ -154,6 +154,17 @@ function Value({ version }: { version: VersionView }) {
         />
         <em>{version.value}</em>
         <span className="sr-only"> (texte libre)</span>
+      </span>
+    );
+  }
+  if (version.look === "remark") {
+    return (
+      <span className="flex items-start gap-2 font-semibold wrap-anywhere">
+        <MessageSquareText
+          aria-hidden="true"
+          className="mt-1 size-4 flex-none text-muted-foreground"
+        />
+        {version.value}
       </span>
     );
   }

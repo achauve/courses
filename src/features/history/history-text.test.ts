@@ -33,6 +33,11 @@ describe("history texts", () => {
     expect(weekSubtitle({ current: true, mealCount: 1 })).toBe(
       "Semaine en cours, jusqu’à hier · 1 repas",
     );
+    // A week of notes alone (ticket #179).
+    expect(weekSubtitle({ current: false, mealCount: 0 })).toBe("Aucun repas");
+    expect(weekSubtitle({ current: true, mealCount: 0 })).toBe(
+      "Semaine en cours, jusqu’à hier · aucun repas",
+    );
   });
 
   it("name the days", () => {

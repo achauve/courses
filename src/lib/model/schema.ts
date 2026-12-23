@@ -310,6 +310,25 @@ export const mealNoteSchema = z
   .object({ ...syncShape, ...mealNoteFieldsSchema.shape })
   .superRefine(checkConflictMarker);
 
+// --- Meal remark ----------------------------------------------------------
+
+/**
+ * The note of a meal (ticket #179), « note » in the interface, where a
+ * `mealNotes` row is a « texte libre ». One per meal: its identifier comes
+ * from the date and the slot, at the creation only (`mealRemarkId`). A row
+ * whose identifier says another meal is valid: never check it, a device that
+ * did would refuse a whole pull once notes move with their meal (#180).
+ */
+export const mealRemarkFieldsSchema = z.object({
+  date: civilDateSchema,
+  slot: mealSlotSchema,
+  label: labelSchema,
+});
+
+export const mealRemarkSchema = z
+  .object({ ...syncShape, ...mealRemarkFieldsSchema.shape })
+  .superRefine(checkConflictMarker);
+
 // --- Shopping item --------------------------------------------------------
 
 /**
@@ -548,6 +567,7 @@ export const ROW_SCHEMAS = {
   mealDishes: mealDishSchema,
   shoppingItems: shoppingItemSchema,
   mealNotes: mealNoteSchema,
+  mealRemarks: mealRemarkSchema,
   shoppingDishes: shoppingDishSchema,
   shoppingPlaces: shoppingPlaceSchema,
   shoppingOrders: shoppingOrderSchema,
@@ -565,6 +585,7 @@ export type DishIngredient = z.infer<typeof dishIngredientSchema>;
 export type MealDish = z.infer<typeof mealDishSchema>;
 export type ShoppingItem = z.infer<typeof shoppingItemSchema>;
 export type MealNote = z.infer<typeof mealNoteSchema>;
+export type MealRemark = z.infer<typeof mealRemarkSchema>;
 export type ShoppingDish = z.infer<typeof shoppingDishSchema>;
 export type HouseholdSettings = z.infer<typeof householdSettingsSchema>;
 export type ShoppingPlace = z.infer<typeof shoppingPlaceSchema>;

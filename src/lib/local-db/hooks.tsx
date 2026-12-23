@@ -542,6 +542,7 @@ export type {
   MealEntry,
   MealItem,
   MealNoteEntry,
+  MealRemarkEntry,
   MealUse,
   NoteUse,
   RegularItemView,
@@ -572,6 +573,7 @@ export type {
   CategoryIcon,
   ConflictKind,
   MealNote,
+  MealRemark,
   Store,
 } from "@/lib/model/schema";
 export { CATEGORY_COLORS, CATEGORY_ICONS } from "@/lib/model/schema";
