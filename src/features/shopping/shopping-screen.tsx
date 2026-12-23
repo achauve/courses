@@ -38,6 +38,7 @@ import {
   useShoppingList,
   useStores,
 } from "@/lib/local-db/hooks";
+import type { RemovedLine } from "@/lib/local-db/store";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 
 import { AddItem } from "./add-item";
@@ -220,14 +221,14 @@ function ShoppingList({ today }: { today: CivilDate }) {
   };
 
   // No confirmation (ticket #123): the article goes at once, and « Annuler »
-  // puts it back as it was.
+  // puts it back as it was. An article of the menu too (ticket #159): it
+  // leaves the list for the meals planned now, the menu keeps it.
   const remove = async (line: ShoppingLineView) => {
     setSheet(null);
-    const item = line.manualItem;
-    if (!item) return;
     const neighbour = neighbourOf(listRef.current, line.key);
+    let removed: RemovedLine;
     try {
-      await localStore.shopping.removeItem(item.id);
+      removed = await localStore.shopping.removeLine(line);
     } catch {
       notify("L’article n’a pas pu être supprimé. Réessayez.");
       return;
@@ -238,7 +239,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
       () => {
         undone = true;
         focusAfter({ key: line.key, wait: true });
-        localStore.shopping.restoreItem(item.id).catch(() => {
+        localStore.shopping.restoreLine(removed).catch(() => {
           focusTarget.current = null;
           notify("L’article n’a pas pu être remis dans la liste.");
         });

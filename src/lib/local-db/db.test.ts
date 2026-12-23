@@ -485,6 +485,9 @@ describe("the default store (version 9)", () => {
       // Version 12.
       notUrgent: null,
       notUrgentAt: null,
+      // Version 14.
+      removed: null,
+      removedAt: null,
     });
     expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
@@ -676,6 +679,9 @@ describe("the order and « pas urgent » of the list (version 12)", () => {
     // The creation says nothing of the mark: the server keeps its own.
     const [create] = await db.mutations.toArray();
     expect(create.fields).toEqual({
+      // Version 14.
+      removed: null,
+      removedAt: null,
       notUrgent: null,
       notUrgentAt: null,
       ...manual,
@@ -736,7 +742,14 @@ describe("the order of creation of meal dishes and shopping items (version 13)",
     v12.close();
 
     const row = await db.shoppingItems.get(item);
-    expect(row).toEqual({ ...synced3, id: item, ...manual });
+    // Version 14 adds an empty mark of removal, nothing else.
+    expect(row).toEqual({
+      ...synced3,
+      id: item,
+      ...manual,
+      removed: null,
+      removedAt: null,
+    });
     expect(ROW_SCHEMAS.shoppingItems.safeParse(row).success).toBe(true);
     expect(await readPullFrom(db)).toBe(0);
   });
@@ -747,6 +760,95 @@ describe("the order of creation of meal dishes and shopping items (version 13)",
     v12.close();
 
     expect(await db.shoppingItems.count()).toBe(1);
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+  });
+});
+
+describe("an article of the menu taken out of the list (version 14)", () => {
+  /** A database of version 13, as the previous version left it. */
+  function version13(): Dexie {
+    const v13 = new Dexie(db.name);
+    v13.version(1).stores(firstStores());
+    v13.version(2).stores({ [MUTATIONS_STORE]: "++seq, &id, rowId, batchId" });
+    v13.version(3).stores({
+      ...firstStores(", conflictKind"),
+      [META_STORE]: "key",
+    });
+    v13.version(4).stores({});
+    v13.version(5).stores({ mealNotes: "id, date, conflictKind" });
+    v13.version(6).stores({
+      shoppingDishes: `${dexieStores().shoppingDishes}, conflictKind`,
+    });
+    v13.version(7).stores({});
+    v13.version(8).stores({});
+    v13.version(9).stores({
+      householdSettings: `${dexieStores().householdSettings}, conflictKind`,
+    });
+    v13.version(10).stores({});
+    v13.version(11).stores({});
+    v13.version(12).stores({
+      shoppingPlaces: `${dexieStores().shoppingPlaces}, conflictKind`,
+      shoppingOrders: `${dexieStores().shoppingOrders}, conflictKind`,
+    });
+    v13.version(13).stores({});
+    return v13;
+  }
+
+  const meal = "00000000-0000-4000-8000-0000000000d1";
+  const dishState = {
+    mealDishId: meal,
+    storeId: null,
+    storeOverridden: false,
+    checked: true,
+    checkedAt: NOW,
+    notUrgent: null,
+    notUrgentAt: null,
+  };
+
+  it("gives no mark to the states and creations of before, and reads the server again", async () => {
+    const v13 = version13();
+    const id = shoppingDishId(meal);
+    await v13.table("shoppingDishes").add({ ...synced3, id, ...dishState });
+    await v13.table(MUTATIONS_STORE).add({
+      id: crypto.randomUUID(),
+      batchId: crypto.randomUUID(),
+      table: "shoppingDishes",
+      rowId: id,
+      type: "create",
+      fields: dishState,
+      baseVersion: 0,
+      knownVersion: 3,
+      actedAt: NOW,
+    });
+    await v13.table(META_STORE).put({ key: "cursor", value: 3 });
+    v13.close();
+
+    const row = await db.shoppingDishes.get(id);
+    expect(row).toEqual({
+      ...synced3,
+      id,
+      ...dishState,
+      removed: null,
+      removedAt: null,
+    });
+    expect(ROW_SCHEMAS.shoppingDishes.safeParse(row).success).toBe(true);
+    // The creation says nothing of the mark: the server keeps its own.
+    const [create] = await db.mutations.toArray();
+    expect(create.fields).toEqual({
+      removed: null,
+      removedAt: null,
+      ...dishState,
+    });
+    expect(await readPullFrom(db)).toBe(0);
+  });
+
+  it("reads nothing again on a device that never synchronised", async () => {
+    const v13 = version13();
+    const id = shoppingDishId(meal);
+    await v13.table("shoppingDishes").add({ ...synced3, id, ...dishState });
+    v13.close();
+
+    expect(await db.shoppingDishes.count()).toBe(1);
     expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
   });
 });

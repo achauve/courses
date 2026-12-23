@@ -1625,3 +1625,215 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
     });
   });
 });
+
+describe("an article of the menu taken out of the list (ticket #159)", () => {
+  let clock = "2026-12-21T09:00:00.000Z";
+  let timed: LocalStore;
+  const at = (time: string) => `2026-12-21T${time}:00.000Z`;
+  const TUESDAY_LUNCH = { date: "2026-12-22", slot: "lunch" } as const;
+
+  beforeEach(() => {
+    clock = at("09:00");
+    timed = createLocalStore(db, { now: () => new Date(clock) });
+  });
+
+  async function list() {
+    return selectShoppingList(await readSnapshot(db), TODAY);
+  }
+  async function lineOf(label: string) {
+    return (await list()).lines.find(
+      (line) => line.labelKey === normalizeLabel(label),
+    );
+  }
+  /** A dish with « Câpres », and a dish without ingredient, both planned. */
+  async function planned() {
+    const withIngredient = await store.dishes.save({
+      name: "Plat aux câpres",
+      categoryIds: [],
+      ingredients: [{ label: "Câpres", defaultStoreId: null }],
+    });
+    const without = await store.dishes.save({
+      name: "Gratin",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await store.meals.addDishes(MONDAY_DINNER, [withIngredient, without]);
+    return { withIngredient, without };
+  }
+  const menu = async () =>
+    (await db.mealDishes.toArray()).map((row) => [row.dishId, row.deletedAt]);
+
+  it("marks an ingredient never touched, in one creation, and leaves the menu as it is", async () => {
+    const { withIngredient, without } = await planned();
+    const before = await menu();
+    const queued = await countPendingMutations(db);
+
+    const removed = await timed.shopping.removeLine((await lineOf("Câpres"))!);
+
+    expect(await lineOf("Câpres")).toBeUndefined();
+    const [state] = await db.shoppingItems.toArray();
+    expect(state).toMatchObject({
+      id: plannedShoppingItemId(
+        mealDishId(TODAY, "dinner", withIngredient),
+        (await db.dishIngredients.toArray())[0].id,
+      ),
+      kind: "planned",
+      checked: false,
+      checkedAt: null,
+      notUrgent: null,
+      notUrgentAt: null,
+      removed: true,
+      removedAt: at("09:00"),
+    });
+    expect(await countPendingMutations(db)).toBe(queued + 1);
+    expect((await mutations()).at(-1)).toMatchObject({
+      table: "shoppingItems",
+      type: "create",
+    });
+    expect(removed).toEqual({
+      marked: [expect.objectContaining({ kind: "planned" })],
+      deleted: [],
+    });
+    // The menu keeps both dishes.
+    expect(await menu()).toEqual(before);
+    expect(await db.dishes.get(without)).toMatchObject({ deletedAt: null });
+  });
+
+  it("marks a dish without ingredient already checked, by a modification", async () => {
+    await planned();
+    await timed.shopping.setChecked((await lineOf("Gratin"))!, true);
+    clock = at("09:05");
+
+    await timed.shopping.removeLine((await lineOf("Gratin"))!);
+
+    expect(await lineOf("Gratin")).toBeUndefined();
+    expect(await db.shoppingDishes.toArray()).toMatchObject([
+      { checked: true, removed: true, removedAt: at("09:05") },
+    ]);
+    expect((await mutations()).at(-1)).toMatchObject({
+      table: "shoppingDishes",
+      type: "update",
+      fields: { removed: true, removedAt: at("09:05") },
+    });
+  });
+
+  it("takes a grouped line out for every source it has now, a taken one and one typed by hand included", async () => {
+    const { withIngredient } = await planned();
+    await store.meals.addDishes(TUESDAY_LUNCH, [withIngredient]);
+    await timed.shopping.addItem({ label: "câpres", storeId: null });
+    const line = (await lineOf("Câpres"))!;
+    expect(line.sources.map((source) => source.kind)).toEqual([
+      "planned",
+      "planned",
+      "manual",
+    ]);
+    // One of them already in the basket.
+    await timed.shopping.setChecked({ sources: [line.sources[0]] }, true);
+    clock = at("09:05");
+
+    const removed = await timed.shopping.removeLine((await lineOf("Câpres"))!);
+
+    expect(await lineOf("Câpres")).toBeUndefined();
+    expect(removed.marked).toHaveLength(2);
+    expect(removed.deleted).toHaveLength(1);
+    const planned_ = (await db.shoppingItems.toArray()).filter(
+      (item) => item.kind === "planned",
+    );
+    expect(planned_.map((item) => [item.removed, item.removedAt])).toEqual([
+      [true, at("09:05")],
+      [true, at("09:05")],
+    ]);
+    const manual = (await db.shoppingItems.toArray()).find(
+      (item) => item.kind === "manual",
+    )!;
+    expect(manual.deletedAt).not.toBeNull();
+  });
+
+  it("« Annuler » puts back what it took out, as it was, by a later write", async () => {
+    const { withIngredient } = await planned();
+    await store.meals.addDishes(TUESDAY_LUNCH, [withIngredient]);
+    await timed.shopping.addItem({ label: "câpres", storeId: null });
+    const line = (await lineOf("Câpres"))!;
+    await timed.shopping.setChecked({ sources: [line.sources[0]] }, true);
+    const rankBefore = (await lineOf("Câpres"))!.addedRank;
+    clock = at("09:05");
+    const removed = await timed.shopping.removeLine((await lineOf("Câpres"))!);
+    clock = at("09:06");
+
+    await timed.shopping.restoreLine(removed);
+
+    const back = (await lineOf("Câpres"))!;
+    expect(back.sources.map((source) => [source.kind, source.checked])).toEqual(
+      [
+        ["planned", true],
+        ["planned", false],
+        ["manual", false],
+      ],
+    );
+    expect(back.checked).toBe(false);
+    const planned_ = (await db.shoppingItems.toArray()).filter(
+      (item) => item.kind === "planned",
+    );
+    expect(planned_.map((item) => [item.removed, item.removedAt])).toEqual([
+      [false, at("09:06")],
+      [false, at("09:06")],
+    ]);
+    // The same place in the list as before (ticket #158): the oldest source.
+    expect(back.addedRank).toBe(rankBefore);
+  });
+
+  it("« Annuler » brings back no article typed by hand that was already deleted", async () => {
+    const id = await timed.shopping.addItem({
+      label: "Moutarde",
+      storeId: null,
+    });
+    const shown = (await lineOf("Moutarde"))!;
+    // Deleted meanwhile (by the other device, received by a pull).
+    await timed.shopping.removeItem(id);
+
+    const removed = await timed.shopping.removeLine(shown);
+    await timed.shopping.restoreLine(removed);
+
+    expect(removed.deleted).toEqual([]);
+    expect(await lineOf("Moutarde")).toBeUndefined();
+  });
+
+  it("counts no more in « N à acheter », the badge, and « N pas urgent »", async () => {
+    await planned();
+    await timed.shopping.addItem({ label: "Moutarde", storeId: null });
+    await timed.shopping.setNotUrgent((await lineOf("Gratin"))!, true);
+    expect(await list()).toMatchObject({
+      remainingCount: 2,
+      notUrgentCount: 1,
+    });
+    clock = at("09:05");
+
+    await timed.shopping.removeLine((await lineOf("Câpres"))!);
+    await timed.shopping.removeLine((await lineOf("Gratin"))!);
+
+    expect(await list()).toMatchObject({
+      remainingCount: 1,
+      notUrgentCount: 0,
+    });
+    expect((await list()).lines.map((line) => line.label)).toEqual([
+      "Moutarde",
+    ]);
+  });
+
+  it("comes back to buy when the same dish is planned in another meal, not when it is planned again in the same one", async () => {
+    const { withIngredient } = await planned();
+    await timed.shopping.removeLine((await lineOf("Câpres"))!);
+
+    // Taken out of the meal, then planned again in it: the same row, the
+    // same state, still taken out of the list (as a check stays).
+    await store.meals.removeDish(MONDAY_DINNER, withIngredient);
+    await store.meals.addDishes(MONDAY_DINNER, [withIngredient]);
+    expect(await lineOf("Câpres")).toBeUndefined();
+
+    // Another meal: a new occurrence, to buy.
+    await store.meals.addDishes(TUESDAY_LUNCH, [withIngredient]);
+    const line = (await lineOf("Câpres"))!;
+    expect(line.sources).toHaveLength(1);
+    expect(line).toMatchObject({ checked: false, notUrgent: false });
+  });
+});

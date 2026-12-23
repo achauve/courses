@@ -142,7 +142,7 @@ describe("conflict policy", () => {
     expect(conflictPolicy("mealDishes", "deletedAt")).toBe("duplicate");
   });
 
-  it("makes the checked state and « pas urgent » in the shopping list, its order, the default store and the length of the period the only exceptions", () => {
+  it("makes the checked state, « pas urgent » and the removal of an article of the menu in the shopping list, its order, the default store and the length of the period the only exceptions", () => {
     const exceptions = TABLE_NAMES.flatMap((table) =>
       Object.keys(allColumns(table))
         .filter(
@@ -155,10 +155,14 @@ describe("conflict policy", () => {
       "shoppingItems.checkedAt",
       "shoppingItems.notUrgent",
       "shoppingItems.notUrgentAt",
+      "shoppingItems.removed",
+      "shoppingItems.removedAt",
       "shoppingDishes.checked",
       "shoppingDishes.checkedAt",
       "shoppingDishes.notUrgent",
       "shoppingDishes.notUrgentAt",
+      "shoppingDishes.removed",
+      "shoppingDishes.removedAt",
       "shoppingPlaces.position",
       "shoppingPlaces.positionChosenAt",
       "shoppingOrders.resetAt",
@@ -195,6 +199,12 @@ describe("conflict policy", () => {
     expect(gestureTimeColumns("shoppingItems")).toEqual([
       "checkedAt",
       "notUrgentAt",
+      "removedAt",
+    ]);
+    expect(gestureTimeColumns("shoppingDishes")).toEqual([
+      "checkedAt",
+      "notUrgentAt",
+      "removedAt",
     ]);
     expect(gestureTimeColumns("shoppingPlaces")).toEqual(["positionChosenAt"]);
     expect(gestureTimeColumns("shoppingOrders")).toEqual(["resetChosenAt"]);

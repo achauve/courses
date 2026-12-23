@@ -28,6 +28,7 @@ import {
   dishLineStore,
   isLineNotUrgent,
   isNotUrgent,
+  isRemoved,
   type ShoppingLine,
 } from "./shopping-list";
 
@@ -224,6 +225,8 @@ describe("buildShoppingList, dishes without ingredient", () => {
     checkedAt: null,
     notUrgent: null,
     notUrgentAt: null,
+    removed: null,
+    removedAt: null,
     ...changes,
   });
   const ingredient = {
@@ -368,6 +371,8 @@ describe("buildShoppingList, dishes without ingredient", () => {
           checkedAt: null,
           notUrgent: null,
           notUrgentAt: null,
+          removed: null,
+          removedAt: null,
         },
       ],
     });
@@ -391,6 +396,8 @@ describe("buildShoppingList, dishes without ingredient", () => {
       checkedAt: null,
       notUrgent: null,
       notUrgentAt: null,
+      removed: null,
+      removedAt: null,
     };
     const lines = withLasagna({
       shoppingItems: [...data.shoppingItems, manual],
@@ -422,6 +429,8 @@ describe("buildShoppingList, dishes without ingredient", () => {
       checkedAt: null,
       notUrgent: null,
       notUrgentAt: null,
+      removed: null,
+      removedAt: null,
     };
 
     it("puts a dish that was not moved in the default store, checked or not", () => {
@@ -587,6 +596,8 @@ function manual(
     checkedAt: null,
     notUrgent: null,
     notUrgentAt: null,
+    removed: null,
+    removedAt: null,
     ...changes,
   };
 }
@@ -869,6 +880,8 @@ describe("« pas urgent », for this list only (ticket #138)", () => {
             storeOverridden: false,
             checked: false,
             checkedAt: null,
+            removed: null,
+            removedAt: null,
             ...marked,
           },
         ],
@@ -1253,5 +1266,253 @@ describe("the order of addition (ticket #158)", () => {
     expect(compareLines(line, { ...line, addedRank: 3 })).toBeLessThan(0);
     expect(compareLines(line, { ...line, position: 9 })).toBeGreaterThan(0);
     expect(compareLines(line, { ...line, key: "a" })).toBeGreaterThan(0);
+  });
+});
+
+describe("an article of the menu taken out of the list (ticket #159)", () => {
+  const taken = { removed: true, removedAt: T("10:00") } as const;
+  const labels = (lines: ShoppingLine[]) => lines.map((line) => line.label);
+
+  const capers: Dish = {
+    ...newRowDefaults(),
+    id: newId(),
+    name: "Plat aux câpres",
+    recipeUrl: null,
+    course: "main",
+    defaultStoreId: null,
+  };
+  const gratin: Dish = { ...capers, id: newId(), name: "Gratin" };
+  const caper: DishIngredient = {
+    ...newRowDefaults(),
+    id: newId(),
+    dishId: capers.id,
+    label: "Câpres",
+    position: 1,
+    defaultStoreId: STORE,
+  };
+  const meal = (of: Dish, date = START): MealDish => ({
+    ...newRowDefaults(),
+    id: mealDishId(date, "dinner", of.id),
+    date,
+    slot: "dinner",
+    dishId: of.id,
+  });
+  const monday = meal(capers);
+  const tuesday = meal(capers, addDays(START, 1));
+  const gratinMonday = meal(gratin);
+
+  /** The state of « Câpres » in a meal. */
+  const caperState = (
+    of: MealDish,
+    changes: Partial<ShoppingItem> = {},
+  ): ShoppingItem =>
+    manual("x", {
+      id: plannedShoppingItemId(of.id, caper.id),
+      kind: "planned",
+      label: null,
+      mealDishId: of.id,
+      dishIngredientId: caper.id,
+      storeId: null,
+      ...changes,
+    });
+  const gratinState = (changes: Partial<ShoppingDish> = {}): ShoppingDish => ({
+    ...newRowDefaults(),
+    id: shoppingDishId(gratinMonday.id),
+    mealDishId: gratinMonday.id,
+    storeId: null,
+    storeOverridden: false,
+    checked: false,
+    checkedAt: null,
+    notUrgent: null,
+    notUrgentAt: null,
+    removed: null,
+    removedAt: null,
+    ...changes,
+  });
+
+  const build = (
+    input: Partial<Parameters<typeof buildShoppingList>[0]>,
+  ): ShoppingLine[] =>
+    buildShoppingList(
+      {
+        dishes: [capers, gratin],
+        dishIngredients: [caper],
+        mealDishes: [monday, gratinMonday],
+        shoppingItems: [],
+        ...input,
+      },
+      START,
+    );
+
+  describe("isRemoved", () => {
+    it("is never set at first: null says nothing, false is put back", () => {
+      expect(isRemoved(undefined)).toBe(false);
+      expect(isRemoved(caperState(monday))).toBe(false);
+      expect(
+        isRemoved(
+          caperState(monday, { removed: false, removedAt: T("10:00") }),
+        ),
+      ).toBe(false);
+    });
+
+    it("holds when set after the last check and the last « pas urgent »", () => {
+      expect(isRemoved(caperState(monday, taken))).toBe(true);
+      expect(
+        isRemoved(
+          caperState(monday, {
+            ...taken,
+            checked: true,
+            checkedAt: T("09:59"),
+            notUrgent: false,
+            notUrgentAt: T("09:58"),
+          }),
+        ),
+      ).toBe(true);
+    });
+
+    it("falls at a later check or uncheck, and at a later « pas urgent »", () => {
+      expect(
+        isRemoved(
+          caperState(monday, {
+            ...taken,
+            checked: true,
+            checkedAt: T("10:01"),
+          }),
+        ),
+      ).toBe(false);
+      expect(
+        isRemoved(
+          caperState(monday, {
+            ...taken,
+            notUrgent: true,
+            notUrgentAt: T("10:01"),
+          }),
+        ),
+      ).toBe(false);
+    });
+
+    it("loses at the same millisecond: the purchase and « pas urgent » win", () => {
+      expect(
+        isRemoved(
+          caperState(monday, {
+            ...taken,
+            checked: true,
+            checkedAt: T("10:00"),
+          }),
+        ),
+      ).toBe(false);
+      expect(
+        isRemoved(
+          caperState(monday, {
+            ...taken,
+            notUrgent: true,
+            notUrgentAt: T("10:00"),
+          }),
+        ),
+      ).toBe(false);
+    });
+
+    it("put back later than a check: shown, in the state of the check", () => {
+      const back = caperState(monday, {
+        checked: true,
+        checkedAt: T("10:01"),
+        removed: false,
+        removedAt: T("10:05"),
+      });
+      expect(isRemoved(back)).toBe(false);
+      const lines = build({ shoppingItems: [back] });
+      expect(lines.find((line) => line.label === "Câpres")).toMatchObject({
+        checked: true,
+      });
+    });
+  });
+
+  it("leaves out an ingredient and a dish without ingredient taken out, the menu as it is", () => {
+    const lines = build({
+      shoppingItems: [caperState(monday, taken)],
+      shoppingDishes: [gratinState(taken)],
+    });
+    expect(lines).toEqual([]);
+  });
+
+  it("leaves out a source taken out while checked: not among the taken ones either", () => {
+    const lines = build({
+      shoppingItems: [
+        caperState(monday, {
+          checked: true,
+          checkedAt: T("09:00"),
+          ...taken,
+        }),
+      ],
+    });
+    expect(labels(lines)).toEqual(["Gratin"]);
+  });
+
+  it("keeps the other sources of a grouped line, and their own moment", () => {
+    const version = (row: MealDish, created: number): MealDish => ({
+      ...row,
+      createdAt: T("08:00"),
+      updatedAt: T("08:00"),
+      serverVersion: created + 1,
+      createdVersion: created,
+    });
+    // Planned in this order: Monday's capers, the gratin, Tuesday's capers.
+    const mealDishes = [
+      version(monday, 1),
+      version(gratinMonday, 2),
+      version(tuesday, 3),
+    ];
+    const rankOf = (lines: ShoppingLine[], label: string) =>
+      lines.find((line) => line.label === label)!.addedRank;
+
+    const all = build({ mealDishes });
+    expect(rankOf(all, "Câpres")).toBeLessThan(rankOf(all, "Gratin"));
+
+    const lines = build({
+      mealDishes,
+      shoppingItems: [caperState(monday, taken)],
+    });
+    const line = lines.find((item) => item.label === "Câpres")!;
+    expect(line.sources).toEqual([
+      expect.objectContaining({ kind: "planned", mealDishId: tuesday.id }),
+    ]);
+    // The source taken out counts no more for when the line was added.
+    expect(rankOf(lines, "Câpres")).toBeGreaterThan(rankOf(lines, "Gratin"));
+  });
+
+  it("comes back to buy with the same dish planned in another meal", () => {
+    const lines = build({
+      mealDishes: [monday, tuesday, gratinMonday],
+      shoppingItems: [caperState(monday, taken)],
+    });
+    expect(lines.find((item) => item.label === "Câpres")).toMatchObject({
+      checked: false,
+      notUrgent: false,
+    });
+  });
+
+  it("comes back to buy with the same label typed by hand", () => {
+    const lines = build({
+      shoppingItems: [caperState(monday, taken), manual("câpres")],
+    });
+    const line = lines.find(
+      (item) => item.labelKey === normalizeLabel("Câpres"),
+    )!;
+    expect(line.sources.map((source) => source.kind)).toEqual(["manual"]);
+  });
+
+  it("stays out when the same meal plans the dish again (the same row)", () => {
+    // Taken out of the meal then planned again: `mealDishId` is fixed by the
+    // meal and the dish, the state is the same.
+    const lines = build({
+      mealDishes: [{ ...monday, deletedAt: null }, gratinMonday],
+      shoppingItems: [caperState(monday, taken)],
+    });
+    expect(labels(lines)).toEqual(["Gratin"]);
+  });
+
+  it("counts for nothing but itself: a manual item is deleted, never marked", () => {
+    // A mark on a manual item is never written; read, it changes nothing.
+    expect(labels(listOf([manual("Moutarde", taken)]))).toEqual(["Moutarde"]);
   });
 });

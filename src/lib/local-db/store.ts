@@ -122,6 +122,16 @@ export interface ShoppingLineRef {
 }
 
 /**
+ * What « Supprimer l'article » wrote on a line (ticket #159), for its
+ * « Annuler »: the sources of the menu it marked taken out, and the articles
+ * typed by hand it deleted.
+ */
+export interface RemovedLine {
+  marked: Exclude<ShoppingLineSource, { kind: "manual" }>[];
+  deleted: string[];
+}
+
+/**
  * The places a gesture on the order of a store changed, as they were before
  * it, by `normalizeLabel` of the label: null, no place. What « Annuler »
  * puts back (`restorePlaces`).
@@ -240,6 +250,18 @@ export interface LocalStore {
      * and state.
      */
     restoreItem(id: string): Promise<void>;
+    /**
+     * « Supprimer l'article » on any line (ticket #159), in one go, for every
+     * source it has now, the taken ones included: an article of the menu is
+     * marked taken out of the list (the menu is not touched), an article
+     * typed by hand is deleted. Returns what was written, for « Annuler ».
+     */
+    removeLine(line: ShoppingLineRef): Promise<RemovedLine>;
+    /**
+     * The « Annuler » of `removeLine`: an ordinary write, later than the
+     * removal. A check or « pas urgent » made elsewhere meanwhile stays.
+     */
+    restoreLine(removed: RemovedLine): Promise<void>;
     /** Checks or unchecks a line: every article it stands for. */
     setChecked(line: ShoppingLineRef, checked: boolean): Promise<void>;
     /**
@@ -303,6 +325,8 @@ async function createManualItem(
     checkedAt: null,
     notUrgent: null,
     notUrgentAt: null,
+    removed: null,
+    removedAt: null,
   });
   return id;
 }
@@ -333,6 +357,8 @@ async function writePlannedItem(
       // Null: says nothing of a mark set on another device (ticket #138).
       notUrgent: null,
       notUrgentAt: null,
+      removed: null,
+      removedAt: null,
       ...changes,
       ...checkedAt,
       ...moved,
@@ -409,6 +435,8 @@ async function writeDishItem(
       checkedAt: null,
       notUrgent: null,
       notUrgentAt: null,
+      removed: null,
+      removedAt: null,
       ...wanted,
     });
     return;
@@ -467,16 +495,33 @@ async function writePlace(
   });
 }
 
+/** The marks of a state of the list, each with the time of its gesture. */
+type SourceMark =
+  | { notUrgent: boolean; notUrgentAt: string }
+  | { removed: boolean; removedAt: string };
+
+/** The state of a planned article never touched: no mark at all. */
+const UNMARKED = {
+  storeOverridden: false,
+  checked: false,
+  checkedAt: null,
+  notUrgent: null,
+  notUrgentAt: null,
+  removed: null,
+  removedAt: null,
+} as const;
+
 /**
- * Marks (or unmarks) one source of a line « pas urgent », creating the
- * state of a planned article the first time, like a check does.
+ * Writes a mark on one source of a line: « pas urgent » (ticket #138), or
+ * taken out of the list (ticket #159). The state of an article of the menu
+ * is created the first time, like a check does, if `create`.
  */
-async function writeNotUrgent(
+async function writeMark(
   tx: WriteContext,
   source: ShoppingLineSource,
-  notUrgent: boolean,
+  mark: SourceMark,
+  create: boolean,
 ): Promise<void> {
-  const mark = { notUrgent, notUrgentAt: tx.now };
   if (source.kind === "manual") {
     const item = await tx.get("shoppingItems", source.itemId);
     if (item !== undefined) await tx.update("shoppingItems", item.id, mark);
@@ -487,13 +532,11 @@ async function writeNotUrgent(
     const current = await tx.get("shoppingDishes", id);
     if (current !== undefined) {
       await tx.update("shoppingDishes", id, { ...mark, deletedAt: null });
-    } else if (notUrgent) {
+    } else if (create) {
       await tx.create("shoppingDishes", id, {
         mealDishId: source.mealDishId,
         storeId: null,
-        storeOverridden: false,
-        checked: false,
-        checkedAt: null,
+        ...UNMARKED,
         ...mark,
       });
     }
@@ -503,16 +546,14 @@ async function writeNotUrgent(
   const current = await tx.get("shoppingItems", id);
   if (current !== undefined) {
     await tx.update("shoppingItems", id, { ...mark, deletedAt: null });
-  } else if (notUrgent) {
+  } else if (create) {
     await tx.create("shoppingItems", id, {
       kind: "planned",
       label: null,
       mealDishId: source.mealDishId,
       dishIngredientId: source.dishIngredientId,
       storeId: null,
-      storeOverridden: false,
-      checked: false,
-      checkedAt: null,
+      ...UNMARKED,
       ...mark,
     });
   }
@@ -862,6 +903,41 @@ export function createLocalStore(
         run(async (tx) => {
           await tx.update("shoppingItems", id, { deletedAt: null });
         }),
+      removeLine: ({ sources }) =>
+        run(async (tx) => {
+          const removed: RemovedLine = { marked: [], deleted: [] };
+          for (const source of sources) {
+            if (source.kind === "manual") {
+              // Already deleted elsewhere: « Annuler » must not bring it back.
+              if (await tx.remove("shoppingItems", source.itemId)) {
+                removed.deleted.push(source.itemId);
+              }
+              continue;
+            }
+            await writeMark(
+              tx,
+              source,
+              { removed: true, removedAt: tx.now },
+              true,
+            );
+            removed.marked.push(source);
+          }
+          return removed;
+        }),
+      restoreLine: ({ marked, deleted }) =>
+        run(async (tx) => {
+          for (const source of marked) {
+            await writeMark(
+              tx,
+              source,
+              { removed: false, removedAt: tx.now },
+              false,
+            );
+          }
+          for (const id of deleted) {
+            await tx.update("shoppingItems", id, { deletedAt: null });
+          }
+        }),
       setChecked: ({ sources }, checked) =>
         run(async (tx) => {
           for (const source of sources) {
@@ -906,7 +982,12 @@ export function createLocalStore(
             } else if (state?.notUrgent !== true) {
               continue;
             }
-            await writeNotUrgent(tx, source, notUrgent);
+            await writeMark(
+              tx,
+              source,
+              { notUrgent, notUrgentAt: tx.now },
+              notUrgent,
+            );
           }
         }),
       placeLines: (storeId, labels) =>

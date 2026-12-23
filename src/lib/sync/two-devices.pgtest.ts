@@ -1331,3 +1331,111 @@ describe("the order of addition of the shopping list (ticket #158)", () => {
     expect(await labels(b)).toEqual(["Pain", "Yaourts", "Beurre"]);
   });
 });
+
+describe("an article of the menu taken out of the list (ticket #159)", () => {
+  const list = async (device: Device) =>
+    selectShoppingList(await readSnapshot(device.db), WEEK);
+  const lineOf = async (device: Device, label: string) =>
+    (await list(device)).lines.find((line) => line.label === label);
+
+  /** A plans a dish with « Câpres » and a dish without ingredient. */
+  async function planned() {
+    const capers = await a.store.dishes.save({
+      name: "Plat aux câpres",
+      categoryIds: [],
+      ingredients: [{ label: "Câpres", defaultStoreId: null }],
+    });
+    const gratin = await newDish(a, "Gratin");
+    await a.store.meals.addDishes(DINNER, [capers, gratin]);
+    await converge();
+  }
+
+  it("is gone on the other device too, and both menus keep the dishes", async () => {
+    await planned();
+    expect((await list(b)).remainingCount).toBe(2);
+
+    a.time = "2026-12-18T10:00:00.000Z";
+    await a.store.shopping.removeLine((await lineOf(a, "Câpres"))!);
+    await a.store.shopping.removeLine((await lineOf(a, "Gratin"))!);
+    await converge();
+
+    for (const device of [a, b]) {
+      expect((await list(device)).lines).toEqual([]);
+      expect((await list(device)).remainingCount).toBe(0);
+      const meals = await device.db.mealDishes.toArray();
+      expect(meals).toHaveLength(2);
+      expect(meals.every((meal) => meal.deletedAt === null)).toBe(true);
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
+  it("« Annuler » after the other device checked it meanwhile: both gestures kept, it is back checked on both", async () => {
+    await planned();
+    a.time = "2026-12-18T10:00:00.000Z";
+    const removed = await a.store.shopping.removeLine(
+      (await lineOf(a, "Câpres"))!,
+    );
+    await a.sync();
+    // B has not received it: it checks the article it still shows.
+    b.time = "2026-12-18T10:02:00.000Z";
+    await b.store.shopping.setChecked((await lineOf(b, "Câpres"))!, true);
+    a.time = "2026-12-18T10:05:00.000Z";
+    await a.store.shopping.restoreLine(removed);
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await lineOf(device, "Câpres")).toMatchObject({ checked: true });
+      expect(await device.db.shoppingItems.toArray()).toMatchObject([
+        {
+          checked: true,
+          checkedAt: "2026-12-18T10:02:00.000Z",
+          removed: false,
+          removedAt: "2026-12-18T10:05:00.000Z",
+        },
+      ]);
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
+  it("known limit: taken out after a move that went to a copy, it follows the copy, and the article is back with a conflict to sort", async () => {
+    const lasagna = await newDish(a, "Lasagnes");
+    const market = await a.store.stores.create({ label: "Marché" });
+    const grocer = await a.store.stores.create({ label: "Primeur" });
+    await a.store.meals.addDishes(DINNER, [lasagna]);
+    await converge();
+
+    // Both move it offline, each to another store; B then takes it out.
+    await a.store.shopping.moveToStore((await lineOf(a, "Lasagnes"))!, market);
+    await b.store.shopping.moveToStore((await lineOf(b, "Lasagnes"))!, grocer);
+    b.time = "2026-12-18T10:05:00.000Z";
+    await b.store.shopping.removeLine((await lineOf(b, "Lasagnes"))!);
+    await converge();
+
+    // The move of B is set aside in a copy, and its later gestures follow
+    // it there, as a check or « pas urgent » do (ticket #138): the line in
+    // place shows, with a conflict to sort, on both.
+    for (const device of [a, b]) {
+      expect(await countConflicts(device.db)).toBe(1);
+      expect(await lineOf(device, "Lasagnes")).toMatchObject({
+        storeId: market,
+      });
+      const copies = (await device.db.shoppingDishes.toArray()).filter(
+        (row) => row.conflictOf !== null,
+      );
+      expect(copies).toMatchObject([{ storeId: grocer, removed: true }]);
+    }
+  });
+
+  it("stays out when the other device checked it before, offline: the removal is the latest", async () => {
+    await planned();
+    b.time = "2026-12-18T09:58:00.000Z";
+    await b.store.shopping.setChecked((await lineOf(b, "Câpres"))!, true);
+    a.time = "2026-12-18T10:00:00.000Z";
+    await a.store.shopping.removeLine((await lineOf(a, "Câpres"))!);
+    await converge();
+
+    for (const device of [a, b]) {
+      expect(await lineOf(device, "Câpres")).toBeUndefined();
+    }
+  });
+});

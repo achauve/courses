@@ -972,6 +972,8 @@ describe("selectRememberedItems (ticket #139)", () => {
       checkedAt: "2026-11-07T18:00:00.000Z",
       notUrgent: null,
       notUrgentAt: null,
+      removed: null,
+      removedAt: null,
       createdAt: "2026-11-07T09:00:00.000Z",
       updatedAt: "2026-11-07T18:00:00.000Z",
     });

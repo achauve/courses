@@ -30,7 +30,12 @@ import {
   NOT_URGENT_ACTION,
   NOT_URGENT_NOTE,
 } from "./order-text";
-import { mealLabel, sheetSubtitle, storeName } from "./shopping-text";
+import {
+  MENU_KEPT_NOTE,
+  mealLabel,
+  sheetSubtitle,
+  storeName,
+} from "./shopping-text";
 
 type ItemSheetProps = {
   line: ShoppingLineView;
@@ -210,18 +215,22 @@ export function ItemSheet({
             </p>
           )}
 
-          {manual ? (
-            <Button
-              variant="outline"
-              className={cn(
-                BUTTON_OUTLINE,
-                "mt-5 w-full border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive lg:w-auto dark:border-destructive dark:hover:bg-destructive/10",
-              )}
-              onClick={onDelete}
-            >
-              Supprimer l’article
-            </Button>
-          ) : null}
+          {/* Every line, an article of the menu too (ticket #159). */}
+          <Button
+            variant="outline"
+            className={cn(
+              BUTTON_OUTLINE,
+              "mt-5 w-full border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive lg:w-auto dark:border-destructive dark:hover:bg-destructive/10",
+            )}
+            onClick={onDelete}
+          >
+            Supprimer l’article
+          </Button>
+          {manual ? null : (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {MENU_KEPT_NOTE}
+            </p>
+          )}
         </SheetBody>
       </SheetContent>
     </Sheet>
