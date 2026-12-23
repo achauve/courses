@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|renommer:Renommer|reordonner:Glisser|deplacer:Menu déplacer|suppression:Supprimer|vide:Aucun magasin">
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|renommer:Renommer|reordonner:Glisser|deplacer:Menu déplacer|suppression:Supprimer|suppression-reguliers:Supprimer, avec réguliers|vide:Aucun magasin">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,7 +9,7 @@
       des sections de la liste de courses), création, renommage, réordonnancement,
       suppression avec confirmation chiffrée. Aucun magasin prérempli.
 
-        ?vue=liste|renommer|reordonner|deplacer|suppression|vide
+        ?vue=liste|renommer|reordonner|deplacer|suppression|suppression-reguliers|vide
         ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -22,15 +22,16 @@
     <link rel="stylesheet" href="mockup.css">
     <style>
       /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
-      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="deplacer"]):not([data-vue="suppression"]) [data-vue-only="liste renommer deplacer suppression"],
-      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="suppression"]) [data-vue-only="liste renommer suppression"],
+      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="deplacer"]):not([data-vue="suppression"]):not([data-vue="suppression-reguliers"]) [data-vue-only="liste renommer deplacer suppression suppression-reguliers"],
+      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="suppression"]):not([data-vue="suppression-reguliers"]) [data-vue-only="liste renommer suppression suppression-reguliers"],
       html:not([data-vue="deplacer"]) [data-vue-only="deplacer"],
-      html:not([data-vue="liste"]):not([data-vue="deplacer"]):not([data-vue="suppression"]) [data-vue-only="liste deplacer suppression"],
+      html:not([data-vue="liste"]):not([data-vue="deplacer"]):not([data-vue="suppression"]):not([data-vue="suppression-reguliers"]) [data-vue-only="liste deplacer suppression suppression-reguliers"],
       html:not([data-vue="renommer"]) [data-vue-only="renommer"],
       html:not([data-vue="reordonner"]) [data-vue-only="reordonner"],
       html:not([data-vue="vide"]) [data-vue-only="vide"],
-      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="deplacer"]):not([data-vue="suppression"]):not([data-vue="reordonner"]) [data-vue-only="liste renommer deplacer suppression reordonner"],
-      html:not([data-vue="suppression"]) [data-vue-only="suppression"] {
+      html:not([data-vue="liste"]):not([data-vue="renommer"]):not([data-vue="deplacer"]):not([data-vue="suppression"]):not([data-vue="suppression-reguliers"]):not([data-vue="reordonner"]) [data-vue-only="liste renommer deplacer suppression suppression-reguliers reordonner"],
+      html:not([data-vue="suppression"]) [data-vue-only="suppression"],
+      html:not([data-vue="suppression-reguliers"]) [data-vue-only="suppression-reguliers"] {
         display: none !important;
       }
     </style>
@@ -106,7 +107,7 @@
         </div>
 
         <main class="content narrow">
-          <ul class="catlist catlist--sortable" aria-label="Magasins, dans l'ordre de la liste de courses" data-vue-only="liste renommer deplacer suppression">
+          <ul class="catlist catlist--sortable" aria-label="Magasins, dans l'ordre de la liste de courses" data-vue-only="liste renommer deplacer suppression suppression-reguliers">
             <li>
               <div class="catrow catrow--sortable">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Marché"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
@@ -123,7 +124,7 @@
                 <button class="iconbtn" type="button" aria-label="Supprimer Supermarché"><span class="icon icon-trash-2" aria-hidden="true"></span></button>
               </div>
             </li>
-            <li data-vue-only="liste renommer suppression">
+            <li data-vue-only="liste renommer suppression suppression-reguliers">
               <div class="catrow catrow--sortable">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Boucherie"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <span class="catrow__name"><span class="catrow__label">Boucherie</span><span class="catrow__count">3 ingrédients</span></span>
@@ -143,7 +144,7 @@
                 </div>
               </div>
             </li>
-            <li data-vue-only="liste deplacer suppression">
+            <li data-vue-only="liste deplacer suppression suppression-reguliers">
               <div class="catrow catrow--sortable">
                 <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Magasin bio"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
                 <span class="catrow__name"><span class="catrow__label">Magasin bio</span><span class="catrow__count">6 ingrédients</span></span>
@@ -229,7 +230,7 @@
             </div>
             <button class="btn btn--primary" type="submit"><span class="icon icon-plus" aria-hidden="true"></span>Ajouter</button>
           </form>
-          <p class="hint catadd__hint" data-vue-only="liste renommer deplacer suppression reordonner">Il s'ajoute en fin de liste, avant «&nbsp;Sans magasin&nbsp;». Glissez la poignée pour le déplacer, ou touchez-la pour «&nbsp;Monter / Descendre&nbsp;».</p>
+          <p class="hint catadd__hint" data-vue-only="liste renommer deplacer suppression suppression-reguliers reordonner">Il s'ajoute en fin de liste, avant «&nbsp;Sans magasin&nbsp;». Glissez la poignée pour le déplacer, ou touchez-la pour «&nbsp;Monter / Descendre&nbsp;».</p>
         </main>
       </div>
 
@@ -246,6 +247,16 @@
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="suppression-titre" aria-describedby="suppression-texte" data-vue-only="suppression">
       <h2 class="dialog__title" id="suppression-titre">Supprimer le magasin «&nbsp;Magasin bio&nbsp;»&nbsp;?</h2>
       <p class="dialog__text" id="suppression-texte">Ses 6 ingrédients passeront «&nbsp;Sans magasin&nbsp;», dans vos plats comme dans la liste de courses. Aucun plat ni ingrédient n'est supprimé.</p>
+      <div class="dialog__actions">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--destructive" type="button">Supprimer</button>
+      </div>
+    </div>
+
+    <div class="scrim scrim--top" data-vue-only="suppression-reguliers"></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="suppression-reg-titre" aria-describedby="suppression-reg-texte" data-vue-only="suppression-reguliers">
+      <h2 class="dialog__title" id="suppression-reg-titre">Supprimer le magasin «&nbsp;Magasin bio&nbsp;»&nbsp;?</h2>
+      <p class="dialog__text" id="suppression-reg-texte">Ses 6 ingrédients et ses 3 articles réguliers passeront «&nbsp;Sans magasin&nbsp;», dans vos plats comme dans la liste de courses. Aucun plat, ingrédient ni article régulier n'est supprimé.</p>
       <div class="dialog__actions">
         <button class="btn btn--outline" type="button">Annuler</button>
         <button class="btn btn--destructive" type="button">Supprimer</button>

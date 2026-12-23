@@ -4050,3 +4050,136 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
     background: var(--accent);
   }
 }
+
+/* ==========================================================================
+ * Ticket #163 : articles réguliers
+ * ========================================================================== */
+
+/* Sous le champ d'ajout : « Articles réguliers », « Importer une liste » */
+.shopactions {
+  display: flex;
+  flex-wrap: wrap;
+  margin: -0.375rem -0.375rem 0;
+}
+
+.shopactions .btn {
+  padding: 0 0.5rem;
+  color: var(--muted-foreground);
+}
+
+.shopactions .btn:hover {
+  color: var(--foreground);
+}
+
+.sheet__manage {
+  padding: 0 0.75rem;
+}
+
+/* Nom, puis magasin et état dessous, toujours l'un sous l'autre */
+.pickrow__main--stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+/* Déjà à acheter : rien à cocher, un panier à la place de la case */
+.pickrow--listed,
+.pickrow--listed:hover {
+  background: none;
+  color: var(--muted-foreground);
+}
+
+.pickrow--listed .pickrow__name {
+  font-weight: 400;
+}
+
+.pickrow__listed {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.pickrow__listed .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* Fiche d'un article */
+.sheet__label {
+  display: block;
+}
+
+.sheet__delete {
+  margin-top: 1.25rem;
+}
+
+.regularline {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+}
+
+.regularline > .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--muted-foreground);
+}
+
+.regularline .btn {
+  margin-right: -0.75rem;
+  margin-left: auto;
+  padding: 0 0.75rem;
+}
+
+/* Gestion : message ou erreur sous le champ, aligné sur lui */
+.shopadd__note {
+  padding-left: 2.75rem;
+}
+
+.catrow--new {
+  border-radius: 0 0 calc(var(--radius) + 3px) calc(var(--radius) + 3px);
+  background: var(--today);
+}
+
+.regularstore {
+  position: relative;
+}
+
+.regularstore__btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+.regularstore__btn .icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted-foreground);
+}
+
+.regularstore__btn .icon-chevron-down {
+  margin-left: auto;
+}
+
+@media (min-width: 64rem) {
+  .shopactions {
+    margin-top: 0.25rem;
+  }
+
+  .shopadd__note {
+    margin-top: 0.25rem;
+  }
+
+  /* Le choix du magasin s'ouvre sous son bouton */
+  .regularstore .storepick {
+    top: calc(100% + 0.25rem);
+    right: auto;
+    bottom: auto;
+    left: 0;
+  }
+}
