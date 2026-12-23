@@ -8,23 +8,27 @@
 #   playwright-system-packages.sh install   installs the packages
 #
 # plan: refreshes the apt index, lists the packages that installing the
-# dependencies of the browsers would add (exact versions, as the index offers
-# them today), and hashes that list. The hash is the key of the cache of .deb
-# files: it changes when the index offers a newer version of one of them, or
-# when Playwright needs other packages, and not when only the Playwright
-# version changes. A cache is immutable for a given key, so a change of key is
-# also how the cache is refreshed: the workflow restores the most recent older
-# cache (restore-keys), apt downloads only the packages that differ, and the
-# new cache is saved when the job succeeds.
+# dependencies of the browsers would add, with the exact file name and SHA-256
+# checksum the index gives each of them, and keeps that list for `install`.
+# The hash of the list is the key of the cache of .deb files: it changes when
+# the index offers a newer version of one of them, or when Playwright needs
+# other packages, and not when only the Playwright version changes. A cache is
+# immutable for a given key, so a change of key is also how the cache is
+# refreshed: the workflow restores the most recent older cache (restore-keys),
+# only the packages that differ are downloaded, and the new cache is saved when
+# the job succeeds.
 #
-# install: puts the cached .deb files where apt keeps what it downloaded, then
-# runs `playwright install-deps` (which refreshes the index and installs, as
-# it did before). apt uses a file it finds there only if its size and checksum
-# match the signed index, and downloads it again otherwise: a cache that is
-# missing, stale, corrupted or tampered with costs a download, never an
-# installation of something the index does not describe. The result of the
-# installation is the exit status of this step. Storing the files for the next
-# run comes after, and can only warn.
+# install: keeps, among the cached .deb files, only those whose SHA-256
+# checksum is the one of the index (the others are deleted and downloaded
+# again), puts them where apt keeps what it downloaded, then runs
+# `playwright install-deps` (which refreshes the index and installs, as it did
+# before). The check is ours because apt trusts a file found there when its
+# size is right: an experiment on a runner (ticket #161) showed a one-byte
+# change of the same size going through apt. A cache that is missing, stale,
+# corrupted or tampered with therefore costs a download, never an installation
+# of a file the index does not describe. The result of the installation is the
+# exit status of this step. Storing the files for the next run comes after,
+# and can only warn.
 #
 # The apt index itself still comes from the mirror on every run (about 6 MB).
 set -euo pipefail
@@ -32,6 +36,7 @@ set -euo pipefail
 readonly cache_dir="${PLAYWRIGHT_DEBS_DIR:-$HOME/.cache/playwright-debs}"
 readonly archives="/var/cache/apt/archives"
 readonly browsers=(chromium webkit)
+readonly manifest="${RUNNER_TEMP:-/tmp}/playwright-debs.sha256"
 
 plan() {
   sudo apt-get update -qq
@@ -42,18 +47,18 @@ plan() {
   report="$(pnpm exec playwright install-deps --dry-run "${browsers[@]}" || true)"
   packages="$(grep -E '^  [a-z0-9][a-z0-9.+:-]*$' <<<"$report" || true)"
 
-  local list=""
+  : >"$manifest"
   if [ -n "$packages" ]; then
-    # "Inst pkg (version source [arch])" or "Inst pkg [old] (version ...)".
+    # One line per file to download: 'uri' file-name size SHA256:checksum.
+    # Written as "checksum  file-name", the format of `sha256sum`.
     # shellcheck disable=SC2086 # one argument per package
-    list="$(apt-get install -s --no-install-recommends $packages |
-      sed -En 's/^Inst ([^ ]+) (\[[^]]*\] )?\(([^ ]+) .*/\1 \3/p' | sort)"
+    apt-get install --print-uris -y --no-install-recommends $packages |
+      sed -En "s/^'[^']*' ([^ ]+) [0-9]+ SHA256:([0-9a-f]{64})\$/\2  \1/p" |
+      sort -k2 >"$manifest"
   fi
 
-  local count
-  count="$(grep -c . <<<"$list" || true)"
-  echo "System packages to install for ${browsers[*]}: $count"
-  echo "key=$(sha256sum <<<"$list" | cut -c1-32)" >>"$GITHUB_OUTPUT"
+  echo "System packages to install for ${browsers[*]}: $(wc -l <"$manifest" | tr -d ' ')"
+  echo "key=$(sha256sum <"$manifest" | cut -c1-32)" >>"$GITHUB_OUTPUT"
 }
 
 store() {
@@ -68,12 +73,32 @@ store() {
     echo "Stored $(find "$cache_dir" -name '*.deb' | wc -l | tr -d ' ') packages for the cache ($(du -sh "$cache_dir" | cut -f1))."
 }
 
+# Puts the cached files whose checksum is the one of the index where apt looks
+# for them, and deletes the others from the cache directory.
+put_cached_packages() {
+  local file name expected kept=0 dropped=0
+
+  shopt -s nullglob
+  for file in "$cache_dir"/*.deb; do
+    name="$(basename "$file")"
+    expected="$(awk -v name="$name" '$2 == name { print $1; exit }' "$manifest")"
+    if [ -n "$expected" ] && [ "$(sha256sum <"$file" | cut -d' ' -f1)" = "$expected" ]; then
+      sudo cp -n "$file" "$archives"/
+      kept=$((kept + 1))
+    else
+      rm -f "$file"
+      dropped=$((dropped + 1))
+      echo "Cached package not used (not the one of the index): $name"
+    fi
+  done
+  echo "Cached packages checked against the index: $kept used, $dropped dropped."
+}
+
 install() {
-  if compgen -G "$cache_dir/*.deb" >/dev/null; then
-    sudo cp -n "$cache_dir"/*.deb "$archives"/
-    echo "Cached packages put in place: $(find "$cache_dir" -name '*.deb' | wc -l | tr -d ' ')."
+  if [ -s "$manifest" ] && compgen -G "$cache_dir/*.deb" >/dev/null; then
+    put_cached_packages
   else
-    echo "No cached package: everything comes from the mirror."
+    echo "No cached package to use: everything comes from the mirror."
   fi
 
   pnpm exec playwright install-deps "${browsers[@]}"
