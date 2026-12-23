@@ -2288,6 +2288,140 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
+    it("the dish kept in its first meal: what was done on it there stays there", async () => {
+      const { gratin } = await planned();
+      // Taken out then planned again: to buy, for Thursday.
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      a.time = at("10:01");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        const cream = await lineOf(device, "Crème");
+        expect(await shown(device, THURSDAY)).toContain("Gratin");
+        expect(await shown(device, SATURDAY)).toContain("Gratin");
+        // What was bought went with the meal B moved.
+        expect(
+          cream.sources.map((source) => [
+            source.kind === "manual" ? null : source.date,
+            source.checked,
+          ]),
+        ).toEqual([
+          [THURSDAY.date, false],
+          [SATURDAY.date, true],
+        ]);
+      });
+    });
+
+    it("a purchase counts for one meal, when the other planned the dish in a second one and moved it", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.addDishes(FRIDAY, [gratin]);
+      a.time = at("10:01");
+      await a.store.meals.move(FRIDAY, SATURDAY);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      b.time = at("09:31");
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        const salt = await lineOf(device, "Sel");
+        expect(
+          salt.sources.map((source) => [
+            source.kind === "manual" ? null : source.date,
+            source.checked,
+          ]),
+        ).toEqual([
+          [FRIDAY.date, true],
+          [SATURDAY.date, false],
+        ]);
+      });
+    });
+
+    it.each(["in one push", "with the answer lost in between"])(
+      "a text and a note corrected on both, then their meal moved, %s: both versions are in the new meal",
+      async (sent) => {
+        const { text } = await planned();
+        const note = await a.store.meals.addRemark(THURSDAY, "4 personnes");
+        await converge();
+        await a.store.meals.renameNote(text, "Baguette");
+        await a.store.meals.changeRemark(note, "6 personnes");
+        await b.store.meals.renameNote(text, "Brioche");
+        await b.store.meals.changeRemark(note, "8 personnes");
+        if (sent !== "in one push") {
+          if (order === "A first") await a.sync();
+          b.losesNextAnswer = true;
+          await b.engine.sync();
+        }
+        b.time = at("09:31");
+        await b.store.meals.move(THURSDAY, SATURDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          for (const table of ["mealNotes", "mealRemarks"] as const) {
+            const rows = (await device.db[table].toArray()).filter(
+              (row) => row.deletedAt === null,
+            );
+            expect(rows).toHaveLength(2);
+            for (const row of rows) expect(row).toMatchObject(SATURDAY);
+          }
+          expect(await countConflicts(device.db)).toBe(2);
+        });
+      },
+    );
+
+    it("a note written on both, then its meal moved by one: both versions are in the new meal", async () => {
+      await planned();
+      await a.store.meals.addRemark(THURSDAY, "6 personnes");
+      await b.store.meals.addRemark(THURSDAY, "8 personnes");
+      b.time = at("09:31");
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        const rows = await device.db.mealRemarks.toArray();
+        expect(rows).toHaveLength(2);
+        for (const row of rows) expect(row).toMatchObject(SATURDAY);
+        expect(await countConflicts(device.db)).toBe(1);
+      });
+    });
+
+    it("the same note written on both, then its meal moved by one: one note, in the new meal", async () => {
+      await planned();
+      await a.store.meals.addRemark(THURSDAY, "6 personnes");
+      await b.store.meals.addRemark(THURSDAY, "6 personnes");
+      b.time = at("09:31");
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await notesOf(device, THURSDAY)).toEqual([]);
+        expect(await notesOf(device, SATURDAY)).toEqual(["6 personnes"]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("a store chosen in a meal the dish then left by « Annuler »: still a choice against that of the other", async () => {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Primeur" });
+      await planned();
+      await a.store.shopping.moveToStore(await lineOf(a, "Sel"), market);
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      b.time = at("09:31");
+      const move = await b.store.meals.move(FRIDAY, SATURDAY);
+      b.time = at("09:32");
+      await b.store.shopping.moveToStore(await lineOf(b, "Sel"), grocer);
+      b.time = at("09:33");
+      await b.store.meals.undoMove(move!);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({
+          storeId: order === "A first" ? market : grocer,
+        });
+        const kept = (await listConflicts(device.db)).map(
+          ({ row }) => (row as { storeId: string | null }).storeId,
+        );
+        expect(new Set(kept)).toEqual(
+          new Set([order === "A first" ? grocer : market]),
+        );
+      });
+    });
+
     it("a text sorted by the other while its meal moves: it stays sorted", async () => {
       const { text } = await planned();
       await a.store.meals.renameNote(text, "Baguette");
@@ -2488,6 +2622,31 @@ describe("a meal moved to another slot (ticket #180)", () => {
       expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
       expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
       expect(await lineOf(device, "Crème")).toMatchObject({ checked: true });
+    });
+  });
+
+  it("moved in two pushes, and taken out of the new meal in between: the dish stays there, flagged", async () => {
+    const { gratin } = await planned();
+    for (let index = 0; index < 199; index += 1) {
+      await a.store.shopping.addItem({
+        label: `Article ${index}`,
+        storeId: null,
+      });
+    }
+    await a.store.meals.move(THURSDAY, SATURDAY);
+    a.pushesBeforeFailure = 1;
+    await a.engine.sync();
+    await b.sync();
+    await b.store.meals.removeDish(SATURDAY, gratin);
+    await b.sync();
+    a.pushesBeforeFailure = null;
+    await converge();
+    await onBoth(async (device) => {
+      expect(await shown(device, THURSDAY)).toEqual([]);
+      expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
+      expect(await listConflicts(device.db)).toMatchObject([
+        { table: "mealDishes", kind: "delete" },
+      ]);
     });
   });
 

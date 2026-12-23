@@ -105,6 +105,8 @@ Limites connues :
 - Quand l'arrivée gardait un état plus récent, une coche faite avant le déplacement par un téléphone hors ligne peut perdre contre les heures nouvelles. Si l'horloge du téléphone avance, le serveur ramène ces heures à la sienne : un article retiré de la liste peut alors y revenir, ou une mention « pas urgent » tomber.
 - Un article coché par l'un, le repas déplacé puis le même plat remis dans le premier créneau par l'autre qui n'a pas reçu la coche : l'article est pris pour les deux repas.
 - Un plat supprimé de Plats par l'autre disparaît aussi du créneau d'arrivée.
+- Une carte de trop peut apparaître, sans rien perdre, quand l'un déplace, annule ou redéplace hors ligne pendant que l'autre fait le même déplacement ou choisit un autre magasin : une suppression déjà reprise, ou deux fois le même magasin à trier.
+- Un article coché, puis le repas déplacé et ramené par « Annuler » hors ligne, pendant que l'autre déplace ce repas ailleurs : le plat est dans les deux repas, et la coche n'est au second que si l'autre a envoyé en premier.
 - Un texte libre garde l'heure de sa création : après un déplacement, il passe avant les plats.
 - Un texte à trier, déplacé par un téléphone qui reçoit la version mise de côté pendant que son déplacement attend encore d'être envoyé : trier avant cet envoi en gardant l'autre version ramène le texte à son ancien créneau.
 

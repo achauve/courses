@@ -333,6 +333,25 @@ describe("the note of a meal (ticket #179)", () => {
     expect(await shown(FRIDAY)).toEqual(["Restaurant"]);
   });
 
+  it("a version set aside, which Menus does not show, makes no slot taken", async () => {
+    await thursday();
+    const id = await store.meals.addRemark(THURSDAY, "6 personnes");
+    const note = (await db.mealRemarks.get(id))!;
+    const copy = {
+      ...note,
+      ...FRIDAY,
+      id: "6f9c1a2e-0000-4000-8000-000000000001",
+      conflictOf: id,
+      conflictKind: "edit" as const,
+    };
+    await db.mealRemarks.add(copy);
+
+    expect(await store.meals.move(FRIDAY, SATURDAY)).toBeNull();
+    const move = await store.meals.move(THURSDAY, FRIDAY);
+    expect(move).toMatchObject({ swapped: false, remarks: [{ id }] });
+    expect(await db.mealRemarks.get(copy.id)).toMatchObject(FRIDAY);
+  });
+
   it("leaves its first meal free for another note, which « Annuler » does not take", async () => {
     await store.meals.addRemark(THURSDAY, "6 personnes");
     const move = await store.meals.move(THURSDAY, FRIDAY);

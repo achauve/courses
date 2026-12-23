@@ -316,9 +316,11 @@ export async function moveMeal(
   const pending = await tx.pendingOrder();
   const leaving = await contentOf(tx, from, pending);
   const coming = await contentOf(tx, to, pending);
-  // A note alone is no planned meal, and it moves all the same.
+  // A note alone is no planned meal, and it moves all the same. A version of
+  // a note set aside shows nowhere in Menus: it makes no slot taken.
   const isEmpty = ({ dishes, notes, remarks }: MealContent) =>
-    dishes.length + notes.length + remarks.length === 0;
+    dishes.length + notes.length === 0 &&
+    remarks.every((row) => row.conflictOf !== null);
   if (isEmpty(leaving)) return null;
 
   const move: MealMove = {
@@ -348,7 +350,7 @@ export async function moveMeal(
     }
   };
   await transfer(leaving, coming, move.from, move.to);
-  await transfer(coming, leaving, move.to, move.from);
+  if (move.swapped) await transfer(coming, leaving, move.to, move.from);
   return move;
 }
 

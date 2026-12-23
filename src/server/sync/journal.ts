@@ -185,6 +185,8 @@ export async function hasConcurrentChildWrite(
 
 /** The move that took a dish out of a meal. */
 export interface Move {
+  /** The row of the dish in the meal it left. */
+  movedFrom: string;
   movedTo: string;
   deviceId: string;
   actedAt: string;
@@ -203,7 +205,7 @@ export async function findUnseenMove(
   const { rows } = await db.query<
     Omit<Move, "movedTo"> & { movedTo: string | null; serverVersion: number }
   >(
-    `select moved_to as "movedTo", ${ENTRY_COLUMNS} from sync_journal
+    `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS} from sync_journal
      where written_row_id = $1 and type = 'delete' and outcome = 'applied'
      order by server_version desc
      limit 1`,
@@ -218,8 +220,8 @@ export async function findUnseenMove(
 /** Every move that brought a dish in the meal of this row. */
 export async function movesInto(db: Db, rowId: string): Promise<Move[]> {
   const { rows } = await db.query<Move>(
-    `select moved_to as "movedTo", ${ENTRY_COLUMNS} from sync_journal
-     where moved_to = $1`,
+    `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS}
+     from sync_journal where moved_to = $1`,
     [rowId],
   );
   return rows;

@@ -37,6 +37,7 @@ import type { PushedMutation } from "@/lib/sync/protocol";
 import {
   concurrentWrites,
   findUnseenMove,
+  movesInto,
   type JournalEntry,
   type Move,
 } from "./journal";
@@ -76,7 +77,10 @@ export function isSameDishElsewhere(
  * Whether a write of the journal belongs to the move itself: one gesture
  * gives one time to all its mutations.
  */
-export function isWriteOfMove(entry: JournalEntry, move: Move): boolean {
+export function isWriteOfMove(
+  entry: JournalEntry,
+  move: Pick<Move, "deviceId" | "actedAt">,
+): boolean {
   return (
     entry.deviceId === move.deviceId &&
     Date.parse(entry.actedAt) === Date.parse(move.actedAt)
@@ -141,6 +145,40 @@ export async function moveStateCopies(
     await updateRow(db, table, copy.id, { conflictOf, mealDishId: movedTo });
   }
   return copies.map((copy) => copy.id);
+}
+
+/**
+ * What other devices did on an article of a dish that moved, above what a
+ * device knew: the writes of its state in the meal where the dish is, and in
+ * those it came from. What a move carried from one to the other is left out:
+ * the gesture is where it was made.
+ */
+export async function gesturesOnState(
+  db: Db,
+  table: StateTable,
+  state: ServerRow,
+  knownVersion: number,
+  deviceId: string,
+): Promise<JournalEntry[]> {
+  const gestures: JournalEntry[] = [];
+  const meals = new Set([state.mealDishId as string]);
+  // A set gives what is added to it while it is read.
+  for (const mealDishId of meals) {
+    const moves = await movesInto(db, mealDishId);
+    const writes = await concurrentWrites(
+      db,
+      stateIdIn(table, state, mealDishId),
+      knownVersion,
+      deviceId,
+    );
+    gestures.push(
+      ...writes.filter(
+        (entry) => !moves.some((move) => isWriteOfMove(entry, move)),
+      ),
+    );
+    for (const move of moves) meals.add(move.movedFrom);
+  }
+  return gestures;
 }
 
 /** What these writes set in a state row: whole groups, as they are now. */
