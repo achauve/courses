@@ -57,6 +57,7 @@ import {
   concurrentWrites,
   findProcessed,
   hasConcurrentChildWrite,
+  lastMoveVersion,
   movesInto,
   record,
   type JournalEntry,
@@ -122,6 +123,12 @@ interface Context {
   copies: Map<string, string>;
   /** Rows whose current state goes back to the device. */
   touched: Map<TableName, Set<string>>;
+  /**
+   * Version of the last move of a dish, 0 if there was none; read once, when
+   * the first state of an article is written. A device that knows it has
+   * nothing to follow (`followMove`).
+   */
+  lastMove?: number;
 }
 
 type Fields = Record<string, unknown>;
@@ -805,6 +812,9 @@ async function followMove(
   const { db } = context;
   const { table, rowId } = mutation;
   if (!isStateTable(table)) return outcome;
+  // The ordinary gesture stops here: no move its device had not received.
+  context.lastMove ??= await lastMoveVersion(db);
+  if (context.lastMove <= mutation.knownVersion) return outcome;
   let state = await lockRow(db, table, rowId);
   // A version set aside is sorted where it is.
   if (state === undefined || state.conflictOf !== null) return outcome;
@@ -1074,6 +1084,8 @@ export async function processPush(
       const mutation = parsed.data;
       const outcome = await processMutation(context, mutation);
       if (outcome.movedTo !== undefined) {
+        // Moved in this very push: to be read again.
+        context.lastMove = undefined;
         await claimDestination(context, mutation, outcome.movedTo);
         await carryLateWrites(
           context,

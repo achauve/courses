@@ -4143,6 +4143,65 @@ describe("a dish moved while its articles are used elsewhere (ticket #180)", () 
     });
   });
 
+  // The last move is read once in a push, and compared with what the device
+  // knew at each gesture.
+  it.each(["the older gesture first", "the older gesture last"])(
+    "gestures made before and after receiving the move, in one push: only the first follows (%s)",
+    async (order) => {
+      const moved = await planned("shoppingItems");
+      const other = await planned("shoppingItems");
+      const late = moved.state(moved.from.id, {
+        checked: true,
+        checkedAt: at("09:30"),
+      });
+      const before = b.create("shoppingItems", late.id, late.fields);
+      await a.apply(...move(moved, null), ...move(other, null));
+      await b.sync();
+      const known = other.state(other.from.id, {
+        checked: true,
+        checkedAt: at("10:30"),
+      });
+      const after = b.create("shoppingItems", known.id, known.fields);
+      expect(before.knownVersion).toBeLessThan(after.knownVersion);
+
+      await b.apply(
+        ...(order === "the older gesture first"
+          ? [before, after]
+          : [after, before]),
+      );
+
+      const read = (id: string) => readRow(database, "shoppingItems", id);
+      expect(await read(moved.state(moved.to.id).id)).toMatchObject({
+        checked: true,
+        checkedAt: at("09:30"),
+      });
+      expect(await read(known.id)).toMatchObject({ checked: true });
+      expect(await read(other.state(other.to.id).id)).toBeUndefined();
+    },
+  );
+
+  it("a move earlier in the same push counts, even after a first gesture of the list", async () => {
+    const moved = await planned("shoppingItems");
+    const other = await planned("shoppingItems");
+    const first = other.state(other.from.id, {
+      checked: true,
+      checkedAt: at("09:00"),
+    });
+    const line = moved.state(moved.from.id, {
+      checked: true,
+      checkedAt: at("10:30"),
+    });
+    await a.apply(
+      a.create("shoppingItems", first.id, first.fields),
+      ...move(moved, null),
+      // On the first meal again: a conflict sorted there after the move.
+      a.create("shoppingItems", line.id, line.fields),
+    );
+    expect(
+      await readRow(database, "shoppingItems", moved.state(moved.to.id).id),
+    ).toMatchObject({ checked: true, checkedAt: at("10:30") });
+  });
+
   it("a push received twice carries the gestures once", async () => {
     const moved = await planned("shoppingItems");
     const line = moved.state(moved.from.id, {

@@ -224,3 +224,12 @@ export async function movesInto(db: Db, rowId: string): Promise<Move[]> {
   );
   return rows;
 }
+
+/** Version of the last deletion that moved a dish; 0 if there was none. */
+export async function lastMoveVersion(db: Db): Promise<number> {
+  const { rows } = await db.query<{ version: number }>(
+    `select coalesce(max(server_version), 0)::float8 as version
+     from sync_journal where moved_to is not null`,
+  );
+  return rows[0]!.version;
+}
