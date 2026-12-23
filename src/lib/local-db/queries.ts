@@ -147,7 +147,7 @@ export interface ShoppingSection {
 }
 
 export interface ShoppingListView {
-  /** Every line, sorted by label. */
+  /** Every line, in the order of the list (`compareLines`). */
   lines: ShoppingLineView[];
   /** The same lines by store, in the order of the stores. */
   sections: ShoppingSection[];

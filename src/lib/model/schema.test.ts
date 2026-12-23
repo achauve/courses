@@ -6,6 +6,7 @@ import {
   mealDishId,
   newId,
   plannedShoppingItemId,
+  shoppingDishId,
 } from "./ids";
 import {
   categorySchema,
@@ -15,6 +16,7 @@ import {
   isCategoryIcon,
   mealDishSchema,
   newRowDefaults,
+  shoppingDishSchema,
   shoppingItemSchema,
   storeSchema,
   syncedMetaSchema,
@@ -370,6 +372,8 @@ describe("shopping item", () => {
     checkedAt: null,
     notUrgent: null,
     notUrgentAt: null,
+    removed: null,
+    removedAt: null,
   };
   const mealDish = newId();
   const ingredient = newId();
@@ -411,6 +415,8 @@ describe("shopping item", () => {
         ...planned,
         notUrgent: true,
         notUrgentAt: null,
+        removed: null,
+        removedAt: null,
       }).success,
     ).toBe(false);
     expect(
@@ -418,6 +424,8 @@ describe("shopping item", () => {
         ...planned,
         notUrgent: false,
         notUrgentAt: null,
+        removed: null,
+        removedAt: null,
       }).success,
     ).toBe(false);
     expect(
@@ -425,6 +433,37 @@ describe("shopping item", () => {
         ...planned,
         notUrgent: true,
         notUrgentAt: NOW,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a removal from the list without the time of its gesture (ticket #159)", () => {
+    for (const removed of [true, false]) {
+      expect(
+        shoppingItemSchema.safeParse({ ...planned, removed, removedAt: null })
+          .success,
+      ).toBe(false);
+      expect(
+        shoppingDishSchema.safeParse({
+          ...newRowDefaults(),
+          id: shoppingDishId(mealDish),
+          mealDishId: mealDish,
+          storeId: null,
+          storeOverridden: false,
+          checked: false,
+          checkedAt: null,
+          notUrgent: null,
+          notUrgentAt: null,
+          removed,
+          removedAt: null,
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      shoppingItemSchema.safeParse({
+        ...planned,
+        removed: true,
+        removedAt: NOW,
       }).success,
     ).toBe(true);
   });
