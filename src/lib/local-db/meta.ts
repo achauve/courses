@@ -2,6 +2,7 @@
  * What the device remembers about synchronisation between two sessions:
  * its identifier and how far it has read the changes of the server.
  */
+import type { CivilDate } from "@/lib/model/dates";
 import { newId } from "@/lib/model/ids";
 
 import type { LocalDb } from "./db";
@@ -300,4 +301,42 @@ export async function storeDeviceSetting(
     if (value === null) await db.meta.delete(SETTING + key);
     else await db.meta.put({ key: SETTING + key, value });
   });
+}
+
+const REGULAR_CHECKS = "regularChecks";
+
+/**
+ * The regular items ticked as missing at home and not added yet (ticket
+ * #164), by id. Of this device only, never synced, and for the day they were
+ * ticked: from the next one on, none.
+ */
+export async function readRegularChecks(
+  db: LocalDb,
+  day: CivilDate,
+): Promise<string[]> {
+  const value = (await db.meta.get(REGULAR_CHECKS))?.value as
+    { day?: unknown; ids?: unknown } | null | undefined;
+  if (value?.day !== day || !Array.isArray(value.ids)) return [];
+  return value.ids.filter((id): id is string => typeof id === "string");
+}
+
+/** Ticks or unticks a regular item. Refused once the device is locked. */
+export async function storeRegularCheck(
+  db: LocalDb,
+  day: CivilDate,
+  id: string,
+  checked: boolean,
+): Promise<void> {
+  await db.transaction("rw", db.meta, async () => {
+    await refuseIfLocked(db);
+    const ids = new Set(await readRegularChecks(db, day));
+    if (checked) ids.add(id);
+    else ids.delete(id);
+    await db.meta.put({ key: REGULAR_CHECKS, value: { day, ids: [...ids] } });
+  });
+}
+
+/** Call it inside the transaction that adds what was ticked. */
+export async function forgetRegularChecks(db: LocalDb): Promise<void> {
+  await db.meta.delete(REGULAR_CHECKS);
 }

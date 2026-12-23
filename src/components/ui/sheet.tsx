@@ -3,7 +3,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { X } from "lucide-react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 /**
  * A panel opened over the current screen (design: `.sheet`). On mobile it
@@ -57,13 +57,17 @@ function SheetContent({
   );
 }
 
-/** Title block and close button. `closeLabel` names the button. */
+/**
+ * Title block and close button. `closeLabel` names the button; `action` comes
+ * before it.
+ */
 function SheetHeader({
   className,
   children,
   closeLabel,
+  action,
   ...props
-}: ComponentProps<"header"> & { closeLabel: string }) {
+}: ComponentProps<"header"> & { closeLabel: string; action?: ReactNode }) {
   return (
     <header
       className={cn(
@@ -73,6 +77,7 @@ function SheetHeader({
       {...props}
     >
       <div className="min-w-0 flex-1 pt-1.5">{children}</div>
+      {action}
       <DialogPrimitive.Close
         aria-label={closeLabel}
         className="relative grid size-11 flex-none place-items-center rounded-full text-muted-foreground before:absolute before:inset-1.5 before:rounded-full before:transition-colors hover:before:bg-accent"

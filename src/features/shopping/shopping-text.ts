@@ -238,3 +238,35 @@ export const importedMessage = (
   store: { label: string } | null,
 ) =>
   `${plural(count, "article ajouté", "articles ajoutés")}${store ? ` à ${store.label}` : ", sans magasin"}.`;
+
+// --- Articles réguliers (ticket #164) ----------------------------------------
+
+export const REGULAR_TITLE = "Articles réguliers";
+
+/** Of the links to the screen where they are managed. */
+export const MANAGE_REGULAR = "Gérer";
+export const manageRegularLabel = `${MANAGE_REGULAR} les articles réguliers`;
+
+/** The button of the panel: « Ajouter 4 articles ». */
+export const addRegularLabel = (count: number) =>
+  count === 0 ? "Ajouter" : `Ajouter ${plural(count, "article", "articles")}`;
+
+/** For screen readers: « 4 articles cochés ». */
+export const regularCountLabel = (count: number) =>
+  count === 0
+    ? "Aucun article coché"
+    : plural(count, "article coché", "articles cochés");
+
+/** After it: « 4 articles ajoutés à la liste. » */
+export const regularAddedMessage = (count: number) =>
+  `${plural(count, "article ajouté", "articles ajoutés")} à la liste.`;
+
+/** « « Sacs poubelle » ajouté aux articles réguliers. » */
+export const madeRegularMessage = (label: string) =>
+  `${quoted(label)} ajouté aux articles réguliers.`;
+
+/** Under « Ajouter aux articles réguliers », in the sheet of an article. */
+export const makeRegularNote = (store: { label: string } | null) =>
+  `Pour le retrouver chaque fois que vous faites le point, ${
+    store ? `rangé à ${store.label}` : "sans magasin"
+  }. Cette liste ne change pas.`;

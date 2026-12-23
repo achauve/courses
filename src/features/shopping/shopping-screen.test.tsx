@@ -1181,6 +1181,261 @@ describe("ShoppingScreen", () => {
     });
   });
 
+  describe("the regular items missing at home (ticket #164)", () => {
+    const entry = () =>
+      screen.getByRole("button", { name: "Articles réguliers" });
+    async function openPanel(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(entry());
+      const panel = await screen.findByRole("dialog", {
+        name: "Articles réguliers",
+      });
+      await within(panel).findByRole("list");
+      return panel;
+    }
+    const box = (panel: HTMLElement, name: string) =>
+      within(panel).getByRole("checkbox", { name });
+    const manualLabels = async () =>
+      (await readDataset(db)).shoppingItems
+        .filter((item) => item.kind === "manual" && item.deletedAt === null)
+        .map((item) => item.label);
+
+    it("shows them in the order of the household, those to buy without a box, the title focused", async () => {
+      const user = await renderScreen();
+      const panel = await openPanel(user);
+
+      expect(within(panel).getAllByRole("listitem")).toHaveLength(5);
+      expect(
+        within(panel)
+          .getAllByRole("checkbox")
+          .map((item) => item.getAttribute("aria-label")),
+      ).toEqual([
+        "Beurre, Supermarché",
+        "Pain de mie, Boulangerie",
+        "Piles, Sans magasin",
+      ]);
+      expect(
+        within(panel).getByText("Lait, Déjà à acheter, Supermarché"),
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(
+          within(panel).getByRole("heading", { name: "Articles réguliers" }),
+        ).toHaveFocus(),
+      );
+      expect(
+        within(panel).getByRole("link", {
+          name: "Gérer les articles réguliers",
+        }),
+      ).toHaveAttribute("href", "/courses/reguliers");
+    });
+
+    it("adds nothing while nothing is ticked", async () => {
+      const user = await renderScreen();
+      const before = await manualLabels();
+      const panel = await openPanel(user);
+      const button = within(panel).getByRole("button", { name: "Ajouter" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      await user.click(button);
+      expect(panel).toBeInTheDocument();
+      expect(await manualLabels()).toEqual(before);
+    });
+
+    it("adds those ticked to their stores, and « Annuler » takes back exactly them", async () => {
+      const user = await renderScreen();
+      const before = await manualLabels();
+      const panel = await openPanel(user);
+      await user.click(box(panel, "Beurre, Supermarché"));
+      // Everything is taken in this store: folded until then.
+      await user.click(box(panel, "Pain de mie, Boulangerie"));
+      await user.click(box(panel, "Piles, Sans magasin"));
+      await user.click(
+        await within(panel).findByRole("button", {
+          name: "Ajouter 3 articles",
+        }),
+      );
+
+      expect(
+        await screen.findByText("3 articles ajoutés à la liste."),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(line(toBuy("Supermarché"), "Beurre")).toBeInTheDocument(),
+      );
+      expect(line(toBuy("Boulangerie"), "Pain de mie")).toBeInTheDocument();
+      expect(line(toBuy("Sans magasin"), "Piles")).toBeInTheDocument();
+      expect(line(toBuy("Supermarché"), "Beurre").closest("li")).toHaveClass(
+        "bg-today",
+      );
+
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      await waitFor(async () => expect(await manualLabels()).toEqual(before));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Nouvel article" }),
+        ).toHaveFocus(),
+      );
+      // The ticks are not put back.
+      const again = await openPanel(user);
+      for (const item of within(again).getAllByRole("checkbox")) {
+        expect(item).not.toBeChecked();
+      }
+    });
+
+    it("keeps the ticks when closed without adding, and gives the focus back", async () => {
+      const user = await renderScreen();
+      const panel = await openPanel(user);
+      await user.click(box(panel, "Beurre, Supermarché"));
+      await waitFor(() =>
+        expect(box(panel, "Beurre, Supermarché")).toBeChecked(),
+      );
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(entry()).toHaveFocus());
+      expect(box(await openPanel(user), "Beurre, Supermarché")).toBeChecked();
+    });
+
+    it("begins the next day without any tick, the panel left open", async () => {
+      const user = await renderScreen();
+      await user.click(box(await openPanel(user), "Beurre, Supermarché"));
+      await screen.findByRole("button", { name: "Ajouter 1 article" });
+
+      vi.setSystemTime(new Date(2026, 11, 20, 8));
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await screen.findByText("Du dim. 20 au sam. 26 décembre");
+      await waitFor(() =>
+        expect(
+          screen.getByRole("checkbox", { name: "Beurre, Supermarché" }),
+        ).not.toBeChecked(),
+      );
+    });
+
+    it("no longer counts one that is to buy meanwhile, on the other phone", async () => {
+      const user = await renderScreen();
+      const panel = await openPanel(user);
+      await user.click(box(panel, "Beurre, Supermarché"));
+      await user.click(box(panel, "Piles, Sans magasin"));
+      await within(panel).findByRole("button", { name: "Ajouter 2 articles" });
+      expect(within(panel).getByRole("status")).toHaveTextContent(
+        "2 articles cochés",
+      );
+
+      const [row] = await db.shoppingItems.toArray();
+      await db.shoppingItems.add({
+        ...row!,
+        id: newId(),
+        kind: "manual",
+        label: "beurre",
+        mealDishId: null,
+        dishIngredientId: null,
+        storeId: null,
+        checked: false,
+        checkedAt: null,
+      });
+      expect(
+        await within(panel).findByText("Beurre, Déjà à acheter, Sans magasin"),
+      ).toBeInTheDocument();
+      expect(
+        within(panel).queryByRole("checkbox", { name: /^Beurre/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(panel).getByRole("button", { name: "Ajouter 1 article" }),
+      ).toBeInTheDocument();
+    });
+
+    it("explains what they are for when there is none, on an empty list too", async () => {
+      const user = await renderScreen({
+        ...buildDemoData(TODAY),
+        mealDishes: [],
+        shoppingItems: [],
+        regularItems: [],
+      });
+      await user.click(entry());
+      const panel = await screen.findByRole("dialog", {
+        name: "Articles réguliers",
+      });
+      expect(
+        await within(panel).findByRole("heading", {
+          name: "Pas encore d’article régulier",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(panel).getByRole("link", { name: "Créer ma liste" }),
+      ).toHaveAttribute("href", "/courses/reguliers");
+      expect(
+        within(panel).queryByRole("button", { name: /^Ajouter/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    const openSheet = async (
+      user: ReturnType<typeof userEvent.setup>,
+      label: string,
+    ) => {
+      await user.click(
+        screen.getByRole("button", { name: `Options pour ${label}` }),
+      );
+      return screen.findByRole("dialog", { name: label });
+    };
+    const regularLabels = async () =>
+      (await readDataset(db)).regularItems
+        .filter((item) => item.deletedAt === null)
+        .map((item) => item.label);
+
+    it("makes an ingredient regular in its usual store, then « Annuler »", async () => {
+      const user = await renderScreen();
+      const before = await regularLabels();
+      // Elsewhere for this time only.
+      await user.click(
+        within(await openSheet(user, "Thon")).getByRole("radio", {
+          name: "Marché",
+        }),
+      );
+      await waitFor(() =>
+        expect(line(toBuy("Marché"), "Thon")).toBeInTheDocument(),
+      );
+      const sheet = await openSheet(user, "Thon");
+      expect(sheet).toHaveTextContent("rangé à Supermarché");
+      await user.click(
+        within(sheet).getByRole("button", {
+          name: "Ajouter aux articles réguliers",
+        }),
+      );
+      expect(
+        await screen.findByText("« Thon » ajouté aux articles réguliers."),
+      ).toBeInTheDocument();
+      const data = await readDataset(db);
+      expect(
+        data.stores.find(
+          (store) =>
+            store.id ===
+            data.regularItems.find((item) => item.label === "Thon")!.storeId,
+        ),
+      ).toMatchObject({ label: "Supermarché" });
+
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      await waitFor(async () => expect(await regularLabels()).toEqual(before));
+    });
+
+    it("says so for one already regular, and offers nothing for a dish to plan", async () => {
+      const data = buildDemoData(TODAY);
+      const gratin = data.dishes.find(
+        (dish) => dish.name === "Gratin dauphinois",
+      )!;
+      const user = await renderScreen({
+        ...data,
+        dishIngredients: data.dishIngredients.filter(
+          (row) => row.dishId !== gratin.id,
+        ),
+      });
+      const sheet = await openSheet(user, "Papier toilette");
+      expect(sheet).toHaveTextContent("Déjà dans vos articles réguliers");
+      expect(
+        within(sheet).queryByRole("button", { name: /réguliers/ }),
+      ).not.toBeInTheDocument();
+      await user.click(within(sheet).getByRole("button", { name: "Fermer" }));
+
+      const dish = await openSheet(user, "Gratin dauphinois");
+      expect(dish).not.toHaveTextContent(/régulier/);
+    });
+  });
+
   it("explains where the list comes from when it is empty", async () => {
     const data = buildDemoData(TODAY);
     await renderScreen({ ...data, mealDishes: [], shoppingItems: [] });

@@ -19,7 +19,13 @@ import { TABLE_NAMES } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
 import { addInitialCategories } from "./init";
-import { advanceCursor, DeviceLockedError, markSignedOut } from "./meta";
+import {
+  advanceCursor,
+  DeviceLockedError,
+  markSignedOut,
+  readRegularChecks,
+  storeRegularCheck,
+} from "./meta";
 import {
   acknowledgeMutations,
   countPendingChanges,
@@ -2261,4 +2267,216 @@ describe("the taken articles of a store cleared from the list (ticket #162)", ()
     expect(await labels()).toEqual(["Riz", "Moutarde"]);
     expect(await lineOf("Moutarde")).toMatchObject({ checked: false });
   });
+});
+
+describe("the regular items added to the list (ticket #164)", () => {
+  let clock: string;
+  let timed: LocalStore;
+  let market: string;
+  let bakery: string;
+  const at = (time: string) => `2026-12-21T${time}:00.000Z`;
+
+  beforeEach(async () => {
+    clock = at("09:00");
+    timed = createLocalStore(db, { now: () => new Date(clock) });
+    market = await store.stores.create({ label: "Marché" });
+    bakery = await store.stores.create({ label: "Boulangerie" });
+  });
+
+  const lines = async () =>
+    selectShoppingList(await readSnapshot(db), TODAY).lines;
+  const linesOf = async (label: string) =>
+    (await lines()).filter((line) => line.labelKey === normalizeLabel(label));
+  /** What the household sees of an article: its lines and their state. */
+  const seen = async (label: string) =>
+    (await linesOf(label)).map(({ storeId, checked, notUrgent }) => ({
+      storeId,
+      state: checked ? "taken" : notUrgent ? "notUrgent" : "toBuy",
+    }));
+  /** « Câpres », bought in « Marché » for a meal of the window. */
+  const planCapers = async () => {
+    const dish = await store.dishes.save({
+      name: "Plat aux câpres",
+      categoryIds: [],
+      ingredients: [{ label: "Câpres", defaultStoreId: market }],
+    });
+    await store.meals.addDishes(MONDAY_DINNER, [dish]);
+  };
+
+  it("creates one article per name in one gesture, each in its store, in the order given", async () => {
+    const queued = (await mutations()).length;
+
+    const ids = await timed.shopping.addRegularItems([
+      { label: "Lait", storeId: market },
+      { label: "Pain", storeId: bakery },
+      { label: "Piles", storeId: null },
+      { label: " lait ", storeId: bakery },
+    ]);
+
+    expect(ids).toHaveLength(3);
+    const written = (await mutations()).slice(queued);
+    expect(
+      written.map(({ table, type, rowId }) => [table, type, rowId]),
+    ).toEqual(ids.map((id) => ["shoppingItems", "create", id]));
+    expect(new Set(written.map((mutation) => mutation.batchId)).size).toBe(1);
+    expect(await db.shoppingItems.bulkGet(ids)).toMatchObject([
+      { kind: "manual", label: "Lait", storeId: market, checked: false },
+      { kind: "manual", label: "Pain", storeId: bakery, checked: false },
+      { kind: "manual", label: "Piles", storeId: null, checked: false },
+    ]);
+    expect((await lines()).map((line) => line.label)).toEqual([
+      "Lait",
+      "Pain",
+      "Piles",
+    ]);
+
+    await timed.shopping.removeItems(ids);
+    expect(await lines()).toEqual([]);
+  });
+
+  it("adds none when one is refused, and keeps what was ticked", async () => {
+    await storeRegularCheck(db, TODAY, "r1", true);
+    const queued = (await mutations()).length;
+    await expect(
+      timed.shopping.addRegularItems([
+        { label: "Lait", storeId: market },
+        { label: "  ", storeId: null },
+      ]),
+    ).rejects.toBeInstanceOf(ZodError);
+    expect(await db.shoppingItems.count()).toBe(0);
+    expect(await mutations()).toHaveLength(queued);
+    expect(await readRegularChecks(db, TODAY)).toEqual(["r1"]);
+  });
+
+  it("forgets what was ticked", async () => {
+    await storeRegularCheck(db, TODAY, "r1", true);
+    await timed.shopping.addRegularItems([{ label: "Lait", storeId: null }]);
+    expect(await readRegularChecks(db, TODAY)).toEqual([]);
+  });
+
+  it("writes nothing on a locked device", async () => {
+    await markSignedOut(db, { revocationPending: false });
+    await expect(
+      timed.shopping.addRegularItems([{ label: "Lait", storeId: null }]),
+    ).rejects.toBeInstanceOf(DeviceLockedError);
+    expect(await db.shoppingItems.count()).toBe(0);
+  });
+
+  // The panel gives the store of the line « pas urgent », its own otherwise.
+  const CASES: {
+    name: string;
+    label: string;
+    prepare: () => Promise<void>;
+    storeId: () => string;
+    before: () => unknown;
+    after: () => unknown;
+  }[] = [
+    {
+      name: "absent",
+      label: "Moutarde",
+      prepare: async () => {},
+      storeId: () => market,
+      before: () => [],
+      after: () => [{ storeId: market, state: "toBuy" }],
+    },
+    {
+      name: "taken, typed by hand",
+      label: "Moutarde",
+      prepare: async () => {
+        await timed.shopping.addItem({ label: "Moutarde", storeId: market });
+        await timed.shopping.setChecked((await linesOf("Moutarde"))[0]!, true);
+      },
+      storeId: () => market,
+      before: () => [{ storeId: market, state: "taken" }],
+      after: () => [{ storeId: market, state: "toBuy" }],
+    },
+    {
+      name: "taken, from the menu",
+      label: "Câpres",
+      prepare: async () => {
+        await planCapers();
+        await timed.shopping.setChecked((await linesOf("Câpres"))[0]!, true);
+      },
+      storeId: () => market,
+      before: () => [{ storeId: market, state: "taken" }],
+      after: () => [{ storeId: market, state: "toBuy" }],
+    },
+    {
+      name: "taken in another store",
+      label: "Moutarde",
+      prepare: async () => {
+        await timed.shopping.addItem({ label: "Moutarde", storeId: bakery });
+        await timed.shopping.setChecked((await linesOf("Moutarde"))[0]!, true);
+      },
+      storeId: () => market,
+      before: () => [{ storeId: bakery, state: "taken" }],
+      after: () => [
+        { storeId: bakery, state: "taken" },
+        { storeId: market, state: "toBuy" },
+      ],
+    },
+    {
+      name: "« pas urgent » in another store than its own",
+      label: "Moutarde",
+      prepare: async () => {
+        await timed.shopping.addItem({ label: "Moutarde", storeId: bakery });
+        await timed.shopping.setNotUrgent(
+          (await linesOf("Moutarde"))[0]!,
+          true,
+        );
+      },
+      storeId: () => bakery,
+      before: () => [{ storeId: bakery, state: "notUrgent" }],
+      after: () => [{ storeId: bakery, state: "toBuy" }],
+    },
+    {
+      name: "« pas urgent », from the menu",
+      label: "Câpres",
+      prepare: async () => {
+        await planCapers();
+        await timed.shopping.setNotUrgent((await linesOf("Câpres"))[0]!, true);
+      },
+      storeId: () => market,
+      before: () => [{ storeId: market, state: "notUrgent" }],
+      after: () => [{ storeId: market, state: "toBuy" }],
+    },
+    {
+      name: "taken out of the list, from the menu (ticket #159)",
+      label: "Câpres",
+      prepare: async () => {
+        await planCapers();
+        await timed.shopping.removeLine((await linesOf("Câpres"))[0]!);
+      },
+      storeId: () => market,
+      before: () => [],
+      after: () => [{ storeId: market, state: "toBuy" }],
+    },
+  ];
+
+  it.each(CASES)(
+    "is to buy again, and « Annuler » puts the list back: $name",
+    async ({ label, prepare, storeId, before, after }) => {
+      await prepare();
+      const rows = await db.shoppingItems.toArray();
+      expect(await seen(label)).toEqual(before());
+      clock = at("10:00");
+
+      const ids = await timed.shopping.addRegularItems([
+        { label, storeId: storeId() },
+      ]);
+      const sorted = (await seen(label)).sort((a, b) =>
+        a.state === b.state ? 0 : a.state === "taken" ? -1 : 1,
+      );
+      expect(sorted).toEqual(after());
+      // Nothing that was there is written.
+      expect(
+        (await db.shoppingItems.toArray()).filter(
+          (row) => !ids.includes(row.id),
+        ),
+      ).toEqual(rows);
+
+      await timed.shopping.removeItems(ids);
+      expect(await seen(label)).toEqual(before());
+    },
+  );
 });

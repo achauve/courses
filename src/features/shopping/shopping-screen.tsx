@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Check,
   ListPlus,
+  Repeat,
   ShoppingBasket,
   Store,
 } from "lucide-react";
@@ -28,6 +29,10 @@ import {
   ICON_BUTTON,
 } from "@/components/ui/styles";
 import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
+import {
+  takenLabel,
+  takenText,
+} from "@/features/regular-items/regular-item-text";
 import { useToday } from "@/features/week/use-today";
 import { periodLabel } from "@/features/week/week-text";
 import {
@@ -36,21 +41,28 @@ import {
   useDeviceSetting,
   useLocalStore,
   usePlanLength,
+  useRegularItems,
   useShoppingList,
   useStores,
 } from "@/lib/local-db/hooks";
 import type { ClearedLines, RemovedLine } from "@/lib/local-db/store";
 import { addDays, type CivilDate } from "@/lib/model/dates";
+import { lineKey } from "@/lib/model/shopping-list";
 
 import { AddItem } from "./add-item";
 import { ImportList } from "./import-list";
 import { ItemSheet } from "./item-sheet";
+import type { RegularCheck } from "./regular-check";
+import { RegularPanel } from "./regular-panel";
 import { sectionKey, ShoppingSection } from "./shopping-section";
 import {
   clearedMessage,
   importedMessage,
   listCountLabel,
+  madeRegularMessage,
   movedMessage,
+  REGULAR_TITLE,
+  regularAddedMessage,
   removedMessage,
 } from "./shopping-text";
 import { useShoppingOrder } from "./use-shopping-order";
@@ -74,6 +86,14 @@ const RESTORE_FOCUS_MS = 1000;
 const HIDE_TAKEN = "shopping.hide-taken";
 
 const TITLE = "Liste de courses";
+
+const REGULAR_FAILED =
+  "L’article n’a pas pu être ajouté aux articles réguliers. Réessayez.";
+
+const BULK_ADD = cn(
+  BUTTON,
+  "px-2.5 text-muted-foreground hover:text-foreground lg:px-3",
+);
 
 /**
  * The shopping list of the planned period, as the Menus view shows it: the ingredients of
@@ -99,6 +119,8 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const [reviewing, setReviewing] = useState(false);
   const [sheet, setSheet] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const regularItems = useRegularItems();
+  const [regularOpen, setRegularOpen] = useState(false);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
   // The article to give the focus to once a deletion is announced: the one
   // that took its place, or the article itself put back.
@@ -219,6 +241,57 @@ function ShoppingList({ today }: { today: CivilDate }) {
         });
       },
       () => focusAfter({ key: null, wait: false }),
+    );
+  };
+
+  // « Faire le point » (ticket #164): « Annuler » takes back exactly these
+  // articles, and the lines they joined are as they were.
+  const regularAdded = (ids: string[], items: RegularCheck[]) => {
+    setRegularOpen(false);
+    for (const { label, store } of items) {
+      openIfAllTaken(store?.id ?? null);
+      order.flash(lineKey(label, store?.id ?? null));
+    }
+    notify(
+      regularAddedMessage(ids.length),
+      () => {
+        focusAfter({ key: null, wait: false });
+        localStore.shopping.removeItems(ids).catch(() => {
+          notify("Les articles ajoutés n’ont pas pu être retirés. Réessayez.");
+        });
+      },
+      () => focusAfter({ key: null, wait: false }),
+    );
+  };
+
+  const makeRegular = async (
+    line: ShoppingLineView,
+    storeId: string | null,
+  ) => {
+    setSheet(null);
+    const back = () => focusAfter({ key: line.key, wait: false });
+    let id: string | null;
+    try {
+      id = await localStore.regularItems.create({ label: line.label, storeId });
+    } catch (error) {
+      console.error(error);
+      notify(REGULAR_FAILED, undefined, back);
+      return;
+    }
+    if (id === null) {
+      // Made regular on the other device meanwhile.
+      notify(takenText(line.label), undefined, back);
+      return;
+    }
+    const added = id;
+    notify(
+      madeRegularMessage(line.label),
+      () => {
+        localStore.regularItems.remove(added).catch(() => {
+          notify("L’article est resté dans les articles réguliers. Réessayez.");
+        });
+      },
+      back,
     );
   };
 
@@ -375,17 +448,26 @@ function ShoppingList({ today }: { today: CivilDate }) {
       {list && stores ? (
         <>
           <AddItem stores={stores} lines={list.lines} />
-          <Button
-            variant="ghost"
-            className={cn(
-              BUTTON,
-              "-mt-1.5 -ml-1.5 px-3 text-muted-foreground hover:text-foreground lg:mt-1",
-            )}
-            onClick={() => setImporting(true)}
-          >
-            <ListPlus aria-hidden="true" />
-            Importer une liste
-          </Button>
+          {/* Several articles at once: side by side from 375 px. */}
+          <div className="-mt-1.5 -ml-1.5 flex flex-wrap lg:mt-1 lg:gap-1">
+            <Button
+              variant="ghost"
+              aria-haspopup="dialog"
+              className={BULK_ADD}
+              onClick={() => setRegularOpen(true)}
+            >
+              <Repeat aria-hidden="true" />
+              {REGULAR_TITLE}
+            </Button>
+            <Button
+              variant="ghost"
+              className={BULK_ADD}
+              onClick={() => setImporting(true)}
+            >
+              <ListPlus aria-hidden="true" />
+              Importer une liste
+            </Button>
+          </div>
 
           {showList ? (
             <div className="flex items-center justify-between gap-2 lg:mt-2">
@@ -510,6 +592,21 @@ function ShoppingList({ today }: { today: CivilDate }) {
             setSheet(null);
             order.setNotUrgent(sheetLine, notUrgent);
           }}
+          regular={
+            regularItems !== undefined &&
+            takenLabel(sheetLine.label, regularItems) !== null
+          }
+          onMakeRegular={(storeId) => void makeRegular(sheetLine, storeId)}
+        />
+      ) : null}
+
+      {regularOpen && list && stores ? (
+        <RegularPanel
+          today={today}
+          lines={list.lines}
+          stores={stores}
+          onClose={() => setRegularOpen(false)}
+          onAdded={regularAdded}
         />
       ) : null}
 

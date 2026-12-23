@@ -51,7 +51,9 @@ import {
   type BulkResult,
 } from "./bulk";
 import type { LocalDb } from "./db";
+import { forgetRegularChecks } from "./meta";
 import { regularItemRoots } from "./queries";
+import { NO_MENTION } from "./resolve";
 import {
   RowNotFoundError,
   write,
@@ -276,6 +278,17 @@ export interface LocalStore {
      * (ticket #136). All or none. Returns their ids, in the same order.
      */
     addItems(labels: string[], storeId: string | null): Promise<string[]>;
+    /**
+     * Adds the regular items missing at home (ticket #164), each to its own
+     * store, in one go and in this order, one per name, and forgets what was
+     * ticked. They are articles typed by hand like the others, and nothing
+     * that is already in the list is written: a line taken or « pas urgent »
+     * is to buy again because an article joins it, and `removeItems` puts it
+     * back as it was. Returns their ids.
+     */
+    addRegularItems(
+      items: { label: string; storeId: string | null }[],
+    ): Promise<string[]>;
     /** Changes an article typed by hand. */
     updateItem(
       id: string,
@@ -813,10 +826,7 @@ export function createLocalStore(
             await tx.update("regularItems", id, {
               ...fields,
               deletedAt: null,
-              conflictOf: null,
-              conflictKind: null,
-              conflictBy: null,
-              conflictAt: null,
+              ...NO_MENTION,
             });
             return id;
           }
@@ -1091,6 +1101,20 @@ export function createLocalStore(
           }
           // In the order of the text, by the order of their creation
           // (ticket #158).
+          return ids;
+        }),
+      addRegularItems: (items) =>
+        run(async (tx) => {
+          const ids: string[] = [];
+          const names = new Set<string>();
+          for (const { label, storeId } of items) {
+            const labelKey = normalizeLabel(label);
+            // Two regular items of one name: the first one counts.
+            if (names.has(labelKey)) continue;
+            names.add(labelKey);
+            ids.push(await createManualItem(tx, label, storeId));
+          }
+          await forgetRegularChecks(db);
           return ids;
         }),
       updateItem: (id, changes) =>

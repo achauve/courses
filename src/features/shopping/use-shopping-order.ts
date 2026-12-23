@@ -221,6 +221,8 @@ export function useShoppingOrder(notify: Notify) {
   return {
     sectionProps,
     setNotUrgent,
+    /** Gives the line of this key its background a moment. */
+    flash,
     /** Unfolds « Pas urgent » in these stores (« Voir les articles pas urgents »). */
     openLater: (keys: string[]) => {
       const next = new Set([...opened, ...keys]);

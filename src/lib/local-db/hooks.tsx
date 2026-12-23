@@ -40,10 +40,12 @@ import {
   readAccount,
   readDeviceSetting,
   readMemberNames,
+  readRegularChecks,
   readDeviceLock,
   readSignedOut,
   storeAccount,
   storeDeviceSetting,
+  storeRegularCheck,
   type Account,
   type DeviceLock,
   type SignedOut,
@@ -391,6 +393,29 @@ export function useDeviceSetting(
     [db, key],
   );
   return [value, setValue];
+}
+
+/**
+ * The regular items ticked today on this device (see `readRegularChecks`),
+ * and how to tick one; `undefined` until the database has answered.
+ */
+export function useRegularChecks(
+  day: CivilDate,
+): [
+  ReadonlySet<string> | undefined,
+  (id: string, checked: boolean) => Promise<void>,
+] {
+  const db = useLocalDb();
+  const query = useCallback(
+    async () => new Set(await readRegularChecks(db, day)),
+    [db, day],
+  );
+  const checks = useLiveQuery(query);
+  const check = useCallback(
+    (id: string, checked: boolean) => storeRegularCheck(db, day, id, checked),
+    [db, day],
+  );
+  return [checks, check];
 }
 
 /**

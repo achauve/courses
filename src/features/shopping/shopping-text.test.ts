@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ShoppingLineView } from "@/lib/local-db/hooks";
 
 import {
+  addRegularLabel,
   checkState,
   clearedMessage,
   clearTakenLabel,
@@ -14,8 +15,12 @@ import {
   importNotes,
   lineMeta,
   listCountLabel,
+  madeRegularMessage,
+  makeRegularNote,
   mealLabel,
   movedMessage,
+  regularAddedMessage,
+  regularCountLabel,
   sheetSubtitle,
 } from "./shopping-text";
 
@@ -260,5 +265,34 @@ describe("« Vider » (ticket #162)", () => {
       "2 articles pris sans magasin retirés.",
     );
     expect(clearedMessage(1, null)).toBe("1 article pris sans magasin retiré.");
+  });
+});
+
+describe("the regular items (ticket #164)", () => {
+  it("counts them on the button, for screen readers and once added", () => {
+    expect([0, 1, 4].map(addRegularLabel)).toEqual([
+      "Ajouter",
+      "Ajouter 1 article",
+      "Ajouter 4 articles",
+    ]);
+    expect([0, 1, 4].map(regularCountLabel)).toEqual([
+      "Aucun article coché",
+      "1 article coché",
+      "4 articles cochés",
+    ]);
+    expect([1, 4].map(regularAddedMessage)).toEqual([
+      "1 article ajouté à la liste.",
+      "4 articles ajoutés à la liste.",
+    ]);
+  });
+
+  it("says where an article made regular goes", () => {
+    expect(madeRegularMessage("Sel").replace(/\s/g, " ")).toBe(
+      "« Sel » ajouté aux articles réguliers.",
+    );
+    expect(makeRegularNote({ label: "Marché" })).toBe(
+      "Pour le retrouver chaque fois que vous faites le point, rangé à Marché. Cette liste ne change pas.",
+    );
+    expect(makeRegularNote(null)).toContain("le point, sans magasin. Cette");
   });
 });
