@@ -550,6 +550,99 @@ describe("ShoppingScreen", () => {
     expect(row).toMatchObject({ deletedAt: null, checked: true });
   });
 
+  it("takes an article of the menu out of the list, the menu as it is, and puts it back with « Annuler » (ticket #159)", async () => {
+    const data = buildDemoData(TODAY);
+    const lasagna = {
+      ...newRowDefaults(),
+      id: newId(),
+      name: "Lasagnes",
+      recipeUrl: null,
+      course: "main" as const,
+      defaultStoreId: null,
+    };
+    const user = await renderScreen({
+      ...data,
+      dishes: [...data.dishes, lasagna],
+      mealDishes: [
+        ...data.mealDishes,
+        {
+          ...newRowDefaults(),
+          id: mealDishId(TODAY, "dinner", lasagna.id),
+          date: TODAY,
+          slot: "dinner",
+          dishId: lasagna.id,
+        },
+      ],
+    });
+    const menuBefore = (await readDataset(db)).mealDishes;
+    expect(screen.getByText("33 à acheter · 1 pris")).toBeInTheDocument();
+
+    // An ingredient of a planned dish.
+    await user.click(screen.getByRole("button", { name: "Options pour Thym" }));
+    const sheet = await screen.findByRole("dialog", { name: "Thym" });
+    expect(
+      within(sheet).getByText("Le plat reste prévu dans le menu."),
+    ).toBeInTheDocument();
+    await user.click(
+      within(sheet).getByRole("button", { name: "Supprimer l’article" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: /^Thym/ }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByText("« Thym » supprimé de la liste."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("32 à acheter · 1 pris")).toBeInTheDocument();
+
+    // A dish without ingredient.
+    await user.click(
+      screen.getByRole("button", { name: "Options pour Lasagnes" }),
+    );
+    const dishSheet = await screen.findByRole("dialog", { name: "Lasagnes" });
+    expect(
+      within(dishSheet).getByText("Le plat reste prévu dans le menu."),
+    ).toBeInTheDocument();
+    await user.click(
+      within(dishSheet).getByRole("button", { name: "Supprimer l’article" }),
+    );
+    expect(
+      await screen.findByText("« Lasagnes » supprimé de la liste."),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: /^Lasagnes/ }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("31 à acheter · 1 pris")).toBeInTheDocument();
+    // The menu is not touched.
+    expect((await readDataset(db)).mealDishes).toEqual(menuBefore);
+
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(
+      await screen.findByRole("checkbox", { name: /^Lasagnes/ }),
+    ).not.toBeChecked();
+    expect(screen.getByText("32 à acheter · 1 pris")).toBeInTheDocument();
+    expect((await readDataset(db)).shoppingDishes).toEqual([
+      expect.objectContaining({ removed: false }),
+    ]);
+  });
+
+  it("says nothing of the menu under « Supprimer l’article » for an article typed by hand", async () => {
+    const user = await renderScreen();
+    await user.click(
+      screen.getByRole("button", { name: "Options pour Baguette" }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Baguette" });
+    expect(
+      within(sheet).getByRole("button", { name: "Supprimer l’article" }),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).queryByText("Le plat reste prévu dans le menu."),
+    ).not.toBeInTheDocument();
+  });
+
   describe("the articles added by hand before (ticket #139)", () => {
     /** The demo data, with articles bought long ago and a store deleted. */
     function withHistory(): Dataset {
@@ -581,6 +674,8 @@ describe("ShoppingScreen", () => {
         checkedAt: `${day}T18:00:00.000Z`,
         notUrgent: null,
         notUrgentAt: null,
+        removed: null,
+        removedAt: null,
         createdAt: `${day}T09:00:00.000Z`,
         updatedAt: `${day}T18:00:00.000Z`,
         ...fields,

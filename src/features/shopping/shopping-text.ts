@@ -118,6 +118,12 @@ export function lineMeta(line: ShoppingLineView): string[] {
   return meta;
 }
 
+/**
+ * Under « Supprimer l'article », for an article of the menu (ticket #159):
+ * it leaves the list only.
+ */
+export const MENU_KEPT_NOTE = "Le plat reste prévu dans le menu.";
+
 /** After deleting an article: « « Piles » supprimé de la liste. » */
 export const removedMessage = (label: string) =>
   `${quoted(label)} supprimé de la liste.`;
