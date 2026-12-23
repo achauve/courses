@@ -173,25 +173,30 @@ export function applyPushResponse(
 
     // A version of this device was set aside in a copy: the modifications
     // made since, still in the queue, continue that version. One offline
-    // session produces one copy per row.
-    for (const result of processed) {
-      const original = sentById.get(result.id)!;
-      const copyId = result.conflict?.rowId;
-      if (
-        result.conflict?.kind !== "edit" ||
-        copyId === undefined ||
-        copyId === original.rowId
-      ) {
-        continue;
-      }
-      const copy = (
-        response.rows[original.table] as AnyRow[] | undefined
-      )?.find((row) => row.id === copyId);
+    // session produces one copy per row: the last one, if the server had to
+    // set several aside. They were made without knowing what the answer
+    // brings: neither the row in place, nor what became of the copy if it
+    // was sorted meanwhile (ticket #185). So they keep the version known when
+    // the first one was set aside, and the server settles them from there.
+    const setAside = new Map<string, { copyId: string; baseVersion: number }>();
+    for (const { id, conflict } of processed) {
+      const { rowId, baseVersion } = sentById.get(id)!;
+      if (conflict?.kind !== "edit" || conflict.rowId === rowId) continue;
+      const known = setAside.get(rowId)?.baseVersion ?? baseVersion;
+      setAside.set(rowId, {
+        copyId: conflict.rowId,
+        baseVersion: Math.min(known, baseVersion),
+      });
+    }
+    for (const [rowId, { copyId, baseVersion }] of setAside) {
       await db.mutations
         .where("rowId")
-        .equals(original.rowId)
-        .and((mutation) => mutation.type === "update")
-        .modify({ rowId: copyId, baseVersion: copy?.serverVersion ?? 0 });
+        .equals(rowId)
+        .modify((mutation) => {
+          mutation.baseVersion = Math.min(mutation.baseVersion, baseVersion);
+          // A deletion still aims at the row in place.
+          if (mutation.type === "update") mutation.rowId = copyId;
+        });
     }
 
     const affected = await storeServerRows(db, response.rows, response.missing);

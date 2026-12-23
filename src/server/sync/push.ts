@@ -100,13 +100,38 @@ interface Context {
   session: Session;
   deviceId: string;
   now: Date;
-  /** Rows whose incoming version was set aside in a copy, in this request. */
-  copies: Map<string, string>;
+  /** Rows whose incoming version was set aside, by a mutation of this request. */
+  copies: Map<string, SetAside>;
   /** Rows whose current state goes back to the device. */
   touched: Map<TableName, Set<string>>;
 }
 
+/** Where the version of a device was set aside, and what it knew by then. */
+interface SetAside {
+  copyId: string;
+  /** The version of the row in place the device made its own from. */
+  baseVersion: number;
+}
+
 type Fields = Record<string, unknown>;
+
+/**
+ * The version of this row the device made was set aside: what it did next,
+ * in the same request, follows (`followSetAside`). Set aside again, in
+ * another copy, it still knows no more than the first time.
+ */
+function setAside(
+  context: Context,
+  rowId: string,
+  copyId: string,
+  baseVersion: number,
+): void {
+  const before = context.copies.get(rowId)?.baseVersion ?? baseVersion;
+  context.copies.set(rowId, {
+    copyId,
+    baseVersion: Math.min(before, baseVersion),
+  });
+}
 
 function businessColumns(table: TableName): Record<string, ColumnDef> {
   return TABLES[table].columns;
@@ -531,7 +556,7 @@ async function applyChange(
       conflictAt: clamp(context, mutation.actedAt),
     });
     const serverVersion = await insertRow(db, table, copy);
-    context.copies.set(current.id, copyId);
+    setAside(context, current.id, copyId, mutation.baseVersion);
     await reviveParent(context, mutation, copy);
     return {
       status: "conflict",
@@ -564,16 +589,57 @@ async function applyChange(
 }
 
 /**
- * A modification of a row whose incoming version was already set aside
- * earlier in this push: it continues that version, in the copy, so that one
+ * A modification of a row whose incoming version was set aside by a mutation
+ * of this request, made for the first time or sent again because its answer
+ * was lost: the device does not know it, and still sees the version it
+ * wrote. The modification continues that version, in the copy, so that one
  * offline session produces one copy per row.
+ *
+ * But the copy may have been sorted, or changed, since (ticket #185): the
+ * modification is then settled on the copy like any other, from what the
+ * device knew when its version was set aside. A copy deleted comes back to
+ * be sorted, and a value someone else gave it is not overwritten.
  */
+async function followSetAside(
+  context: Context,
+  mutation: PushedMutation,
+  copy: ServerRow,
+  baseVersion: number,
+): Promise<Outcome> {
+  // A mention removed is that of the row in place, not of the copy.
+  checkUpdatedFields(mutation);
+  const fields = Object.fromEntries(
+    Object.entries(mutation.fields).filter(
+      ([name]) => !MARKER_COLUMNS.includes(name),
+    ),
+  );
+  const writes = await concurrentWrites(
+    context.db,
+    copy.id,
+    baseVersion,
+    context.deviceId,
+  );
+  if (writes.length === 0 || Object.keys(fields).length === 0) {
+    return applyToCopy(context, mutation, copy);
+  }
+  const outcome = await applyChange(
+    context,
+    { ...mutation, rowId: copy.id, baseVersion, fields },
+    copy,
+  );
+  const { conflict } = outcome;
+  if (conflict?.kind === "edit" && conflict.rowId !== copy.id) {
+    setAside(context, mutation.rowId, conflict.rowId, baseVersion);
+  }
+  return outcome;
+}
+
+/** Continues a version set aside, in its copy that nobody else touched. */
 async function applyToCopy(
   context: Context,
   mutation: PushedMutation,
   copy: ServerRow,
 ): Promise<Outcome> {
-  checkUpdatedFields(mutation);
   const { table } = mutation;
   const columns = allColumns(table);
   const changes = Object.fromEntries(
@@ -595,6 +661,7 @@ async function applyToCopy(
     copy.id,
     pick(row, Object.keys(changes)),
   );
+  await reviveParent(context, mutation, row);
   return {
     status: "conflict",
     conflict,
@@ -671,15 +738,22 @@ async function apply(
   context: Context,
   mutation: PushedMutation,
 ): Promise<Outcome> {
-  if (mutation.type === "delete") return applyDeletion(context, mutation);
+  const followed = context.copies.get(mutation.rowId);
+  if (mutation.type === "delete") {
+    // It aims at the row in place. The device may have received its current
+    // version, but only under the one it wrote: it did not see it (#185).
+    const baseVersion = Math.min(
+      mutation.baseVersion,
+      followed?.baseVersion ?? mutation.baseVersion,
+    );
+    return applyDeletion(context, { ...mutation, baseVersion });
+  }
 
-  if (mutation.type === "update") {
-    const copyId = context.copies.get(mutation.rowId);
-    const copy =
-      copyId === undefined
-        ? undefined
-        : await lockRow(context.db, mutation.table, copyId);
-    if (copy !== undefined) return applyToCopy(context, mutation, copy);
+  if (mutation.type === "update" && followed !== undefined) {
+    const copy = await lockRow(context.db, mutation.table, followed.copyId);
+    if (copy !== undefined) {
+      return followSetAside(context, mutation, copy, followed.baseVersion);
+    }
   }
 
   const current = await lockRow(context.db, mutation.table, mutation.rowId);
@@ -797,7 +871,7 @@ export async function processPush(
       // Already processed: same answer as the first time, nothing applied.
       const processed = await findProcessed(client, received.id);
       if (processed !== undefined) {
-        const { table, rowId, result } = processed;
+        const { table, rowId, baseVersion, result } = processed;
         results.push(result);
         aimed.push({ table, id: rowId });
         touch(context, table, rowId);
@@ -807,7 +881,7 @@ export async function processPush(
             result.conflict.kind === "edit" &&
             result.conflict.rowId !== rowId
           ) {
-            context.copies.set(rowId, result.conflict.rowId);
+            setAside(context, rowId, result.conflict.rowId, baseVersion);
           }
         }
         continue;

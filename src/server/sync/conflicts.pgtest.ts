@@ -1494,6 +1494,72 @@ describe("a gesture that follows a version set aside, its answer lost (ticket #1
     ]);
   });
 
+  it("the next one arrives before A renames the copy: neither name is overwritten", async () => {
+    const { dishId, first, copyId } = await contestedDish();
+    const byA = a.update("dishes", copyId, { name: "Autre gratin, dit A" });
+    await b.push([first, rename(dishId, "Gratin de B, corrigé")]);
+
+    expect(statuses(await a.push([byA]))).toEqual(["conflict"]);
+    expect(await cards("dishes", dishId)).toMatchObject([
+      { id: copyId, name: "Gratin de B, corrigé" },
+    ]);
+    expect(await cards("dishes", copyId)).toMatchObject([
+      { name: "Autre gratin, dit A", conflictBy: ALICE.userId },
+    ]);
+  });
+
+  it("another field changed after A sorted: the whole version is to be sorted again", async () => {
+    const { dishId, first, copyId } = await contestedDish();
+    await a.apply(a.remove("dishes", copyId));
+
+    await b.push([
+      first,
+      b.update("dishes", dishId, { recipeUrl: "https://example.test/gratin" }),
+    ]);
+
+    expect(await readRow(database, "dishes", dishId)).toMatchObject({
+      name: "Gratin de A",
+      recipeUrl: null,
+    });
+    expect(await cards("dishes", dishId)).toMatchObject([
+      {
+        id: copyId,
+        name: "Gratin de B",
+        recipeUrl: "https://example.test/gratin",
+      },
+    ]);
+  });
+
+  it.each(["A sorts first", "B checks first"] as const)(
+    "known limit: checked by B, the check stays on the version to be sorted (%s)",
+    async (order) => {
+      const itemId = newId();
+      const { first, copyId } = await setAside(
+        "shoppingItems",
+        itemId,
+        fields.manualItem("Sel"),
+        { label: "Sel de A" },
+        { label: "Sel de B" },
+      );
+      const sorting = a.remove("shoppingItems", copyId);
+      const check = b.update("shoppingItems", itemId, {
+        checked: true,
+        checkedAt: at("11:00"),
+      });
+      if (order === "A sorts first") await a.push([sorting]);
+      await b.push([first, check]);
+      if (order === "B checks first") await a.push([sorting]);
+
+      expect(await readRow(database, "shoppingItems", itemId)).toMatchObject({
+        label: "Sel de A",
+        checked: false,
+      });
+      expect(await cards("shoppingItems", itemId)).toMatchObject([
+        { label: "Sel de B", checked: true },
+      ]);
+    },
+  );
+
   it("the next one arrives before A sorts: the copy stays to be sorted", async () => {
     const { dishId, first, copyId } = await contestedDish();
     const sorting = a.remove("dishes", copyId);
@@ -1505,50 +1571,58 @@ describe("a gesture that follows a version set aside, its answer lost (ticket #1
     ]);
   });
 
-  it("A deletes the dish of an ingredient set aside: the dish is kept too", async () => {
-    const dishId = newId();
-    const ingredientId = newId();
-    await a.apply(a.create("dishes", dishId, fields.dish("Tarte")));
-    const { first } = await setAside(
-      "dishIngredients",
-      ingredientId,
-      fields.ingredient(dishId, "Pommes"),
-      { label: "Pommes de A" },
-      { label: "Pommes de B" },
-    );
-    await a.apply(a.remove("dishes", dishId));
+  it.each(["A deletes first", "B changes first"] as const)(
+    "A deletes the dish of an ingredient set aside: the dish is kept too (%s)",
+    async (order) => {
+      const dishId = newId();
+      const ingredientId = newId();
+      await a.apply(a.create("dishes", dishId, fields.dish("Tarte")));
+      const { first } = await setAside(
+        "dishIngredients",
+        ingredientId,
+        fields.ingredient(dishId, "Pommes"),
+        { label: "Pommes de A" },
+        { label: "Pommes de B" },
+      );
+      const deletion = a.remove("dishes", dishId);
+      if (order === "A deletes first") await a.push([deletion]);
+      await b.push([
+        first,
+        b.update("dishIngredients", ingredientId, { label: "Poires de B" }),
+      ]);
+      if (order === "B changes first") await a.push([deletion]);
 
-    await b.push([
-      first,
-      b.update("dishIngredients", ingredientId, { label: "Poires de B" }),
-    ]);
+      expect(await cards("dishIngredients", ingredientId)).toMatchObject([
+        { label: "Poires de B" },
+      ]);
+      expect(await readRow(database, "dishes", dishId)).toMatchObject({
+        deletedAt: null,
+        conflictKind: "delete",
+        conflictBy: ALICE.userId,
+      });
+    },
+  );
 
-    expect(await cards("dishIngredients", ingredientId)).toMatchObject([
-      { label: "Poires de B" },
-    ]);
-    expect(await readRow(database, "dishes", dishId)).toMatchObject({
-      deletedAt: null,
-      conflictKind: "delete",
-      conflictBy: ALICE.userId,
-    });
-  });
+  it.each(["A sorts first", "B deletes first"] as const)(
+    "B deletes the row, having received the version of A under its own: kept, flagged (%s)",
+    async (order) => {
+      const { dishId, first, copyId } = await contestedDish();
+      // A read was running when B renamed: the row of A came in under the
+      // name B had just given, the only one B saw.
+      await b.sync();
+      const sorting = a.remove("dishes", copyId);
+      if (order === "A sorts first") await a.push([sorting]);
+      await b.push([first, b.remove("dishes", dishId)]);
+      if (order === "B deletes first") await a.push([sorting]);
 
-  it("B deletes the row, having received the version of A under its own: kept, flagged", async () => {
-    const { dishId, first, copyId } = await contestedDish();
-    // A read was running when B renamed: the row of A came in under the
-    // name B had just given, the only one B saw.
-    await b.sync();
-    await a.apply(a.remove("dishes", copyId));
-
-    await b.push([first, b.remove("dishes", dishId)]);
-
-    expect(await readRow(database, "dishes", dishId)).toMatchObject({
-      name: "Gratin de A",
-      deletedAt: null,
-      conflictKind: "delete",
-      conflictBy: BOB.userId,
-    });
-  });
+      expect(await readRow(database, "dishes", dishId)).toMatchObject({
+        name: "Gratin de A",
+        deletedAt: null,
+        conflictKind: "delete",
+        conflictBy: BOB.userId,
+      });
+    },
+  );
 });
 
 describe("sorting a conflict is an ordinary modification", () => {
