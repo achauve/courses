@@ -71,6 +71,17 @@ export function shoppingOrderId(storeId: string | null): string {
   return deterministicId("shopping-order", storeId ?? "no-store");
 }
 
+/**
+ * An article the household buys regularly (ticket #164), created under a
+ * label: the same row on two devices that create the same one offline.
+ * `labelKey` is `normalizeLabel` of the label. Only at the creation: renamed,
+ * the row keeps its identifier, which then says nothing of its label. Never
+ * check it against the row.
+ */
+export function regularItemId(labelKey: string): string {
+  return deterministicId("regular-item", labelKey);
+}
+
 /** The one row of the settings of the household (ticket #101). */
 export function householdSettingsId(): string {
   return deterministicId("household-settings");

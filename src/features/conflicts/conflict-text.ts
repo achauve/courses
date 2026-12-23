@@ -104,6 +104,15 @@ const WORDS: Record<TableName, Words> = {
     remove: "Supprimer le magasin",
     removed: "supprimé",
   },
+  regularItems: {
+    kind: "Article régulier",
+    this: "cet article régulier",
+    the: "l’article régulier",
+    plural: "articles réguliers",
+    keep: "Garder l’article",
+    remove: "Supprimer l’article",
+    removed: "supprimé des articles réguliers",
+  },
   dishCategories: {
     kind: "Catégorie d’un plat",
     this: "cette catégorie du plat",
@@ -285,6 +294,11 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
       return { value: (row as Rows["dishes"]).name, look: "plain" as const };
     case "stores":
       return { value: (row as Rows["stores"]).label, look: "plain" as const };
+    case "regularItems":
+      return {
+        value: (row as Rows["regularItems"]).label,
+        look: "plain" as const,
+      };
     case "dishCategories": {
       const category = lookup.get(
         "categories",
@@ -362,6 +376,11 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
       return count === 0
         ? "Magasin habituel d’aucun ingrédient"
         : `Magasin habituel de ${ingredientCountLabel(count).toLowerCase()}`;
+    }
+    case "regularItems": {
+      const { storeId } = row as Rows["regularItems"];
+      const store = lookup.get("stores", storeId);
+      return store?.deletedAt === null ? store.label : "Sans magasin";
     }
     case "dishCategories":
       return null;
@@ -505,6 +524,9 @@ function linkOf(table: TableName, row: AnyRow) {
   }
   if (table === "stores") {
     return { href: "/courses/magasins", label: "Voir les magasins" };
+  }
+  if (table === "regularItems") {
+    return { href: "/courses/reguliers", label: "Voir les articles réguliers" };
   }
   if (table === "shoppingItems" || table === "shoppingDishes") {
     return { href: "/courses", label: "Voir la liste de courses" };

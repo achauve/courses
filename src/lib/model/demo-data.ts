@@ -13,9 +13,11 @@ import {
   dishCategoryId,
   mealDishId,
   plannedShoppingItemId,
+  regularItemId,
   type MealSlot,
 } from "./ids";
 import { INITIAL_CATEGORIES } from "./initial-data";
+import { normalizeLabel } from "./labels";
 import {
   newRowDefaults,
   type CategoryColor,
@@ -207,6 +209,15 @@ const NOTES: [offset: number, slot: MealSlot, label: string][] = [
   [-1, "dinner", "Restes"],
 ];
 
+/** Regular items (ticket #164): one of them without a store. */
+const REGULAR_ITEMS: [label: string, store: StoreKey | null][] = [
+  ["Lait", "supermarche"],
+  ["Beurre", "supermarche"],
+  ["Pain de mie", "boulangerie"],
+  ["Papier toilette", "supermarche"],
+  ["Piles", null],
+];
+
 const demoId = (kind: string, key: string) =>
   deterministicId("demo", kind, key);
 const storeId = (key: StoreKey) => demoId("store", key);
@@ -254,6 +265,14 @@ export function buildDemoData(startDate: CivilDate): Dataset {
       id: storeId(store.key),
       label: store.label,
       position: index + 1,
+    })),
+    regularItems: REGULAR_ITEMS.map(([label, store], index) => ({
+      ...defaults,
+      id: regularItemId(normalizeLabel(label)),
+      label,
+      storeId: store === null ? null : storeId(store),
+      position: index + 1,
+      positionChosenAt: `${startDate}T07:00:00.000Z`,
     })),
     dishCategories: DISHES.flatMap((dish) =>
       dish.categories.map((category) => ({

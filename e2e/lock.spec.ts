@@ -28,6 +28,7 @@ const SCREENS = [
   "/plats/categories",
   "/courses",
   "/courses/magasins",
+  "/courses/reguliers",
   "/historique",
   "/conflits",
 ];

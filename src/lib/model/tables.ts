@@ -134,6 +134,32 @@ export const TABLES = {
       position: { type: "double", nullable: false },
     },
   },
+  /**
+   * What the household buys again and again (ticket #164), in one order: that
+   * of the tour of the house. Nothing of it is in the shopping list: it is
+   * added there on demand, as an article typed by hand.
+   */
+  regularItems: {
+    sqlName: "regular_items",
+    columns: {
+      label: { type: "text", nullable: false },
+      /** Null: « Sans magasin ». */
+      storeId: { type: "uuid", nullable: true, references: "stores" },
+      /** Fractional (`positions.ts`). The last gesture wins, without a copy. */
+      position: {
+        type: "double",
+        nullable: false,
+        conflict: "last-gesture-wins",
+        gestureTime: "positionChosenAt",
+      },
+      positionChosenAt: {
+        type: "timestamp",
+        nullable: false,
+        conflict: "last-gesture-wins",
+        gestureTime: "positionChosenAt",
+      },
+    },
+  },
   dishes: {
     sqlName: "dishes",
     columns: {

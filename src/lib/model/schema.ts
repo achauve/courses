@@ -218,6 +218,27 @@ export const storeSchema = z
   .object({ ...syncShape, ...storeFieldsSchema.shape })
   .superRefine(checkConflictMarker);
 
+// --- Regular item ---------------------------------------------------------
+
+/** An article the household buys again and again (ticket #164). */
+export const regularItemFieldsSchema = z.object({
+  label: labelSchema,
+  /** Null: « Sans magasin ». */
+  storeId: idSchema.nullable(),
+  /** Order of the household, ascending; fractional. */
+  position: z.number().finite(),
+  /** When the place was chosen, on the device. */
+  positionChosenAt: timestampSchema,
+});
+
+/**
+ * The identifier is not checked: it derives from the label the row was
+ * created with (`regularItemId`), which a rename leaves behind.
+ */
+export const regularItemSchema = z
+  .object({ ...syncShape, ...regularItemFieldsSchema.shape })
+  .superRefine(checkConflictMarker);
+
 // --- Dish ↔ category link -------------------------------------------------
 
 export const dishCategoryFieldsSchema = z.object({
@@ -521,6 +542,7 @@ export const ROW_SCHEMAS = {
   categories: categorySchema,
   dishes: dishSchema,
   stores: storeSchema,
+  regularItems: regularItemSchema,
   dishCategories: dishCategorySchema,
   dishIngredients: dishIngredientSchema,
   mealDishes: mealDishSchema,
@@ -537,6 +559,7 @@ export type CategoryColor = (typeof CATEGORY_COLORS)[number];
 export type CategoryIcon = (typeof CATEGORY_ICONS)[number];
 export type Dish = z.infer<typeof dishSchema>;
 export type Store = z.infer<typeof storeSchema>;
+export type RegularItem = z.infer<typeof regularItemSchema>;
 export type DishCategory = z.infer<typeof dishCategorySchema>;
 export type DishIngredient = z.infer<typeof dishIngredientSchema>;
 export type MealDish = z.infer<typeof mealDishSchema>;

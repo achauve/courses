@@ -68,6 +68,7 @@ import {
   selectShoppingList,
   selectDefaultStoreId,
   selectPlanLength,
+  selectRegularItems,
   selectRememberedItems,
   selectStores,
   selectStoreUses,
@@ -79,6 +80,7 @@ import {
   type DishView,
   type MealUse,
   type NoteUse,
+  type RegularItemView,
   type ShoppingListView,
   type Snapshot,
   type StoreUses,
@@ -159,6 +161,14 @@ export function useCategories(): CategoryView[] | undefined {
 /** The stores, in display order. */
 export function useStores(): Store[] | undefined {
   return useSnapshotQuery(selectStores);
+}
+
+/**
+ * The regular items, in the order of the household (ticket #164), each with
+ * its versions still to be sorted.
+ */
+export function useRegularItems(): RegularItemView[] | undefined {
+  return useSnapshotQuery(selectRegularItems);
 }
 
 /** The default store of the household. See `selectDefaultStoreId`. */
@@ -509,6 +519,7 @@ export type {
   MealNoteEntry,
   MealUse,
   NoteUse,
+  RegularItemView,
   ShoppingLineView,
   ShoppingListView,
   ShoppingSection,

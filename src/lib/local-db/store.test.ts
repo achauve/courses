@@ -6,7 +6,9 @@ import {
   dishCategoryId,
   householdSettingsId,
   mealDishId,
+  newId,
   plannedShoppingItemId,
+  regularItemId,
   shoppingDishId,
 } from "@/lib/model/ids";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
@@ -25,7 +27,12 @@ import {
   listPendingMutations,
   listPendingRowIds,
 } from "./mutations";
-import { readSnapshot, selectShoppingList } from "./queries";
+import {
+  readSnapshot,
+  selectRegularItems,
+  selectShoppingList,
+  selectStoreUses,
+} from "./queries";
 import { seedLocalDb } from "./seed";
 import { createLocalStore, type LocalStore } from "./store";
 import { createTestDb, readDataset, replayMutations } from "./testing";
@@ -1835,6 +1842,219 @@ describe("an article of the menu taken out of the list (ticket #159)", () => {
     const line = (await lineOf("Câpres"))!;
     expect(line.sources).toHaveLength(1);
     expect(line).toMatchObject({ checked: false, notUrgent: false });
+  });
+});
+
+describe("the regular items (ticket #164)", () => {
+  /** The regular items as the screen lists them. */
+  const listed = async () =>
+    selectRegularItems(await readSnapshot(db)).map((item) => item.label);
+  const add = async (label: string, storeId: string | null = null) =>
+    (await store.regularItems.create({ label, storeId }))!;
+
+  it("adds each one at the end, with an identifier of its name", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    const milk = await add(" Lait ", market);
+    await add("Œufs");
+
+    expect(milk).toBe(regularItemId("lait"));
+    expect(await db.regularItems.get(milk)).toMatchObject({
+      label: "Lait",
+      storeId: market,
+      position: 1,
+      positionChosenAt: NOW,
+    });
+    expect(await listed()).toEqual(["Lait", "Œufs"]);
+  });
+
+  it("refuses a name already there, case and spaces aside, accents counted", async () => {
+    await add("Pâte");
+    const before = (await mutations()).length;
+    expect(
+      await store.regularItems.create({ label: " pâte ", storeId: null }),
+    ).toBeNull();
+    expect(await mutations()).toHaveLength(before);
+    expect(await add("Pâté")).not.toBeNull();
+  });
+
+  it("brings back a name deleted before: the same row, its new store, at the end, its old conflict over", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    const milk = await add("Lait");
+    await add("Œufs");
+    await db.regularItems.update(milk, {
+      conflictKind: "delete",
+      conflictBy: milk,
+      conflictAt: NOW,
+    });
+    await store.regularItems.remove(milk);
+    expect(await listed()).toEqual(["Œufs"]);
+
+    expect(await add("lait", market)).toBe(milk);
+    expect(await listed()).toEqual(["Œufs", "lait"]);
+    expect(await db.regularItems.get(milk)).toMatchObject({
+      storeId: market,
+      deletedAt: null,
+      conflictKind: null,
+    });
+  });
+
+  it("gives another identifier to a name whose own is that of an article renamed since", async () => {
+    const milk = await add("Lait");
+    expect(
+      await store.regularItems.update(milk, { label: "Lait entier" }),
+    ).toBe(true);
+    const other = await add("Lait");
+    expect(other).not.toBe(milk);
+    expect(await listed()).toEqual(["Lait entier", "Lait"]);
+  });
+
+  it("changes the store alone or the name alone, and refuses the name of another", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    const milk = await add("Lait");
+    await add("Œufs");
+    expect(await store.regularItems.update(milk, { storeId: market })).toBe(
+      true,
+    );
+    expect((await mutations()).at(-1)!.fields).toEqual({ storeId: market });
+    expect(await store.regularItems.update(milk, { label: "œufs" })).toBe(
+      false,
+    );
+    // The case of its own name may change.
+    expect(await store.regularItems.update(milk, { label: "LAIT" })).toBe(true);
+    expect(await listed()).toEqual(["LAIT", "Œufs"]);
+  });
+
+  it("lets two articles of one name be changed, renamed or deleted", async () => {
+    const yogurts = await add("Yaourts");
+    const others = await add("Yaourts nature");
+    // Renamed on the other phone while this one had « Yaourts ».
+    await db.regularItems.update(others, { label: "Yaourts" });
+    const market = await store.stores.create({ label: "Marché" });
+
+    expect(
+      await store.regularItems.update(others, {
+        label: "Yaourts",
+        storeId: market,
+      }),
+    ).toBe(true);
+    expect(
+      await store.regularItems.update(others, { label: "Yaourts grecs" }),
+    ).toBe(true);
+    await db.regularItems.update(others, { label: "Yaourts" });
+    await store.regularItems.remove(yogurts);
+    expect(await listed()).toEqual(["Yaourts"]);
+  });
+
+  it("moves one by writing its place only, with the time of the gesture", async () => {
+    const [a] = [await add("A"), await add("B"), await add("C")];
+    const before = (await mutations()).length;
+    const later = "2026-12-20T18:00:00.000Z";
+    store = createLocalStore(db, { now: () => new Date(later) });
+    await store.regularItems.move(a, 1);
+    expect(await listed()).toEqual(["B", "A", "C"]);
+    const written = (await mutations()).slice(before);
+    expect(written.map((mutation) => mutation.rowId)).toEqual([a]);
+    expect(written[0].fields).toEqual({
+      position: 2.5,
+      positionChosenAt: later,
+    });
+
+    // Beyond the end, and where it already is.
+    await store.regularItems.move(a, 9);
+    expect(await listed()).toEqual(["B", "C", "A"]);
+    const count = (await mutations()).length;
+    await store.regularItems.move(a, 2);
+    expect(await mutations()).toHaveLength(count);
+  });
+
+  it("tells apart two articles at the same place, added on two phones at the same time", async () => {
+    const a = await add("A");
+    const b = await add("B");
+    const c = await add("C");
+    await db.regularItems.update(b, { position: 1 });
+    const [first, second] = [a, b].sort((x, y) => x.localeCompare(y));
+    await store.regularItems.move(c, 1);
+    const ids = selectRegularItems(await readSnapshot(db)).map((row) => row.id);
+    expect(ids).toEqual([first, c, second]);
+  });
+
+  it("puts back one deleted as it was, unless its name was taken meanwhile", async () => {
+    const milk = await add("Lait");
+    const eggs = await add("Œufs");
+    await store.regularItems.remove(milk);
+    expect(await store.regularItems.restore(milk)).toBe(true);
+    expect(await listed()).toEqual(["Lait", "Œufs"]);
+
+    await store.regularItems.remove(milk);
+    await store.regularItems.update(eggs, { label: "Lait" });
+    expect(await store.regularItems.restore(milk)).toBe(false);
+    expect(await listed()).toEqual(["Lait"]);
+  });
+
+  it("puts back one whose other version, still to be sorted, has the same name", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    const milk = await add("Lait");
+    const row = (await db.regularItems.get(milk))!;
+    await db.regularItems.add({
+      ...row,
+      id: newId(),
+      storeId: market,
+      conflictOf: milk,
+      conflictKind: "edit",
+      conflictBy: newId(),
+      conflictAt: NOW,
+    });
+    await store.regularItems.remove(milk);
+    expect(await store.regularItems.restore(milk)).toBe(true);
+    const items = selectRegularItems(await readSnapshot(db));
+    expect(items.map((item) => [item.id, item.copies.length])).toEqual([
+      [milk, 1],
+    ]);
+  });
+
+  it("keeps the articles of a deleted store, « Sans magasin », without writing them", async () => {
+    const market = await store.stores.create({ label: "Marché" });
+    await add("Lait", market);
+    const uses = selectStoreUses(await readSnapshot(db));
+    expect(uses.regularItemsByStore).toEqual({ [market]: 1 });
+
+    const before = (await mutations()).length;
+    await store.stores.remove(market);
+    expect((await mutations()).slice(before).map((m) => m.table)).toEqual([
+      "stores",
+    ]);
+    const [milk] = selectRegularItems(await readSnapshot(db));
+    expect(milk).toMatchObject({ label: "Lait", store: null });
+  });
+
+  it("lists a copy still to be sorted with its original, and as one of its own once that is deleted", async () => {
+    const milk = await add("Lait");
+    await add("Œufs");
+    const row = (await db.regularItems.get(milk))!;
+    const copyId = newId();
+    await db.regularItems.add({
+      ...row,
+      id: copyId,
+      label: "Lait entier",
+      conflictOf: milk,
+      conflictKind: "edit",
+      conflictBy: newId(),
+      conflictAt: NOW,
+    });
+    const items = selectRegularItems(await readSnapshot(db));
+    expect(items.map((item) => item.label)).toEqual(["Lait", "Œufs"]);
+    expect(items[0].copies.map((copy) => copy.label)).toEqual(["Lait entier"]);
+
+    await store.regularItems.remove(milk);
+    expect(await listed()).toEqual(["Lait entier", "Œufs"]);
+  });
+
+  it("writes nothing on a device signed out", async () => {
+    await markSignedOut(db, { revocationPending: false });
+    await expect(
+      store.regularItems.create({ label: "Lait", storeId: null }),
+    ).rejects.toThrow(DeviceLockedError);
+    expect(await db.regularItems.count()).toBe(0);
   });
 });
 

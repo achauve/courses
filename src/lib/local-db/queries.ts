@@ -21,6 +21,7 @@ import type {
   DishIngredient,
   MealDish,
   MealNote,
+  RegularItem,
   ShoppingItem,
   Store,
 } from "@/lib/model/schema";
@@ -64,6 +65,14 @@ export interface DishView extends Dish {
   ingredients: IngredientView[];
   /** True while a change of the dish, its categories or its lines waits. */
   pending: boolean;
+}
+
+/** An article the household buys regularly (ticket #164). */
+export interface RegularItemView extends RegularItem {
+  /** Null without a store, or when that store has been deleted. */
+  store: Store | null;
+  /** The versions set aside by a conflict, still to be sorted. */
+  copies: RegularItemView[];
 }
 
 export interface DishFilter {
@@ -465,6 +474,35 @@ export function selectStores(snapshot: Snapshot): Store[] {
 }
 
 /**
+ * The rows of the regular items that have a place of their own, in the order
+ * of the household: a copy still to be sorted goes with its original. Two
+ * articles created at the same time may share a position: the identifier
+ * settles it, the same on every device.
+ */
+export function regularItemRoots(rows: readonly RegularItem[]): RegularItem[] {
+  const live = rows.filter(isLive);
+  const ids = new Set(live.map((row) => row.id));
+  return live
+    .filter((row) => row.conflictOf === null || !ids.has(row.conflictOf))
+    .sort((a, b) => byPosition(a, b) || a.id.localeCompare(b.id));
+}
+
+/** The regular items, in the order of the household (ticket #164). */
+export function selectRegularItems(snapshot: Snapshot): RegularItemView[] {
+  const stores = new Map(
+    snapshot.stores.filter(isLive).map((store) => [store.id, store]),
+  );
+  const view = (row: RegularItem): RegularItemView => ({
+    ...row,
+    store: row.storeId === null ? null : (stores.get(row.storeId) ?? null),
+    copies: snapshot.regularItems
+      .filter((copy) => isLive(copy) && copy.conflictOf === row.id)
+      .map(view),
+  });
+  return regularItemRoots(snapshot.regularItems).map(view);
+}
+
+/**
  * The default store of the household (ticket #101), where the planned dishes
  * without ingredient go: null without one, or once that store is deleted.
  */
@@ -502,12 +540,18 @@ export interface StoreUses {
    * dish has is absent.
    */
   dishesByStore: Record<string, number>;
+  /**
+   * Regular items by their store (ticket #164); a store none of them has is
+   * absent.
+   */
+  regularItemsByStore: Record<string, number>;
 }
 
 /**
  * The ingredients of the live dishes, counted by store: what the stores
  * screen shows, and what goes « Sans magasin » when a store is deleted;
- * the same for the dishes without ingredient that have a store.
+ * the same for the dishes without ingredient that have a store, and for the
+ * regular items.
  */
 export function selectStoreUses(snapshot: Snapshot): StoreUses {
   const liveDishes = new Set(
@@ -540,7 +584,12 @@ export function selectStoreUses(snapshot: Snapshot): StoreUses {
       dishesByStore[storeId] = (dishesByStore[storeId] ?? 0) + 1;
     }
   }
-  return { byStore, none, dishesByStore };
+  const regularItemsByStore: Record<string, number> = {};
+  for (const { store } of selectRegularItems(snapshot)) {
+    if (store === null) continue;
+    regularItemsByStore[store.id] = (regularItemsByStore[store.id] ?? 0) + 1;
+  }
+  return { byStore, none, dishesByStore, regularItemsByStore };
 }
 
 /**

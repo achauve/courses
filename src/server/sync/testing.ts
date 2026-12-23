@@ -198,6 +198,12 @@ export const fields = {
     icon,
   }),
   store: (label: string, position = 1) => ({ label, position }),
+  regularItem: (
+    label: string,
+    storeId: string | null = null,
+    position = 1,
+    positionChosenAt = at("08:00"),
+  ) => ({ label, storeId, position, positionChosenAt }),
   mealNote: (date: string, slot: MealSlot, label: string) => ({
     date,
     slot,

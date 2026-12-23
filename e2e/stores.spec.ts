@@ -82,7 +82,7 @@ test("stores are created, renamed, sorted and deleted from the shopping list, wi
     name: "Supprimer le magasin « Supermarché » ?",
   });
   await expect(dialog).toContainText(
-    `Ses ${ingredientsOf("Supermarché")} ingrédients passeront « Sans magasin »`,
+    `Ses ${ingredientsOf("Supermarché")} ingrédients et ses 3 articles réguliers passeront « Sans magasin »`,
   );
   await press(dialog.getByRole("button", { name: "Supprimer" }));
   await expect(storeRows(page)).toHaveText([

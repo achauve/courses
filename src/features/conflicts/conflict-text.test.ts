@@ -245,3 +245,63 @@ describe("describeConflict", () => {
     );
   });
 });
+
+describe("a regular item in conflict (ticket #164)", () => {
+  const market: Rows["stores"] = {
+    ...newRowDefaults(),
+    id: newId(),
+    label: "Marché",
+    position: 1,
+  };
+  const original: Rows["regularItems"] = {
+    ...newRowDefaults(),
+    id: newId(),
+    label: "Lait",
+    storeId: null,
+    position: 1,
+    positionChosenAt: AT,
+  };
+  const copy: Rows["regularItems"] = {
+    ...original,
+    id: newId(),
+    storeId: market.id,
+    conflictOf: original.id,
+    conflictKind: "edit",
+    conflictBy: BY,
+    conflictAt: AT,
+  };
+  const describeCopy = (row: Rows["regularItems"]) =>
+    describeConflict(
+      {
+        table: "regularItems",
+        kind: "edit",
+        row,
+        original,
+        by: BY,
+        byName: "Alex",
+        at: AT,
+      } as Conflict,
+      snapshotOf({ stores: [market], regularItems: [original, row] }),
+      TODAY,
+    );
+
+  it("tells the versions apart by their store, and does not offer to keep two of one name", () => {
+    const view = describeCopy(copy);
+    expect(view.kindLabel).toBe("Article régulier");
+    expect(view.versions.map((version) => version.meta)).toEqual([
+      "Sans magasin",
+      "Marché",
+    ]);
+    expect(view.keepBoth).toBeNull();
+    expect(view.link).toEqual({
+      href: "/courses/reguliers",
+      label: "Voir les articles réguliers",
+    });
+  });
+
+  it("offers to keep both when their names differ", () => {
+    expect(describeCopy({ ...copy, label: "Lait entier" }).keepBoth).toBe(
+      "Garder les deux articles réguliers",
+    );
+  });
+});

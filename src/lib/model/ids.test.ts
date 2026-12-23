@@ -9,7 +9,10 @@ import {
   mealDishId,
   newId,
   plannedShoppingItemId,
+  regularItemId,
 } from "./ids";
+import { normalizeLabel } from "./labels";
+import { newRowDefaults, ROW_SCHEMAS } from "./schema";
 
 const DISH_A = "0b0e7a52-6a2f-4a8e-9a55-1f2f3c4d5e6f";
 const DISH_B = "7c9d2e10-3b4a-4f6e-8d7c-9a8b7c6d5e4f";
@@ -71,5 +74,25 @@ describe("deterministic identifiers", () => {
     expect(conflictCopyId(DISH_A)).toBe(conflictCopyId(DISH_A));
     expect(conflictCopyId(DISH_A)).not.toBe(conflictCopyId(DISH_B));
     expect(conflictCopyId(DISH_A)).not.toBe(DISH_A);
+  });
+});
+
+describe("regularItemId (ticket #164)", () => {
+  it("is the same for one name on every device, accents counted", () => {
+    const id = (label: string) => regularItemId(normalizeLabel(label));
+    expect(id(" LAIT ")).toBe(id("lait"));
+    expect(id("Pâte")).not.toBe(id("Pâté"));
+  });
+
+  it("is not checked against the row, which keeps it once renamed", () => {
+    const row = {
+      ...newRowDefaults(),
+      id: regularItemId("lait"),
+      label: "Lait entier",
+      storeId: null,
+      position: 1,
+      positionChosenAt: "2026-12-20T10:00:00.000Z",
+    };
+    expect(ROW_SCHEMAS.regularItems.parse(row)).toEqual(row);
   });
 });

@@ -683,7 +683,7 @@ Ces deux derniers cas suivent la règle de l'ajout à la main : un article ajout
 Un écran à part, comme Magasins, avec le retour « Liste de courses ». Route proposée : `/courses/reguliers`. Il s'ouvre sans réseau comme les autres.
 
 - **Ajouter** : le même champ que dans la liste de courses, avec son magasin. Entrée ajoute et garde le curseur, pour saisir toute la liste d'une traite ; le magasin reste celui du dernier article. Le nouvel article va à la fin, et une ligne sous le champ le dit : « « Miel » ajouté à la fin de la liste. » Le champ est en haut, et non sous la liste comme dans Magasins : la liste est plus longue, et on y enchaîne les ajouts.
-- **Un nom déjà présent** est refusé, sans tenir compte des majuscules ni des accents : « « Lait » est déjà dans vos articles réguliers. » Le texte reste dans le champ.
+- **Un nom déjà présent** est refusé, sans tenir compte des majuscules ni des espaces autour ; les accents comptent, comme dans la liste de courses (« Pâte » et « Pâté » sont deux articles) : « « Lait » est déjà dans vos articles réguliers. » Le texte reste dans le champ.
 - **Nom et magasin** : le crayon ouvre les deux champs sur place, avec Annuler et Enregistrer. Le choix du magasin est celui d'un ingrédient ; on peut y créer un magasin.
 - **Ordre** : la poignée se glisse, ou s'ouvre sur « Monter / Descendre ». Chaque déplacement est enregistré aussitôt. Un seul ordre pour le foyer, le même sur les deux téléphones.
 - **Supprimer** : tout de suite, avec le message « « Lessive » supprimé des articles réguliers. » et **Annuler**, comme un article de la liste de courses.
