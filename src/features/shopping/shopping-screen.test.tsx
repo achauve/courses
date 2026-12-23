@@ -643,6 +643,188 @@ describe("ShoppingScreen", () => {
     ).not.toBeInTheDocument();
   });
 
+  describe("« Vider » the taken articles of a store (ticket #162)", () => {
+    const clearButton = (store: string) =>
+      screen.queryByRole("button", {
+        name: `Vider les articles pris de ${store}`,
+      });
+    /**
+     * Clears a store a minute later: at the same millisecond as a check, the
+     * purchase wins (`isRemoved`), and the date is frozen here.
+     */
+    async function clear(
+      user: ReturnType<typeof userEvent.setup>,
+      store: string,
+    ) {
+      vi.setSystemTime(new Date(2026, 11, 19, 10, 1));
+      await user.click(clearButton(store)!);
+    }
+    /** Checks articles of « Marché », and waits for them under « Pris ». */
+    async function take(
+      user: ReturnType<typeof userEvent.setup>,
+      ...labels: string[]
+    ) {
+      for (const label of labels) {
+        await user.click(line(toBuy("Marché"), label));
+        await waitFor(() =>
+          expect(line(taken("Marché")!, label)).toBeChecked(),
+        );
+      }
+    }
+
+    it("is offered only where articles are taken and shown", async () => {
+      const user = await renderScreen();
+      // « Œufs » is checked in part in one store: nothing taken there.
+      expect(clearButton("Boulangerie")).toBeInTheDocument();
+      expect(clearButton("Boulangerie")).toHaveTextContent("Vider");
+      expect(clearButton("Marché")).toBeNull();
+      expect(clearButton("Supermarché")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /sans magasin$/ }),
+      ).toBeNull();
+
+      await user.click(
+        screen.getByRole("button", { name: "Masquer les articles pris" }),
+      );
+      await waitFor(() => expect(clearButton("Boulangerie")).toBeNull());
+    });
+
+    it("takes them out of the list at once, the other stores and the menu as they are, and « Annuler » puts them all back", async () => {
+      const user = await renderScreen();
+      await take(user, "Citron", "Ail");
+      const before = await readDataset(db);
+      const shown = within(taken("Marché")!)
+        .getAllByRole("checkbox")
+        .map((box) => box.textContent);
+
+      await clear(user, "Marché");
+
+      const message = await screen.findByText(
+        "2 articles pris retirés de Marché.",
+      );
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(message.closest("[aria-live]")).toHaveAttribute(
+        "aria-live",
+        "polite",
+      );
+      await waitFor(() => expect(taken("Marché")).not.toBeInTheDocument());
+      expect(clearButton("Marché")).toBeNull();
+      expect(
+        within(section("Marché")).queryByRole("checkbox", { name: /^Citron/ }),
+      ).toBeNull();
+      expect(line(taken("Boulangerie")!, "Baguette")).toBeChecked();
+      expect(screen.getByText("30 à acheter · 1 pris")).toBeInTheDocument();
+      const after = await readDataset(db);
+      expect(after.mealDishes).toEqual(before.mealDishes);
+      expect(after.dishes).toEqual(before.dishes);
+      expect(after.dishIngredients).toEqual(before.dishIngredients);
+
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      await waitFor(() => expect(taken("Marché")).toBeInTheDocument());
+      const back = within(taken("Marché")!).getAllByRole("checkbox");
+      expect(back.map((box) => box.textContent)).toEqual(shown);
+      for (const box of back) expect(box).toBeChecked();
+      expect(screen.getByText("30 à acheter · 3 pris")).toBeInTheDocument();
+      await waitFor(() => expect(back[0]).toHaveFocus());
+    });
+
+    it("gives the focus back to the first article to buy of the store once the message is gone", async () => {
+      const data = buildDemoData(TODAY);
+      const baguette = data.shoppingItems.find(
+        (item) => item.label === "Baguette",
+      )!;
+      const user = await renderScreen({
+        ...data,
+        shoppingItems: [
+          ...data.shoppingItems,
+          // Added before the others, and folded under « Pas urgent ».
+          {
+            ...baguette,
+            id: newId(),
+            label: "Farine",
+            checked: false,
+            checkedAt: null,
+            notUrgent: true,
+            notUrgentAt: "2026-12-18T09:00:00.000Z",
+            createdAt: "2026-01-02T09:00:00.000Z",
+          },
+        ],
+      });
+      await clear(user, "Boulangerie");
+      await screen.findByText("1 article pris retiré de Boulangerie.");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Annuler" })).toHaveFocus(),
+      );
+      await user.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(line(toBuy("Boulangerie"), "Pain de campagne")).toHaveFocus(),
+      );
+    });
+
+    it("is in a store where everything is taken, once unfolded; cleared, the store leaves the list", async () => {
+      const user = await renderScreen();
+      await user.click(line(toBuy("Boulangerie"), "Pain de campagne"));
+      const folded = await within(section("Boulangerie")).findByRole("button", {
+        name: /Tout est pris · 2/,
+      });
+      expect(clearButton("Boulangerie")).toBeNull();
+      await user.click(folded);
+
+      await clear(user, "Boulangerie");
+      await screen.findByText("2 articles pris retirés de Boulangerie.");
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("region", { name: /^Boulangerie/ }),
+        ).toBeNull(),
+      );
+    });
+
+    it("still offers a cleared article typed by hand while typing (ticket #139)", async () => {
+      const user = await renderScreen();
+      await clear(user, "Boulangerie");
+      await screen.findByText("1 article pris retiré de Boulangerie.");
+      await user.type(
+        screen.getByRole("combobox", { name: "Nouvel article" }),
+        "bag",
+      );
+      expect(
+        await screen.findByRole("option", { name: "Baguette, Boulangerie" }),
+      ).toBeInTheDocument();
+    });
+
+    it("clears « Sans magasin » too", async () => {
+      const user = await renderScreen();
+      const box = within(section("Sans magasin")).getAllByRole("checkbox")[0];
+      await user.click(box);
+      vi.setSystemTime(new Date(2026, 11, 19, 10, 1));
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Vider les articles pris sans magasin",
+        }),
+      );
+      expect(
+        await screen.findByText("1 article pris sans magasin retiré."),
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(taken("Sans magasin")).not.toBeInTheDocument(),
+      );
+    });
+
+    it("says so when nothing could be written, and keeps the articles", async () => {
+      const user = await renderScreen();
+      db.shoppingItems.hook("updating", () => {
+        throw new Error("disk full");
+      });
+      await clear(user, "Boulangerie");
+      expect(
+        await screen.findByText(
+          "Les articles pris n’ont pas pu être retirés. Réessayez.",
+        ),
+      ).toBeInTheDocument();
+      expect(line(taken("Boulangerie")!, "Baguette")).toBeChecked();
+    });
+  });
+
   describe("the articles added by hand before (ticket #139)", () => {
     /** The demo data, with articles bought long ago and a store deleted. */
     function withHistory(): Dataset {
@@ -690,6 +872,8 @@ describe("ShoppingScreen", () => {
           bought("Levure boulangère", closed.id, "2026-09-12"),
           // Deleted by hand: a typing error, not offered.
           bought("Lesive", null, "2026-11-07", {
+            checked: false,
+            checkedAt: null,
             deletedAt: "2026-11-07T09:01:00.000Z",
           }),
         ],

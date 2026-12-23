@@ -4,6 +4,8 @@ import type { ShoppingLineView } from "@/lib/local-db/hooks";
 
 import {
   checkState,
+  clearedMessage,
+  clearTakenLabel,
   dishLineLabel,
   dishesLabel,
   importButtonLabel,
@@ -236,5 +238,27 @@ describe("the words of an import (ticket #136)", () => {
       "12 articles ajoutés à Boulangerie.",
     );
     expect(importedMessage(1, null)).toBe("1 article ajouté, sans magasin.");
+  });
+});
+
+describe("« Vider » (ticket #162)", () => {
+  it("names the store of the button, or none", () => {
+    expect(clearTakenLabel({ label: "Marché" })).toBe(
+      "Vider les articles pris de Marché",
+    );
+    expect(clearTakenLabel(null)).toBe("Vider les articles pris sans magasin");
+  });
+
+  it("says how many articles went, and from where", () => {
+    expect(clearedMessage(3, { label: "Marché" })).toBe(
+      "3 articles pris retirés de Marché.",
+    );
+    expect(clearedMessage(1, { label: "Marché" })).toBe(
+      "1 article pris retiré de Marché.",
+    );
+    expect(clearedMessage(2, null)).toBe(
+      "2 articles pris sans magasin retirés.",
+    );
+    expect(clearedMessage(1, null)).toBe("1 article pris sans magasin retiré.");
   });
 });

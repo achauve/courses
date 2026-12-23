@@ -1837,3 +1837,208 @@ describe("an article of the menu taken out of the list (ticket #159)", () => {
     expect(line).toMatchObject({ checked: false, notUrgent: false });
   });
 });
+
+describe("the taken articles of a store cleared from the list (ticket #162)", () => {
+  let clock = "2026-12-21T09:00:00.000Z";
+  let timed: LocalStore;
+  let market: string;
+  const at = (time: string) => `2026-12-21T${time}:00.000Z`;
+  const TUESDAY_LUNCH = { date: "2026-12-22", slot: "lunch" } as const;
+
+  beforeEach(async () => {
+    clock = at("09:00");
+    timed = createLocalStore(db, { now: () => new Date(clock) });
+    market = await store.stores.create({ label: "Marché" });
+  });
+
+  const list = async () => selectShoppingList(await readSnapshot(db), TODAY);
+  const lineOf = async (label: string) =>
+    (await list()).lines.find(
+      (line) => line.labelKey === normalizeLabel(label),
+    )!;
+  const labels = async () => (await list()).lines.map((line) => line.label);
+  const check = async (...names: string[]) => {
+    for (const name of names) {
+      await timed.shopping.setChecked(await lineOf(name), true);
+    }
+  };
+  /** What the screen gives: the taken lines of a store. */
+  const takenOf = async (storeId: string | null) =>
+    (await list()).lines.filter(
+      (line) => line.storeId === storeId && line.checked,
+    );
+
+  /**
+   * In « Marché »: « Câpres » for two meals and typed by hand, « Moutarde »
+   * and « Riz » typed by hand. Without store: a dish without ingredient, and
+   * « Piles » typed by hand.
+   */
+  async function fill() {
+    const capers = await store.dishes.save({
+      name: "Plat aux câpres",
+      categoryIds: [],
+      ingredients: [{ label: "Câpres", defaultStoreId: market }],
+    });
+    const gratin = await store.dishes.save({
+      name: "Gratin",
+      categoryIds: [],
+      ingredients: [],
+    });
+    await store.meals.addDishes(MONDAY_DINNER, [capers, gratin]);
+    await store.meals.addDishes(TUESDAY_LUNCH, [capers]);
+    for (const label of ["câpres", "Moutarde", "Riz"]) {
+      await timed.shopping.addItem({ label, storeId: market });
+    }
+    await timed.shopping.addItem({ label: "Piles", storeId: null });
+  }
+
+  it("takes out every source of the taken lines of the store in one transaction, and nothing else", async () => {
+    await fill();
+    await check("Câpres", "Moutarde", "Gratin", "Piles");
+    const before = await readDataset(db);
+    const queued = (await mutations()).length;
+    clock = at("09:05");
+
+    const cleared = await timed.shopping.clearTaken(await takenOf(market));
+
+    expect(cleared.count).toBe(2);
+    expect(cleared.marked).toHaveLength(2);
+    expect(cleared.deleted).toHaveLength(2);
+    // The other store keeps its taken ones, this one its article to buy.
+    expect((await labels()).sort()).toEqual(["Gratin", "Piles", "Riz"]);
+    expect(await takenOf(null)).toHaveLength(2);
+
+    // An article of the menu is marked, one typed by hand is deleted.
+    const items = await db.shoppingItems.toArray();
+    const planned = items.filter((item) => item.kind === "planned");
+    expect(planned).toHaveLength(2);
+    for (const item of planned) {
+      expect(item).toMatchObject({
+        checked: true,
+        removed: true,
+        removedAt: at("09:05"),
+        deletedAt: null,
+      });
+    }
+    const manual = items.filter((item) => item.kind === "manual");
+    expect(
+      manual
+        .filter((item) => item.deletedAt !== null)
+        .map((item) => item.label)
+        .sort(),
+    ).toEqual(["Moutarde", "câpres"]);
+    expect(manual.every((item) => item.removed !== true)).toBe(true);
+
+    // One gesture, and the menu as it was.
+    const written = (await mutations()).slice(queued);
+    expect(written).toHaveLength(4);
+    expect(new Set(written.map((mutation) => mutation.batchId)).size).toBe(1);
+    const after = await readDataset(db);
+    expect(after.mealDishes).toEqual(before.mealDishes);
+    expect(after.dishes).toEqual(before.dishes);
+    expect(after.dishIngredients).toEqual(before.dishIngredients);
+    expect(after.shoppingDishes).toEqual(before.shoppingDishes);
+  });
+
+  it("clears « Sans magasin », a dish without ingredient included", async () => {
+    await fill();
+    await check("Moutarde", "Gratin", "Piles");
+    clock = at("09:05");
+
+    const cleared = await timed.shopping.clearTaken(await takenOf(null));
+
+    expect(cleared.count).toBe(2);
+    expect((await labels()).sort()).toEqual(["Câpres", "Moutarde", "Riz"]);
+    expect(await db.shoppingDishes.toArray()).toMatchObject([
+      { checked: true, removed: true, removedAt: at("09:05") },
+    ]);
+  });
+
+  it("« Annuler » puts them all back, taken, at their place", async () => {
+    await fill();
+    await check("Câpres", "Moutarde");
+    const before = (await list()).lines;
+    clock = at("09:05");
+    const cleared = await timed.shopping.clearTaken(await takenOf(market));
+    clock = at("09:06");
+
+    await timed.shopping.restoreLine(cleared);
+
+    expect((await list()).lines).toEqual(before);
+    expect(await takenOf(market)).toHaveLength(2);
+  });
+
+  it("writes everything or nothing", async () => {
+    await fill();
+    await check("Câpres", "Moutarde");
+    const before = await readDataset(db);
+    const queued = await countPendingMutations(db);
+    clock = at("09:05");
+    const lines = await takenOf(market);
+    const refuse = () => {
+      throw new Error("disk full");
+    };
+    db.shoppingItems.hook("updating", function (changes) {
+      if ("deletedAt" in changes) refuse();
+    });
+
+    await expect(timed.shopping.clearTaken(lines)).rejects.toThrow();
+
+    expect(await readDataset(db)).toEqual(before);
+    expect(await countPendingMutations(db)).toBe(queued);
+  });
+
+  it("leaves a line checked in part, and one unchecked since it was shown", async () => {
+    await fill();
+    await check("Câpres", "Moutarde");
+    const shown = await takenOf(market);
+    // Meanwhile, from the other device: one meal of « Câpres » is to buy
+    // again.
+    const capers = await lineOf("Câpres");
+    clock = at("09:04");
+    await timed.shopping.setChecked({ sources: [capers.sources[0]] }, false);
+    clock = at("09:05");
+
+    const cleared = await timed.shopping.clearTaken(shown);
+
+    expect(cleared).toMatchObject({ count: 1, marked: [] });
+    expect((await lineOf("Câpres")).sources).toHaveLength(3);
+    expect(await lineOf("Moutarde")).toBeUndefined();
+  });
+
+  it("finds nothing the second time, and « Annuler » brings back nothing deleted before", async () => {
+    await fill();
+    await check("Câpres", "Moutarde");
+    const shown = await takenOf(market);
+    const mustard = (await lineOf("Moutarde")).sources[0];
+    await timed.shopping.removeItem(mustard.itemId);
+    clock = at("09:05");
+    const first = await timed.shopping.clearTaken(shown);
+    expect(first.count).toBe(1);
+    const queued = await countPendingMutations(db);
+
+    clock = at("09:06");
+    expect(await timed.shopping.clearTaken(shown)).toEqual({
+      marked: [],
+      deleted: [],
+      count: 0,
+    });
+    expect(await countPendingMutations(db)).toBe(queued);
+
+    await timed.shopping.restoreLine(first);
+    expect(await lineOf("Câpres")).toMatchObject({ checked: true });
+    expect(await lineOf("Moutarde")).toBeUndefined();
+  });
+
+  it("an article typed again after goes to the end of the store, to buy", async () => {
+    for (const label of ["Moutarde", "Riz"]) {
+      await timed.shopping.addItem({ label, storeId: market });
+    }
+    await check("Moutarde");
+    clock = at("09:05");
+    await timed.shopping.clearTaken(await takenOf(market));
+    await timed.shopping.addItem({ label: "Moutarde", storeId: market });
+    expect(await labels()).toEqual(["Riz", "Moutarde"]);
+    expect(await lineOf("Moutarde")).toMatchObject({ checked: false });
+  });
+});
