@@ -162,7 +162,7 @@ L'appareil applique la première moitié quand il rejoue sa création sur la lig
 
 **Une copie par ligne et par session hors ligne.** Quand une mutation part dans une copie, les modifications suivantes de la même ligne la rejoignent : dans le même push, le serveur les y applique ; pour celles encore dans la file, l'appareil les redirige vers la copie en recevant la réponse (`applyPushResponse`). Une suppression, elle, vise toujours l'original.
 
-**Un geste qui suit une version mise de côté, quand la copie a changé entre-temps** (#185). L'auteur ne sait pas encore que sa version a été mise de côté : la réponse s'est perdue, ou elle est en route. Pendant ce temps, l'autre a pu trier la copie, ou la modifier. Le geste est alors jugé **sur la copie, depuis la `baseVersion` de la mutation mise de côté**, avec les conditions 1 à 3 (`followSetAside` dans `push.ts`, et la file redirigée dans `apply.ts`, qui garde cette même version). Une réponse perdue donne donc le même résultat qu'une réponse lente :
+**Un geste qui suit une version mise de côté, quand la copie a changé entre-temps** (#185). L'auteur ne sait pas encore que sa version a été mise de côté : la réponse s'est perdue, ou elle est en route. Pendant ce temps, l'autre a pu trier la copie, ou la modifier. Le geste est alors jugé **sur la copie, depuis la `baseVersion` de la mutation mise de côté**, avec les conditions 1 à 3 (`followSetAside` dans `push.ts`, et la file redirigée dans `apply.ts`, qui garde cette même version). Une mention de conflit effacée par le geste est celle de la ligne en place, jamais celle de la copie. Une réponse perdue donne donc le même résultat qu'une réponse lente :
 
 | Ce que l'autre a fait | Geste suivant de l'auteur | Résultat |
 |---|---|---|

@@ -16,6 +16,7 @@ import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import {
   readSnapshot,
+  selectDishes,
   selectMeals,
   selectRegularItems,
   selectShoppingList,
@@ -2019,6 +2020,78 @@ describe("a version set aside, sorted before its author knows (ticket #185)", ()
       "Gratin de B, corrigé",
     ]);
     expect(await countConflicts(b.db)).toBe(1);
+  });
+
+  it("a copy of a copy shows in the form of the dish, which keeps it when it is saved", async () => {
+    const dishId = await a.store.dishes.save({
+      name: "Tarte",
+      categoryIds: [],
+      ingredients: [{ label: "Pommes", defaultStoreId: null }],
+    });
+    await converge();
+    const [line] = await a.db.dishIngredients.toArray();
+    const relabel = (device: Device, id: string, label: string) =>
+      write(device.db, (tx) => tx.update("dishIngredients", id, { label }));
+    await relabel(a, line!.id, "Pommes de A");
+    await relabel(b, line!.id, "Pommes de B");
+    await a.sync();
+    await loseAnswer(b);
+    await a.sync();
+    const [conflict] = await listConflicts(a.db);
+    await relabel(a, conflict!.row.id, "Poires, dit A");
+    await a.sync();
+    await relabel(b, line!.id, "Pommes de B, corrigé");
+    await converge();
+
+    const dish = selectDishes(await readSnapshot(a.db)).find(
+      (view) => view.id === dishId,
+    )!;
+    const labels = ["Pommes de A", "Poires, dit A", "Pommes de B, corrigé"];
+    expect(dish.ingredients.map((row) => row.label)).toEqual(labels);
+    await a.store.dishes.save({
+      id: dishId,
+      name: "Tarte fine",
+      categoryIds: [],
+      ingredients: dish.ingredients,
+    });
+    await converge();
+
+    const kept = (await b.db.dishIngredients.toArray()).filter(
+      (row) => row.deletedAt === null,
+    );
+    expect(kept.map((row) => row.label).sort()).toEqual(labels.sort());
+    expect(await countConflicts(b.db)).toBe(2);
+  });
+
+  it("a note already flagged, set aside, then taken out and written again before the answer comes: still to be sorted", async () => {
+    const id = (await a.store.meals.addRemark(DINNER, "4 personnes"))!;
+    await converge();
+    // Taken out on one side, changed on the other: kept, flagged.
+    await a.store.meals.removeRemark(id);
+    await b.store.meals.changeRemark(id, "5 personnes");
+    await converge();
+    await a.store.meals.changeRemark(id, "6 personnes");
+    await b.store.meals.changeRemark(id, "7 personnes");
+    await a.sync();
+    b.beforePushAnswer = async () => {
+      await b.store.meals.removeRemark(id);
+      await b.store.meals.addRemark(DINNER, "8 personnes");
+    };
+
+    await converge();
+
+    const outcomes = await journalOutcomes();
+    expect(outcomes.rejected ?? 0).toBe(0);
+    expect(await a.db.mealRemarks.get(id)).toMatchObject({
+      label: "6 personnes",
+      deletedAt: null,
+    });
+    expect(
+      (await listConflicts(a.db)).map(({ kind, row }) => [
+        kind,
+        "label" in row ? row.label : null,
+      ]),
+    ).toContainEqual(["edit", "8 personnes"]);
   });
 
   it("known limit, a phone not updated yet: only what it does while it asks a second time is still lost", async () => {

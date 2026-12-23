@@ -285,6 +285,8 @@ Cette définition confirme l'interprétation du chef de projet, avec deux préci
 | Élément supprimé d'un côté et modifié de l'autre | Oui, conditions 2 et 3 | L'élément est conservé avec la modification, marqué « conflit (suppression par A, date) ». Pas de doublon. |
 | Plat supprimé par A pendant que B lui ajoute un ingrédient | Oui, conditions 2 et 3 | Le plat est conservé avec le nouvel ingrédient, marqué « conflit (suppression par A, date) ». |
 | Élément sans libellé (lien repas–plat) | Selon les lignes ci-dessus | La mention s'affiche à côté du nom du plat, dans le repas. Sans champ modifiable, un lien ne peut connaître qu'un conflit de suppression. |
+| Version de B mise de côté, triée par A, puis B modifie encore la même ligne sans avoir reçu ni la mise de côté ni le tri (#185) | Oui, condition 2, sur la copie | La copie revient avec le dernier geste de B, à trier. La version gardée par A ne change pas. |
+| Version de B mise de côté, renommée par A, puis B la renomme encore sans l'avoir su (#185) | Oui, condition 1, sur la copie | Le nom donné par A reste ; celui de B va dans une nouvelle copie à trier. |
 
 Deux personnes qui partent du même état d'une case ne peuvent faire que le même geste ; des gestes contraires supposent donc que la case ait changé deux fois d'un côté, comme dans la ligne ci-dessus.
 

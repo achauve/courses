@@ -236,7 +236,9 @@ export function readSnapshot(db: LocalDb): Promise<Snapshot> {
 /**
  * Sorts originals and puts each conflict copy right after the row it was
  * copied from. A copy whose original is not in the list is sorted as a row
- * of its own.
+ * of its own. A copy may have copies too, when it was changed on both sides
+ * before being sorted: no row is ever left out, since the form of a dish
+ * deletes the ingredients it did not show (ticket #185).
  */
 export function withCopiesAfterOriginals<
   Row extends { id: string; conflictOf: string | null },
@@ -251,9 +253,11 @@ export function withCopiesAfterOriginals<
       roots.push(row);
     }
   }
-  return roots
-    .sort(compare)
-    .flatMap((row) => [row, ...(copies.get(row.id) ?? []).sort(compare)]);
+  const withCopies = (row: Row): Row[] => [
+    row,
+    ...(copies.get(row.id) ?? []).sort(compare).flatMap(withCopies),
+  ];
+  return roots.sort(compare).flatMap(withCopies);
 }
 
 /** Views of every dish, deleted ones included, by identifier. */

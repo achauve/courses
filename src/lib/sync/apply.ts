@@ -14,6 +14,7 @@ import {
   storeMembers,
 } from "@/lib/local-db/meta";
 import type { Mutation } from "@/lib/local-db/mutations";
+import { NO_MENTION } from "@/lib/local-db/resolve";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import {
   gestureTimeColumns,
@@ -188,14 +189,24 @@ export function applyPushResponse(
         baseVersion: Math.min(known, baseVersion),
       });
     }
+    // A mention they remove is that of the row in place, not of the copy.
+    const isMention = (name: string) => Object.hasOwn(NO_MENTION, name);
     for (const [rowId, { copyId, baseVersion }] of setAside) {
       await db.mutations
         .where("rowId")
         .equals(rowId)
         .modify((mutation) => {
           mutation.baseVersion = Math.min(mutation.baseVersion, baseVersion);
-          // A deletion still aims at the row in place.
-          if (mutation.type === "update") mutation.rowId = copyId;
+          // A deletion still aims at the row in place, and so does a
+          // mention removed alone.
+          const { type, fields } = mutation;
+          if (type !== "update" || Object.keys(fields).every(isMention)) {
+            return;
+          }
+          mutation.rowId = copyId;
+          mutation.fields = Object.fromEntries(
+            Object.entries(fields).filter(([name]) => !isMention(name)),
+          );
         });
     }
 
