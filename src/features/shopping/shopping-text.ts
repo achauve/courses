@@ -128,6 +128,22 @@ export const MENU_KEPT_NOTE = "Le plat reste prévu dans le menu.";
 export const removedMessage = (label: string) =>
   `${quoted(label)} supprimé de la liste.`;
 
+/** Empties the « Pris » of a store (ticket #162). */
+export const CLEAR_ACTION = "Vider";
+
+/** Name of that button: « Vider les articles pris de Marché ». */
+export const clearTakenLabel = (store: { label: string } | null) =>
+  `${CLEAR_ACTION} les articles pris ${store ? `de ${store.label}` : "sans magasin"}`;
+
+/** After it: « 3 articles pris retirés de Marché. » */
+export const clearedMessage = (
+  count: number,
+  store: { label: string } | null,
+) =>
+  `${plural(count, "article pris", "articles pris")} ${
+    store ? "" : "sans magasin "
+  }${count === 1 ? "retiré" : "retirés"}${store ? ` de ${store.label}` : ""}.`;
+
 /** Under the title: « 23 à acheter · 22 pris ». */
 export function listCountLabel(remaining: number, total: number): string {
   if (total === 0) return "Rien à acheter";

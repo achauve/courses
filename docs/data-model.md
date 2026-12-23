@@ -111,7 +111,7 @@ Magasin d'un article : celui de l'ingrédient par défaut ; un article déplacé
 
 Un article ajouté à la main et coché quitte la liste à la fin du jour où il a été coché (date locale de `checked_at`) : la ligne reste en base, `useShoppingList` ne la montre plus. Un article planifié, lui, quitte la liste avec son repas, quand la fenêtre avance.
 
-Ces lignes restées en base sont la mémoire des articles ajoutés à la main (#139) : rien n'est stocké en plus, et rien n'élague `shopping_items`, ni sur l'appareil ni sur le serveur. Après une déconnexion, ou sur un appareil neuf, la synchro repart du curseur 0 et rend tout l'historique. `selectRememberedItems` (`useRememberedItems`) les lit dans l'instantané : les articles manuels non supprimés, hors copies de conflit, réunis par `normalizeLabel`, chacun avec son écriture et son magasin les plus récents (`created_at` ; une ligne pas encore envoyée est la plus récente), les plus souvent ajoutés d'abord. `suggestItems` en tire au plus six pour la saisie, sans casse ni accents (`searchKey`) : début d'un mot d'abord, puis ailleurs, sauf les libellés encore à acheter dans la liste.
+Ces lignes restées en base sont la mémoire des articles ajoutés à la main (#139) : rien n'est stocké en plus, et rien n'élague `shopping_items`, ni sur l'appareil ni sur le serveur. Après une déconnexion, ou sur un appareil neuf, la synchro repart du curseur 0 et rend tout l'historique. `selectRememberedItems` (`useRememberedItems`) les lit dans l'instantané : les articles manuels, hors copies de conflit et hors articles supprimés alors qu'ils étaient encore à acheter (une faute de frappe, le plus souvent ; un article supprimé une fois pris a été acheté, puis vidé, #162), réunis par `normalizeLabel`, chacun avec son écriture et son magasin les plus récents (`created_at` ; une ligne pas encore envoyée est la plus récente), les plus souvent ajoutés d'abord. `suggestItems` en tire au plus six pour la saisie, sans casse ni accents (`searchKey`) : début d'un mot d'abord, puis ailleurs, sauf les libellés encore à acheter dans la liste.
 
 ### Un plat sans ingrédient figure dans la liste sous son nom
 
@@ -154,8 +154,16 @@ Le foyer peut passer un article de la liste en « pas urgent » (#138) : il atte
 - **Ce qui le fait revenir à acheter** : une nouvelle occurrence, c'est-à-dire le même plat prévu dans un autre repas (un autre `meal_dish`), ou le même libellé ajouté à la main. Le plat retiré puis remis dans le même repas est la même ligne rétablie (identifiant déterministe) : l'article reste retiré, comme une coche reste. Un déplacement ne le fait pas revenir : le magasin n'a pas d'heure de geste ; le magasin choisi est gardé pour le jour où il revient.
 - **Limite connue.** Retiré après un déplacement que le serveur a mis de côté dans une copie (deux magasins choisis hors ligne), le retrait suit la copie : l'article reste affiché, avec un conflit à trier (voir [sync.md](sync.md), « Article du menu retiré de la liste »).
 - **Pas de corbeille.** Passé « Annuler », on retrouve l'article en l'ajoutant à la main, en prévoyant le plat dans un autre repas, ou par un geste de l'autre téléphone.
-- **Historique et suggestions** : l'historique lit les repas, pas la liste ; la mémoire des articles (#139) ne lit que les articles ajoutés à la main, qu'une suppression retire comme avant.
+- **Historique et suggestions** : l'historique lit les repas, pas la liste ; la mémoire des articles (#139) ne lit que les articles ajoutés à la main ; une suppression en retire ceux qui étaient encore à acheter.
 - **Appareil resté sur la version précédente.** Il retire les deux colonnes de ce qu'il reçoit et montre encore l'article ; il ne les envoie jamais, et ses créations de lignes d'état sans elles ne disent rien de la marque (`addedLater`, `null`). S'il coche l'article après le retrait, la coche est plus récente : l'article revient aussi sur le téléphone à jour.
+
+### Vider les articles pris d'un magasin
+
+« Vider », à droite de « Pris · N », retire de la liste tous les articles pris de ce magasin, ou de « Sans magasin » (#162). Rien ne part tout seul : c'est toujours un geste, sans confirmation, avec un seul « Annuler ».
+
+- **Le même geste que « Supprimer l'article »**, pour plusieurs lignes, en une transaction (`clearTaken`, `src/lib/local-db/store.ts`) : une source du menu reçoit la marque `removed`, un article ajouté à la main est supprimé. Aucune colonne ni règle de plus ; le menu n'est pas touché. « Annuler » est `restoreLine`, une écriture ordinaire, plus récente : les articles reviennent pris, à leur place.
+- **Seules les lignes prises en entier** partent, celles que l'écran montre sous « Pris ». Une ligne « Reste pour… » reste. L'état est relu dans la transaction : une ligne décochée entre-temps par l'autre téléphone reste, une source déjà retirée ou supprimée n'est pas réécrite, et « Annuler » ne la ramène donc pas. Comme pour « Supprimer l'article », le retrait d'un article du menu ne compte que s'il est plus récent que la coche : tapé sur un téléphone dont l'horloge retarde, juste après une coche reçue de l'autre, il peut laisser l'article affiché.
+- **Où est la commande** : avec les articles pris, donc absente quand ils sont masqués, dans le magasin qu'on ordonne, et dans un magasin « Tout est pris » encore replié.
 
 ### Ordre des articles, retenu par magasin
 
@@ -262,6 +270,7 @@ Règles communes aux lectures :
 | `store.meals.addNote({ date, slot }, label)`, `.renameNote(id, label)`, `.removeNote(id)`, `.restoreNote(id)` | Entrée en texte libre d'un repas. `addNote` renvoie son identifiant ; `restoreNote` est le « Annuler » d'un retrait. Deux entrées de même texte restent deux lignes. |
 | `store.shopping.addItem({ label, storeId })`, `.updateItem(id, { label?, storeId? })`, `.removeItem(id)`, `.restoreItem(id)` | Articles ajoutés à la main. `restoreItem` est le « Annuler » d'une suppression : l'article revient tel qu'il était (libellé, magasin, pris ou non). |
 | `store.shopping.addItems(labels, storeId)`, `.removeItems(ids)` | Import d'une liste collée (#136) : des articles manuels, tous dans le même magasin, créés en une transaction, tout ou rien ; renvoie leurs identifiants. `removeItems` est son « Annuler » : une suppression logique ordinaire de ces articles, et d'eux seuls. Le texte collé n'est gardé nulle part. |
+| `store.shopping.removeLine(line)`, `.clearTaken(lines)`, `.restoreLine(removed)` | Retire une ligne de la liste (#159), ou d'un coup les lignes prises d'un magasin (#162), sans toucher au menu ; `restoreLine` est leur « Annuler », à partir de ce que l'une ou l'autre a renvoyé. |
 | `store.shopping.setChecked(line, checked)` | Coche ou décoche une ligne de `useShoppingList()`, c'est-à-dire tous les articles qu'elle regroupe. |
 | `store.shopping.moveToStore(line, storeId)` | Déplace une ligne vers un autre magasin (`null` : sans magasin) pour cette liste, sans toucher au magasin par défaut des ingrédients. |
 

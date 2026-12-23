@@ -32,13 +32,14 @@ import { useToday } from "@/features/week/use-today";
 import { periodLabel } from "@/features/week/week-text";
 import {
   type ShoppingLineView,
+  type ShoppingSection as ShoppingSectionView,
   useDeviceSetting,
   useLocalStore,
   usePlanLength,
   useShoppingList,
   useStores,
 } from "@/lib/local-db/hooks";
-import type { RemovedLine } from "@/lib/local-db/store";
+import type { ClearedLines, RemovedLine } from "@/lib/local-db/store";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 
 import { AddItem } from "./add-item";
@@ -46,6 +47,7 @@ import { ImportList } from "./import-list";
 import { ItemSheet } from "./item-sheet";
 import { sectionKey, ShoppingSection } from "./shopping-section";
 import {
+  clearedMessage,
   importedMessage,
   listCountLabel,
   movedMessage,
@@ -250,6 +252,40 @@ function ShoppingList({ today }: { today: CivilDate }) {
     );
   };
 
+  // « Vider » (ticket #162): the articles taken of one store, on demand, with
+  // the same rules as `remove`, and one « Annuler » for all of them.
+  const clearTaken = async (
+    { store, lines }: ShoppingSectionView,
+    taken: ShoppingLineView[],
+  ) => {
+    const left =
+      lines.find((line) => !line.checked && !line.notUrgent)?.key ?? null;
+    let cleared: ClearedLines;
+    try {
+      cleared = await localStore.shopping.clearTaken(taken);
+    } catch {
+      notify("Les articles pris n’ont pas pu être retirés. Réessayez.");
+      return;
+    }
+    // Nothing left to clear: a second touch, or the other device meanwhile.
+    if (cleared.count === 0) return;
+    let undone = false;
+    notify(
+      clearedMessage(cleared.count, store),
+      () => {
+        undone = true;
+        focusAfter({ key: taken[0]!.key, wait: true });
+        localStore.shopping.restoreLine(cleared).catch(() => {
+          focusTarget.current = null;
+          notify("Les articles n’ont pas pu être remis dans la liste.");
+        });
+      },
+      () => {
+        if (!undone) focusAfter({ key: left, wait: false });
+      },
+    );
+  };
+
   // Once the message is gone, the focus would be left on nothing: it goes
   // back to the list, unless the person has put it somewhere meanwhile.
   const placeFocus = useCallback(() => {
@@ -392,6 +428,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
                     }
                     onCheck={check}
                     onOptions={(line) => setSheet(line.key)}
+                    onClear={(taken) => void clearTaken(section, taken)}
                     {...order.sectionProps(section)}
                   />
                 );

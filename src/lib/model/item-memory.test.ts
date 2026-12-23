@@ -53,11 +53,23 @@ describe("the memory of the articles typed by hand (ticket #139)", () => {
     expect(labels(memory).sort()).toEqual(["Lessive", "Éponges"]);
   });
 
-  it("leaves out the deleted articles and the conflict copies", () => {
+  it("keeps an article bought, then cleared from its store (ticket #162)", () => {
+    const memory = remember([
+      manual("Lessive", 1, { deletedAt: "2024-03-02T11:00:00.000Z" }),
+      manual("Lessive", 2, { deletedAt: "2024-03-09T11:00:00.000Z" }),
+    ]);
+    expect(memory).toMatchObject([{ label: "Lessive", count: 2 }]);
+  });
+
+  it("leaves out the articles deleted while to buy and the conflict copies", () => {
     const kept = manual("Piles", 1);
     const memory = remember([
       kept,
-      manual("Pils", 2, { deletedAt: "2024-03-02T10:00:00.000Z" }),
+      manual("Pils", 2, {
+        checked: false,
+        checkedAt: null,
+        deletedAt: "2024-03-02T10:00:00.000Z",
+      }),
       manual("Piles rechargeables", 3, {
         conflictOf: kept.id,
         conflictKind: "edit",
