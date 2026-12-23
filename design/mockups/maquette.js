@@ -45,9 +45,14 @@
       if (behind) el.setAttribute("aria-hidden", "true");
       else el.removeAttribute("aria-hidden");
     });
+    // Formulaire en cours de saisie : ouvert sur sa dernière ligne, comme sur le téléphone.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-scroll-end]"), function (el) {
+      el.scrollTop = el.scrollHeight;
+    });
   }
   apply();
   document.addEventListener("DOMContentLoaded", apply);
+  window.addEventListener("load", apply);
 
   var framed = window.self !== window.top;
   if (framed) {

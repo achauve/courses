@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-etat="a-jour" data-vue="modifier" data-vues="modifier:Modifier|nouveau:Nouveau|categorie:Nouvelle catégorie|reordonner:Glisser|deplacer:Menu déplacer|magasin:Magasin|suppression:Supprimer|conflit:Doublon">
+<html lang="fr" data-etat="a-jour" data-vue="modifier" data-vues="modifier:Modifier|nouveau:Nouveau|categorie:Nouvelle catégorie|reordonner:Glisser|deplacer:Menu déplacer|magasin:Magasin|suppression:Supprimer|conflit:Doublon|saisie-1:« + » : 1er|saisie-2:« + » : 2e|saisie-3:« + » : 3e|saisie-4:« + » : suite|lignes:Variante : lignes">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,7 +11,11 @@
       modification, suppression, ordre, choix et création d'un magasin), suppression
       du plat, fiche d'un doublon né d'un conflit.
 
+      Ticket #177 : le « + » de la ligne d'ajout est un bouton (écrans saisie-1 à
+      saisie-4, trois ingrédients enchaînés) ; « lignes » est une variante écartée.
+
         ?vue=modifier|nouveau|categorie|reordonner|deplacer|magasin|suppression|conflit
+            |saisie-1|saisie-2|saisie-3|saisie-4|lignes
         ?theme=light|dark
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -30,6 +34,12 @@
       html:not([data-vue="reordonner"]) [data-vue-only="reordonner"],
       html:not([data-vue="magasin"]) [data-vue-only="magasin"],
       html:not([data-vue="deplacer"]) [data-vue-only="deplacer"],
+      html:not([data-vue="saisie-1"]) [data-vue-only="saisie-1"],
+      html:not([data-vue="saisie-2"]) [data-vue-only="saisie-2"],
+      html:not([data-vue="saisie-3"]) [data-vue-only="saisie-3"],
+      html:not([data-vue="saisie-4"]) [data-vue-only="saisie-4"],
+      html:not([data-vue="lignes"]) [data-vue-only="lignes"],
+      html:not([data-vue="saisie-1"]):not([data-vue="saisie-2"]):not([data-vue="saisie-3"]):not([data-vue="saisie-4"]):not([data-vue="lignes"]) [data-vue-only="saisie-1 saisie-2 saisie-3 saisie-4 lignes"],
       html:not([data-vue="conflit"]) [data-vue-only="conflit"],
       html:not([data-vue="suppression"]) [data-vue-only="suppression"] {
         display: none !important;
@@ -364,8 +374,8 @@
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
-                <span class="icon icon-plus" aria-hidden="true"></span>
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
@@ -416,8 +426,8 @@
             <ul class="ingredients">
 
               <li class="ingredient ingredient--new">
-                <span class="icon icon-plus" aria-hidden="true"></span>
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
@@ -504,8 +514,8 @@
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
-                <span class="icon icon-plus" aria-hidden="true"></span>
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
@@ -591,8 +601,8 @@
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
-                <span class="icon icon-plus" aria-hidden="true"></span>
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
@@ -697,8 +707,8 @@
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
-                <span class="icon icon-plus" aria-hidden="true"></span>
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
@@ -788,8 +798,8 @@
                 <button class="iconbtn" type="button" aria-label="Supprimer Beurre"><span class="icon icon-x" aria-hidden="true"></span></button>
               </li>
               <li class="ingredient ingredient--new">
-                <span class="icon icon-plus" aria-hidden="true"></span>
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>
@@ -805,6 +815,305 @@
         <button class="btn btn--primary" type="submit" form="deplacer-form">Enregistrer</button>
       </footer>
     </section>
+
+    <div class="scrim" data-vue-only="saisie-1"></div>
+    <section class="sheet sheet--full sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="saisie-1-titre" data-vue-only="saisie-1">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="saisie-1-titre">Nouveau plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body" data-scroll-end>
+        <form class="form" id="saisie-1-form">
+          <div class="field">
+            <label class="label" for="saisie-1-nom">Nom</label>
+            <input class="input" id="saisie-1-nom" type="text" value="Tarte aux pommes" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-1-cats">
+            <span class="label" id="saisie-1-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-1-ingredients">
+            <span class="label" id="saisie-1-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
+            <ul class="ingredients">
+
+              <li class="ingredient ingredient--new">
+                <button class="iconbtn ingredient__add ingredient__add--ready" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input is-focus" type="text" value="Pâte brisée" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              </li>
+            </ul>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="saisie-1-form">Créer le plat</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="saisie-2"></div>
+    <section class="sheet sheet--full sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="saisie-2-titre" data-vue-only="saisie-2">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="saisie-2-titre">Nouveau plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body" data-scroll-end>
+        <form class="form" id="saisie-2-form">
+          <div class="field">
+            <label class="label" for="saisie-2-nom">Nom</label>
+            <input class="input" id="saisie-2-nom" type="text" value="Tarte aux pommes" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-2-cats">
+            <span class="label" id="saisie-2-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-2-ingredients">
+            <span class="label" id="saisie-2-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pâte brisée"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pâte brisée" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pâte brisée : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâte brisée"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <button class="iconbtn ingredient__add ingredient__add--ready" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input is-focus" type="text" value="Pommes" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              </li>
+            </ul>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="saisie-2-form">Créer le plat</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="saisie-3"></div>
+    <section class="sheet sheet--full sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="saisie-3-titre" data-vue-only="saisie-3">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="saisie-3-titre">Nouveau plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body" data-scroll-end>
+        <form class="form" id="saisie-3-form">
+          <div class="field">
+            <label class="label" for="saisie-3-nom">Nom</label>
+            <input class="input" id="saisie-3-nom" type="text" value="Tarte aux pommes" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-3-cats">
+            <span class="label" id="saisie-3-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-3-ingredients">
+            <span class="label" id="saisie-3-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pâte brisée"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pâte brisée" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pâte brisée : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâte brisée"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <button class="iconbtn ingredient__add ingredient__add--ready" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input is-focus" type="text" value="Cannelle" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              </li>
+            </ul>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="saisie-3-form">Créer le plat</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="saisie-4"></div>
+    <section class="sheet sheet--full sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="saisie-4-titre" data-vue-only="saisie-4">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="saisie-4-titre">Nouveau plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body" data-scroll-end>
+        <form class="form" id="saisie-4-form">
+          <div class="field">
+            <label class="label" for="saisie-4-nom">Nom</label>
+            <input class="input" id="saisie-4-nom" type="text" value="Tarte aux pommes" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-4-cats">
+            <span class="label" id="saisie-4-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="saisie-4-ingredients">
+            <span class="label" id="saisie-4-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pâte brisée"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pâte brisée" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pâte brisée : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâte brisée"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pommes"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pommes" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pommes : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pommes"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Cannelle"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Cannelle" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Cannelle : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Cannelle"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient ingredient--new">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input is-focus" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+              </li>
+            </ul>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="saisie-4-form">Créer le plat</button>
+      </footer>
+    </section>
+
+    <div class="scrim" data-vue-only="lignes"></div>
+    <section class="sheet sheet--full sheet--kbd" role="dialog" aria-modal="true" aria-labelledby="lignes-titre" data-vue-only="lignes">
+      <header class="sheet__head">
+        <div class="sheet__titles">
+          <h2 class="sheet__title" id="lignes-titre">Nouveau plat</h2>
+        </div>
+        <button class="iconbtn" type="button" aria-label="Fermer sans enregistrer"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="sheet__body" data-scroll-end>
+        <form class="form" id="lignes-form">
+          <div class="field">
+            <label class="label" for="lignes-nom">Nom</label>
+            <input class="input" id="lignes-nom" type="text" value="Tarte aux pommes" placeholder="Ex. Gratin dauphinois" autocomplete="off">
+          </div>
+
+          <div class="field" role="group" aria-labelledby="lignes-cats">
+            <span class="label" id="lignes-cats">Catégories</span>
+            <span class="hint">Autant que vous voulez, ou aucune.</span>
+            <div class="chips">
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-zap" aria-hidden="true"></span>Rapide</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-snowflake" aria-hidden="true"></span>Froid</button>
+              <button class="chip" type="button" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Au four</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-soup" aria-hidden="true"></span>Mijoté</button>
+              <button class="chip" type="button" aria-pressed="false"><span class="icon icon-leaf" aria-hidden="true"></span>Végé</button>
+              <button class="chip chip--new" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nouvelle catégorie</button>
+            </div>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="lignes-ingredients">
+            <span class="label" id="lignes-ingredients">Ingrédients</span>
+            <span class="hint">Un par ligne. Le magasin est facultatif&nbsp;: chaque nouvelle ligne reprend celui de la précédente.</span>
+            <ul class="ingredients">
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer Pâte brisée"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="Pâte brisée" aria-label="Ingrédient 1" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de Pâte brisée : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer Pâte brisée"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer l'ingrédient 2"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input is-focus" type="text" value="" placeholder="Ingrédient" aria-label="Ingrédient 2" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de l'ingrédient 2 : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer l'ingrédient 2"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer l'ingrédient 3"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ingrédient" aria-label="Ingrédient 3" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de l'ingrédient 3 : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer l'ingrédient 3"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+              <li class="ingredient">
+                <button class="iconbtn ingredient__grip" type="button" aria-label="Déplacer l'ingrédient 4"><span class="icon icon-grip-vertical" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ingrédient" aria-label="Ingrédient 4" autocomplete="off">
+                <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin de l'ingrédient 4 : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
+                <button class="iconbtn" type="button" aria-label="Supprimer l'ingrédient 4"><span class="icon icon-x" aria-hidden="true"></span></button>
+              </li>
+            </ul>
+            <button class="btn btn--outline addline" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Ajouter une ligne</button>
+          </div>
+        </form>
+      </div>
+      <footer class="sheet__foot">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--primary" type="submit" form="lignes-form">Créer le plat</button>
+      </footer>
+    </section>
+
+    <div class="kbd" aria-hidden="true" data-vue-only="saisie-1 saisie-2 saisie-3 saisie-4 lignes">
+      <div class="kbd__row"><span>a</span><span>z</span><span>e</span><span>r</span><span>t</span><span>y</span><span>u</span><span>i</span><span>o</span><span>p</span></div>
+      <div class="kbd__row"><span>q</span><span>s</span><span>d</span><span>f</span><span>g</span><span>h</span><span>j</span><span>k</span><span>l</span><span>m</span></div>
+      <div class="kbd__row"><span>w</span><span>x</span><span>c</span><span>v</span><span>b</span><span>n</span><span>’</span></div>
+      <div class="kbd__row"><span class="kbd__wide">123</span><span class="kbd__space">espace</span><span class="kbd__wide kbd__enter">suivant</span></div>
+    </div>
 
     <div class="scrim" data-vue-only="conflit"></div>
     <section class="sheet sheet--full" role="dialog" aria-modal="true" aria-labelledby="conflit-titre" data-vue-only="conflit">
@@ -848,8 +1157,8 @@
             <ul class="ingredients">
 
               <li class="ingredient ingredient--new">
-                <span class="icon icon-plus" aria-hidden="true"></span>
-                <input class="input" type="text" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
+                <button class="iconbtn ingredient__add" type="button" aria-label="Ajouter l'ingrédient"><span class="icon icon-plus" aria-hidden="true"></span></button>
+                <input class="input" type="text" value="" placeholder="Ajouter un ingrédient" aria-label="Nouvel ingrédient" autocomplete="off" enterkeyhint="next">
                 <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel ingrédient : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
               </li>
             </ul>

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|resolu:Un conflit réglé|vide:Aucun conflit">
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|resolu:Un conflit réglé|note:Note d'un repas|vide:Aucun conflit">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,7 +9,7 @@
       tous les conflits de synchronisation au même endroit, chacun avec ses deux
       versions et les choix possibles. Rien n'est écrasé ni supprimé sans ce choix.
 
-        ?vue=liste|resolu|vide
+        ?vue=liste|resolu|note|vide
         ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -24,8 +24,10 @@
       /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
       html:not([data-vue="liste"]) [data-vue-only="liste"],
       html:not([data-vue="resolu"]) [data-vue-only="resolu"],
-      html:not([data-vue="liste"]):not([data-vue="resolu"]) [data-vue-only="liste resolu"],
-      html:not([data-vue="vide"]) [data-vue-only="vide"] {
+      html:not([data-vue="note"]) [data-vue-only="note"],
+      html:not([data-vue="liste"]):not([data-vue="resolu"]):not([data-vue="note"]) [data-vue-only="liste resolu note"],
+      html:not([data-vue="vide"]) [data-vue-only="vide"],
+      html:not([data-vue="liste"]):not([data-vue="resolu"]) [data-vue-only="liste resolu"] {
         display: none !important;
       }
     </style>
@@ -47,6 +49,7 @@
         <div class="sidebar__foot">
           <a class="syncrow syncrow--warning" href="conflits.html" aria-current="page" data-vue-only="liste"><span class="icon icon-copy" aria-hidden="true"></span><span><strong>3 conflits à trier</strong>Rien n'a été écrasé</span></a>
           <a class="syncrow syncrow--warning" href="conflits.html" aria-current="page" data-vue-only="resolu"><span class="icon icon-copy" aria-hidden="true"></span><span><strong>2 conflits à trier</strong>Rien n'a été écrasé</span></a>
+          <a class="syncrow syncrow--warning" href="conflits.html" aria-current="page" data-vue-only="note"><span class="icon icon-copy" aria-hidden="true"></span><span><strong>2 conflits à trier</strong>Rien n'a été écrasé</span></a>
           <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
           <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
           <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
@@ -61,7 +64,7 @@
           <div>
             <h1 class="page-title">Conflits à trier</h1>
             <p class="page-sub">
-              <span data-vue-only="liste resolu">Deux modifications faites en même temps&nbsp;: rien n'a été écrasé. Choisissez ce que vous gardez, quand vous voulez.</span>
+              <span data-vue-only="liste resolu note">Deux modifications faites en même temps&nbsp;: rien n'a été écrasé. Choisissez ce que vous gardez, quand vous voulez.</span>
               <span data-vue-only="vide">Rien à trier</span>
             </p>
           </div>
@@ -69,6 +72,7 @@
           <div class="topbar__tools">
             <a class="iconbtn iconbtn--warning iconbtn--count" href="conflits.html" aria-label="3 conflits à trier" data-vue-only="liste"><span class="icon icon-copy" aria-hidden="true"></span><span class="count" aria-hidden="true">3</span></a>
             <a class="iconbtn iconbtn--warning iconbtn--count" href="conflits.html" aria-label="2 conflits à trier" data-vue-only="resolu"><span class="icon icon-copy" aria-hidden="true"></span><span class="count" aria-hidden="true">2</span></a>
+            <a class="iconbtn iconbtn--warning iconbtn--count" href="conflits.html" aria-label="2 conflits à trier" data-vue-only="note"><span class="icon icon-copy" aria-hidden="true"></span><span class="count" aria-hidden="true">2</span></a>
             <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
             <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
             <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
@@ -177,6 +181,60 @@
               </div>
               <div class="conflict__foot">
                 <button class="btn btn--link" type="button">Garder les deux articles</button>
+              </div>
+            </li>
+          </ul>
+
+          <!-- Ticket #177 : la note d'un repas. Une seule par repas : pas de « Garder les deux ». -->
+          <ul class="conflicts" data-vue-only="note">
+            <li class="conflict" aria-labelledby="conflit-note">
+              <div class="conflict__head">
+                <span class="conflict__kind">Note d'un repas</span>
+                <span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span>
+              </div>
+              <h2 class="conflict__title" id="conflit-note">Dîner de jeudi 24 décembre</h2>
+              <p class="conflict__text">Alex et vous avez modifié la note de ce repas en même temps.</p>
+              <div class="versions">
+                <div class="version">
+                  <span class="version__label">Version en place</span>
+                  <span class="version__value"><span class="noteline"><span class="icon icon-message-square-text" aria-hidden="true"></span>6 personnes, invités</span></span>
+                  <span class="version__meta">Affichée dans Menus</span>
+                  <button class="btn btn--outline" type="button">Garder cette version</button>
+                </div>
+                <div class="version">
+                  <span class="version__label">Version d'Alex, mise de côté</span>
+                  <span class="version__value"><span class="noteline"><span class="icon icon-message-square-text" aria-hidden="true"></span>8 personnes, dont deux enfants</span></span>
+                  <span class="version__meta">Elle remplacera l'autre note</span>
+                  <button class="btn btn--outline" type="button">Garder cette version</button>
+                </div>
+              </div>
+              <div class="conflict__foot">
+                <a class="btn btn--link" href="semaine.html#jeu-24">Voir le repas</a>
+              </div>
+            </li>
+            <li class="conflict" aria-labelledby="conflit-note-retiree">
+              <div class="conflict__head">
+                <span class="conflict__kind">Note d'un repas</span>
+                <span class="flag"><span class="icon icon-copy" aria-hidden="true"></span>Conflit · Alex, 18/12 à 19:42</span>
+              </div>
+              <h2 class="conflict__title" id="conflit-note-retiree">Déjeuner de vendredi 25 décembre</h2>
+              <p class="conflict__text">Alex a retiré la note de ce repas pendant que vous la modifiiez. Elle a été conservée.</p>
+              <div class="versions">
+                <div class="version">
+                  <span class="version__label">Votre version, conservée</span>
+                  <span class="version__value"><span class="noteline"><span class="icon icon-message-square-text" aria-hidden="true"></span>8 personnes, menu à décider</span></span>
+                  <span class="version__meta">Affichée dans Menus</span>
+                  <button class="btn btn--outline" type="button">Garder la note</button>
+                </div>
+                <div class="version">
+                  <span class="version__label">Choix d'Alex</span>
+                  <span class="version__value">Retirer la note</span>
+                  <span class="version__meta">Les plats du repas ne changent pas</span>
+                  <button class="btn btn--outline" type="button">Retirer la note</button>
+                </div>
+              </div>
+              <div class="conflict__foot">
+                <a class="btn btn--link" href="semaine.html#ven-25">Voir le repas</a>
               </div>
             </li>
           </ul>
