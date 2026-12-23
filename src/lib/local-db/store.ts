@@ -270,7 +270,7 @@ export interface LocalStore {
      */
     restorePlaces(storeId: string | null, before: PlacesBefore): Promise<void>;
     /**
-     * « Revenir à l'ordre alphabétique »: one write, whatever the number of
+     * « Revenir à l'ordre d'ajout »: one write, whatever the number of
      * places; they no longer count. Returns the time of the previous one,
      * for « Annuler » (`restoreOrder`).
      */
@@ -424,24 +424,6 @@ async function writeDishItem(
   await tx.update("shoppingDishes", id, { ...wanted, deletedAt: null });
 }
 
-/** The label a line of the list shows, read from its first source. */
-async function labelOfLine(
-  tx: WriteContext,
-  { sources }: ShoppingLineRef,
-): Promise<string | null> {
-  const [source] = sources;
-  if (source === undefined) return null;
-  if (source.kind === "manual") {
-    return (await tx.get("shoppingItems", source.itemId))?.label ?? null;
-  }
-  if (source.kind === "dish") {
-    return (await tx.get("dishes", source.dishId))?.name ?? null;
-  }
-  return (
-    (await tx.get("dishIngredients", source.dishIngredientId))?.label ?? null
-  );
-}
-
 /** The place of a label in a store, as it counts now; null: none. */
 async function readPlaces(tx: WriteContext, storeId: string | null) {
   const order = await tx.get("shoppingOrders", shoppingOrderId(storeId));
@@ -483,30 +465,6 @@ async function writePlace(
     positionChosenAt: tx.now,
     deletedAt: null,
   });
-}
-
-/**
- * Gives a place to labels arriving in a store by a gesture of the list (an
- * article added, imported or moved there), after the last place, in the
- * order given. A label that has a place keeps it. A store never arranged
- * stays from A to Z: nothing is written.
- */
-async function placeArrivals(
-  tx: WriteContext,
-  storeId: string | null,
-  labels: string[],
-): Promise<void> {
-  const { byKey, positionOf } = await readPlaces(tx, storeId);
-  const positions = [...byKey.keys()]
-    .map(positionOf)
-    .filter((position) => position !== null);
-  if (positions.length === 0) return;
-  let last = Math.max(...positions);
-  for (const labelKey of new Set(labels.map(normalizeLabel))) {
-    if (positionOf(labelKey) !== null) continue;
-    last += 1;
-    await writePlace(tx, storeId, labelKey, last);
-  }
 }
 
 /**
@@ -874,9 +832,9 @@ export function createLocalStore(
     shopping: {
       addItem: ({ label, storeId }) =>
         run(async (tx) => {
-          const id = await createManualItem(tx, label, storeId);
-          await placeArrivals(tx, storeId, [label]);
-          return id;
+          // At the end of its store by the order of addition (ticket #158),
+          // without a place: a store arranged keeps its places.
+          return createManualItem(tx, label, storeId);
         }),
       addItems: (labels, storeId) =>
         run(async (tx) => {
@@ -884,9 +842,8 @@ export function createLocalStore(
           for (const label of labels) {
             ids.push(await createManualItem(tx, label, storeId));
           }
-          // In a store arranged, after its last place, in the order of the
-          // text (ticket #138).
-          await placeArrivals(tx, storeId, labels);
+          // In the order of the text, by the order of their creation
+          // (ticket #158).
           return ids;
         }),
       updateItem: (id, changes) =>
@@ -936,8 +893,8 @@ export function createLocalStore(
               await tx.update("shoppingItems", source.itemId, { storeId });
             }
           }
-          const label = await labelOfLine(tx, line);
-          if (label !== null) await placeArrivals(tx, storeId, [label]);
+          // No place written: it takes its place there by when it was
+          // added (ticket #158), or the one its label already has.
         }),
       setNotUrgent: ({ sources }, notUrgent) =>
         run(async (tx) => {

@@ -1266,3 +1266,68 @@ describe("bulk actions of the table, on two devices (ticket #107)", () => {
     expect(links.map((link) => link.dishId)).toEqual([gratin]);
   });
 });
+
+describe("the order of addition of the shopping list (ticket #158)", () => {
+  const labels = async (device: Device) =>
+    selectShoppingList(await readSnapshot(device.db), WEEK).lines.map(
+      (line) => line.label,
+    );
+
+  it("is the same on both devices once synchronised, offline additions and an import included", async () => {
+    // Both offline. A adds two articles, then plans a dish; B imports a list.
+    await a.store.shopping.addItem({ label: "Pain", storeId: null });
+    await a.store.shopping.addItem({ label: "Yaourts", storeId: null });
+    const gratin = await a.store.dishes.save({
+      name: "Gratin",
+      categoryIds: [],
+      ingredients: [
+        { label: "Pommes de terre", defaultStoreId: null },
+        { label: "Crème", defaultStoreId: null },
+      ],
+    });
+    await a.store.meals.addDishes(DINNER, [gratin]);
+    await b.store.shopping.addItems(["Tomates", "Courgettes", "Ail"], null);
+
+    // Not sent yet: each its own at the end, in the order of its queue.
+    expect(await labels(a)).toEqual([
+      "Pain",
+      "Yaourts",
+      "Pommes de terre",
+      "Crème",
+    ]);
+    expect(await labels(b)).toEqual(["Tomates", "Courgettes", "Ail"]);
+
+    // A reaches the server first: its push comes first, in its order.
+    await converge();
+    const order = [
+      "Pain",
+      "Yaourts",
+      "Pommes de terre",
+      "Crème",
+      "Tomates",
+      "Courgettes",
+      "Ail",
+    ];
+    expect(await labels(a)).toEqual(order);
+    expect(await labels(b)).toEqual(order);
+
+    // A new article goes at the end, on both.
+    await b.store.shopping.addItem({ label: "Beurre", storeId: null });
+    await converge();
+    expect(await labels(a)).toEqual([...order, "Beurre"]);
+    expect(await labels(b)).toEqual([...order, "Beurre"]);
+  });
+
+  it("keeps the place of an article deleted then put back by « Annuler », on both", async () => {
+    const ids = [];
+    for (const label of ["Pain", "Yaourts", "Beurre"]) {
+      ids.push(await a.store.shopping.addItem({ label, storeId: null }));
+    }
+    await converge();
+    await b.store.shopping.removeItem(ids[1]!);
+    await b.store.shopping.restoreItem(ids[1]!);
+    await converge();
+    expect(await labels(a)).toEqual(["Pain", "Yaourts", "Beurre"]);
+    expect(await labels(b)).toEqual(["Pain", "Yaourts", "Beurre"]);
+  });
+});

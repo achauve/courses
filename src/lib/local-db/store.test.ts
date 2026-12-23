@@ -1479,25 +1479,26 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
       expect(await labelsOf(null)).toEqual(["Beurre", "Ail", "Café"]);
     });
 
-    it("« Revenir à l'ordre alphabétique » is one write, and its « Annuler » one more", async () => {
+    it("« Revenir à l'ordre d'ajout » is one write, and its « Annuler » one more", async () => {
       await add(null, "Café", "Ail", "Beurre");
-      await timed.shopping.placeLines(null, ["Café", "Ail", "Beurre"]);
+      await timed.shopping.placeLines(null, ["Beurre", "Café", "Ail"]);
       let queued = await countPendingMutations(db);
 
       clock = at("09:10");
       const previous = await timed.shopping.resetOrder(null);
       expect(previous).toBeNull();
-      expect(await labelsOf(null)).toEqual(["Ail", "Beurre", "Café"]);
+      // The order of addition (ticket #158).
+      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Beurre"]);
       expect((await countPendingMutations(db)) - queued).toBe(1);
 
       queued = await countPendingMutations(db);
       clock = at("09:11");
       await timed.shopping.restoreOrder(null, previous);
-      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Beurre"]);
+      expect(await labelsOf(null)).toEqual(["Beurre", "Café", "Ail"]);
       expect((await countPendingMutations(db)) - queued).toBe(1);
     });
 
-    it("arranges again after going back to A to Z, from the order shown", async () => {
+    it("arranges again after going back to the order of addition, from the order shown", async () => {
       await add(null, "Café", "Ail", "Beurre");
       await timed.shopping.placeLines(null, ["Café", "Ail", "Beurre"]);
       clock = at("09:10");
@@ -1513,7 +1514,7 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
       expect([...before.values()]).toEqual([null, null, null]);
     });
 
-    it("sends the place with its time when it is chosen again after A to Z", async () => {
+    it("sends the place with its time when it is chosen again after going back", async () => {
       await add(null, "Café", "Ail");
       await timed.shopping.placeLines(null, ["Café", "Ail"]);
       clock = at("09:10");
@@ -1549,18 +1550,21 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
     });
   });
 
+  // Ticket #158: an article that arrives takes no place; the order of
+  // addition puts it after the placed ones, and after the older ones.
   describe("an article that arrives", () => {
-    it("stays from A to Z in a store never arranged: no place is written", async () => {
+    it("goes at the end of a store never arranged: no place is written", async () => {
       await add(null, "Café", "Ail");
       expect(await db.shoppingPlaces.count()).toBe(0);
-      expect(await labelsOf(null)).toEqual(["Ail", "Café"]);
+      expect(await labelsOf(null)).toEqual(["Café", "Ail"]);
     });
 
-    it("goes after the last place in an arranged store, in the order it came", async () => {
+    it("goes after the last place in an arranged store, in the order it came, without a place", async () => {
       await add(null, "Café", "Ail");
-      await timed.shopping.placeLines(null, ["Café", "Ail"]);
+      await timed.shopping.placeLines(null, ["Ail", "Café"]);
       await add(null, "Riz", "Beurre");
-      expect(await labelsOf(null)).toEqual(["Café", "Ail", "Riz", "Beurre"]);
+      expect(await labelsOf(null)).toEqual(["Ail", "Café", "Riz", "Beurre"]);
+      expect(await db.shoppingPlaces.count()).toBe(2);
     });
 
     it("imported into an arranged store, goes after its last place in the order of the text", async () => {
@@ -1580,14 +1584,15 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
         ["riz", 2],
         ["beurre", 1],
       ]);
-      // Four articles, two new places.
-      expect((await countPendingMutations(db)) - queued).toBe(6);
+      // Four articles, no place.
+      expect((await countPendingMutations(db)) - queued).toBe(4);
+      expect(await db.shoppingPlaces.count()).toBe(2);
     });
 
-    it("imported into a store never arranged, stays from A to Z", async () => {
+    it("imported into a store never arranged, keeps the order of the text", async () => {
       await timed.shopping.addItems(["Riz", "Café"], null);
       expect(await db.shoppingPlaces.count()).toBe(0);
-      expect(await labelsOf(null)).toEqual(["Café", "Riz"]);
+      expect(await labelsOf(null)).toEqual(["Riz", "Café"]);
     });
 
     it("takes its place again when it has one", async () => {
@@ -1606,6 +1611,17 @@ describe("the order and « pas urgent » of the list (ticket #138)", () => {
       await add(null, "Beurre");
       await timed.shopping.moveToStore(await lineOf("Beurre"), market);
       expect(await labelsOf(market)).toEqual(["Café", "Ail", "Beurre"]);
+      expect(await db.shoppingPlaces.count()).toBe(2);
+    });
+
+    it("moved to an arranged store, keeps when it was added among the lines without a place", async () => {
+      const market = await store.stores.create({ label: "Marché" });
+      await add(market, "Café");
+      await timed.shopping.placeLines(market, ["Café"]);
+      await add(null, "Beurre");
+      await add(market, "Riz");
+      await timed.shopping.moveToStore(await lineOf("Beurre"), market);
+      expect(await labelsOf(market)).toEqual(["Café", "Beurre", "Riz"]);
     });
   });
 });

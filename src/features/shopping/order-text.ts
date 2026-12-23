@@ -71,9 +71,9 @@ export const dropzoneOverText = (label: string) =>
   `Lâchez : ${quoted(label)} passe en pas urgent`;
 export const takenHiddenNote = (count: number) =>
   `Pris · ${count} : cachés pendant le rangement, ils gardent leur place.`;
-export const RESET_ACTION = "Revenir à l’ordre alphabétique";
-export const alphabeticalMessage = (store: string) =>
-  `Ordre alphabétique pour ${store}.`;
+export const RESET_ACTION = "Revenir à l’ordre d’ajout";
+export const addedOrderMessage = (store: string) =>
+  `Ordre d’ajout pour ${store}.`;
 export const orderKeptMessage = (store: string) =>
   `Ordre retenu pour ${store}.`;
 

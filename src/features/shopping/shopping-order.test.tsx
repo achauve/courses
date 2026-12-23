@@ -364,7 +364,7 @@ describe("the mode « Ordonner » (ticket #138)", () => {
     await waitFor(() => expect(labels(toBuy("Supermarché"))).toEqual(before));
   });
 
-  it("goes back to A to Z, with « Annuler »", async () => {
+  it("goes back to the order of addition, with « Annuler »", async () => {
     const { user } = await renderScreen();
     await enter(user, "Supermarché");
     const before = order("Supermarché");
@@ -375,14 +375,14 @@ describe("the mode « Ordonner » (ticket #138)", () => {
     await user.keyboard(" ");
     await waitFor(() => expect(order("Supermarché").at(-1)).toBe(before[0]));
 
-    // A moment later: a place chosen at the very time of the return to A to
-    // Z still counts.
+    // A moment later: a place chosen at the very time of the return to the
+    // order of addition still counts.
     vi.setSystemTime(new Date(2026, 11, 19, 10, 5));
     await user.click(
-      screen.getByRole("button", { name: "Revenir à l’ordre alphabétique" }),
+      screen.getByRole("button", { name: "Revenir à l’ordre d’ajout" }),
     );
     expect(
-      await screen.findByText("Ordre alphabétique pour Supermarché."),
+      await screen.findByText("Ordre d’ajout pour Supermarché."),
     ).toBeVisible();
     await waitFor(() => expect(order("Supermarché")).toEqual(before));
 

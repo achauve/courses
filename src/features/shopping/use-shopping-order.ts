@@ -17,7 +17,7 @@ import {
   type Arrangement,
 } from "./order-moves";
 import {
-  alphabeticalMessage,
+  addedOrderMessage,
   NOT_URGENT_FAILED,
   notUrgentMessage,
   ORDER_FAILED,
@@ -191,7 +191,7 @@ export function useShoppingOrder(notify: Notify) {
     const storeId = section.store?.id ?? null;
     try {
       const previous = await localStore.shopping.resetOrder(storeId);
-      notify(alphabeticalMessage(storeName(section.store)), () => {
+      notify(addedOrderMessage(storeName(section.store)), () => {
         localStore.shopping
           .restoreOrder(storeId, previous)
           .catch(() => notify(ORDER_FAILED));

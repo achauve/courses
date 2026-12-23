@@ -779,6 +779,8 @@ export function selectShoppingList(
       ),
       shoppingOrders: snapshot.shoppingOrders,
       defaultStoreId,
+      // The rows not sent yet, in the order of their creation (ticket #158).
+      pendingOrder: snapshot.pending,
     },
     from,
     length,

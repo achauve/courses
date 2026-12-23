@@ -13,6 +13,9 @@ import {
 import { normalizeLabel } from "./labels";
 import {
   newRowDefaults,
+  type Dish,
+  type DishIngredient,
+  type MealDish,
   type ShoppingDish,
   type ShoppingItem,
   type ShoppingOrder,
@@ -20,6 +23,8 @@ import {
 } from "./schema";
 import {
   buildShoppingList,
+  compareAdded,
+  compareLines,
   dishLineStore,
   isLineNotUrgent,
   isNotUrgent,
@@ -173,11 +178,9 @@ describe("buildShoppingList", () => {
     expect(matching).toHaveLength(2);
   });
 
-  it("sorts lines by label and uses known stores only", () => {
-    const labels = lines.map((line) => line.label);
-    expect(labels).toEqual(
-      [...labels].sort((a, b) => a.localeCompare(b, "fr")),
-    );
+  it("sorts lines in the order of addition and uses known stores only", () => {
+    const ranks = lines.map((line) => line.addedRank);
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
     const known = storeLabels(data);
     for (const line of lines) {
       if (line.storeId !== null) expect(known.has(line.storeId)).toBe(true);
@@ -588,6 +591,20 @@ function manual(
   };
 }
 
+/** A row as the server sent it, created `version`-th (ticket #158). */
+function synced<Row extends ShoppingItem | MealDish>(
+  row: Row,
+  version: number,
+): Row {
+  return {
+    ...row,
+    createdAt: T("08:00"),
+    updatedAt: T("08:00"),
+    serverVersion: version + 1,
+    createdVersion: version,
+  };
+}
+
 function place(
   label: string,
   position: number | null,
@@ -858,26 +875,27 @@ describe("« pas urgent », for this list only (ticket #138)", () => {
       },
       START,
     );
-    expect(lines.map((line) => [line.label, line.notUrgent])).toEqual([
-      ["Moutarde", true],
-      ["Plat B", true],
-    ]);
+    // Two stores: only shown apart.
+    expect(
+      Object.fromEntries(lines.map((line) => [line.label, line.notUrgent])),
+    ).toEqual({ Moutarde: true, "Plat B": true });
   });
 });
 
 describe("the order of a store, remembered (ticket #138)", () => {
   const labels = (lines: ShoppingLine[]) => lines.map((line) => line.label);
-  const items = ["Café", "Beurre", "Pâtes", "Ail"].map((label) =>
-    manual(label),
+  // Added in this order (ticket #158).
+  const items = ["Café", "Beurre", "Pâtes", "Ail"].map((label, index) =>
+    synced(manual(label), index + 1),
   );
 
-  it("is from A to Z while nothing was placed", () => {
-    expect(labels(listOf(items))).toEqual(["Ail", "Beurre", "Café", "Pâtes"]);
+  it("is in the order of addition while nothing was placed", () => {
+    expect(labels(listOf(items))).toEqual(["Café", "Beurre", "Pâtes", "Ail"]);
   });
 
-  it("shows the placed lines by their place, then the others from A to Z", () => {
+  it("shows the placed lines by their place, then the others in the order of addition", () => {
     const lines = listOf(items, [place("Pâtes", 1), place("café", 2)]);
-    expect(labels(lines)).toEqual(["Pâtes", "Café", "Ail", "Beurre"]);
+    expect(labels(lines)).toEqual(["Pâtes", "Café", "Beurre", "Ail"]);
     expect(lines.map((line) => line.position)).toEqual([1, 2, null, null]);
   });
 
@@ -886,7 +904,7 @@ describe("the order of a store, remembered (ticket #138)", () => {
       place("  PÂTES ", 1),
       place("Ail", 0, T("09:00"), OTHER_STORE),
     ]);
-    expect(labels(lines)).toEqual(["Pâtes", "Ail", "Beurre", "Café"]);
+    expect(labels(lines)).toEqual(["Pâtes", "Café", "Beurre", "Ail"]);
   });
 
   it("has a place of its own for « Sans magasin »", () => {
@@ -894,7 +912,7 @@ describe("the order of a store, remembered (ticket #138)", () => {
       items.map((item) => ({ ...item, storeId: null })),
       [place("Café", 1, T("09:00"), null), place("Beurre", 1)],
     );
-    expect(labels(lines)).toEqual(["Café", "Ail", "Beurre", "Pâtes"]);
+    expect(labels(lines)).toEqual(["Café", "Beurre", "Pâtes", "Ail"]);
   });
 
   it("finds the order again when the list is emptied then filled", () => {
@@ -906,39 +924,334 @@ describe("the order of a store, remembered (ticket #138)", () => {
 
   it("takes a place of null as no place", () => {
     const lines = listOf(items, [place("Pâtes", null), place("Café", 1)]);
-    expect(labels(lines)).toEqual(["Café", "Ail", "Beurre", "Pâtes"]);
+    expect(labels(lines)).toEqual(["Café", "Beurre", "Pâtes", "Ail"]);
   });
 
-  it("ignores the places chosen before the store went back to A to Z", () => {
+  it("ignores the places chosen before the store went back to the order of addition", () => {
     const places = [
       place("Pâtes", 1, T("09:00")),
       place("Café", 2, T("11:00")),
     ];
     expect(labels(listOf(items, places, [reset(T("10:00"))]))).toEqual([
       "Café",
-      "Ail",
       "Beurre",
       "Pâtes",
+      "Ail",
     ]);
     // The reset of another store changes nothing here.
     expect(
       labels(listOf(items, places, [reset(T("10:00"), OTHER_STORE)])),
-    ).toEqual(["Pâtes", "Café", "Ail", "Beurre"]);
+    ).toEqual(["Pâtes", "Café", "Beurre", "Ail"]);
   });
 
   it("puts a copy kept aside after a conflict at the place of its label", () => {
-    const original = manual("Café");
-    const copy = manual("Café", {
-      conflictOf: original.id,
-      conflictKind: "edit",
-      conflictBy: newId(),
-      conflictAt: T("10:00"),
-    });
-    const lines = listOf([original, copy, manual("Ail")], [place("Café", 1)]);
+    const original = synced(manual("Café"), 1);
+    // The server inserts a copy after its original.
+    const copy = synced(
+      manual("Café", {
+        conflictOf: original.id,
+        conflictKind: "edit",
+        conflictBy: newId(),
+        conflictAt: T("10:00"),
+      }),
+      3,
+    );
+    const lines = listOf(
+      [original, copy, synced(manual("Ail"), 2)],
+      [place("Café", 1)],
+    );
     expect(lines.map((line) => [line.label, line.conflictOf])).toEqual([
       ["Café", null],
       ["Café", original.id],
       ["Ail", null],
     ]);
+  });
+});
+
+// --- Ticket #158 ----------------------------------------------------------
+
+describe("the order of addition (ticket #158)", () => {
+  const labels = (lines: ShoppingLine[]) => lines.map((line) => line.label);
+
+  function dish(name: string): Dish {
+    return {
+      ...newRowDefaults(),
+      id: newId(),
+      name,
+      recipeUrl: null,
+      course: "main",
+      defaultStoreId: null,
+    };
+  }
+
+  function ingredient(
+    of: Dish,
+    label: string,
+    position: number,
+    defaultStoreId: string | null = STORE,
+  ): DishIngredient {
+    return {
+      ...newRowDefaults(),
+      id: newId(),
+      dishId: of.id,
+      label,
+      position,
+      defaultStoreId,
+    };
+  }
+
+  function planned(of: Dish, date = START): MealDish {
+    return {
+      ...newRowDefaults(),
+      id: mealDishId(date, "dinner", of.id),
+      date,
+      slot: "dinner",
+      dishId: of.id,
+    };
+  }
+
+  const build = (
+    input: Partial<Parameters<typeof buildShoppingList>[0]>,
+  ): ShoppingLine[] =>
+    buildShoppingList(
+      {
+        dishes: [],
+        dishIngredients: [],
+        mealDishes: [],
+        shoppingItems: [],
+        ...input,
+      },
+      START,
+    );
+
+  it("shows the articles typed by hand in the order they were added, not from A to Z", () => {
+    const lines = listOf([
+      synced(manual("Pain"), 7),
+      synced(manual("Yaourts"), 3),
+      synced(manual("Beurre"), 5),
+    ]);
+    expect(labels(lines)).toEqual(["Yaourts", "Beurre", "Pain"]);
+  });
+
+  it("puts a new article at the end, and keeps the places chosen by hand first", () => {
+    const items = [
+      synced(manual("Pain"), 1),
+      synced(manual("Yaourts"), 2),
+      synced(manual("Beurre"), 3),
+    ];
+    const newer = synced(manual("Ail"), 4);
+    expect(labels(listOf([...items, newer], [place("Beurre", 1)]))).toEqual([
+      "Beurre",
+      "Pain",
+      "Yaourts",
+      "Ail",
+    ]);
+  });
+
+  it("keeps the order of the text of an import: one push, one `createdAt`", () => {
+    // `createdAt` is the time the push began, the same for all.
+    const pasted = ["Tomates", "Courgettes", "Aubergines", "Ail"].map(
+      (label, index) => ({
+        ...synced(manual(label), 10 + index),
+        createdAt: T("08:30"),
+      }),
+    );
+    expect(labels(listOf([...pasted].reverse()))).toEqual([
+      "Tomates",
+      "Courgettes",
+      "Aubergines",
+      "Ail",
+    ]);
+  });
+
+  it("puts the articles not sent yet at the end, in the order of the queue", () => {
+    const sent = synced(manual("Pain"), 50);
+    const first = manual("Yaourts");
+    const second = manual("Beurre");
+    const lines = build({
+      shoppingItems: [second, sent, first],
+      pendingOrder: new Map([
+        [second.id, 9],
+        [first.id, 4],
+      ]),
+    });
+    expect(labels(lines)).toEqual(["Pain", "Yaourts", "Beurre"]);
+    // Without the queue, by label among themselves, after the others.
+    expect(labels(listOf([second, sent, first]))).toEqual([
+      "Pain",
+      "Beurre",
+      "Yaourts",
+    ]);
+  });
+
+  it("puts the rows of before the order of creation first, by `createdAt`", () => {
+    const before = (label: string, time: string) => ({
+      ...synced(manual(label), 1),
+      createdAt: T(time),
+      createdVersion: null,
+    });
+    const lines = listOf([
+      synced(manual("Ail"), 2),
+      before("Pain", "07:00"),
+      before("Yaourts", "06:00"),
+      // A row of a device of before: no column at all.
+      { ...before("Beurre", "06:30"), createdVersion: undefined },
+    ]);
+    expect(labels(lines)).toEqual(["Yaourts", "Beurre", "Pain", "Ail"]);
+  });
+
+  it("counts an ingredient as added when its dish is planned, mixed with the articles by hand", () => {
+    const gratin = dish("Gratin");
+    const lines = build({
+      dishes: [gratin],
+      dishIngredients: [ingredient(gratin, "Pommes de terre", 1)],
+      mealDishes: [synced(planned(gratin), 2)],
+      shoppingItems: [synced(manual("Pain"), 1), synced(manual("Ail"), 3)],
+    });
+    expect(labels(lines)).toEqual(["Pain", "Pommes de terre", "Ail"]);
+  });
+
+  it("keeps the ingredients of a dish together, in the order of its sheet, one added later included", () => {
+    const gratin = dish("Gratin");
+    const lines = build({
+      dishes: [gratin],
+      dishIngredients: [
+        ingredient(gratin, "Lait", 3),
+        ingredient(gratin, "Pommes de terre", 1),
+        // Added to the sheet after the dish was planned.
+        { ...ingredient(gratin, "Ail", 2), createdAt: T("12:00") },
+      ],
+      mealDishes: [synced(planned(gratin), 2)],
+      shoppingItems: [synced(manual("Pain"), 1), synced(manual("Beurre"), 3)],
+    });
+    expect(labels(lines)).toEqual([
+      "Pain",
+      "Pommes de terre",
+      "Ail",
+      "Lait",
+      "Beurre",
+    ]);
+  });
+
+  it("counts a dish without ingredient as added when it is planned", () => {
+    const lasagna = dish("Lasagnes");
+    const lines = build({
+      dishes: [lasagna],
+      mealDishes: [synced(planned(lasagna), 2)],
+      shoppingItems: [
+        synced(manual("Pain", { storeId: null }), 3),
+        synced(manual("Ail", { storeId: null }), 1),
+      ],
+    });
+    expect(labels(lines)).toEqual(["Ail", "Lasagnes", "Pain"]);
+  });
+
+  it("puts a line of several sources at the place of the oldest: a meal added later does not move it", () => {
+    const quiche = dish("Quiche");
+    const omelette = dish("Omelette");
+    const lines = build({
+      dishes: [quiche, omelette],
+      dishIngredients: [
+        ingredient(quiche, "Œufs", 1),
+        ingredient(omelette, "Œufs", 1),
+      ],
+      mealDishes: [
+        synced(planned(quiche), 2),
+        synced(planned(omelette, addDays(START, 1)), 4),
+      ],
+      shoppingItems: [synced(manual("Pain"), 1), synced(manual("Ail"), 3)],
+    });
+    expect(labels(lines)).toEqual(["Pain", "Œufs", "Ail"]);
+    expect(lines[1].sources).toHaveLength(2);
+  });
+
+  it("puts an article bought, then asked for again, at the end", () => {
+    const lines = listOf([
+      synced(manual("Lait", { checked: true, checkedAt: T("09:00") }), 1),
+      synced(manual("Pain"), 2),
+      synced(manual("lait"), 3),
+    ]);
+    expect(labels(lines)).toEqual(["Pain", "Lait"]);
+    expect(lines[1].checked).toBe(false);
+  });
+
+  it("follows the same order in « Pas urgent » and among the checked ones", () => {
+    const marked = { notUrgent: true, notUrgentAt: T("10:00") } as const;
+    const taken = { checked: true, checkedAt: T("10:00") } as const;
+    const lines = listOf([
+      synced(manual("Pain", marked), 4),
+      synced(manual("Yaourts", taken), 3),
+      synced(manual("Beurre", marked), 2),
+      synced(manual("Ail", taken), 1),
+    ]);
+    const part = (keep: (line: ShoppingLine) => boolean) =>
+      labels(lines.filter(keep));
+    expect(part((line) => line.notUrgent)).toEqual(["Beurre", "Pain"]);
+    expect(part((line) => line.checked)).toEqual(["Ail", "Yaourts"]);
+  });
+
+  it("keeps the moment of an article moved, unchecked or out of « Pas urgent »", () => {
+    // Moved from another store and unchecked: its rank is that of its
+    // creation, between the two others of the store.
+    const lines = listOf([
+      synced(manual("Pain"), 1),
+      synced(
+        manual("Beurre", {
+          checked: false,
+          checkedAt: T("11:00"),
+          notUrgent: false,
+          notUrgentAt: T("10:30"),
+        }),
+        2,
+      ),
+      synced(manual("Ail"), 3),
+    ]);
+    expect(labels(lines)).toEqual(["Pain", "Beurre", "Ail"]);
+  });
+
+  it("puts a dish planned again in another meal at the end, and one put back in its meal at its place", () => {
+    const quiche = dish("Quiche");
+    const lardons = ingredient(quiche, "Lardons", 1);
+    // Put back in the same meal: the same row, restored, keeps its number.
+    const back = build({
+      dishes: [quiche],
+      dishIngredients: [lardons],
+      mealDishes: [synced(planned(quiche), 1)],
+      shoppingItems: [synced(manual("Pain"), 2)],
+    });
+    expect(labels(back)).toEqual(["Lardons", "Pain"]);
+    // Moved to another day: removed, then planned there, a new row.
+    const moved = build({
+      dishes: [quiche],
+      dishIngredients: [lardons],
+      mealDishes: [
+        { ...synced(planned(quiche), 1), deletedAt: T("12:00") },
+        synced(planned(quiche, addDays(START, 2)), 3),
+      ],
+      shoppingItems: [synced(manual("Pain"), 2)],
+    });
+    expect(labels(moved)).toEqual(["Pain", "Lardons"]);
+  });
+
+  it("is settled to the end: rank, place in the sheet, label, identifier", () => {
+    const moment = {
+      tier: 1 as const,
+      at: 5,
+      position: 0,
+      label: "Pain",
+      id: "b",
+    };
+    expect(compareAdded(moment, { ...moment, at: 6 })).toBeLessThan(0);
+    expect(
+      compareAdded(moment, { ...moment, tier: 0, at: 99 }),
+    ).toBeGreaterThan(0);
+    expect(compareAdded(moment, { ...moment, position: 1 })).toBeLessThan(0);
+    expect(compareAdded(moment, { ...moment, label: "Riz" })).toBeLessThan(0);
+    expect(compareAdded(moment, { ...moment, id: "a" })).toBeGreaterThan(0);
+    expect(compareAdded(moment, moment)).toBe(0);
+    const line = { key: "b", label: "Pain", position: null, addedRank: 2 };
+    expect(compareLines(line, { ...line, addedRank: 3 })).toBeLessThan(0);
+    expect(compareLines(line, { ...line, position: 9 })).toBeGreaterThan(0);
+    expect(compareLines(line, { ...line, key: "a" })).toBeGreaterThan(0);
   });
 });
