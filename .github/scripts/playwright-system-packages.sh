@@ -49,16 +49,23 @@ plan() {
 
   : >"$manifest"
   if [ -n "$packages" ]; then
-    # One line per file to download: 'uri' file-name size SHA256:checksum.
-    # Written as "checksum  file-name", the format of `sha256sum`.
+    # One line per file to download: 'uri' file-name size ALGORITHM:checksum.
+    # Kept as "ALGORITHM:checksum  file-name". Only the SHA-2 family is kept.
+    local uris
     # shellcheck disable=SC2086 # one argument per package
-    apt-get install --print-uris -y --no-install-recommends $packages |
-      sed -En "s/^'[^']*' ([^ ]+) [0-9]+ SHA256:([0-9a-f]{64})\$/\2  \1/p" |
+    uris="$(apt-get install --print-uris -y --no-install-recommends $packages)"
+    sed -En "s/^'[^']*' ([^ ]+) [0-9]+ (SHA(256|512):[0-9a-f]+)\$/\2  \1/p" <<<"$uris" |
       sort -k2 >"$manifest"
+    if [ ! -s "$manifest" ]; then
+      echo "::warning::No checksum found for the system packages, the cache is not used. First lines of apt: $(head -n 3 <<<"$uris" | tr '\n' '|')"
+    fi
   fi
 
   echo "System packages to install for ${browsers[*]}: $(wc -l <"$manifest" | tr -d ' ')"
-  echo "key=$(sha256sum <"$manifest" | cut -c1-32)" >>"$GITHUB_OUTPUT"
+  # No key, so no cache, when there is nothing to check the files against.
+  if [ -s "$manifest" ]; then
+    echo "key=$(sha256sum <"$manifest" | cut -c1-32)" >>"$GITHUB_OUTPUT"
+  fi
 }
 
 store() {
@@ -76,13 +83,14 @@ store() {
 # Puts the cached files whose checksum is the one of the index where apt looks
 # for them, and deletes the others from the cache directory.
 put_cached_packages() {
-  local file name expected kept=0 dropped=0
+  local file name expected algorithm kept=0 dropped=0
 
   shopt -s nullglob
   for file in "$cache_dir"/*.deb; do
     name="$(basename "$file")"
     expected="$(awk -v name="$name" '$2 == name { print $1; exit }' "$manifest")"
-    if [ -n "$expected" ] && [ "$(sha256sum <"$file" | cut -d' ' -f1)" = "$expected" ]; then
+    algorithm="${expected%%:*}"
+    if [ -n "$expected" ] && [ "$("${algorithm,,}sum" <"$file" | cut -d' ' -f1)" = "${expected#*:}" ]; then
       sudo cp -n "$file" "$archives"/
       kept=$((kept + 1))
     else
