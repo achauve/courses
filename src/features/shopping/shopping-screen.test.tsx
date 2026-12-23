@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -790,6 +790,26 @@ describe("ShoppingScreen", () => {
       expect(
         await screen.findByRole("option", { name: "Baguette, Boulangerie" }),
       ).toBeInTheDocument();
+    });
+
+    it("lets the person type in the field while the message appears: the suggestions stay open (ticket #174)", async () => {
+      const user = await renderScreen();
+      const field = screen.getByRole("combobox", { name: "Nouvel article" });
+      await clear(user, "Boulangerie");
+      await user.click(field);
+      await user.keyboard("ba");
+      await screen.findByText("1 article pris retiré de Boulangerie.");
+      // The message takes the focus 50 ms after it appears: this timer, set
+      // later and longer, always ends after that one.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+
+      expect(field).toHaveFocus();
+      await user.keyboard("g");
+      expect(field).toHaveValue("bag");
+      expect(
+        await screen.findByRole("option", { name: "Baguette, Boulangerie" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Annuler" })).toBeVisible();
     });
 
     it("clears « Sans magasin » too", async () => {
