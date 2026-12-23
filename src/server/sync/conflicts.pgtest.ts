@@ -10,6 +10,7 @@ import type { TestDatabase } from "@/db/testing";
 import {
   conflictCopyId,
   newId,
+  regularItemId,
   shoppingOrderId,
   shoppingPlaceId,
 } from "@/lib/model/ids";
@@ -3010,5 +3011,505 @@ describe("an article of the menu taken out of the list: the last gesture wins (t
         }
       },
     );
+  });
+});
+
+describe("the regular items (ticket #164)", () => {
+  let market: string;
+  let bakery: string;
+
+  beforeEach(async () => {
+    market = newId();
+    bakery = newId();
+    await a.apply(
+      a.create("stores", market, fields.store("Marché")),
+      a.create("stores", bakery, fields.store("Boulangerie", 2)),
+    );
+    await bothSync();
+  });
+
+  const read = (id: string) => readRow(database, "regularItems", id);
+  const copiesOf = (id: string) =>
+    rowsWhere(database, "regularItems", "conflictOf", id);
+
+  /** A regular item both devices have received. */
+  async function shared(label = "Lait"): Promise<string> {
+    const id = newId();
+    await a.apply(
+      a.create("regularItems", id, fields.regularItem(label, market)),
+    );
+    await bothSync();
+    return id;
+  }
+
+  /** The gestures of A and of B, offline, A reaching the server first or last. */
+  type Order = "A first" | "B first";
+  const ORDERS: Order[] = ["A first", "B first"];
+  async function pushBoth(
+    order: Order,
+    ofA: PushedMutation[],
+    ofB: PushedMutation[],
+  ) {
+    const responses =
+      order === "A first"
+        ? [await a.push(ofA), await b.push(ofB)]
+        : [await b.push(ofB), await a.push(ofA)];
+    return { first: responses[0], second: responses[1] };
+  }
+
+  describe.each(ORDERS)("%s", (order) => {
+    const winner = order === "A first" ? BOB : ALICE;
+
+    it("renamed differently on both sides: the second version goes to a copy", async () => {
+      const id = await shared();
+      const { first, second } = await pushBoth(
+        order,
+        [a.update("regularItems", id, { label: "Lait entier" })],
+        [b.update("regularItems", id, { label: "Lait de soja" })],
+      );
+      const labels = ["Lait entier", "Lait de soja"];
+      const [inPlace, aside] =
+        order === "A first" ? labels : [...labels].reverse();
+      expect(statuses(first)).toEqual(["applied"]);
+      expect(statuses(second)).toEqual(["conflict"]);
+      expect(await read(id)).toMatchObject({ label: inPlace, ...NO_MENTION });
+      expect(await copiesOf(id)).toMatchObject([
+        { label: aside, conflictKind: "edit", conflictBy: winner.userId },
+      ]);
+    });
+
+    it("given two stores: the second version goes to a copy", async () => {
+      const id = await shared();
+      await pushBoth(
+        order,
+        [a.update("regularItems", id, { storeId: bakery })],
+        [b.update("regularItems", id, { storeId: null })],
+      );
+      const [inPlace, aside] =
+        order === "A first" ? [bakery, null] : [null, bakery];
+      expect(await read(id)).toMatchObject({ storeId: inPlace });
+      expect(await copiesOf(id)).toMatchObject([
+        { label: "Lait", storeId: aside },
+      ]);
+    });
+
+    it("renamed by one, given another store by the other: both are kept", async () => {
+      const id = await shared();
+      const { second } = await pushBoth(
+        order,
+        [a.update("regularItems", id, { label: "Lait entier" })],
+        [b.update("regularItems", id, { storeId: bakery })],
+      );
+      expect(statuses(second)).toEqual(["applied"]);
+      expect(await read(id)).toMatchObject({
+        label: "Lait entier",
+        storeId: bakery,
+        ...NO_MENTION,
+      });
+      expect(await copiesOf(id)).toEqual([]);
+    });
+
+    it("moved on both sides: the latest gesture wins, without a copy", async () => {
+      const id = await shared();
+      const { first, second } = await pushBoth(
+        order,
+        [
+          a.update("regularItems", id, {
+            position: 5,
+            positionChosenAt: at("11:00"),
+          }),
+        ],
+        [
+          b.update("regularItems", id, {
+            position: 7,
+            positionChosenAt: at("12:00"),
+          }),
+        ],
+      );
+      expect([...statuses(first), ...statuses(second)]).toEqual([
+        "applied",
+        "applied",
+      ]);
+      expect(await read(id)).toMatchObject({
+        position: 7,
+        positionChosenAt: at("12:00"),
+        ...NO_MENTION,
+      });
+      expect(await copiesOf(id)).toEqual([]);
+    });
+
+    it("moved by one, renamed and given a store by the other: everything is kept", async () => {
+      const id = await shared();
+      await pushBoth(
+        order,
+        [
+          a.update("regularItems", id, {
+            position: 5,
+            positionChosenAt: at("11:00"),
+          }),
+        ],
+        [
+          b.update("regularItems", id, {
+            label: "Lait entier",
+            storeId: bakery,
+          }),
+        ],
+      );
+      expect(await read(id)).toMatchObject({
+        label: "Lait entier",
+        storeId: bakery,
+        position: 5,
+        ...NO_MENTION,
+      });
+    });
+
+    it.each([
+      ["renamed", { label: "Lait entier" }],
+      ["given a store", { storeId: null }],
+      ["moved", { position: 5, positionChosenAt: at("11:00") }],
+    ])(
+      "deleted by A, %s by B: it stays, with the deletion to sort",
+      async (_gesture, changes) => {
+        const id = await shared();
+        const { second } = await pushBoth(
+          order,
+          [a.remove("regularItems", id)],
+          [b.update("regularItems", id, changes)],
+        );
+        expect(statuses(second)).toEqual(["conflict"]);
+        expect(await read(id)).toMatchObject({
+          ...changes,
+          deletedAt: null,
+          conflictOf: null,
+          conflictKind: "delete",
+          conflictBy: ALICE.userId,
+        });
+        expect(await copiesOf(id)).toEqual([]);
+      },
+    );
+
+    it("deleted on both sides: deleted, nothing to sort", async () => {
+      const id = await shared();
+      await pushBoth(
+        order,
+        [a.remove("regularItems", id)],
+        [b.remove("regularItems", id)],
+      );
+      const row = (await read(id))!;
+      expect(row.deletedAt).not.toBeNull();
+      expect(row).toMatchObject(NO_MENTION);
+    });
+
+    it("its store deleted by A, chosen for it by B: it keeps the choice, nothing to sort", async () => {
+      const id = await shared();
+      const { first, second } = await pushBoth(
+        order,
+        [a.remove("stores", bakery)],
+        [b.update("regularItems", id, { storeId: bakery })],
+      );
+      expect([...statuses(first), ...statuses(second)]).toEqual([
+        "applied",
+        "applied",
+      ]);
+      expect(await read(id)).toMatchObject({ storeId: bakery, ...NO_MENTION });
+      expect((await readRow(database, "stores", bakery))!.deletedAt).not.toBe(
+        null,
+      );
+    });
+
+    // One name per order: the identifier comes from it, in one database.
+    const name = (label: string) => {
+      const own = `${label} ${order}`;
+      return { label: own, id: regularItemId(own) };
+    };
+
+    it("created under one name on both sides, with one store: one article, at the latest place", async () => {
+      const { label, id } = name("Beurre");
+      const { first, second } = await pushBoth(
+        order,
+        [
+          a.create(
+            "regularItems",
+            id,
+            fields.regularItem(label, market, 3, at("09:00")),
+          ),
+        ],
+        [
+          b.create(
+            "regularItems",
+            id,
+            fields.regularItem(label, market, 6, at("10:00")),
+          ),
+        ],
+      );
+      expect([...statuses(first), ...statuses(second)]).toEqual([
+        "applied",
+        "applied",
+      ]);
+      expect(await read(id)).toMatchObject({
+        storeId: market,
+        position: 6,
+        ...NO_MENTION,
+      });
+      expect(await copiesOf(id)).toEqual([]);
+    });
+
+    it("created under one name on both sides, with two stores: one article, and a copy to sort", async () => {
+      const { label, id } = name("Sel");
+      await pushBoth(
+        order,
+        [a.create("regularItems", id, fields.regularItem(label, market))],
+        [b.create("regularItems", id, fields.regularItem(label, bakery))],
+      );
+      const [inPlace, aside] =
+        order === "A first" ? [market, bakery] : [bakery, market];
+      expect(await read(id)).toMatchObject({ storeId: inPlace });
+      expect(await copiesOf(id)).toMatchObject([{ label, storeId: aside }]);
+    });
+
+    it("created under one name on both sides, its case differing: one article, and a copy to sort", async () => {
+      const { label, id } = name("riz");
+      const upper = label.replace("riz", "Riz");
+      await pushBoth(
+        order,
+        [a.create("regularItems", id, fields.regularItem(label, market))],
+        [b.create("regularItems", id, fields.regularItem(upper, market))],
+      );
+      const [inPlace, aside] =
+        order === "A first" ? [label, upper] : [upper, label];
+      expect(await read(id)).toMatchObject({ label: inPlace });
+      expect(await copiesOf(id)).toMatchObject([{ label: aside }]);
+    });
+
+    it("put back by B after its own deletion, deleted by A at the same moment: it stays, with the store and the place of B, the deletion to sort", async () => {
+      const id = await shared();
+      const { second } = await pushBoth(
+        order,
+        [a.remove("regularItems", id, { at: at("11:00") })],
+        [
+          b.remove("regularItems", id, { at: at("10:00") }),
+          // As the store writes it: the deleted row is on the device.
+          b.update("regularItems", id, {
+            storeId: bakery,
+            position: 9,
+            positionChosenAt: at("10:05"),
+            deletedAt: null,
+          }),
+        ],
+      );
+      expect(statuses(second)).toContain("conflict");
+      expect(await read(id)).toMatchObject({
+        storeId: bakery,
+        position: 9,
+        deletedAt: null,
+        conflictKind: "delete",
+        conflictBy: ALICE.userId,
+      });
+      expect(await copiesOf(id)).toEqual([]);
+    });
+  });
+
+  describe("a creation that reaches a deleted row", () => {
+    it("known as deleted, put back later: the store and the place given, nothing to sort", async () => {
+      const id = await shared();
+      await a.apply(a.remove("regularItems", id));
+      await bothSync();
+      await b.apply(
+        b.update("regularItems", id, {
+          storeId: bakery,
+          position: 9,
+          positionChosenAt: at("12:00"),
+          deletedAt: null,
+        }),
+      );
+      expect(await read(id)).toMatchObject({
+        storeId: bakery,
+        position: 9,
+        deletedAt: null,
+        ...NO_MENTION,
+      });
+    });
+
+    it("put back on both sides with two stores: the second one goes to a copy", async () => {
+      const id = await shared();
+      await a.apply(a.remove("regularItems", id));
+      await bothSync();
+      await a.apply(
+        a.update("regularItems", id, { storeId: bakery, deletedAt: null }),
+      );
+      const response = await b.push([
+        b.update("regularItems", id, { storeId: null, deletedAt: null }),
+      ]);
+      expect(statuses(response)).toEqual(["conflict"]);
+      expect(await read(id)).toMatchObject({
+        storeId: bakery,
+        deletedAt: null,
+      });
+      expect(await copiesOf(id)).toMatchObject([{ storeId: null }]);
+    });
+
+    /** A creates it; B, offline, creates it too without knowing. */
+    async function createdByBoth(
+      label: string,
+      storeOfB: string,
+      placedByBAt: string,
+    ) {
+      const id = regularItemId(label);
+      await a.apply(
+        a.create(
+          "regularItems",
+          id,
+          fields.regularItem(label, market, 3, at("09:00")),
+        ),
+      );
+      await a.sync();
+      return {
+        id,
+        creation: b.create(
+          "regularItems",
+          id,
+          fields.regularItem(label, storeOfB, 6, placedByBAt),
+        ),
+        deletion: a.remove("regularItems", id, { at: at("11:00") }),
+      };
+    }
+
+    it("deleted by A first: it comes back with the store and the place of B, the deletion to sort", async () => {
+      const { id, creation, deletion } = await createdByBoth(
+        "poivre",
+        bakery,
+        at("10:00"),
+      );
+      await a.apply(deletion);
+      const response = await b.push([creation]);
+      expect(response.results).toMatchObject([
+        {
+          status: "conflict",
+          conflict: { kind: "delete", table: "regularItems", rowId: id },
+        },
+      ]);
+      expect(await read(id)).toMatchObject({
+        storeId: bakery,
+        position: 6,
+        deletedAt: null,
+        conflictKind: "delete",
+        conflictBy: ALICE.userId,
+      });
+      expect(await copiesOf(id)).toEqual([]);
+    });
+
+    it("deleted by A first, placed by A after B: the store of B, the latest place", async () => {
+      const { id, creation, deletion } = await createdByBoth(
+        "curry",
+        bakery,
+        at("08:00"),
+      );
+      await a.apply(deletion);
+      await b.push([creation]);
+      expect(await read(id)).toMatchObject({
+        storeId: bakery,
+        position: 3,
+        positionChosenAt: at("09:00"),
+        deletedAt: null,
+      });
+    });
+
+    it("B first, with the same store: the deletion of A finds the place of B, and is kept to sort", async () => {
+      const { id, creation, deletion } = await createdByBoth(
+        "cumin",
+        market,
+        at("10:00"),
+      );
+      await b.apply(creation);
+      expect(statuses(await a.push([deletion]))).toEqual(["conflict"]);
+      expect(await read(id)).toMatchObject({
+        storeId: market,
+        position: 6,
+        deletedAt: null,
+        conflictKind: "delete",
+      });
+    });
+
+    it("B first, with another store: the article of A is deleted, the version of B stays, to sort", async () => {
+      const { id, creation, deletion } = await createdByBoth(
+        "thym",
+        bakery,
+        at("10:00"),
+      );
+      expect(statuses(await b.push([creation]))).toEqual(["conflict"]);
+      await a.apply(deletion);
+      expect((await read(id))!.deletedAt).not.toBeNull();
+      expect(await copiesOf(id)).toMatchObject([
+        { storeId: bakery, deletedAt: null, conflictBy: BOB.userId },
+      ]);
+    });
+
+    it("known limit: B first, with the same store and an older place, writes nothing: the deletion of A applies", async () => {
+      const { id, creation, deletion } = await createdByBoth(
+        "origan",
+        market,
+        at("08:00"),
+      );
+      await b.apply(creation);
+      await a.apply(deletion);
+      expect((await read(id))!.deletedAt).not.toBeNull();
+    });
+  });
+
+  it("created by A under a name B's article had before its rename: the version of A goes to a copy", async () => {
+    const id = regularItemId("crème");
+    await b.apply(
+      b.create("regularItems", id, fields.regularItem("Crème", market)),
+      b.update("regularItems", id, { label: "Crème épaisse" }),
+    );
+    const response = await a.push([
+      a.create("regularItems", id, fields.regularItem("Crème", market)),
+    ]);
+    expect(statuses(response)).toEqual(["conflict"]);
+    expect(await read(id)).toMatchObject({ label: "Crème épaisse" });
+    expect(await copiesOf(id)).toMatchObject([{ label: "Crème" }]);
+  });
+
+  it("known limit: moved after a rename set aside in a copy, the move goes with the copy", async () => {
+    const id = await shared();
+    await a.apply(a.update("regularItems", id, { label: "Lait entier" }));
+    const place = { position: 5, positionChosenAt: at("11:00") };
+    await b.push([
+      b.update("regularItems", id, { label: "Lait de soja" }),
+      b.update("regularItems", id, place),
+    ]);
+    expect(await read(id)).toMatchObject({ label: "Lait entier", position: 1 });
+    expect(await copiesOf(id)).toMatchObject([
+      { label: "Lait de soja", ...place },
+    ]);
+  });
+
+  it("known limit: put back in the store it had here, moved to another by who deleted it: it keeps the other", async () => {
+    const id = await shared();
+    await a.apply(
+      a.update("regularItems", id, { storeId: bakery }),
+      a.remove("regularItems", id),
+    );
+    // The store says nothing of a value that did not change on the device.
+    await b.push([
+      b.remove("regularItems", id),
+      b.update("regularItems", id, { deletedAt: null }),
+    ]);
+    expect(await read(id)).toMatchObject({
+      storeId: bakery,
+      deletedAt: null,
+      conflictKind: "delete",
+    });
+  });
+
+  it("refuses an article without a name or without the time of its place", async () => {
+    const response = await a.push([
+      a.create("regularItems", newId(), fields.regularItem("  ")),
+      a.create("regularItems", newId(), {
+        ...fields.regularItem("Lait"),
+        positionChosenAt: null,
+      }),
+    ]);
+    expect(statuses(response)).toEqual(["rejected", "rejected"]);
   });
 });

@@ -96,6 +96,8 @@ L'ordre d'ajout de la liste (#158) ne change pas la version. Il repose sur `crea
 
 Retirer de la liste un article du menu (#159) ne change pas la version. Un client qui ne connaît pas `removed` et `removedAt` les retire des lignes d'état qu'il reçoit, ne les envoie jamais, et ses créations de lignes d'état sans elles sont acceptées (`addedLater`, valeur `null`, qui ne dit rien d'une marque posée ailleurs). Il montre encore l'article retiré, et ne peut rien effacer : quand il le coche, le décoche ou le passe en pas urgent, son geste est plus récent et l'article revient aussi sur le téléphone à jour. La version 14 de sa base locale demande la relecture depuis le début à la mise à jour. Les tests : `src/server/sync/conflicts.pgtest.ts` (« an article of the menu taken out of the list »), `src/lib/sync/two-devices.pgtest.ts` (même titre).
 
+Les articles réguliers (#164) ne changent pas la version. Un client qui ne connaît pas la table `regularItems` l'écarte de ses pulls et n'en envoie rien : il n'a pas l'écran, ne peut rien effacer, et sa liste de courses est la même. S'il supprime un magasin, sa confirmation ne parle pas des articles réguliers, qui passent « Sans magasin » sur le téléphone à jour. Un conflit sur un article régulier ne se voit et ne se trie que sur un téléphone à jour. La version 15 de sa base locale demande la relecture depuis le début à la mise à jour.
+
 Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), chaque téléphone voit ceci :
 
 - **Le téléphone à jour** montre les 14 jours, et une liste qui couvre les 14 jours.
@@ -110,6 +112,8 @@ Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), 
 **Après un retour arrière** vers la version précédente du serveur (la migration `0015` reste) : ce serveur ne connaît pas les deux colonnes. Il refuse (`invalid_fields`) toute mutation qui les porte, création ou modification, et écrit les lignes de réglages sans elles : la base garde la durée déjà choisie. Un appareil de cette version, lui, ne sait pas lire une ligne de réglages sans `planLength` : la réponse qui en contient une est refusée en entier (« erreur serveur »), rien n'est écrit dans la base locale et la file reste telle quelle, jusqu'au retour d'une version au moins aussi récente. Si le serveur n'a pas encore de ligne de réglages, le refus arrive sans ligne à lire : l'appareil abandonne la mutation et revient à 7 jours, le choix fait pendant le retour arrière est perdu. C'est le comportement de toutes les colonnes ajoutées après la mise en production.
 
 **Après un retour arrière** de #159 (la migration `0018` reste) : le serveur précédent ne connaît pas `removed` ni `removedAt`. Il refuse (`invalid_fields`) toute mutation qui les porte, création ou modification ; les coches, les déplacements et « pas urgent » n'en portent pas (`withoutUnsetLateColumns`) : ce serveur les accepte. Il écrit et lit les lignes d'état sans elles : une marque posée avant le retour arrière reste en base, sans être lue. Ses appareils montrent l'article de nouveau. Un appareil à jour, lui, ne sait pas lire une ligne d'état sans les deux colonnes : la réponse qui en contient une est refusée en entier (« erreur serveur »), rien n'est écrit et la file reste telle quelle, jusqu'au retour d'une version au moins aussi récente. Si le refus arrive sans ligne à lire, l'appareil abandonne la mutation : un retrait fait pendant le retour arrière est perdu, et l'article revient.
+
+**Après un retour arrière** de #164 (la migration `0019` reste) : le serveur précédent ne connaît pas la table `regularItems`. Il refuse les mutations qui la visent et ne la rend dans aucun pull : les articles déjà enregistrés restent en base, sans être lus. Un appareil encore à jour garde sa liste, mais abandonne les changements refusés : ce qu'il fait sur les articles réguliers pendant le retour arrière n'arrive pas au serveur, et un article ajouté à ce moment n'existe que chez lui, où son nom est refusé comme déjà présent. Une fois la fonction revenue, la première modification de cet article est refusée (`unknown_row`) et l'appareil le retire : il faut alors l'ajouter de nouveau. Son curseur, lui, continue d'avancer sans ces lignes. **La version qui remet la fonction en ligne doit donc ajouter une version Dexie qui relit depuis le début** (`REREAD_FROM`), comme la version 15 : sans elle, un appareil passé par le retour arrière ne recevrait pas les articles écrits avant.
 
 ## Côté serveur
 
@@ -181,6 +185,32 @@ L'appareil applique la première moitié quand il rejoue sa création sur la lig
 
 Aucun cas existant ne change d'issue.
 
+**Articles réguliers** (`regularItems`, #164) : les règles existantes, `push.ts` n'a aucun cas propre. Le nom et le magasin suivent la règle « copie », la place (`position` avec `positionChosenAt`) le dernier geste. Chaque cas est testé dans les deux ordres d'arrivée (`conflicts.pgtest.ts`, « the regular items ») :
+
+| Gestes hors ligne | Résultat |
+|---|---|
+| Deux noms différents, ou deux magasins différents | La seconde version va dans une copie à trier. |
+| Un nom d'un côté, un magasin de l'autre | Les deux sont gardés, rien à trier. |
+| Le même article déplacé des deux côtés | Le geste le plus récent, sans copie. |
+| Déplacé d'un côté, renommé ou changé de magasin de l'autre | Tout est gardé. |
+| Supprimé d'un côté ; renommé, changé de magasin ou déplacé de l'autre | L'article reste, avec le changement et la suppression à trier. |
+| Supprimé des deux côtés | Supprimé. |
+| Le même nom créé des deux côtés, même magasin | Un seul article, à la place la plus récente. |
+| Le même nom créé des deux côtés, deux magasins ou une casse différente | Un seul article, et une copie à trier. |
+| Son magasin supprimé d'un côté, choisi pour lui de l'autre | L'article garde ce choix et se lit « Sans magasin » ; rien à trier. |
+
+**Une création qui atteint une ligne supprimée**, l'identifiant venant du nom :
+
+- **La suppression est déjà connue de l'appareil** : l'article revient avec le magasin choisi et la place donnée, sans mention.
+- **L'autre téléphone la supprime au même moment** : l'article vit, avec le magasin de qui l'a rajouté, à la place du geste le plus récent, et la suppression à trier. Même résultat dans les deux ordres quand l'article a été supprimé puis rajouté sur un appareil qui avait la ligne.
+- **L'autre téléphone vient de le créer puis de le supprimer, sans que l'appareil l'ait su** : si la suppression arrive d'abord, comme ci-dessus. Si la création arrive d'abord avec un autre magasin, elle est dans une copie : la suppression emporte l'original, la copie reste à trier.
+- **Limite connue : le magasin d'avant.** L'appareil n'envoie que ce qui change chez lui. Rajouter l'article dans le magasin qu'il avait déjà n'envoie donc pas de magasin : si l'autre téléphone l'avait déplacé avant de le supprimer, l'article revient dans le magasin choisi par l'autre. De même pour la casse du nom.
+- **Limite connue** : dans ce dernier cas, une création de même nom, de même magasin et de place plus ancienne n'écrit rien. La suppression qui suit ne voit donc aucune écriture concurrente, et l'article est supprimé, sans mention. C'est la règle de toute création identique (« mêmes valeurs, rien ne se passe »).
+
+**Limite connue : ranger après un renommage mis de côté.** Les deux téléphones renomment le même article hors ligne, ou lui donnent deux magasins, puis le second à synchroniser le déplace dans la liste. Son changement part dans une copie, et le déplacement la suit (`applyToCopy`), comme pour les autres tables : l'article en place garde son rang, et trier ne reporte pas le rang de la copie. Rangé avant le renommage, il garde sa nouvelle place.
+
+Deux articles du même nom peuvent aussi naître d'un renommage et d'une création croisés : ce sont deux lignes, sans conflit (voir [data-model.md](data-model.md), « Articles réguliers »).
+
 Trois règles valent pour tous les groupes, mises en place avec #138 :
 
 - **Un geste envoie son groupe entier.** Le serveur n'écrit que ce qu'il reçoit : une nouvelle heure seule garderait la valeur d'un geste plus ancien (repasser en pas urgent un article dont la mention est tombée, reprendre une place après le retour à l'ordre d'ajout). Quand l'heure d'un groupe change, l'appareil envoie toutes ses colonnes (`write.ts`).
@@ -248,7 +278,7 @@ L'écran `/conflits` (`src/features/conflicts/`) liste tous les conflits, toutes
 | Copie dont l'original a été supprimé depuis | Garder | Retirer la mention ; pour une table à identifiant dérivé, ramener l'original avec les valeurs de la copie. |
 | | Ne rien garder | Supprimer la copie. |
 
-« Garder les deux » n'existe pas pour les tables dont l'identifiant est dérivé (`dishCategories`, `mealDishes`, articles `planned`) : la copie ne peut pas devenir une ligne ordinaire, le serveur n'accepte que l'identifiant déterministe.
+« Garder les deux » n'existe pas pour les tables dont l'identifiant est dérivé (`dishCategories`, `mealDishes`, articles `planned`) : la copie ne peut pas devenir une ligne ordinaire, le serveur n'accepte que l'identifiant déterministe. Il n'est pas proposé non plus pour un article régulier dont les deux versions ont le même nom (deux magasins) : la liste montrerait deux fois le même article.
 
 Le serveur n'accepte jamais qu'un appareil **pose** une mention : un choix ne se défait donc pas par une écriture inverse. L'écran attend que le message « Annuler » disparaisse (8 s, Échap, choix suivant, écran quitté ou application mise en arrière-plan) pour écrire ; la carte et le compteur ne montrent plus ce conflit dès le choix, et jusqu'à ce que la base locale ne l'ait plus, pas seulement jusqu'au début de l'écriture : sinon il reparaîtrait un instant (`src/lib/pending-resolutions.ts`, mémoire de l'onglet seulement : un choix jamais écrit redevient un conflit à trier ; un choix annulé, impossible à écrire ou qui ne s'applique plus le fait réapparaître). Le compteur se calcule sur les clés des conflits (`useConflictKeys`). Si le conflit a été trié entre-temps, sur un autre onglet ou par une synchro, l'écriture n'a pas lieu.
 

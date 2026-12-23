@@ -51,6 +51,18 @@ describe("store wording", () => {
     expect(deletionText(3, 0, "Marché")).not.toContain("plat sans ingrédient");
   });
 
+  it("says what the regular items of a deleted store become (ticket #164)", () => {
+    expect(deletionText(6, 0, null, 3)).toBe(
+      "Ses 6 ingrédients et ses 3 articles réguliers passeront «\u00a0Sans magasin\u00a0», dans vos plats comme dans la liste de courses. Aucun plat, ingrédient ni article régulier n’est supprimé.",
+    );
+    expect(deletionText(1, 0, null, 1)).toMatch(
+      /^Son ingrédient et son article régulier passeront /,
+    );
+    expect(deletionText(0, 0, null, 1)).toBe(
+      "Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin et son article régulier passeront «\u00a0Sans magasin\u00a0». Aucun plat, ingrédient ni article régulier n’est supprimé.",
+    );
+  });
+
   it("refuses an empty name or the name of another store", () => {
     expect(storeLabelError("  ", stores)).toBe(NAME_MISSING);
     expect(storeLabelError(" marché ", stores)).toBe(NAME_TAKEN);

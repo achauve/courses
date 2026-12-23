@@ -17,6 +17,7 @@ import {
   mealDishId,
   newId,
   plannedShoppingItemId,
+  regularItemId,
   shoppingDishId,
   shoppingOrderId,
   shoppingPlaceId,
@@ -35,6 +36,7 @@ import type {
   CategoryIcon,
   DishCategory,
   Fields,
+  RegularItem,
 } from "@/lib/model/schema";
 
 import {
@@ -48,6 +50,7 @@ import {
   type BulkResult,
 } from "./bulk";
 import type { LocalDb } from "./db";
+import { regularItemRoots } from "./queries";
 import {
   RowNotFoundError,
   write,
@@ -165,6 +168,37 @@ export interface LocalStore {
      * no line is written.
      */
     setDefault(id: string | null): Promise<void>;
+  };
+  /** What the household buys again and again (ticket #164). */
+  regularItems: {
+    /**
+     * Added at the end. An article of this name deleted before comes back,
+     * with the store given. Returns its id, or null when a live one already
+     * has the name (`normalizeLabel`): nothing is written then.
+     */
+    create(input: {
+      label: string;
+      storeId: string | null;
+    }): Promise<string | null>;
+    /**
+     * Changes the name or the store (null: « Sans magasin »). Returns false,
+     * and writes nothing, when the new name is that of another one. An
+     * article that keeps its name is never refused, even if two of them have
+     * it (renamed here, created there).
+     */
+    update(
+      id: string,
+      changes: { label?: string; storeId?: string | null },
+    ): Promise<boolean>;
+    /** Moves one to `index` in the list returned by `useRegularItems`. */
+    move(id: string, index: number): Promise<void>;
+    remove(id: string): Promise<void>;
+    /**
+     * Puts back one deleted, as it was: the « Annuler » of a deletion.
+     * Returns false, and writes nothing, if another one took its name
+     * meanwhile.
+     */
+    restore(id: string): Promise<boolean>;
   };
   settings: {
     /**
@@ -306,6 +340,20 @@ const byPosition = (a: { position: number }, b: { position: number }) =>
   a.position - b.position;
 
 const isLive = (row: { deletedAt: string | null }) => row.deletedAt === null;
+
+/** Whether a live regular item other than `ownId` has this name. */
+function hasRegularItem(
+  items: readonly RegularItem[],
+  labelKey: string,
+  ownId?: string,
+): boolean {
+  return items.some(
+    (item) =>
+      isLive(item) &&
+      item.id !== ownId &&
+      normalizeLabel(item.label) === labelKey,
+  );
+}
 
 /** Creates an article typed by hand, to buy. Returns its id. */
 async function createManualItem(
@@ -677,6 +725,101 @@ export function createLocalStore(
           }
           if (current.defaultStoreId === storeId) return;
           await tx.update("householdSettings", id, fields);
+        }),
+    },
+
+    regularItems: {
+      create: ({ label, storeId }) =>
+        run(async (tx) => {
+          const items = await tx.all("regularItems");
+          const labelKey = normalizeLabel(label);
+          if (hasRegularItem(items, labelKey)) return null;
+          const last = items
+            .filter(isLive)
+            .reduce((max, item) => Math.max(max, item.position), 0);
+          const fields = {
+            label,
+            storeId,
+            position: last + 1,
+            positionChosenAt: tx.now,
+          };
+          const id = regularItemId(labelKey);
+          const current = items.find((item) => item.id === id);
+          if (current !== undefined && !isLive(current)) {
+            // As a new one: a conflict it had when it was deleted is over.
+            await tx.update("regularItems", id, {
+              ...fields,
+              deletedAt: null,
+              conflictOf: null,
+              conflictKind: null,
+              conflictBy: null,
+              conflictAt: null,
+            });
+            return id;
+          }
+          // The identifier of this name is that of an article renamed since:
+          // the new one gets another.
+          const freeId = current === undefined ? id : newId();
+          await tx.create("regularItems", freeId, fields);
+          return freeId;
+        }),
+      update: (id, changes) =>
+        run(async (tx) => {
+          if (changes.label !== undefined) {
+            const items = await tx.all("regularItems");
+            const own = items.find((item) => item.id === id);
+            const labelKey = normalizeLabel(changes.label);
+            if (
+              own !== undefined &&
+              normalizeLabel(own.label) !== labelKey &&
+              hasRegularItem(items, labelKey, id)
+            ) {
+              return false;
+            }
+          }
+          await tx.update("regularItems", id, changes);
+          return true;
+        }),
+      move: (id, index) =>
+        run(async (tx) => {
+          const items = regularItemRoots(await tx.all("regularItems"));
+          const others = items.filter((item) => item.id !== id);
+          if (others.length === items.length) return;
+          const target = Math.max(0, Math.min(index, others.length));
+          const order = [
+            ...others.slice(0, target),
+            { id, position: null },
+            ...others.slice(target),
+          ];
+          const positions = assignPositions(order);
+          // Most often one. Two articles at the same position (created on
+          // two devices at the same time) are told apart here.
+          for (const item of items) {
+            const position = positions.get(item.id)!;
+            if (position === item.position) continue;
+            await tx.update("regularItems", item.id, {
+              position,
+              positionChosenAt: tx.now,
+            });
+          }
+        }),
+      remove: (id) =>
+        run(async (tx) => {
+          await tx.remove("regularItems", id);
+        }),
+      restore: (id) =>
+        run(async (tx) => {
+          const items = await tx.all("regularItems");
+          const item = items.find((row) => row.id === id);
+          if (item === undefined) return false;
+          if (isLive(item)) return true;
+          // Its own versions still to be sorted may have its name.
+          const others = items.filter((row) => row.conflictOf !== id);
+          if (hasRegularItem(others, normalizeLabel(item.label), id)) {
+            return false;
+          }
+          await tx.update("regularItems", id, { deletedAt: null });
+          return true;
         }),
     },
 

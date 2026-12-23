@@ -14,25 +14,48 @@ export function deletionTitle(label: string): string {
 }
 
 const NOTHING_DELETED = "Aucun plat ni ingrédient n’est supprimé.";
+const NOTHING_DELETED_REGULAR =
+  "Aucun plat, ingrédient ni article régulier n’est supprimé.";
+
+/** « son article régulier », « ses 3 articles réguliers » */
+function regularItems(count: number): string {
+  return count === 1
+    ? "son article régulier"
+    : `ses ${count} articles réguliers`;
+}
 
 /**
- * What deleting a store entails: its ingredients go « Sans magasin », and
- * its dishes without ingredient go to the default store of the household
- * if there is still one (`fallbackStore`), else « Sans magasin » too.
+ * What goes « Sans magasin » with a store: its ingredients, its regular
+ * items (ticket #164) and its articles of the shopping list.
+ */
+function withoutStoreText(ingredients: number, regulars: number): string {
+  const none = quoted("Sans magasin");
+  if (ingredients === 0) {
+    return `Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin${
+      regulars === 0 ? "" : ` et ${regularItems(regulars)}`
+    } passeront ${none}.`;
+  }
+  const subject =
+    ingredients === 1 ? "Son ingrédient" : `Ses ${ingredients} ingrédients`;
+  const verb = ingredients + regulars === 1 ? "passera" : "passeront";
+  return `${subject}${
+    regulars === 0 ? "" : ` et ${regularItems(regulars)}`
+  } ${verb} ${none}, dans vos plats comme dans la liste de courses.`;
+}
+
+/**
+ * What deleting a store entails: its ingredients and its regular items go
+ * « Sans magasin », and its dishes without ingredient go to the default
+ * store of the household if there is still one (`fallbackStore`), else
+ * « Sans magasin » too.
  */
 export function deletionText(
   ingredientCount: number,
   dishCount = 0,
   fallbackStore: string | null = null,
+  regularItemCount = 0,
 ): string {
-  const ingredients =
-    ingredientCount === 0
-      ? `Aucun ingrédient ne le porte. Les articles de la liste de courses rangés dans ce magasin passeront ${quoted("Sans magasin")}.`
-      : `${
-          ingredientCount === 1
-            ? "Son ingrédient passera"
-            : `Ses ${ingredientCount} ingrédients passeront`
-        } ${quoted("Sans magasin")}, dans vos plats comme dans la liste de courses.`;
+  const ingredients = withoutStoreText(ingredientCount, regularItemCount);
   const where =
     fallbackStore === null
       ? quoted("Sans magasin")
@@ -43,7 +66,9 @@ export function deletionText(
       : dishCount === 1
         ? ` Son plat sans ingrédient ira ${where}.`
         : ` Ses ${dishCount} plats sans ingrédient iront ${where}.`;
-  return `${ingredients}${dishes} ${NOTHING_DELETED}`;
+  return `${ingredients}${dishes} ${
+    regularItemCount === 0 ? NOTHING_DELETED : NOTHING_DELETED_REGULAR
+  }`;
 }
 
 export const NAME_MISSING = "Donnez un nom au magasin.";

@@ -13,6 +13,7 @@ const screens = [
 const subScreens = [
   { path: "/plats/categories", heading: "Catégories" },
   { path: "/courses/magasins", heading: "Magasins" },
+  { path: "/courses/reguliers", heading: "Articles réguliers" },
   // Reached from the counter of conflicts, shown only when there are some.
   { path: "/conflits", heading: "Conflits à trier" },
 ];

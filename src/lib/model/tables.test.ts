@@ -151,6 +151,8 @@ describe("conflict policy", () => {
         .map((column) => `${table}.${column}`),
     );
     expect(exceptions).toEqual([
+      "regularItems.position",
+      "regularItems.positionChosenAt",
       "shoppingItems.checked",
       "shoppingItems.checkedAt",
       "shoppingItems.notUrgent",
@@ -186,7 +188,9 @@ describe("conflict policy", () => {
         expect(time, `${table}.${name}`).toBeDefined();
         expect(columns[time!], `${table}.${name}`).toMatchObject({
           type: "timestamp",
-          nullable: true,
+          // Null: never chosen. A regular item is created with its place
+          // (ticket #164): the time is always there.
+          nullable: table !== "regularItems",
           conflict: "last-gesture-wins",
           gestureTime: time,
         });
@@ -206,6 +210,7 @@ describe("conflict policy", () => {
       "notUrgentAt",
       "removedAt",
     ]);
+    expect(gestureTimeColumns("regularItems")).toEqual(["positionChosenAt"]);
     expect(gestureTimeColumns("shoppingPlaces")).toEqual(["positionChosenAt"]);
     expect(gestureTimeColumns("shoppingOrders")).toEqual(["resetChosenAt"]);
     expect(gestureTimeColumns("dishes")).toEqual([]);
@@ -273,6 +278,7 @@ describe("Dexie stores", () => {
       shoppingItems: "id, mealDishId",
       mealNotes: "id, date",
       shoppingDishes: "id, mealDishId",
+      regularItems: "id",
       shoppingPlaces: "id",
       shoppingOrders: "id",
       householdSettings: "id",

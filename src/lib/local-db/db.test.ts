@@ -853,6 +853,42 @@ describe("an article of the menu taken out of the list (version 14)", () => {
   });
 });
 
+describe("the regular items (version 15)", () => {
+  /** A database of version 14: its tables and the pull position. */
+  async function version14(cursor?: number): Promise<void> {
+    const v14 = new Dexie(db.name);
+    const before: Partial<ReturnType<typeof dexieStores>> = dexieStores();
+    delete before.regularItems;
+    v14.version(14).stores({
+      ...Object.fromEntries(
+        Object.entries(before).map(([table, schema]) => [
+          table,
+          `${schema}, conflictKind`,
+        ]),
+      ),
+      [MUTATIONS_STORE]: "++seq, &id, rowId, batchId",
+      [META_STORE]: "key",
+    });
+    await v14.open();
+    if (cursor !== undefined) {
+      await v14.table(META_STORE).put({ key: "cursor", value: cursor });
+    }
+    v14.close();
+  }
+
+  it("adds the table, and reads the server again to receive the rows left out before", async () => {
+    await version14(3);
+    expect(await db.regularItems.count()).toBe(0);
+    expect(await readPullFrom(db)).toBe(0);
+  });
+
+  it("reads nothing again on a device that never synchronised", async () => {
+    await version14();
+    expect(await db.regularItems.count()).toBe(0);
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+  });
+});
+
 const NOW = "2026-12-20T10:00:00.000Z";
 
 /** A dish row as the server sent it, before the columns added later. */

@@ -4,6 +4,7 @@
  * deleting a row, carrying values over to another, or removing a mention.
  * Nothing here flags a row: only the server does that.
  */
+import { normalizeLabel } from "@/lib/model/labels";
 import { conflictPolicy, TABLES, type TableName } from "@/lib/model/tables";
 import type { Rows } from "@/lib/model/schema";
 import type { CivilDate } from "@/lib/model/dates";
@@ -60,6 +61,19 @@ function hasDerivedId(table: TableName, row: AnyRow): boolean {
   );
 }
 
+/**
+ * Two versions of a regular item under one name (another store): kept both,
+ * they would be the two articles of the same name the screen refuses
+ * (ticket #164).
+ */
+function sameRegularItem(table: TableName, row: AnyRow, original: AnyRow) {
+  return (
+    table === "regularItems" &&
+    normalizeLabel((row as Rows["regularItems"]).label) ===
+      normalizeLabel((original as Rows["regularItems"]).label)
+  );
+}
+
 /** What can be chosen for a conflict, in the order the screen shows them. */
 export function resolutionChoices({
   table,
@@ -68,7 +82,7 @@ export function resolutionChoices({
 }: ConflictRows): ResolutionChoice[] {
   if (row.conflictKind === "delete") return ["keep", "remove"];
   if (original !== null && original.deletedAt === null) {
-    return hasDerivedId(table, row)
+    return hasDerivedId(table, row) || sameRegularItem(table, row, original)
       ? ["keepCurrent", "keepOther"]
       : ["keepCurrent", "keepOther", "keepBoth"];
   }

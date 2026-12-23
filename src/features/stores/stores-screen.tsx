@@ -192,6 +192,7 @@ export function StoresScreen() {
                   (store) =>
                     store.id === defaultStoreId && store.id !== deleting.id,
                 )?.label ?? null,
+                uses?.regularItemsByStore[deleting.id] ?? 0,
               )
             : ""
         }

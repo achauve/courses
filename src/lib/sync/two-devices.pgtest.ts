@@ -14,7 +14,11 @@ import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
 import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
-import { readSnapshot, selectShoppingList } from "@/lib/local-db/queries";
+import {
+  readSnapshot,
+  selectRegularItems,
+  selectShoppingList,
+} from "@/lib/local-db/queries";
 import { resolveConflict, type ResolutionChoice } from "@/lib/local-db/resolve";
 import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
@@ -1437,5 +1441,118 @@ describe("an article of the menu taken out of the list (ticket #159)", () => {
     for (const device of [a, b]) {
       expect(await lineOf(device, "Câpres")).toBeUndefined();
     }
+  });
+});
+
+describe("the regular items, on two devices (ticket #164)", () => {
+  const add = async (device: Device, label: string, storeId?: string) =>
+    (await device.store.regularItems.create({
+      label,
+      storeId: storeId ?? null,
+    }))!;
+  const listed = async (device: Device) =>
+    selectRegularItems(await readSnapshot(device.db)).map((item) => item.label);
+
+  it("are the same list in the same order, whoever added and moved", async () => {
+    const milk = await add(a, "Lait");
+    await add(a, "Œufs");
+    await converge();
+    // Offline on both: an article at the same place, and a move.
+    await add(a, "Miel");
+    await add(b, "Café");
+    b.time = "2026-12-18T11:00:00.000Z";
+    await b.store.regularItems.move(milk, 1);
+    await converge();
+
+    expect(await listed(a)).toEqual(await listed(b));
+    expect((await listed(a)).slice(0, 2)).toEqual(["Œufs", "Lait"]);
+    expect((await listed(a)).slice(2).sort()).toEqual(["Café", "Miel"]);
+    expect(await countConflicts(a.db)).toBe(0);
+  });
+
+  it("are one article when both create the same name offline, in one store", async () => {
+    await add(a, "Lait");
+    await add(b, " Lait ");
+    await converge();
+    expect(await a.db.regularItems.count()).toBe(1);
+  });
+
+  it("known limit: are one article and a copy to sort when the case of the name differs", async () => {
+    await add(a, "Lait");
+    await add(b, "lait");
+    await converge();
+    expect(await listed(a)).toEqual(["Lait"]);
+    const [conflict] = await listConflicts(a.db);
+    const aside = { table: "regularItems" as const, rowId: conflict!.row.id };
+    await resolveConflict(a.db, aside, "keepCurrent", { today: WEEK });
+    await converge();
+    expect(await listed(b)).toEqual(["Lait"]);
+    expect(await countConflicts(b.db)).toBe(0);
+  });
+
+  it("put back a name deleted: with its new store, the other device sees it at the end", async () => {
+    const market = await a.store.stores.create({ label: "Marché" });
+    const milk = await add(a, "Lait");
+    await add(a, "Œufs");
+    await converge();
+    await b.store.regularItems.remove(milk);
+    await converge();
+    expect(await listed(a)).toEqual(["Œufs"]);
+
+    a.time = "2026-12-18T11:00:00.000Z";
+    expect(await add(a, "Lait", market)).toBe(milk);
+    await converge();
+    expect(await listed(b)).toEqual(["Œufs", "Lait"]);
+    expect(await b.db.regularItems.get(milk)).toMatchObject({
+      storeId: market,
+      conflictKind: null,
+    });
+    expect(await countConflicts(b.db)).toBe(0);
+  });
+
+  it("known limit: renamed on one, created on the other to one name, both stay, and one can be renamed or deleted", async () => {
+    const plain = await add(a, "Yaourts nature");
+    await converge();
+    await a.store.regularItems.update(plain, { label: "Yaourts" });
+    const created = await add(b, "Yaourts");
+    await converge();
+
+    expect(await listed(a)).toEqual(["Yaourts", "Yaourts"]);
+    expect(await countConflicts(a.db)).toBe(0);
+    // Changing one without its name, then its name, then deleting the other.
+    const market = await a.store.stores.create({ label: "Marché" });
+    expect(await a.store.regularItems.update(plain, { storeId: market })).toBe(
+      true,
+    );
+    expect(
+      await a.store.regularItems.update(plain, { label: "Yaourts grecs" }),
+    ).toBe(true);
+    await converge();
+    expect((await listed(b)).sort()).toEqual(["Yaourts", "Yaourts grecs"]);
+    await b.store.regularItems.remove(created);
+    await converge();
+    expect(await listed(a)).toEqual(["Yaourts grecs"]);
+  });
+
+  it("sort two stores given on both sides: the version set aside carries its store, without keeping two of one name", async () => {
+    const market = await a.store.stores.create({ label: "Marché" });
+    const milk = await add(a, "Lait");
+    await converge();
+    const bakery = await b.store.stores.create({ label: "Boulangerie" });
+    await a.store.regularItems.update(milk, { storeId: market });
+    await b.store.regularItems.update(milk, { storeId: bakery });
+    await converge();
+
+    const [conflict] = await listConflicts(a.db);
+    const aside = { table: "regularItems" as const, rowId: conflict!.row.id };
+    const options = { today: WEEK };
+    expect(await resolveConflict(a.db, aside, "keepBoth", options)).toBe(false);
+    expect(await resolveConflict(a.db, aside, "keepOther", options)).toBe(true);
+    await converge();
+    expect(await listed(b)).toEqual(["Lait"]);
+    expect(await b.db.regularItems.get(milk)).toMatchObject({
+      storeId: bakery,
+    });
+    expect(await countConflicts(b.db)).toBe(0);
   });
 });
