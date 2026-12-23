@@ -52,7 +52,8 @@ plan() {
     # The files apt would download, and the SHA-2 checksum of each in the
     # index. `apt-get --print-uris` gives only an MD5 sum, so the checksums come
     # from `apt-cache show`, and the file name is the one apt gives a download:
-    # name_version_architecture.deb, with ":" written "%3a" in the version.
+    # name_version_architecture.deb, with ":" written "%3a" in the version
+    # (the pool file name, which the index gives, has no epoch).
     # Kept as "SHA256:checksum  file-name".
     local uris
     # shellcheck disable=SC2086 # one argument per package
@@ -63,16 +64,20 @@ plan() {
     apt-cache show --no-all-versions $(sed -E 's/_.*//' "$manifest.files" | sort -u) |
       awk 'BEGIN { RS = ""; FS = "\n" }
         {
-          name = ""; version = ""; arch = ""; sha = ""
+          name = ""; version = ""; file = ""; sha = ""
           for (i = 1; i <= NF; i++) {
             if ($i ~ /^Package: /) name = substr($i, 10)
             if ($i ~ /^Version: /) version = substr($i, 10)
-            if ($i ~ /^Architecture: /) arch = substr($i, 15)
+            if ($i ~ /^Filename: /) file = substr($i, 11)
             if ($i ~ /^SHA256: /) sha = substr($i, 9)
           }
+          # The end of the file name, "amd64v3.deb" or "all.deb": the
+          # architecture of the archive, which the Architecture field does not
+          # always give (amd64v3 packages say amd64).
+          count = split(file, parts, "_")
           gsub(":", "%3a", version)
-          if (name != "" && version != "" && arch != "" && sha != "")
-            print "SHA256:" sha "  " name "_" version "_" arch ".deb"
+          if (name != "" && version != "" && file != "" && sha != "")
+            print "SHA256:" sha "  " name "_" version "_" parts[count]
         }' |
       awk 'NR == FNR { wanted[$0]; next } ($2 in wanted)' "$manifest.files" - |
       sort -k2 >"$manifest"
