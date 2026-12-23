@@ -6,11 +6,13 @@ import {
   ArrowUpToLine,
   Ban,
   Check,
+  Repeat,
   Store as StoreIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -20,7 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { BUTTON_OUTLINE, FIELD } from "@/components/ui/styles";
+import { BUTTON, BUTTON_OUTLINE, FIELD } from "@/components/ui/styles";
 import type { ShoppingLineView, Store } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
@@ -30,7 +32,11 @@ import {
   NOT_URGENT_ACTION,
   NOT_URGENT_NOTE,
 } from "./order-text";
+import { REGULAR_ITEMS_PATH } from "./regular-panel";
 import {
+  makeRegularNote,
+  MANAGE_REGULAR,
+  manageRegularLabel,
   MENU_KEPT_NOTE,
   mealLabel,
   sheetSubtitle,
@@ -48,6 +54,10 @@ type ItemSheetProps = {
   onDelete: () => void;
   /** « Passer en pas urgent » (true) or « Remettre à acheter » (ticket #138). */
   onNotUrgent: (notUrgent: boolean) => void;
+  /** It is among the regular items, by its name (ticket #164). */
+  regular: boolean;
+  /** « Ajouter aux articles réguliers », to this store (null: none). */
+  onMakeRegular: (storeId: string | null) => void;
 };
 
 const SECTION_LABEL =
@@ -66,11 +76,19 @@ export function ItemSheet({
   onRename,
   onDelete,
   onNotUrgent,
+  regular,
+  onMakeRegular,
 }: ItemSheetProps) {
   const store = stores.find((item) => item.id === line.storeId) ?? null;
   const manual = line.sources.every((source) => source.kind === "manual")
     ? line.manualItem
     : null;
+  // A dish to plan is not an article.
+  const canBeRegular = line.sources.some((source) => source.kind !== "dish");
+  // Its usual store, not the one chosen for this time only.
+  const regularStore = line.sources.some((source) => source.kind === "planned")
+    ? (stores.find((item) => item.id === line.usualStoreId) ?? null)
+    : store;
   const storeGroupId = `magasin-${line.key}`;
 
   const option = (storeId: string | null, icon: ReactNode, label: string) => {
@@ -214,6 +232,48 @@ export function ItemSheet({
                 : "Le déplacement vaut pour cette liste seulement. Pour changer le magasin habituel, modifiez l’ingrédient dans le plat."}
             </p>
           )}
+
+          {canBeRegular ? (
+            <>
+              <h3 className={SECTION_LABEL}>Article régulier</h3>
+              {regular ? (
+                <div className="flex min-h-11 items-center gap-2.5 text-sm">
+                  <Repeat
+                    aria-hidden="true"
+                    className="size-5 flex-none text-primary"
+                  />
+                  <span className="min-w-0 flex-1">
+                    Déjà dans vos articles réguliers
+                  </span>
+                  <Link
+                    href={REGULAR_ITEMS_PATH}
+                    aria-label={manageRegularLabel}
+                    className={cn(
+                      buttonVariants({ variant: "ghost" }),
+                      BUTTON,
+                      "-mr-3 flex-none px-3 text-primary",
+                    )}
+                  >
+                    {MANAGE_REGULAR}
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  <Button
+                    variant="outline"
+                    className={cn(BUTTON_OUTLINE, "w-full")}
+                    onClick={() => onMakeRegular(regularStore?.id ?? null)}
+                  >
+                    <Repeat aria-hidden="true" />
+                    Ajouter aux articles réguliers
+                  </Button>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {makeRegularNote(regularStore)}
+                  </p>
+                </>
+              )}
+            </>
+          ) : null}
 
           {/* Every line, an article of the menu too (ticket #159). */}
           <Button

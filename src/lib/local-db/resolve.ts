@@ -34,7 +34,8 @@ export interface ConflictRows {
   original: AnyRow | null;
 }
 
-const NO_MENTION = {
+/** A row without a conflict mention: what a write may put back, never set. */
+export const NO_MENTION = {
   conflictOf: null,
   conflictKind: null,
   conflictBy: null,

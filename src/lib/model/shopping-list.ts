@@ -315,6 +315,10 @@ export function compareLines(
   );
 }
 
+/** Key of the line of a label in a store: identical ones share one line. */
+export const lineKey = (label: string, storeId: string | null) =>
+  `${storeId ?? "no-store"}|${normalizeLabel(label)}`;
+
 /**
  * Builds the shopping list of the window of `length` days starting at `from`.
  * A planned dish without any live ingredient is a line of its own name, in
@@ -393,9 +397,6 @@ export function buildShoppingList(
       .filter(isLiveOriginal)
       .map((order) => [order.id, order]),
   );
-  const mergeKey = (label: string, storeId: string | null) =>
-    `${storeId ?? "no-store"}|${normalizeLabel(label)}`;
-
   const plannedDishes = data.mealDishes
     .filter(
       (mealDish) =>
@@ -424,7 +425,7 @@ export function buildShoppingList(
         data.defaultStoreId ?? null,
       );
       addSource(
-        mergeKey(dishName, storeId),
+        lineKey(dishName, storeId),
         dishName,
         storeId,
         null,
@@ -454,7 +455,7 @@ export function buildShoppingList(
         ? state.storeId
         : ingredient.defaultStoreId;
       addSource(
-        mergeKey(ingredient.label, storeId),
+        lineKey(ingredient.label, storeId),
         ingredient.label,
         storeId,
         null,
@@ -485,7 +486,7 @@ export function buildShoppingList(
     // A conflict copy stays on a line of its own until the household sorts it.
     const key =
       item.conflictOf === null
-        ? mergeKey(item.label, item.storeId)
+        ? lineKey(item.label, item.storeId)
         : `conflict|${item.id}`;
     addSource(
       key,

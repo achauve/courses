@@ -160,3 +160,97 @@ test("the articles of a deleted store stay, « Sans magasin »", async ({
   await page.goto(PATH);
   await expect(rows(page).nth(2)).toHaveText("Pain de mieSans magasin");
 });
+
+test("what is missing at home is ticked, then added to the list in one go, without network", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, data);
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  const entry = page.getByRole("button", { name: "Articles réguliers" });
+  const panel = page.getByRole("dialog", { name: "Articles réguliers" });
+  const box = (name: string) => panel.getByRole("checkbox", { name });
+  const toBuy = (store: string, label: string) =>
+    page
+      .getByRole("list", { name: `À acheter · ${store}` })
+      .getByRole("checkbox", { name: new RegExp(`^${label}`) });
+
+  await press(entry);
+  await expect(
+    panel.getByRole("heading", { name: "Articles réguliers" }),
+  ).toBeFocused();
+  // Already to buy, for a dish or typed by hand: told, not ticked.
+  await expect(panel.getByRole("listitem")).toHaveCount(5);
+  await expect(panel.getByRole("checkbox")).toHaveCount(3);
+  await press(box("Beurre, Supermarché"));
+  await press(box("Pain de mie, Boulangerie"));
+  await expect(
+    panel.getByRole("button", { name: "Ajouter 2 articles" }),
+  ).toBeVisible();
+
+  // Closed, and the page opened again: the ticks of the day are there.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(entry).toBeFocused();
+  await page.reload();
+  await press(entry);
+  await expect(box("Beurre, Supermarché")).toBeChecked();
+  await press(box("Piles, Sans magasin"));
+  await press(panel.getByRole("button", { name: "Ajouter 3 articles" }));
+
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByText("3 articles ajoutés à la liste.")).toBeVisible();
+  await expect(toBuy("Supermarché", "Beurre")).toBeVisible();
+  // Everything was taken there: the store opened again.
+  await expect(toBuy("Boulangerie", "Pain de mie")).toBeVisible();
+  await expect(toBuy("Sans magasin", "Piles")).toBeVisible();
+
+  await press(page.getByRole("button", { name: "Annuler" }));
+  await expect(toBuy("Supermarché", "Beurre")).toHaveCount(0);
+  await expect(toBuy("Sans magasin", "Piles")).toHaveCount(0);
+
+  // Added again, nothing ticked any more: kept on the device.
+  await press(entry);
+  await expect(panel.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await press(box("Beurre, Supermarché"));
+  await press(panel.getByRole("button", { name: "Ajouter 1 article" }));
+  await expect(toBuy("Supermarché", "Beurre")).toBeVisible();
+  await page.reload();
+  await expect(toBuy("Supermarché", "Beurre")).toBeVisible();
+  await press(entry);
+  await expect(
+    panel.getByText("Beurre, Déjà à acheter, Supermarché"),
+  ).toBeAttached();
+});
+
+test("an article of the list is made regular from its sheet, and the panel leads to their screen, without network", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, data);
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  await press(page.getByRole("button", { name: "Options pour Thon" }));
+  const sheet = page.getByRole("dialog", { name: "Thon" });
+  await press(
+    sheet.getByRole("button", { name: "Ajouter aux articles réguliers" }),
+  );
+  await expect(sheet).toHaveCount(0);
+  await expect(
+    page.getByText("« Thon » ajouté aux articles réguliers."),
+  ).toBeVisible();
+
+  await press(page.getByRole("button", { name: "Options pour Thon" }));
+  await expect(sheet).toContainText("Déjà dans vos articles réguliers");
+  await press(sheet.getByRole("button", { name: "Fermer" }));
+
+  await press(page.getByRole("button", { name: "Articles réguliers" }));
+  await press(page.getByRole("link", { name: "Gérer les articles réguliers" }));
+  await expect(page).toHaveURL(PATH);
+  await expect(rows(page).nth(5)).toHaveText("ThonSupermarché");
+});

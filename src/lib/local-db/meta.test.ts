@@ -6,10 +6,12 @@ import {
   markSessionRefused,
   readDeviceLock,
   readDeviceSetting,
+  readRegularChecks,
   readSignedInAt,
   refuseIfLocked,
   storeAccount,
   storeDeviceSetting,
+  storeRegularCheck,
 } from "./meta";
 import { countPendingMutations } from "./mutations";
 import { purgeDevice } from "./purge";
@@ -49,6 +51,39 @@ describe("settings of the device", () => {
       storeDeviceSetting(db, "shopping.last-store", "store-1"),
     ).rejects.toBeInstanceOf(DeviceLockedError);
     expect(await readDeviceSetting(db, "shopping.last-store")).toBeNull();
+  });
+});
+
+describe("the regular items ticked today (ticket #164)", () => {
+  const TODAY = "2026-12-21";
+  const TOMORROW = "2026-12-22";
+
+  it("are kept for the day, without a mutation, and none is left the next one", async () => {
+    await storeRegularCheck(db, TODAY, "r1", true);
+    await storeRegularCheck(db, TODAY, "r2", true);
+    await storeRegularCheck(db, TODAY, "r1", false);
+    expect(await readRegularChecks(db, TODAY)).toEqual(["r2"]);
+    expect(await countPendingMutations(db)).toBe(0);
+
+    expect(await readRegularChecks(db, TOMORROW)).toEqual([]);
+    await storeRegularCheck(db, TOMORROW, "r3", true);
+    expect(await readRegularChecks(db, TOMORROW)).toEqual(["r3"]);
+  });
+
+  it("reads anything else as none", async () => {
+    for (const value of [null, "r1", { day: TODAY }, { ids: ["r1"] }]) {
+      await db.meta.put({ key: "regularChecks", value });
+      expect(await readRegularChecks(db, TODAY)).toEqual([]);
+    }
+  });
+
+  it("go when signing out, and are refused after", async () => {
+    await storeRegularCheck(db, TODAY, "r1", true);
+    await purgeDevice(db, { revocationPending: false });
+    expect(await readRegularChecks(db, TODAY)).toEqual([]);
+    await expect(
+      storeRegularCheck(db, TODAY, "r1", true),
+    ).rejects.toBeInstanceOf(DeviceLockedError);
   });
 });
 
