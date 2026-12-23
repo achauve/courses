@@ -22,9 +22,11 @@ import {
   useMeals,
   type MealItem,
   type MealRef,
+  type MealRemarkEntry,
 } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 
+import { RemarkText } from "./history-remark";
 import { DishName, FreeText } from "./history-week";
 import {
   notReusedMessage,
@@ -40,6 +42,8 @@ type ReuseSheetProps = {
   /** The past meal, and what it held. */
   meal: MealRef;
   items: MealItem[];
+  /** Its note, which stays with it. */
+  remarks: MealRemarkEntry[];
   today: CivilDate;
   onClose: () => void;
   onOpenDish: (dishId: string) => void;
@@ -50,12 +54,14 @@ type ReuseSheetProps = {
 
 /**
  * A past meal: its dishes and free texts, each dish opening its card, and
- * how to take the meal up again in a meal of the planned period of the Menus view
+ * how to take the meal up again in a meal of the planned period of the Menus
+ * view. Its note is read here, and never taken up: it was about that day
  * (design: `historique.html?vue=reprise`).
  */
 export function ReuseSheet({
   meal,
   items,
+  remarks,
   today,
   onClose,
   onOpenDish,
@@ -108,13 +114,29 @@ export function ReuseSheet({
           <SheetTitle>{mealTitle(meal.date, meal.slot)}</SheetTitle>
         </SheetHeader>
         <SheetBody>
-          <ul aria-label="Au menu" className="-mx-2">
-            {items.map((item) => (
-              <li key={item.kind === "dish" ? item.mealDish.id : item.note.id}>
-                <ItemRow item={item} onOpenDish={onOpenDish} />
-              </li>
-            ))}
-          </ul>
+          {items.length > 0 ? (
+            <ul aria-label="Au menu" className="-mx-2">
+              {items.map((item) => (
+                <li
+                  key={item.kind === "dish" ? item.mealDish.id : item.note.id}
+                >
+                  <ItemRow item={item} onOpenDish={onOpenDish} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-2.5 leading-6 text-muted-foreground">
+              Rien de prévu
+            </p>
+          )}
+          {remarks.map(({ remark }) => (
+            <p
+              key={remark.id}
+              className="mb-1.5 flex w-fit max-w-full items-start gap-2 rounded-md bg-muted p-3 text-sm/5"
+            >
+              <RemarkText remark={remark} />
+            </p>
+          ))}
 
           {reusable ? (
             <>
@@ -165,6 +187,9 @@ export function ReuseSheet({
               <p className="mt-2 text-sm text-muted-foreground">
                 Les plats s’ajoutent à ceux déjà prévus ; un plat déjà présent
                 n’est pas ajouté deux fois.
+                {remarks.length > 0
+                  ? " La note, elle, reste au repas passé."
+                  : null}
               </p>
               {deleted.length > 0 ? (
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -172,7 +197,7 @@ export function ReuseSheet({
                 </p>
               ) : null}
             </>
-          ) : (
+          ) : items.length === 0 ? null : (
             <p className="mt-4 text-sm text-muted-foreground">
               {deleted.length === 1
                 ? "Ce plat a été supprimé depuis : ce repas ne peut pas être repris."

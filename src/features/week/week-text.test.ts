@@ -12,12 +12,15 @@ import {
   isMonday,
   keptMealsLabel,
   mealTitle,
+  oneLine,
   periodLabel,
   planEndLabel,
   planLengthButtonLabel,
   planLengthLabel,
   plannedMealsLabel,
   relativeDayLabel,
+  remainingLabel,
+  remarkChangedHint,
   removedMessage,
   removeFromMealLabel,
   shortDayName,
@@ -104,5 +107,33 @@ describe("words", () => {
     );
     expect(isMonday("2026-12-28")).toBe(true);
     expect(isMonday("2026-12-27")).toBe(false);
+  });
+});
+
+describe("the note of a meal (ticket #179)", () => {
+  it("says how many characters are left, for the last 20", () => {
+    expect(remainingLabel(21)).toBeNull();
+    expect(remainingLabel(20)).toBe("20 caractères restants");
+    expect(remainingLabel(1)).toBe("1 caractère restant");
+    expect(remainingLabel(0)).toBe("0 caractère restant");
+  });
+
+  it("puts a pasted text on one line", () => {
+    expect(oneLine("6 personnes, \r\n\n  invités")).toBe(
+      "6 personnes, invités",
+    );
+    // The space being typed at the end stays.
+    expect(oneLine("6 personnes ")).toBe("6 personnes ");
+  });
+
+  it("says what another device did to it, and what saving will do", () => {
+    expect(remarkChangedHint("6", "6")).toBeNull();
+    expect(remarkChangedHint(null, null)).toBeNull();
+    expect(remarkChangedHint("6", null)).toBe(
+      "Cette note vient d’être retirée. Enregistrer la remettra.",
+    );
+    expect(remarkChangedHint(null, "8")).toBe(
+      "Ce repas vient de recevoir une note : «\u00a08\u00a0». Enregistrer la remplacera.",
+    );
   });
 });

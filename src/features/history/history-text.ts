@@ -59,12 +59,18 @@ export function weekTitle(
   return `Du ${start} au ${end}`;
 }
 
-/** « 9 repas », and for this week « Semaine en cours, jusqu’à hier · 8 repas ». */
+/**
+ * « 9 repas », « Aucun repas » for a week of notes alone, and for this week
+ * « Semaine en cours, jusqu’à hier · 8 repas ».
+ */
 export function weekSubtitle(
   week: Pick<HistoryWeek, "current" | "mealCount">,
 ): string {
-  const count = `${week.mealCount} repas`;
-  return week.current ? `Semaine en cours, jusqu’à hier · ${count}` : count;
+  const none = week.mealCount === 0;
+  if (week.current) {
+    return `Semaine en cours, jusqu’à hier · ${none ? "aucun" : week.mealCount} repas`;
+  }
+  return `${none ? "Aucun" : week.mealCount} repas`;
 }
 
 /** The day in front of its meals: « lun. 14 ». */

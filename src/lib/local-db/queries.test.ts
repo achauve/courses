@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { addDays } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
-import { conflictCopyId, newId } from "@/lib/model/ids";
+import { conflictCopyId, mealRemarkId, newId } from "@/lib/model/ids";
 import {
   INITIAL_CATEGORIES,
   RETIRED_INITIAL_CATEGORIES,
@@ -364,8 +364,8 @@ describe("meals", () => {
       "2026-12-26",
       "2026-12-27",
     ]);
-    // The demo week leaves its fifth day empty.
-    expect(days[4]).toEqual({
+    // The demo week leaves its fifth day without a meal, with a note.
+    expect(days[4]).toMatchObject({
       date: "2026-12-25",
       lunch: [],
       dinner: [],
@@ -512,6 +512,92 @@ describe("free text entries of the meals", () => {
     expect(lines(history[0].items.lunch)).toEqual(["« Restaurant »"]);
     expect(lines(history[2].items.dinner)).toEqual(["« Restes »"]);
     expect(history[0].lunch).toEqual([]);
+  });
+});
+
+describe("the notes of the meals (ticket #179)", () => {
+  const empty = { date: "2026-12-25", slot: "dinner" } as const;
+  const notes = async (index: number) => {
+    const { remarks } = selectMeals(await readSnapshot(db), START)[index];
+    const labels = (slot: "lunch" | "dinner") =>
+      remarks[slot].map(({ remark }) => remark.label);
+    return { lunch: labels("lunch"), dinner: labels("dinner") };
+  };
+
+  it("are given with their meal, apart from its dishes and free texts", async () => {
+    const day = selectMeals(await readSnapshot(db), START)[3];
+    expect(day.remarks.dinner).toMatchObject([
+      { remark: { label: "6 personnes, invités" }, pending: false },
+    ]);
+    expect(day.items.dinner).toHaveLength(1);
+  });
+
+  it("make no planned meal, no free text already written, and nothing to buy", async () => {
+    const before = await readSnapshot(db);
+    await store.meals.addRemark(empty, "8 personnes");
+    const after = await readSnapshot(db);
+
+    expect(await notes(4)).toEqual({
+      lunch: ["8 personnes, menu à décider"],
+      dinner: ["8 personnes"],
+    });
+    expect(selectMeals(after, START)[4].items).toEqual({
+      lunch: [],
+      dinner: [],
+    });
+    expect(selectMeals(after, START)[4].remarks.dinner[0].pending).toBe(true);
+    expect(countPlannedMeals(selectMeals(after, START))).toBe(
+      countPlannedMeals(selectMeals(before, START)),
+    );
+    expect(selectNoteUses(after, START)).toEqual(selectNoteUses(before, START));
+    expect(selectShoppingList(after, START)).toEqual(
+      selectShoppingList(before, START),
+    );
+  });
+
+  it("show the one in place only, not a version set aside nor one taken out", async () => {
+    const id = await store.meals.addRemark(empty, "6 personnes");
+    await db.mealRemarks.add({
+      ...newRowDefaults(),
+      id: conflictCopyId(newId()),
+      ...empty,
+      label: "8 personnes",
+      conflictOf: id,
+      conflictKind: "edit",
+      conflictBy: newId(),
+      conflictAt: "2026-12-18T18:42:00.000Z",
+    });
+    expect((await notes(4)).dinner).toEqual(["6 personnes"]);
+    await store.meals.removeRemark(id);
+    expect((await notes(4)).dinner).toEqual([]);
+  });
+
+  it("are both given when a meal has two, the oldest first", async () => {
+    // Under the identifier of the dinner of Thursday, moved here (#180).
+    await db.mealRemarks.update(mealRemarkId("2026-12-24", "dinner"), {
+      ...empty,
+      createdAt: "2026-12-18T18:42:00.000Z",
+    });
+    await db.mealRemarks.add({
+      ...newRowDefaults(),
+      id: mealRemarkId(empty.date, empty.slot),
+      ...empty,
+      label: "Menu à décider",
+      createdAt: "2026-12-17T18:42:00.000Z",
+    });
+    expect((await notes(4)).dinner).toEqual([
+      "Menu à décider",
+      "6 personnes, invités",
+    ]);
+    expect((await notes(3)).dinner).toEqual([]);
+    // By their time, not by their identifier.
+    await db.mealRemarks.update(mealRemarkId(empty.date, empty.slot), {
+      createdAt: "2026-12-19T18:42:00.000Z",
+    });
+    expect((await notes(4)).dinner).toEqual([
+      "6 personnes, invités",
+      "Menu à décider",
+    ]);
   });
 });
 

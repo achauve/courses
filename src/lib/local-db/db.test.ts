@@ -889,6 +889,42 @@ describe("the regular items (version 15)", () => {
   });
 });
 
+describe("the notes of the meals (version 16)", () => {
+  /** A database of version 15: its tables and the pull position. */
+  async function version15(cursor?: number): Promise<void> {
+    const v15 = new Dexie(db.name);
+    const before: Partial<ReturnType<typeof dexieStores>> = dexieStores();
+    delete before.mealRemarks;
+    v15.version(15).stores({
+      ...Object.fromEntries(
+        Object.entries(before).map(([table, schema]) => [
+          table,
+          `${schema}, conflictKind`,
+        ]),
+      ),
+      [MUTATIONS_STORE]: "++seq, &id, rowId, batchId",
+      [META_STORE]: "key",
+    });
+    await v15.open();
+    if (cursor !== undefined) {
+      await v15.table(META_STORE).put({ key: "cursor", value: cursor });
+    }
+    v15.close();
+  }
+
+  it("adds the table, and reads the server again to receive the rows left out before", async () => {
+    await version15(3);
+    expect(await db.mealRemarks.count()).toBe(0);
+    expect(await readPullFrom(db)).toBe(0);
+  });
+
+  it("reads nothing again on a device that never synchronised", async () => {
+    await version15();
+    expect(await db.mealRemarks.count()).toBe(0);
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+  });
+});
+
 const NOW = "2026-12-20T10:00:00.000Z";
 
 /** A dish row as the server sent it, before the columns added later. */

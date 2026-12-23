@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { mealDishId, newId } from "@/lib/model/ids";
+import { mealDishId, mealRemarkId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Rows } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
 
@@ -292,6 +292,49 @@ describe("resolveConflict", () => {
       conflictKind: null,
     });
     expect((await db.mealDishes.get(copy.id))!.deletedAt).not.toBeNull();
+  });
+
+  describe("the note of a meal (ticket #179)", () => {
+    async function remarkPair(deletedAt: string | null = null) {
+      const original: Rows["mealRemarks"] = {
+        ...synced(3),
+        id: mealRemarkId(TODAY, "dinner"),
+        date: TODAY,
+        slot: "dinner",
+        label: "6 personnes",
+        deletedAt,
+      };
+      const copy: Rows["mealRemarks"] = {
+        ...original,
+        id: newId(),
+        label: "8 personnes",
+        deletedAt: null,
+        ...copyOf(original.id),
+      };
+      await db.mealRemarks.bulkAdd([original, copy]);
+      return { original, copy };
+    }
+    const live = async () =>
+      (await db.mealRemarks.toArray())
+        .filter((row) => row.deletedAt === null)
+        .map(({ id, label, conflictKind }) => [id, label, conflictKind]);
+
+    it("is one version or the other, never both", async () => {
+      const { original, copy } = await remarkPair();
+      expect(
+        resolutionChoices({ table: "mealRemarks", row: copy, original }),
+      ).toEqual(["keepCurrent", "keepOther"]);
+      expect(await resolve("mealRemarks", copy.id, "keepBoth")).toBe(false);
+
+      await resolve("mealRemarks", copy.id, "keepOther");
+      expect(await live()).toEqual([[original.id, "8 personnes", null]]);
+    });
+
+    it("comes back in its own row when the one in place was taken out since", async () => {
+      const { original, copy } = await remarkPair(AT);
+      await resolve("mealRemarks", copy.id, "keep");
+      expect(await live()).toEqual([[original.id, "8 personnes", null]]);
+    });
   });
 
   it("writes nothing when the conflict was sorted meanwhile", async () => {

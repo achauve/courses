@@ -13,7 +13,10 @@ export interface HistoryWeek {
   until: CivilDate;
   /** The week of today, which stops at yesterday. */
   current: boolean;
-  /** The days with a meal, in order. A day without meals is left out. */
+  /**
+   * The days with a meal or the note of one, in order. A day with neither is
+   * left out.
+   */
   days: DayMeals[];
   /** Meals of the week: a slot with a dish or a free text entry. */
   mealCount: number;
@@ -25,6 +28,12 @@ export interface History {
   /** True when older weeks with meals are left to show. */
   hasMore: boolean;
 }
+
+/** A day with something to read: a meal, or a note alone (ticket #179). */
+const hasContent = ({ items, remarks }: DayMeals) =>
+  [items.lunch, items.dinner, remarks.lunch, remarks.dinner].some(
+    (entries) => entries.length > 0,
+  );
 
 /** Number of days from `from` to `to`; negative when `to` comes first. */
 function daysBetween(from: CivilDate, to: CivilDate): number {
@@ -45,9 +54,9 @@ export function mondayOf(date: CivilDate): CivilDate {
 }
 
 /**
- * The `weekCount` most recent weeks with a meal before `today`, however long
- * ago. Today's meals are not past yet: the week of today stops at yesterday.
- * Deleted dishes keep their place in the meals they were in.
+ * The `weekCount` most recent weeks with a meal, or a note alone, before
+ * `today`, however long ago. Today's meals are not past yet: the week of
+ * today stops at yesterday. Deleted dishes keep their place in the meals they were in.
  */
 export function selectHistory(
   snapshot: Snapshot,
@@ -64,6 +73,12 @@ export function selectHistory(
   for (const row of snapshot.mealNotes) {
     if (row.deletedAt === null && row.date < today) pastDates.add(row.date);
   }
+  for (const row of snapshot.mealRemarks) {
+    // As in `selectMeals`: a version set aside shows nowhere.
+    if (row.deletedAt === null && row.conflictOf === null && row.date < today) {
+      pastDates.add(row.date);
+    }
+  }
 
   const mondays = [...new Set([...pastDates].map(mondayOf))].sort().reverse();
   const shown = mondays.slice(0, weekCount);
@@ -77,10 +92,7 @@ export function selectHistory(
     const current = monday === currentMonday;
     const until = current ? addDays(today, -1) : addDays(monday, 6);
     const weekDays = days.filter(
-      (day) =>
-        day.date >= monday &&
-        day.date <= until &&
-        (day.items.lunch.length > 0 || day.items.dinner.length > 0),
+      (day) => day.date >= monday && day.date <= until && hasContent(day),
     );
     const mealCount = weekDays.reduce(
       (count, day) =>

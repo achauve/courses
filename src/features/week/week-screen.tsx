@@ -8,7 +8,7 @@ import { useCallback, useRef, useState } from "react";
 import { SHOPPING_PATH } from "@/components/app-shell/navigation";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { BUTTON_OUTLINE } from "@/components/ui/styles";
+import { BUTTON_DANGER, BUTTON_OUTLINE } from "@/components/ui/styles";
 import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
 import { DishDetail } from "@/features/dishes/dish-detail";
 import { DishFormPanel } from "@/features/dishes/dish-form-panel";
@@ -20,22 +20,26 @@ import {
   type MealEntry,
   type MealNote,
   type MealRef,
+  type MealRemark,
 } from "@/lib/local-db/hooks";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 import type { PlanLength } from "@/lib/model/plan-length";
 
 import { MealPicker } from "./meal-picker";
 import { PlanLengthControl } from "./plan-length";
+import { RemarkSheet } from "./remark-sheet";
 import { useToday } from "./use-today";
 import { WeekDay } from "./week-day";
 import { WeekStrip } from "./week-strip";
 import {
+  mealMenuId,
   mealTitle,
   noteRemovedMessage,
   periodLabel,
   plannedMealsLabel,
   removedMessage,
   removeFromMealLabel,
+  remarkRemovedMessage,
 } from "./week-text";
 
 /** The panel opened over the week. */
@@ -43,6 +47,15 @@ type Panel =
   /** `meal: null` for a dish opened from another one (a conflict copy). */
   | { kind: "detail"; dishId: string; meal: MealRef | null }
   | { kind: "form"; dishId: string };
+
+/** The panel of the note of a meal: the note as it was when opened. */
+type RemarkPanel = {
+  meal: MealRef;
+  /** Null to write the note of a meal that has none. */
+  remark: MealRemark | null;
+  /** Identifier of the element it was opened from. */
+  openedFrom: string;
+};
 
 /**
  * The meals of the planned period, from today: 7 days unless the household
@@ -64,6 +77,7 @@ function Week({ today }: { today: CivilDate }) {
   const store = useLocalStore();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [picker, setPicker] = useState<MealRef | null>(null);
+  const [remarkPanel, setRemarkPanel] = useState<RemarkPanel | null>(null);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
   const noticeCount = useRef(0);
 
@@ -107,6 +121,30 @@ function Week({ today }: { today: CivilDate }) {
     store.meals.renameNote(note.id, label).catch(() => {
       notify("Le texte n’a pas pu être modifié. Réessayez.");
     });
+  };
+
+  // Only the panel that wrote: another one may have been opened meanwhile.
+  const closeRemark = (panel: RemarkPanel) =>
+    setRemarkPanel((open) => (open === panel ? null : open));
+
+  const saveRemark = async (panel: RemarkPanel, label: string) => {
+    const { meal, remark } = panel;
+    if (remark === null) await store.meals.addRemark(meal, label);
+    else await store.meals.changeRemark(remark.id, label);
+    closeRemark(panel);
+  };
+
+  const removeRemark = async (panel: RemarkPanel) => {
+    const { meal, remark } = panel;
+    if (remark !== null) {
+      await store.meals.removeRemark(remark.id);
+      notify(remarkRemovedMessage(meal.date, meal.slot), () => {
+        store.meals.restoreRemark(remark.id).catch(() => {
+          notify("La note n’a pas pu être remise.");
+        });
+      });
+    }
+    closeRemark(panel);
   };
 
   const choosePlanLength = (length: PlanLength, kept: string | null) => {
@@ -186,6 +224,9 @@ function Week({ today }: { today: CivilDate }) {
                 onAddDish={setPicker}
                 onRenameNote={renameNote}
                 onRemoveNote={removeNote}
+                onOpenRemark={(meal, remark, openedFrom) =>
+                  setRemarkPanel({ meal, remark, openedFrom })
+                }
               />
             ))}
           </div>
@@ -236,6 +277,24 @@ function Week({ today }: { today: CivilDate }) {
         />
       ) : null}
 
+      {remarkPanel ? (
+        <RemarkSheet
+          meal={remarkPanel.meal}
+          opened={remarkPanel.remark?.label ?? null}
+          current={currentRemark(days, remarkPanel)}
+          onClose={() => setRemarkPanel(null)}
+          onSave={(label) => saveRemark(remarkPanel, label)}
+          onRemove={() => removeRemark(remarkPanel)}
+          // The note itself is gone once taken out: the « … » always is there.
+          finalFocus={() =>
+            document.getElementById(remarkPanel.openedFrom) ??
+            document.getElementById(
+              mealMenuId(remarkPanel.meal.date, remarkPanel.meal.slot),
+            )
+          }
+        />
+      ) : null}
+
       <UndoToast notice={notice} onDismiss={dismissNotice} />
     </>
   );
@@ -250,6 +309,22 @@ function findEntry(
   return day?.[meal.slot].find((entry) => entry.dish.id === dishId);
 }
 
+/** The text of the note a panel was opened on, as it is now. */
+function currentRemark(
+  days: DayMeals[] | undefined,
+  { meal, remark }: RemarkPanel,
+): string | null {
+  const day = days?.find((item) => item.date === meal.date);
+  // Out of the period since (midnight went by): nothing to say of it.
+  if (day === undefined) return remark?.label ?? null;
+  const entries = day.remarks[meal.slot];
+  const entry =
+    remark === null
+      ? entries[0]
+      : entries.find((item) => item.remark.id === remark.id);
+  return entry?.remark.label ?? null;
+}
+
 function RemoveButton({
   label,
   onClick,
@@ -260,10 +335,7 @@ function RemoveButton({
   return (
     <Button
       variant="outline"
-      className={cn(
-        BUTTON_OUTLINE,
-        "border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive lg:mr-auto lg:min-w-32 dark:border-destructive dark:hover:bg-destructive/10",
-      )}
+      className={cn(BUTTON_DANGER, "lg:mr-auto lg:min-w-32")}
       onClick={onClick}
     >
       {label}

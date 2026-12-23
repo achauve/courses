@@ -8,7 +8,12 @@ import { seedLocalDb } from "@/lib/local-db/seed";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { addDays } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
-import { mealDishId, newId, type MealSlot } from "@/lib/model/ids";
+import {
+  mealDishId,
+  mealRemarkId,
+  newId,
+  type MealSlot,
+} from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 
 import { HistoryScreen } from "./history-screen";
@@ -67,6 +72,7 @@ function withMeals(lines: Line[], deleted: string[] = []): Dataset {
       // Known to the server, in the order given.
       createdAt: `2026-12-01T08:00:${String(index).padStart(2, "0")}.000Z`,
     })),
+    mealRemarks: [],
     mealNotes: texts.map(([date, slot, text]) => ({
       ...newRowDefaults(),
       id: newId(),
@@ -107,7 +113,7 @@ const mealButtons = (region: HTMLElement) =>
 
 async function openMeal(
   user: ReturnType<typeof userEvent.setup>,
-  name: RegExp,
+  name: RegExp | string,
 ) {
   await user.click(await screen.findByRole("button", { name }));
   return screen.findByRole("dialog");
@@ -346,6 +352,59 @@ describe("taking a meal up again", () => {
     ).toBeVisible();
     expect(
       within(sheet).queryByRole("button", { name: /^Ajouter/ }),
+    ).toBeNull();
+  });
+
+  it("shows the note of a past meal, which is not taken up (ticket #179)", async () => {
+    const remarkOf = (date: string, slot: MealSlot, label: string) => ({
+      ...newRowDefaults(),
+      id: mealRemarkId(date, slot),
+      date,
+      slot,
+      label,
+    });
+    const user = await renderScreen({
+      ...withMeals([["2026-12-08", "dinner", "Ratatouille"]]),
+      mealRemarks: [
+        remarkOf("2026-12-08", "dinner", "6 personnes, invités"),
+        remarkOf("2026-12-02", "dinner", "Rentrés trop tard pour cuisiner"),
+      ],
+    });
+    expect(await screen.findByText("1 repas", { exact: true })).toBeVisible();
+    // A week of notes alone is there, without a meal.
+    expect(screen.getByText("Aucun repas")).toBeVisible();
+
+    let sheet = await openMeal(
+      user,
+      "Dîner Ratatouille Note : 6 personnes, invités",
+    );
+    expect(within(sheet).getByText("6 personnes, invités")).toBeVisible();
+    expect(
+      within(sheet).getByText(/La note, elle, reste au repas passé\.$/),
+    ).toBeVisible();
+    await user.click(
+      await within(sheet).findByRole("button", {
+        name: "Reprendre au dîner de lundi 21",
+      }),
+    );
+    await user.click(within(sheet).getByRole("button", { name: /^Ajouter/ }));
+    expect(
+      await screen.findByText("1 plat ajouté au dîner de lundi 21."),
+    ).toBeVisible();
+    expect((await readDataset(db)).mealRemarks).toHaveLength(2);
+
+    // Nothing to take up from a meal that only had a note.
+    sheet = await openMeal(
+      user,
+      "Dîner Rien de prévu Note : Rentrés trop tard pour cuisiner",
+    );
+    expect(within(sheet).getByText("Rien de prévu")).toBeVisible();
+    expect(
+      within(sheet).getByText("Rentrés trop tard pour cuisiner"),
+    ).toBeVisible();
+    expect(within(sheet).queryByText(/repris/)).toBeNull();
+    expect(
+      within(sheet).queryByRole("button", { name: /^(Ajouter|Reprendre)/ }),
     ).toBeNull();
   });
 

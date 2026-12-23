@@ -138,6 +138,64 @@ export const noteRemovedMessage = (
   slot: MealSlot,
 ) => `${quoted(label)} retiré du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
 
+/** Name of the « … » of a meal: « Dîner de jeudi : note ». */
+export const mealMenuLabel = (date: CivilDate, slot: MealSlot) =>
+  `${SLOT_TITLE[slot]} de ${dayNoun(date)} : note`;
+
+/** Read before the text of a note: « Note du dîner de jeudi : ». */
+export const remarkPrefix = (date: CivilDate, slot: MealSlot) =>
+  `Note du ${SLOT_NOUN[slot]} de ${dayNoun(date)} :`;
+
+/** Read after it: what a tap on the note does. */
+export const REMARK_ACTION = "Modifier";
+
+/** Title of the panel of a note: « Note du dîner ». */
+export const remarkSheetTitle = (slot: MealSlot) =>
+  `Note du ${SLOT_NOUN[slot]}`;
+
+export const REMARK_HINT =
+  "Visible dans Menus et dans l’historique, jamais dans la liste de courses.";
+
+/** « Note retirée du dîner de jeudi. » */
+export const remarkRemovedMessage = (date: CivilDate, slot: MealSlot) =>
+  `Note retirée du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
+
+/** From how many characters left the panel says so. */
+const REMAINING_SHOWN_FROM = 20;
+
+/** « 12 caractères restants », for the last ones only. */
+export function remainingLabel(remaining: number): string | null {
+  if (remaining > REMAINING_SHOWN_FROM) return null;
+  return remaining > 1
+    ? `${remaining} caractères restants`
+    : `${remaining} caractère restant`;
+}
+
+/**
+ * Said in the panel of a note when another device changed it since it was
+ * opened: saving would write over a text nobody here has read.
+ */
+export function remarkChangedHint(
+  opened: string | null,
+  current: string | null,
+): string | null {
+  if (current === opened) return null;
+  if (current === null) {
+    return "Cette note vient d’être retirée. Enregistrer la remettra.";
+  }
+  return opened === null
+    ? `Ce repas vient de recevoir une note : ${quoted(current)}. Enregistrer la remplacera.`
+    : `Cette note vient de changer : ${quoted(current)}. Enregistrer la remplacera.`;
+}
+
+/** A pasted text on one line: a note has no line break. */
+export const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, " ");
+
+/** The « … » of a meal, and its notes: what the focus goes back to. */
+export const mealMenuId = (date: CivilDate, slot: MealSlot) =>
+  `${dayAnchor(date)}-${slot}-menu`;
+export const remarkElementId = (remarkId: string) => `note-${remarkId}`;
+
 /** Read after the text of a free text entry, by screen readers only. */
 export const FREE_TEXT_MENTION = "(texte libre, sans plat)";
 

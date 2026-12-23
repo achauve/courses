@@ -321,6 +321,19 @@ export const TABLES = {
       label: { type: "text", nullable: false },
     },
   },
+  /**
+   * The note of a meal (ticket #179): « 6 personnes, invités ». Not a line of
+   * the meal, unlike the free texts of `mealNotes`: a slot with a note alone
+   * is not a planned meal, and nothing of it is in the shopping list.
+   */
+  mealRemarks: {
+    sqlName: "meal_remarks",
+    columns: {
+      date: { type: "date", nullable: false, indexed: true },
+      slot: { type: "text", nullable: false },
+      label: { type: "text", nullable: false },
+    },
+  },
   // Ticket #91: the state, in the shopping list, of a planned dish that has
   // no ingredient (the line is the dish itself). A table of its own: a
   // device on the previous version leaves out a table it does not know,

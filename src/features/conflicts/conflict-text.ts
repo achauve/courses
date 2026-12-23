@@ -34,8 +34,11 @@ export interface VersionView {
   /** « Version en place », « Version d’Alex, mise de côté »… */
   label: string;
   value: string;
-  /** How the value shows: a free text in italics, a category as a tag. */
-  look: "plain" | "note" | "category";
+  /**
+   * How the value shows: a free text in italics, the note of a meal upright
+   * behind its icon, a category as a tag.
+   */
+  look: "plain" | "note" | "remark" | "category";
   category?: Category;
   meta: string | null;
   /** The choice this version offers; none when it cannot be kept. */
@@ -148,6 +151,16 @@ const WORDS: Record<TableName, Words> = {
     keep: "Garder le texte",
     remove: "Supprimer le texte",
     removed: "supprimé",
+  },
+  mealRemarks: {
+    kind: "Note d’un repas",
+    this: "la note de ce repas",
+    the: "la note du repas",
+    // A meal has one note: both are never kept (ticket #179).
+    plural: null,
+    keep: "Garder la note",
+    remove: "Retirer la note",
+    removed: "retirée",
   },
   shoppingItems: {
     kind: "Liste de courses",
@@ -322,6 +335,11 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
       };
     case "mealNotes":
       return { value: (row as Rows["mealNotes"]).label, look: "note" as const };
+    case "mealRemarks":
+      return {
+        value: (row as Rows["mealRemarks"]).label,
+        look: "remark" as const,
+      };
     case "shoppingItems": {
       const item = row as Rows["shoppingItems"];
       return {
@@ -394,6 +412,11 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
       const { date, slot } = row as Rows["mealNotes"];
       return mealTitle(date, slot);
     }
+    // The meal is the title of the card.
+    case "mealRemarks":
+      return (row as Rows["mealRemarks"]).date >= lookup.today
+        ? "Affichée dans Menus"
+        : "Affichée dans l’historique";
     case "shoppingItems": {
       const item = row as Rows["shoppingItems"];
       const storeId =
@@ -439,6 +462,7 @@ const COPY_META: Partial<Record<TableName, string>> = {
   categories:
     "Le libellé, la teinte et le pictogramme seuls : les plats restent sur l’autre version",
   stores: "Le nom seul : les ingrédients restent sur l’autre version",
+  mealRemarks: "Elle remplacera l’autre note",
 };
 
 /**
@@ -505,6 +529,7 @@ function removalMeta(lookup: Lookup, table: TableName, row: AnyRow) {
       ? "Aucun plat ne la porte"
       : `Elle disparaîtra de ${meta}`;
   }
+  if (table === "mealRemarks") return "Les plats du repas ne changent pas";
   return null;
 }
 
@@ -531,7 +556,11 @@ function linkOf(table: TableName, row: AnyRow) {
   if (table === "shoppingItems" || table === "shoppingDishes") {
     return { href: "/courses", label: "Voir la liste de courses" };
   }
-  if (table === "mealNotes" || table === "mealDishes") {
+  if (
+    table === "mealNotes" ||
+    table === "mealRemarks" ||
+    table === "mealDishes"
+  ) {
     const { date } = row as Rows["mealNotes"];
     return { href: `/#${dayAnchor(date)}`, label: "Voir le repas" };
   }
@@ -567,6 +596,13 @@ export function describeConflict(
     link: linkOf(table, row),
   };
 
+  /** The note of a meal is named after its meal, anything else by itself. */
+  const titleOf = (value: string) => {
+    if (table !== "mealRemarks") return value;
+    const { date, slot } = row as Rows["mealRemarks"];
+    return mealTitle(date, slot);
+  };
+
   if (conflict.kind === "delete") {
     const removal = removalMeta(lookup, table, row);
     return {
@@ -575,7 +611,7 @@ export function describeConflict(
         table === "dishCategories" || table === "mealDishes"
           ? (lookup.get("dishes", (row as Rows["mealDishes"]).dishId)?.name ??
             flagged.value)
-          : flagged.value,
+          : titleOf(flagged.value),
       text: byName
         ? `${byName} a supprimé ${words.this} pendant qu’une autre modification y était faite : rien n’a été supprimé.`
         : `La suppression de ${words.this} a croisé une autre modification : rien n’a été supprimé.`,
@@ -612,7 +648,7 @@ export function describeConflict(
   if (original === null || original.deletedAt !== null) {
     return {
       ...base,
-      title: flagged.value,
+      title: titleOf(flagged.value),
       text: byName
         ? `La version en place a été supprimée depuis : il ne reste que celle ${ofName(byName)}, mise de côté.`
         : "La version en place a été supprimée depuis : il ne reste que celle mise de côté.",
@@ -624,7 +660,12 @@ export function describeConflict(
           meta: null,
           action: offer("remove", "Ne rien garder"),
         },
-        { ...aside, action: offer("keep", "Garder cette version") },
+        {
+          ...aside,
+          // No other note is left to replace.
+          meta: table === "mealRemarks" ? null : aside.meta,
+          action: offer("keep", "Garder cette version"),
+        },
       ],
       keepBoth: null,
       dishId: table === "dishes" ? null : dishOf(table, row, row),
@@ -654,7 +695,7 @@ export function describeConflict(
   }
   return {
     ...base,
-    title: inPlace.value,
+    title: titleOf(inPlace.value),
     text: byName
       ? `Deux modifications de ${words.this} se sont croisées. Celle ${ofName(byName)} a été mise de côté : rien n’a été écrasé.`
       : `Deux modifications de ${words.this} se sont croisées. L’une a été mise de côté : rien n’a été écrasé.`,

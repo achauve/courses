@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TestDatabase } from "@/db/testing";
 import {
   conflictCopyId,
+  mealRemarkId,
   newId,
   regularItemId,
   shoppingOrderId,
@@ -3511,5 +3512,195 @@ describe("the regular items (ticket #164)", () => {
       }),
     ]);
     expect(statuses(response)).toEqual(["rejected", "rejected"]);
+  });
+});
+
+describe("the note of a meal (ticket #179)", () => {
+  let day = 0;
+  let meal: [date: string, slot: "lunch" | "dinner"];
+  let id: string;
+
+  // A meal of its own for each test: its identifier comes from the meal.
+  beforeEach(() => {
+    day += 1;
+    meal = [`2027-03-${String(day).padStart(2, "0")}`, "dinner"];
+    id = mealRemarkId(...meal);
+  });
+
+  const write = (device: TestDevice, label: string) =>
+    device.create("mealRemarks", id, fields.mealRemark(...meal, label));
+  const change = (device: TestDevice, label: string) =>
+    device.update("mealRemarks", id, { label });
+  const takeOut = (device: TestDevice) =>
+    device.remove("mealRemarks", id, { at: at("12:05") });
+  /** What the store sends when a note taken out is written again. */
+  const writeAgain = (device: TestDevice, label: string) =>
+    device.update("mealRemarks", id, { deletedAt: null, label });
+
+  /** A note both devices have received. */
+  async function shared(label = "4 personnes") {
+    await a.apply(write(a, label));
+    await bothSync();
+  }
+
+  /** The rows of the note as [label, live, mention, author of the mention]. */
+  async function state() {
+    const rows = [
+      (await readRow(database, "mealRemarks", id))!,
+      ...(await rowsWhere(database, "mealRemarks", "conflictOf", id)),
+    ];
+    return rows.map((row) => {
+      expect([row.date, row.slot]).toEqual(meal);
+      return [
+        row.label,
+        row.deletedAt === null,
+        row.conflictKind,
+        row.conflictBy === ALICE.userId
+          ? "A"
+          : row.conflictBy === BOB.userId
+            ? "B"
+            : null,
+      ];
+    });
+  }
+
+  /** Each device pushes its gestures, made without knowing the other's. */
+  async function push(
+    order: "A first" | "B first",
+    ofA: PushedMutation[],
+    ofB: PushedMutation[],
+  ) {
+    if (order === "A first") {
+      return [statuses(await a.push(ofA)), statuses(await b.push(ofB))];
+    }
+    return [statuses(await b.push(ofB)), statuses(await a.push(ofA))];
+  }
+
+  describe.each(["A first", "B first"] as const)("%s", (order) => {
+    const [first, second] =
+      order === "A first" ? (["A", "B"] as const) : (["B", "A"] as const);
+    const label = { A: "6 personnes", B: "8 personnes" };
+
+    it("written on both sides: the first stays in place, the other is set aside", async () => {
+      expect(
+        await push(order, [write(a, label.A)], [write(b, label.B)]),
+      ).toEqual([["applied"], ["conflict"]]);
+      expect(await state()).toEqual([
+        [label[first], true, null, null],
+        [label[second], true, "edit", second],
+      ]);
+    });
+
+    it("written on both sides with one text: one note, nothing to sort", async () => {
+      expect(
+        await push(order, [write(a, "6 personnes")], [write(b, "6 personnes")]),
+      ).toEqual([["applied"], ["applied"]]);
+      expect(await state()).toEqual([["6 personnes", true, null, null]]);
+    });
+
+    it("changed on both sides: the first stays in place, the other is set aside", async () => {
+      await shared();
+      expect(
+        await push(order, [change(a, label.A)], [change(b, label.B)]),
+      ).toEqual([["applied"], ["conflict"]]);
+      expect(await state()).toEqual([
+        [label[first], true, null, null],
+        [label[second], true, "edit", second],
+      ]);
+    });
+
+    it("changed on both sides to one text: one note, nothing to sort", async () => {
+      await shared();
+      expect(
+        await push(
+          order,
+          [change(a, "6 personnes")],
+          [change(b, "6 personnes")],
+        ),
+      ).toEqual([["applied"], ["applied"]]);
+      expect(await state()).toEqual([["6 personnes", true, null, null]]);
+    });
+
+    it("taken out by A, changed by B: kept as changed, flagged in the name of A", async () => {
+      await shared();
+      expect(await push(order, [takeOut(a)], [change(b, label.B)])).toEqual([
+        ["applied"],
+        ["conflict"],
+      ]);
+      expect(await state()).toEqual([[label.B, true, "delete", "A"]]);
+    });
+
+    it("taken out on both sides: gone, nothing to sort", async () => {
+      await shared();
+      expect(await push(order, [takeOut(a)], [takeOut(b)])).toEqual([
+        ["applied"],
+        ["applied"],
+      ]);
+      expect(await state()).toEqual([["4 personnes", false, null, null]]);
+    });
+
+    it("known limit: taken out then put back by A, changed by B: kept as changed, with a card too many when B comes first", async () => {
+      await shared();
+      await push(
+        order,
+        [takeOut(a), a.update("mealRemarks", id, { deletedAt: null })],
+        [change(b, label.B)],
+      );
+      expect(await state()).toEqual([
+        order === "A first"
+          ? [label.B, true, null, null]
+          : [label.B, true, "delete", "A"],
+      ]);
+    });
+
+    it("known limit: taken out then written again by A, changed by B: both texts kept, with a card too many when B comes first", async () => {
+      await shared();
+      await push(
+        order,
+        [takeOut(a), writeAgain(a, label.A)],
+        [change(b, label.B)],
+      );
+      expect(await state()).toEqual(
+        order === "A first"
+          ? [
+              [label.A, true, null, null],
+              [label.B, true, "edit", "B"],
+            ]
+          : [
+              [label.B, true, "delete", "A"],
+              [label.A, true, "edit", "A"],
+            ],
+      );
+    });
+
+    it("known limit: written then taken out by A, written by B: that of B stays, with one card, or two when B comes first", async () => {
+      await push(order, [write(a, label.A), takeOut(a)], [write(b, label.B)]);
+      expect(await state()).toEqual([
+        [label.B, true, "delete", "A"],
+        ...(order === "A first" ? [] : [[label.A, true, "edit", "A"]]),
+      ]);
+    });
+  });
+
+  it("written again after both know it was taken out: the same row, nothing to sort", async () => {
+    await shared();
+    await a.apply(takeOut(a));
+    await bothSync();
+    await b.apply(writeAgain(b, "8 personnes"));
+    expect(await state()).toEqual([["8 personnes", true, null, null]]);
+  });
+
+  it("is accepted in a meal its identifier does not say (#180 moves it)", async () => {
+    await a.apply(
+      a.create(
+        "mealRemarks",
+        id,
+        fields.mealRemark("2027-04-01", "lunch", "6 personnes"),
+      ),
+    );
+    expect(await readRow(database, "mealRemarks", id)).toMatchObject({
+      date: "2027-04-01",
+      slot: "lunch",
+    });
   });
 });

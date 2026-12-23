@@ -32,8 +32,11 @@ type NoteRowProps = {
   onRemove: () => void;
 };
 
-const MENU_ITEM =
+export const MENU_ITEM =
   "min-h-11 gap-2.5 px-3 font-medium [&_svg]:size-5 [&_svg]:text-muted-foreground";
+
+export const MENU_CONTENT =
+  "w-auto min-w-44 rounded-lg border border-border p-1 shadow-md ring-0";
 
 /**
  * A free text of a meal, in italics behind a note icon, with no categories
@@ -98,7 +101,7 @@ export function NoteRow({
       <DropdownMenuContent
         align="start"
         aria-label={note.label}
-        className="w-auto min-w-44 rounded-lg border border-border p-1 shadow-md ring-0"
+        className={MENU_CONTENT}
       >
         <DropdownMenuItem
           className={MENU_ITEM}

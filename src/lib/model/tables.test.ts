@@ -277,6 +277,7 @@ describe("Dexie stores", () => {
       mealDishes: "id, date, dishId",
       shoppingItems: "id, mealDishId",
       mealNotes: "id, date",
+      mealRemarks: "id, date",
       shoppingDishes: "id, mealDishId",
       regularItems: "id",
       shoppingPlaces: "id",

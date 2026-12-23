@@ -82,6 +82,25 @@ export function regularItemId(labelKey: string): string {
   return deterministicId("regular-item", labelKey);
 }
 
+/**
+ * The note of a meal (ticket #179), created in a slot: the same row on two
+ * devices that write one offline. Only at the creation: the meal of a note is
+ * read in its `date` and `slot`, never from its identifier. Never check the
+ * one against the other.
+ *
+ * `rank` counts the identifiers of the slot already held by a note that is
+ * now in another one: 0, then 1… Every device that knows the same rows gets
+ * the same one (`remarkRowOf`, `local-db/store.ts`).
+ */
+export function mealRemarkId(
+  date: CivilDate,
+  slot: MealSlot,
+  rank = 0,
+): string {
+  const key = [date, slot, ...(rank === 0 ? [] : [String(rank)])];
+  return deterministicId("meal-remark", ...key);
+}
+
 /** The one row of the settings of the household (ticket #101). */
 export function householdSettingsId(): string {
   return deterministicId("household-settings");

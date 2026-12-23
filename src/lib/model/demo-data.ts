@@ -12,6 +12,7 @@ import {
   deterministicId,
   dishCategoryId,
   mealDishId,
+  mealRemarkId,
   plannedShoppingItemId,
   regularItemId,
   type MealSlot,
@@ -209,6 +210,16 @@ const NOTES: [offset: number, slot: MealSlot, label: string][] = [
   [-1, "dinner", "Restes"],
 ];
 
+/**
+ * Notes of the meals (ticket #179): under a dinner, alone in a slot without a
+ * dish, and in the history.
+ */
+const REMARKS: [offset: number, slot: MealSlot, label: string][] = [
+  [-3, "dinner", "4 personnes"],
+  [3, "dinner", "6 personnes, invités"],
+  [4, "lunch", "8 personnes, menu à décider"],
+];
+
 /** Regular items (ticket #164): one of them without a store. */
 const REGULAR_ITEMS: [label: string, store: StoreKey | null][] = [
   ["Lait", "supermarche"],
@@ -308,6 +319,10 @@ export function buildDemoData(startDate: CivilDate): Dataset {
       slot,
       label,
     })),
+    mealRemarks: REMARKS.map(([offset, slot, label]) => {
+      const date = addDays(startDate, offset);
+      return { ...defaults, id: mealRemarkId(date, slot), date, slot, label };
+    }),
     shoppingItems: [
       // Two articles typed by hand, one of them already bought.
       {

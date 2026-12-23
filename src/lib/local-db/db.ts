@@ -393,5 +393,16 @@ export function createLocalDb(
         await meta.put({ key: REREAD_FROM, value: 0 });
       }
     });
+  // Version 16, ticket #179: the notes of the meals, in a table of their own.
+  // The previous version left its rows out of its pulls: the next pulls read
+  // everything again from the beginning, as for version 6.
+  db.version(16)
+    .stores(tablesOf(["mealRemarks"], ", conflictKind"))
+    .upgrade(async (transaction) => {
+      const meta = transaction.table<MetaEntry, string>(META_STORE);
+      if ((await meta.get("cursor")) !== undefined) {
+        await meta.put({ key: REREAD_FROM, value: 0 });
+      }
+    });
   return db;
 }

@@ -10,6 +10,9 @@ export const BUTTON =
 /** `.btn--outline` */
 export const BUTTON_OUTLINE = `${BUTTON} border-input bg-card hover:bg-accent dark:border-input dark:bg-card dark:hover:bg-accent`;
 
+/** `.btn--danger`: takes something out, on an outline button. */
+export const BUTTON_DANGER = `${BUTTON_OUTLINE} border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive dark:hover:bg-destructive/10`;
+
 /** `.btn--primary` */
 export const BUTTON_PRIMARY = `${BUTTON} hover:bg-primary/90`;
 

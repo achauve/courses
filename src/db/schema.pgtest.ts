@@ -180,6 +180,7 @@ describe("demo data", () => {
       mealDishes: data.mealDishes.length,
       shoppingItems: 4,
       mealNotes: data.mealNotes.length,
+      mealRemarks: data.mealRemarks.length,
       shoppingDishes: 0,
       regularItems: data.regularItems.length,
       shoppingPlaces: 0,

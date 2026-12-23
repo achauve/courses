@@ -98,6 +98,8 @@ Retirer de la liste un article du menu (#159) ne change pas la version. Un clien
 
 Les articles réguliers (#164) ne changent pas la version. Un client qui ne connaît pas la table `regularItems` l'écarte de ses pulls et n'en envoie rien : il n'a pas l'écran, ne peut rien effacer, et sa liste de courses est la même. S'il supprime un magasin, sa confirmation ne parle pas des articles réguliers, qui passent « Sans magasin » sur le téléphone à jour. Un conflit sur un article régulier ne se voit et ne se trie que sur un téléphone à jour. La version 15 de sa base locale demande la relecture depuis le début à la mise à jour.
 
+La note d'un repas (#179) ne change pas la version. Un client qui ne connaît pas la table `mealRemarks` l'écarte de ses pulls et n'en envoie rien : il ne montre pas les notes, ne peut ni les changer ni les effacer, et ce qu'il fait aux plats d'un repas n'y touche pas. Une note en conflit ne se voit et ne se trie que sur un téléphone à jour. La version 16 de sa base locale demande la relecture depuis le début à la mise à jour. Le test : `src/lib/sync/two-devices.pgtest.ts` (« the note of a meal, on two devices »).
+
 Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), chaque téléphone voit ceci :
 
 - **Le téléphone à jour** montre les 14 jours, et une liste qui couvre les 14 jours.
@@ -114,6 +116,8 @@ Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), 
 **Après un retour arrière** de #159 (la migration `0018` reste) : le serveur précédent ne connaît pas `removed` ni `removedAt`. Il refuse (`invalid_fields`) toute mutation qui les porte, création ou modification ; les coches, les déplacements et « pas urgent » n'en portent pas (`withoutUnsetLateColumns`) : ce serveur les accepte. Il écrit et lit les lignes d'état sans elles : une marque posée avant le retour arrière reste en base, sans être lue. Ses appareils montrent l'article de nouveau. Un appareil à jour, lui, ne sait pas lire une ligne d'état sans les deux colonnes : la réponse qui en contient une est refusée en entier (« erreur serveur »), rien n'est écrit et la file reste telle quelle, jusqu'au retour d'une version au moins aussi récente. Si le refus arrive sans ligne à lire, l'appareil abandonne la mutation : un retrait fait pendant le retour arrière est perdu, et l'article revient.
 
 **Après un retour arrière** de #164 (la migration `0019` reste) : le serveur précédent ne connaît pas la table `regularItems`. Il refuse les mutations qui la visent et ne la rend dans aucun pull : les articles déjà enregistrés restent en base, sans être lus. Un appareil encore à jour garde sa liste, mais abandonne les changements refusés : ce qu'il fait sur les articles réguliers pendant le retour arrière n'arrive pas au serveur, et un article ajouté à ce moment n'existe que chez lui, où son nom est refusé comme déjà présent. Une fois la fonction revenue, la première modification de cet article est refusée (`unknown_row`) et l'appareil le retire : il faut alors l'ajouter de nouveau. Son curseur, lui, continue d'avancer sans ces lignes. **La version qui remet la fonction en ligne doit donc ajouter une version Dexie qui relit depuis le début** (`REREAD_FROM`), comme la version 15 : sans elle, un appareil passé par le retour arrière ne recevrait pas les articles écrits avant.
+
+**Après un retour arrière** de #179 (la migration `0020` reste) : la même limite, acceptée, pour la table `mealRemarks`. Les notes déjà enregistrées restent en base sans être lues ; une note écrite, changée ou retirée sur un appareil encore à jour pendant ce temps est refusée par le serveur et n'arrive pas à l'autre téléphone. **La version qui remet la fonction en ligne doit relire depuis le début** (`REREAD_FROM`, dans une nouvelle version Dexie).
 
 ## Côté serveur
 
@@ -227,6 +231,24 @@ Trois règles valent pour tous les groupes, mises en place avec #138 :
 
 **Entrées en texte libre d'un repas** (`mealNotes`) : la règle ordinaire, testée dans `conflicts.pgtest.ts`. Ajoutées hors ligne au même créneau, deux entrées sont deux lignes, sans mention, même de texte identique. Un texte corrigé des deux côtés donne une copie dans le même repas. Une entrée retirée d'un côté et corrigée de l'autre reste, avec la correction, marquée au nom de qui l'a retirée.
 
+**Note d'un repas** (`mealRemarks`, #179) : les règles existantes, `push.ts` n'a aucun cas propre. Les deux téléphones écrivent dans la même ligne, dont l'identifiant vient du repas. En attendant le tri, Menus montre la version en place ; la version mise de côté n'est que dans « Conflits à trier ». Chaque cas où les deux gestes se croisent est testé dans les deux ordres d'arrivée (`conflicts.pgtest.ts`, « the note of a meal », et `two-devices.pgtest.ts`) :
+
+| Gestes hors ligne | Résultat |
+|---|---|
+| Deux textes différents, écrits ou modifiés | Le premier arrivé reste en place, l'autre est dans une copie à trier : l'un ou l'autre, jamais les deux. |
+| Le même texte des deux côtés | Une seule note, rien à trier. |
+| Retirée d'un côté, modifiée de l'autre | La note reste, avec la modification et le retrait à trier. |
+| Retirée des deux côtés | Retirée. |
+| Retirée, l'autre le sait, puis réécrite | La même ligne revient avec le nouveau texte, sans mention. |
+
+Réécrire une note retirée efface la mention de conflit qu'elle portait encore, avec la constante de `resolveConflict` (`NO_MENTION`), comme pour les articles réguliers : la mention disait qu'un retrait avait été refusé, et la note a été retirée depuis. Une copie à trier reste à trier.
+
+**Limites connues : une carte de trop.** Aucun texte n'est perdu, mais une carte à trier peut apparaître sans vrai désaccord, selon l'ordre d'arrivée, quand un téléphone fait deux gestes de suite hors ligne pendant que l'autre écrit dans la même note :
+
+- retirée puis remise par « Annuler », contre une modification : si la modification arrive d'abord, la note porte un retrait à trier, alors qu'il a été annulé ;
+- retirée puis réécrite, contre une modification : les deux textes sont gardés ; si la modification arrive d'abord, la note en place porte en plus le retrait à trier ;
+- écrite puis retirée, contre une note écrite de l'autre côté : cette dernière reste, avec le retrait à trier ; si elle arrive d'abord, le texte retiré est en plus dans une copie.
+
 **Trier un conflit** est une écriture ordinaire : supprimer la ligne, ou retirer sa mention (voir « Trier un conflit » plus bas).
 
 `knownVersion` est le curseur de l'appareil au moment du geste, lu dans la transaction de l'écriture. Sans lui, supprimer un plat après avoir reçu les ingrédients ajoutés par l'autre personne passerait pour un conflit.
@@ -283,7 +305,7 @@ L'écran `/conflits` (`src/features/conflicts/`) liste tous les conflits, toutes
 | Copie dont l'original a été supprimé depuis | Garder | Retirer la mention ; pour une table à identifiant dérivé, ramener l'original avec les valeurs de la copie. |
 | | Ne rien garder | Supprimer la copie. |
 
-« Garder les deux » n'existe pas pour les tables dont l'identifiant est dérivé (`dishCategories`, `mealDishes`, articles `planned`) : la copie ne peut pas devenir une ligne ordinaire, le serveur n'accepte que l'identifiant déterministe. Il n'est pas proposé non plus pour un article régulier dont les deux versions ont le même nom (deux magasins) : la liste montrerait deux fois le même article.
+« Garder les deux » n'existe pas pour les tables dont l'identifiant est dérivé (`dishCategories`, `mealDishes`, articles `planned`) : la copie ne peut pas devenir une ligne ordinaire, le serveur n'accepte que l'identifiant déterministe. Il n'existe pas non plus pour la note d'un repas, qui n'en a qu'une. Il n'est pas proposé non plus pour un article régulier dont les deux versions ont le même nom (deux magasins) : la liste montrerait deux fois le même article.
 
 Le serveur n'accepte jamais qu'un appareil **pose** une mention : un choix ne se défait donc pas par une écriture inverse. L'écran attend que le message « Annuler » disparaisse (8 s, Échap, choix suivant, écran quitté ou application mise en arrière-plan) pour écrire ; la carte et le compteur ne montrent plus ce conflit dès le choix, et jusqu'à ce que la base locale ne l'ait plus, pas seulement jusqu'au début de l'écriture : sinon il reparaîtrait un instant (`src/lib/pending-resolutions.ts`, mémoire de l'onglet seulement : un choix jamais écrit redevient un conflit à trier ; un choix annulé, impossible à écrire ou qui ne s'applique plus le fait réapparaître). Le compteur se calcule sur les clés des conflits (`useConflictKeys`). Si le conflit a été trié entre-temps, sur un autre onglet ou par une synchro, l'écriture n'a pas lieu.
 

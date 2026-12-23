@@ -11,6 +11,7 @@ import { buildDemoData } from "@/lib/model/demo-data";
 import {
   householdSettingsId,
   mealDishId,
+  mealRemarkId,
   newId,
   type MealSlot,
 } from "@/lib/model/ids";
@@ -91,6 +92,18 @@ function withNote(
     label,
   };
   return { ...data, mealNotes: [...data.mealNotes, note] };
+}
+
+/** The note of a meal of the week, under the identifier of its rank. */
+function remarkOf(offset: number, slot: MealSlot, label: string, rank = 0) {
+  const date = addDays(TODAY, offset);
+  return {
+    ...newRowDefaults(),
+    id: mealRemarkId(date, slot, rank),
+    date,
+    slot,
+    label,
+  };
 }
 
 describe("WeekScreen", () => {
@@ -395,6 +408,240 @@ describe("WeekScreen", () => {
         name: /Restes de pot-au-feu/,
       }),
     ).toBeVisible();
+  });
+
+  describe("the note of a meal (ticket #179)", () => {
+    const slot = (name: RegExp, meal: "Déjeuner" | "Dîner") =>
+      within(day(name)).getByRole("region", { name: meal });
+    const strip = () =>
+      screen.getByRole("navigation", { name: "Jours prévus" });
+    /** The demo week without its notes. */
+    const demo = (): Dataset => ({ ...buildDemoData(TODAY), mealRemarks: [] });
+    const liveNotes = async () =>
+      (await readDataset(db)).mealRemarks
+        .filter((row) => row.deletedAt === null)
+        .map((row) => row.label);
+
+    async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(
+        screen.getByRole("button", { name: "Dîner de samedi : note" }),
+      );
+      return screen.findByRole("menu", { name: "Dîner de samedi 19 décembre" });
+    }
+
+    it("is written from the « … » of its meal, changed by touching it, taken out and put back", async () => {
+      const user = await renderScreen(demo());
+      const dinner = slot(/^Samedi/, "Dîner");
+
+      // Nothing of the move of a meal, which comes with #180.
+      const menu = await openMenu(user);
+      expect(
+        within(menu)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent),
+      ).toEqual(["Ajouter une note"]);
+      await user.click(within(menu).getByRole("menuitem"));
+
+      let panel = await screen.findByRole("dialog", { name: "Note du dîner" });
+      expect(within(panel).getByText("Samedi 19 décembre")).toBeVisible();
+      expect(
+        within(panel).getByText(
+          "Visible dans Menus et dans l’historique, jamais dans la liste de courses.",
+        ),
+      ).toBeVisible();
+      expect(
+        within(panel).queryByRole("button", { name: "Retirer la note" }),
+      ).not.toBeInTheDocument();
+      const field = within(panel).getByRole("textbox", {
+        name: "Note du dîner",
+      });
+      await waitFor(() => expect(field).toHaveFocus());
+      // A pasted text keeps to one line; Enter saves.
+      await user.click(field);
+      await user.paste("6 personnes,\n  invités");
+      expect(field).toHaveValue("6 personnes, invités");
+      await user.keyboard("{Enter}");
+
+      const box = await within(dinner).findByRole("button", {
+        name: /^Note du dîner de samedi : 6 personnes, invités ?Modification en attente d’envoi\. Modifier$/,
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Dîner de samedi : note" }),
+        ).toHaveFocus(),
+      );
+      // After the dishes of the meal.
+      expect(
+        within(dinner).getByRole("list").compareDocumentPosition(box) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        within(await openMenu(user)).getByRole("menuitem", {
+          name: "Modifier la note",
+        }),
+      ).toBeVisible();
+      await user.keyboard("{Escape}");
+
+      await user.click(box);
+      panel = await screen.findByRole("dialog", { name: "Note du dîner" });
+      const text = within(panel).getByRole("textbox");
+      expect(text).toHaveValue("6 personnes, invités");
+      await user.clear(text);
+      await user.type(text, "8 personnes");
+      await user.click(
+        within(panel).getByRole("button", { name: "Enregistrer" }),
+      );
+      const changed = await within(dinner).findByRole("button", {
+        name: /8 personnes/,
+      });
+      await waitFor(() => expect(changed).toHaveFocus());
+
+      await user.click(changed);
+      await user.click(
+        await screen.findByRole("button", { name: "Retirer la note" }),
+      );
+      expect(
+        await screen.findByText("Note retirée du dîner de samedi."),
+      ).toBeVisible();
+      await waitFor(() => expect(changed).not.toBeInTheDocument());
+      expect(await liveNotes()).toEqual([]);
+
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      expect(
+        await within(dinner).findByRole("button", { name: /8 personnes/ }),
+      ).toBeVisible();
+    });
+
+    it("is taken out by saving an empty field, and never written empty", async () => {
+      const user = await renderScreen({
+        ...demo(),
+        mealRemarks: [remarkOf(0, "dinner", "6 personnes")],
+      });
+      await user.click(screen.getByRole("button", { name: /6 personnes/ }));
+      await user.clear(await screen.findByRole("textbox"));
+      await user.keyboard("{Enter}");
+      expect(
+        await screen.findByText("Note retirée du dîner de samedi."),
+      ).toBeVisible();
+      expect(await liveNotes()).toEqual([]);
+      // The message takes the focus a moment later: a menu opened meanwhile
+      // would close.
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Annuler" })).toHaveFocus(),
+      );
+
+      // Nothing typed in a new one: nothing to write, nor to announce.
+      await user.click(
+        screen.getByRole("button", { name: "Déjeuner de samedi : note" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Ajouter une note" }),
+      );
+      await user.type(await screen.findByRole("textbox"), "   {Enter}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      expect((await readDataset(db)).mealRemarks).toHaveLength(1);
+      expect(
+        screen.queryByText(/Note retirée du déjeuner/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("is left as it was by Escape", async () => {
+      const user = await renderScreen({
+        ...demo(),
+        mealRemarks: [remarkOf(0, "dinner", "6 personnes")],
+      });
+      await user.click(screen.getByRole("button", { name: /6 personnes/ }));
+      await user.type(await screen.findByRole("textbox"), " et plus{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      expect(await liveNotes()).toEqual(["6 personnes"]);
+    });
+
+    it("alone in a meal, leaves it with nothing planned", async () => {
+      await renderScreen({
+        ...withMeals([[0, "lunch", "Taboulé"]]),
+        mealNotes: [],
+        mealRemarks: [remarkOf(6, "lunch", "8 personnes, menu à décider")],
+      });
+      const lunch = slot(/^Vendredi/, "Déjeuner");
+      expect(within(lunch).getByText("Rien de prévu")).toBeVisible();
+      expect(
+        within(lunch).getByRole("button", {
+          name: /^Note du déjeuner de vendredi : 8 personnes, menu à décider/,
+        }),
+      ).toBeVisible();
+      expect(screen.getByText("1 repas prévu")).toBeVisible();
+      expect(within(strip()).getAllByRole("link").at(-1)).toHaveAccessibleName(
+        /aucun repas prévu/,
+      );
+    });
+
+    it("is at most 120 characters, says how many are left for the last 20, and is read in full", async () => {
+      const long = "a".repeat(99);
+      const user = await renderScreen({
+        ...demo(),
+        mealRemarks: [remarkOf(0, "dinner", long)],
+      });
+      await user.click(screen.getByRole("button", { name: new RegExp(long) }));
+      const field = await screen.findByRole("textbox");
+      expect(screen.queryByText(/restant/)).not.toBeInTheDocument();
+      await user.type(field, "b");
+      expect(screen.getByText("20 caractères restants")).toBeVisible();
+      await user.type(field, "c".repeat(25));
+      expect(screen.getByText("0 caractère restant")).toBeVisible();
+      await user.keyboard("{Enter}");
+      const whole = `${long}b${"c".repeat(20)}`;
+      expect(
+        await screen.findByRole("button", { name: new RegExp(whole) }),
+      ).toBeVisible();
+      expect(await liveNotes()).toEqual([whole]);
+    });
+
+    it("says that another device changed it while its panel was open", async () => {
+      const remark = remarkOf(0, "dinner", "6 personnes");
+      const user = await renderScreen({ ...demo(), mealRemarks: [remark] });
+      await user.click(screen.getByRole("button", { name: /6 personnes/ }));
+      const field = await screen.findByRole("textbox");
+      await user.type(field, " et demie");
+
+      // As a sync writes it.
+      await act(() =>
+        db.mealRemarks.update(remark.id, { label: "8 personnes" }),
+      );
+      expect(
+        await screen.findByText(
+          "Cette note vient de changer : « 8 personnes ». Enregistrer la remplacera.",
+        ),
+      ).toBeVisible();
+      // What was being typed stays.
+      expect(field).toHaveValue("6 personnes et demie");
+    });
+
+    it("shows both when a meal has two, each with its own panel", async () => {
+      const second = remarkOf(0, "dinner", "Menu à décider", 1);
+      const user = await renderScreen({
+        ...demo(),
+        mealRemarks: [remarkOf(0, "dinner", "6 personnes"), second],
+      });
+      const dinner = slot(/^Samedi/, "Dîner");
+      expect(
+        within(dinner).getAllByRole("button", { name: /^Note du dîner/ }),
+      ).toHaveLength(2);
+      await user.click(
+        within(dinner).getByRole("button", { name: /Menu à décider/ }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Retirer la note" }),
+      );
+      await screen.findByText("Note retirée du dîner de samedi.");
+      expect(await liveNotes()).toEqual(["6 personnes"]);
+    });
   });
 
   it("counts a meal with only a free text as planned", async () => {

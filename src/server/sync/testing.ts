@@ -209,6 +209,11 @@ export const fields = {
     slot,
     label,
   }),
+  mealRemark: (date: string, slot: MealSlot, label: string) => ({
+    date,
+    slot,
+    label,
+  }),
   ingredient: (dishId: string, label: string, position = 1) => ({
     dishId,
     label,

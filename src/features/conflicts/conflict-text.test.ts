@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conflict, ConflictSnapshot } from "@/lib/local-db/hooks";
-import { mealDishId, newId } from "@/lib/model/ids";
+import { mealDishId, mealRemarkId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Rows } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 
@@ -303,5 +303,126 @@ describe("a regular item in conflict (ticket #164)", () => {
     expect(describeCopy({ ...copy, label: "Lait entier" }).keepBoth).toBe(
       "Garder les deux articles réguliers",
     );
+  });
+});
+
+describe("the note of a meal in conflict (ticket #179)", () => {
+  const original: Rows["mealRemarks"] = {
+    ...newRowDefaults(),
+    id: mealRemarkId("2026-12-24", "dinner"),
+    date: "2026-12-24",
+    slot: "dinner",
+    label: "6 personnes, invités",
+  };
+  const copy: Rows["mealRemarks"] = {
+    ...original,
+    id: newId(),
+    label: "8 personnes, dont deux enfants",
+    conflictOf: original.id,
+    conflictKind: "edit",
+    conflictBy: BY,
+    conflictAt: AT,
+  };
+  const describeRemark = (
+    row: Rows["mealRemarks"],
+    inPlace: Rows["mealRemarks"] | null,
+    today = TODAY,
+  ) =>
+    describeConflict(
+      {
+        table: "mealRemarks",
+        kind: row.conflictKind,
+        row,
+        original: inPlace,
+        by: BY,
+        byName: "Alex",
+        at: AT,
+      } as Conflict,
+      snapshotOf({ mealRemarks: inPlace ? [inPlace, row] : [row] }),
+      today,
+    );
+
+  it("names the meal, and offers one version or the other, never both", () => {
+    const view = describeRemark(copy, original);
+    expect(view.kindLabel).toBe("Note d’un repas");
+    expect(view.title).toBe("Dîner de jeudi 24 décembre");
+    expect(view.text).toBe(
+      "Deux modifications de la note de ce repas se sont croisées. Celle d’Alex a été mise de côté : rien n’a été écrasé.",
+    );
+    expect(view.versions).toEqual([
+      {
+        label: "Version en place",
+        value: "6 personnes, invités",
+        look: "remark",
+        meta: "Affichée dans Menus",
+        action: { choice: "keepCurrent", label: "Garder cette version" },
+      },
+      {
+        label: "Version d’Alex, mise de côté",
+        value: "8 personnes, dont deux enfants",
+        look: "remark",
+        meta: "Elle remplacera l’autre note",
+        action: { choice: "keepOther", label: "Garder cette version" },
+      },
+    ]);
+    expect(view.keepBoth).toBeNull();
+    expect(view.dishId).toBeNull();
+    expect(view.link).toEqual({
+      href: "/#jour-2026-12-24",
+      label: "Voir le repas",
+    });
+  });
+
+  it("says a note taken out while it was changed is kept, to keep or take out", () => {
+    const view = describeRemark(
+      {
+        ...original,
+        conflictKind: "delete",
+        conflictBy: BY,
+        conflictAt: AT,
+      },
+      null,
+    );
+    expect(view.title).toBe("Dîner de jeudi 24 décembre");
+    expect(view.text).toBe(
+      "Alex a supprimé la note de ce repas pendant qu’une autre modification y était faite : rien n’a été supprimé.",
+    );
+    expect(
+      view.versions.map(({ label, value, meta, action }) => [
+        label,
+        value,
+        meta,
+        action?.label,
+      ]),
+    ).toEqual([
+      [
+        "Version conservée",
+        "6 personnes, invités",
+        "Affichée dans Menus",
+        "Garder la note",
+      ],
+      [
+        "Choix d’Alex",
+        "Retirer la note",
+        "Les plats du repas ne changent pas",
+        "Retirer la note",
+      ],
+    ]);
+  });
+
+  it("no longer speaks of another note once the one in place is taken out", () => {
+    const view = describeRemark(copy, { ...original, deletedAt: AT });
+    expect(view.title).toBe("Dîner de jeudi 24 décembre");
+    expect(
+      view.versions.map(({ meta, action }) => [meta, action?.label]),
+    ).toEqual([
+      [null, "Ne rien garder"],
+      [null, "Garder cette version"],
+    ]);
+  });
+
+  it("is in the history once its day is past", () => {
+    const [inPlace] = describeRemark(copy, original, "2026-12-25").versions;
+    expect(inPlace.meta).toBe("Affichée dans l’historique");
   });
 });

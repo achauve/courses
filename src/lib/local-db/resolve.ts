@@ -45,13 +45,14 @@ export const NO_MENTION = {
 /**
  * Rows whose identifier is derived from what they link (a dish and a
  * category, a dish and a meal, an ingredient and a meal, a dish of a meal in
- * the shopping list): a copy of one can
- * never become a row of its own.
+ * the shopping list), and the note of a meal, which has only one (ticket
+ * #179): a copy of one can never become a row of its own.
  */
 function hasDerivedId(table: TableName, row: AnyRow): boolean {
   if (
     table === "dishCategories" ||
     table === "mealDishes" ||
+    table === "mealRemarks" ||
     table === "shoppingDishes"
   ) {
     return true;
