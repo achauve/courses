@@ -24,6 +24,7 @@ import {
   shoppingDishId,
 } from "@/lib/model/ids";
 import { newRowDefaults, type Dish } from "@/lib/model/schema";
+import { compareLines } from "@/lib/model/shopping-list";
 
 import { createSyncEngine, type SyncEngine, type SyncStatus } from "./engine";
 import {
@@ -407,6 +408,49 @@ describe("a sync", () => {
     await engine.sync();
     expect((server.requests.at(-1)!.body as { cursor: number }).cursor).toBe(
       41,
+    );
+  });
+
+  it("keeps the order of an import once pushed, though the pull that follows fails (ticket #158)", async () => {
+    // Not in the order of the alphabet: that order would be the wrong one.
+    const labels = ["Thym", "Ail", "Riz", "Beurre"];
+    await store.shopping.addItems(labels, null);
+    let version = 100;
+    // As the server does: one push, one `createdAt`, and the order of
+    // creation numbered in the order of the queue, sent with the rows.
+    server.onPush = async ({ mutations }) => ({
+      results: mutations.map(({ id }) => ({ id, status: "applied" })),
+      rows: {
+        shoppingItems: await Promise.all(
+          mutations.map(async (mutation) => ({
+            ...(await db.shoppingItems.get(mutation.rowId))!,
+            createdAt: NOW,
+            updatedAt: NOW,
+            createdVersion: ++version,
+            serverVersion: ++version,
+          })),
+        ),
+      },
+      missing: [],
+    });
+    server.onPull = () => refusal(503, "unavailable");
+
+    await engine.sync();
+
+    expect(server.pulls).toBe(1);
+    expect(engine.getState().status).not.toBe("synced");
+    // Out of the queue: the order now comes from the rows of the push.
+    expect(await listPendingMutations(db)).toEqual([]);
+    const items = await db.shoppingItems.toArray();
+    expect(items.every((item) => typeof item.createdVersion === "number")).toBe(
+      true,
+    );
+    const lines = selectShoppingList(
+      await readSnapshot(db),
+      "2026-12-21",
+    ).lines;
+    expect([...lines].sort(compareLines).map((line) => line.label)).toEqual(
+      labels,
     );
   });
 
