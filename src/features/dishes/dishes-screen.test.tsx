@@ -536,6 +536,138 @@ describe("the form of a dish", () => {
     ]);
   });
 
+  it("chains ingredients with the « + », the cursor staying in the line (ticket #178)", async () => {
+    const user = await renderScreen(demo());
+    await dishList();
+    await user.click(
+      screen.getAllByRole("button", { name: "Nouveau plat" })[0],
+    );
+    const form = await screen.findByRole("dialog", { name: "Nouveau plat" });
+    await user.type(
+      within(form).getByRole("textbox", { name: "Nom" }),
+      "Tarte aux pommes",
+    );
+    const add = within(form).getByRole("button", {
+      name: "Ajouter l’ingrédient",
+    });
+    const draft = within(form).getByRole("textbox", {
+      name: "Nouvel ingrédient",
+    });
+    // The button comes before the field.
+    expect(
+      add.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const left = vi.fn();
+    draft.addEventListener("blur", left);
+
+    await user.click(draft);
+    await user.keyboard("Pâte brisée");
+    await user.click(add);
+    expect(draft).toHaveFocus();
+    expect(draft).toHaveValue("");
+    expect(
+      within(form).getByText("Pâte brisée ajouté, 1 ingrédient"),
+    ).toHaveAttribute("aria-live", "polite");
+    // The keyboard of a phone closes as soon as the field loses the focus,
+    // even for an instant.
+    expect(left).not.toHaveBeenCalled();
+
+    await user.click(
+      within(form).getByRole("button", {
+        name: "Magasin de Pâte brisée : aucun",
+      }),
+    );
+    await user.click(await screen.findByRole("radio", { name: "Marché" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument(),
+    );
+
+    await user.click(draft);
+    left.mockClear();
+    await user.keyboard("  Pommes ");
+    await user.click(add);
+    expect(draft).toHaveFocus();
+    expect(
+      within(form).getByText("Pommes ajouté, 2 ingrédients"),
+    ).toBeInTheDocument();
+    await user.keyboard("Cannelle");
+    await user.click(add);
+    expect(draft).toHaveFocus();
+    expect(draft).toHaveValue("");
+    expect(left).not.toHaveBeenCalled();
+    // Each line takes the store of the previous one.
+    expect(ingredientStores(form)).toEqual([
+      "Magasin de Pâte brisée : Marché",
+      "Magasin de Pommes : Marché",
+      "Magasin de Cannelle : Marché",
+    ]);
+
+    await save(user);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(ingredientStores(await openForm(user, "Tarte aux pommes"))).toEqual([
+      "Magasin de Pâte brisée : Marché",
+      "Magasin de Pommes : Marché",
+      "Magasin de Cannelle : Marché",
+    ]);
+  });
+
+  it("puts the cursor in the empty line with the « + », and adds nothing (ticket #178)", async () => {
+    const user = await renderScreen(demo());
+    const form = await openForm(user, "Taboulé");
+    const add = within(form).getByRole("button", {
+      name: "Ajouter l’ingrédient",
+    });
+    const draft = within(form).getByRole("textbox", {
+      name: "Nouvel ingrédient",
+    });
+    const before = ingredientStores(form);
+
+    await user.click(add);
+    expect(draft).toHaveFocus();
+    // Spaces are not an ingredient, for the « + » nor for Enter.
+    await user.keyboard("  ");
+    await user.click(add);
+    expect(draft).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(draft).toHaveFocus();
+    expect(ingredientStores(form)).toEqual(before);
+    expect(within(form).queryByText(/ajouté/)).not.toBeInTheDocument();
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("adds with Enter as with the « + », and announces the same ingredient again (ticket #178)", async () => {
+    const user = await renderScreen(demo());
+    const form = await openForm(user, "Mousse au chocolat");
+    const draft = within(form).getByRole("textbox", {
+      name: "Nouvel ingrédient",
+    });
+
+    await user.click(draft);
+    await user.keyboard("Vanille{Enter}");
+    expect(draft).toHaveFocus();
+    expect(draft).toHaveValue("");
+    expect(
+      within(form).getByText("Vanille ajouté, 3 ingrédients"),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(form).getByRole("button", { name: "Supprimer Vanille" }),
+    );
+    await user.click(draft);
+    await user.keyboard("V");
+    expect(within(form).queryByText(/ajouté/)).not.toBeInTheDocument();
+    await user.keyboard("anille");
+    // From the keyboard, on the button itself.
+    within(form).getByRole("button", { name: "Ajouter l’ingrédient" }).focus();
+    await user.keyboard("{Enter}");
+    expect(draft).toHaveFocus();
+    expect(
+      within(form).getByText("Vanille ajouté, 3 ingrédients"),
+    ).toBeInTheDocument();
+  });
+
   it("chooses, changes and takes off the store of a dish without ingredient (ticket #124)", async () => {
     const user = await renderScreen(demo());
     await dishList();
