@@ -177,8 +177,14 @@ test("a meal moves to a free slot, two meals swap, and « Annuler » puts them b
       .getByRole("region", { name: dayTitle(offset) })
       .getByRole("region", { name });
   /** The dishes of a slot, as its rows show them. */
-  const dishes = (meal: Locator) =>
-    meal.locator("ul").getByRole("button").allInnerTexts();
+  const dishes = async (meal: Locator) =>
+    (await meal.locator("ul").getByRole("button").allInnerTexts()).map((text) =>
+      // A dish that moved waits to be sent: said on its row, not compared.
+      text
+        .replace("Modification en attente d’envoi", "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
   const tonight = slot(0, "Dîner");
   const free = slot(4, "Dîner");
   const tomorrow = slot(1, "Déjeuner");
