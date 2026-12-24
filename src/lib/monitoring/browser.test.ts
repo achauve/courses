@@ -190,6 +190,21 @@ describe("startBrowserMonitoring", () => {
     expect(step).toBeNull();
   });
 
+  it("puts only the path in the event, before any cleaning", async () => {
+    window.history.replaceState(null, "", "/courses?q=x&token=abc#jeton=def");
+    const { withPage } = await import("./browser");
+
+    const event = withPage({ exception: { values: [] } } as {
+      request?: { url?: string };
+    });
+
+    expect(event.request).toEqual({ url: "/courses" });
+    const text = JSON.stringify(event);
+    for (const forbidden of ["q=x", "token", "abc", "jeton", "def", "#", "?"]) {
+      expect(text).not.toContain(forbidden);
+    }
+  });
+
   it("names the page of an error that came without an address, by its path", async () => {
     window.history.replaceState(null, "", "/courses?q=x#jeton=abc");
     const options = await start();

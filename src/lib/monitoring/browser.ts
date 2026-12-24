@@ -80,7 +80,9 @@ function makeTransport(options: TransportOptions) {
  * that would do it (`HttpContext`) also reads the headers, so it is not
  * kept: nothing else of the request is set.
  */
-function withPage<T extends { request?: { url?: string } }>(event: T): T {
+export function withPage<T extends { request?: { url?: string } }>(
+  event: T,
+): T {
   try {
     if (event.request?.url) return event;
     return { ...event, request: { url: scrubUrl(window.location.pathname) } };
