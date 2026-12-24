@@ -190,6 +190,18 @@ describe("startBrowserMonitoring", () => {
     expect(step).toBeNull();
   });
 
+  it("names the page of an error that came without an address, by its path", async () => {
+    window.history.replaceState(null, "", "/courses?q=x#jeton=abc");
+    const options = await start();
+
+    const event = options.beforeSend({
+      exception: { values: [{ type: "Error", value: "x" }] },
+    });
+
+    expect(event.request).toEqual({ url: "/courses" });
+    expect(JSON.stringify(event)).not.toContain("jeton");
+  });
+
   it("sends an error of the sign-in page without its message", async () => {
     window.history.replaceState(null, "", "/connexion#jeton=abc");
     const options = await start();

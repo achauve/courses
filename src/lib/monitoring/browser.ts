@@ -70,6 +70,23 @@ function makeTransport(options: TransportOptions) {
   };
 }
 
+/**
+ * Names the page the error happened on. The integration that would do it
+ * (`HttpContext`) also reads the headers, so it is not kept: the address of
+ * the page is taken here, and `scrubBrowserEvent` cuts it to its path.
+ */
+function withPage<T extends { request?: { url?: string } }>(event: T): T {
+  try {
+    if (event.request?.url) return event;
+    return {
+      ...event,
+      request: { ...event.request, url: window.location.href },
+    };
+  } catch {
+    return event;
+  }
+}
+
 /** Starts Sentry. Does nothing without a project address. */
 export function startBrowserMonitoring(): void {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
@@ -113,7 +130,9 @@ export function startBrowserMonitoring(): void {
       maxBreadcrumbs: 30,
       beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
       beforeSend: (event) =>
-        scrubBrowserEvent(event, { onSignInScreen: onSignInScreen() }),
+        scrubBrowserEvent(withPage(event), {
+          onSignInScreen: onSignInScreen(),
+        }),
       transport: makeTransport,
     });
     attachMonitor({
