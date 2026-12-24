@@ -72,7 +72,7 @@ type ShoppingSectionProps = {
   ordering: boolean;
   onOrder: () => void;
   onDone: () => void;
-  onArrange: (after: Arrangement) => void;
+  onArrange: (before: Arrangement, after: Arrangement) => Promise<boolean>;
   onReset: () => void;
 };
 
