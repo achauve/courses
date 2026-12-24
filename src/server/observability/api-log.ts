@@ -22,6 +22,7 @@ import {
 } from "@opentelemetry/api";
 
 import { describeError, type ErrorInfo } from "./error-info";
+import { reportFailure } from "./failure-report";
 
 export type ApiRoute =
   "sync/push" | "sync/pull" | "auth/request" | "auth/verify" | "auth/logout";
@@ -65,6 +66,8 @@ interface Failure {
   /** A fixed sentence of the code, never built from data. */
   msg: string;
   info: ErrorInfo;
+  /** The error as raised, for Sentry's stack only (see ./failure-report). */
+  error: unknown;
 }
 
 interface CallState {
@@ -190,17 +193,17 @@ export function note(facts: ApiFacts): void {
  * that fails while idle, a task that runs after the answer. Never put in the
  * state of a call, even when it runs in the context of one that is over (the
  * events of a socket run in the context where the socket was opened).
+ *
+ * It stays in the log and does not go to Sentry (ticket #204 asks for the
+ * errors of the five routes): a database that falls asleep fails its idle
+ * connections again and again, and would eat the quota.
  */
 export function logFailure(msg: string, error: unknown): void {
   try {
+    const info = describeError(error);
     write(
       "error",
-      JSON.stringify({
-        level: "error",
-        event: "error",
-        msg,
-        ...describeError(error),
-      }),
+      JSON.stringify({ level: "error", event: "error", msg, ...info }),
     );
   } catch {
     // Never a reason to fail.
@@ -219,7 +222,7 @@ export function noteFailure(msg: string, error: unknown): void {
       logFailure(msg, error);
       return;
     }
-    state.failure = { msg, info: describeError(error) };
+    state.failure = { msg, info: describeError(error), error };
   } catch {
     // Never a reason to fail.
   }
@@ -246,10 +249,21 @@ function finish(
       state.failure = {
         msg: "The route failed",
         info: describeError(thrown),
+        error: thrown,
       };
     }
     const line = buildLine(state, status, performance.now() - startedAt);
     write(line.level as Level, JSON.stringify(line));
+    if (state.failure !== undefined) {
+      reportFailure({
+        route: state.route,
+        member: state.facts.member,
+        device: state.facts.device,
+        msg: state.failure.msg,
+        info: state.failure.info,
+        error: state.failure.error,
+      });
+    }
     const span = state.span;
     if (span !== undefined) {
       span.setAttribute("http.response.status_code", status);

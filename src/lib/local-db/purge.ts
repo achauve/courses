@@ -11,6 +11,8 @@
  * alike, so each of them either ran before the emptying, and is erased by
  * it, or runs after it, sees the mark and writes nothing.
  */
+import { forgetMonitoring } from "@/lib/monitoring/identity";
+
 import type { LocalDb } from "./db";
 import { addInitialCategories } from "./init";
 import { markSignedOut } from "./meta";
@@ -34,4 +36,7 @@ export async function purgeDevice(
     await addInitialCategories(db);
     await markSignedOut(db, { revocationPending });
   });
+  // Sentry's identity and its queue of errors kept offline (ticket #204),
+  // apart from the local database: not waited for, and never a failure.
+  void forgetMonitoring();
 }

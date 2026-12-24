@@ -1,5 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  OFFLINE_QUEUE_DB,
+  OFFLINE_QUEUE_STORE,
+  attachMonitor,
+  identifyMonitoring,
+  type Monitor,
+} from "@/lib/monitoring/identity";
 import { applyPullResponse, applyPushResponse } from "@/lib/sync/apply";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { newRowDefaults } from "@/lib/model/schema";
@@ -9,6 +16,8 @@ import { createLocalDb, type LocalDb } from "./db";
 import {
   advanceCursor,
   DeviceLockedError,
+  markSessionRefused,
+  readSignedInAt,
   markSessionRevoked,
   readAccount,
   readCursor,
@@ -163,5 +172,120 @@ describe("after the purge, nothing is written again", () => {
   it("creates no device identifier", async () => {
     await expect(readDeviceId(otherTab)).rejects.toThrow(DeviceLockedError);
     expect(await db.meta.count()).toBe(1);
+  });
+});
+
+describe("Sentry's identity and queue (ticket #204)", () => {
+  /** Sentry's queue of errors kept offline, with `count` envelopes in it. */
+  async function seedSentryQueue(count: number): Promise<IDBDatabase> {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(OFFLINE_QUEUE_DB, 1);
+      request.onupgradeneeded = () =>
+        request.result.createObjectStore(OFFLINE_QUEUE_STORE);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = database.transaction(OFFLINE_QUEUE_STORE, "readwrite");
+    for (let key = 1; key <= count; key += 1) {
+      transaction.objectStore(OFFLINE_QUEUE_STORE).put(`envelope ${key}`, key);
+    }
+    await new Promise((resolve) => {
+      transaction.oncomplete = resolve;
+    });
+    return database;
+  }
+
+  function queueSize(database: IDBDatabase): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const request = database
+        .transaction(OFFLINE_QUEUE_STORE, "readonly")
+        .objectStore(OFFLINE_QUEUE_STORE)
+        .count();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "https://public@o0.ingest.example.test/1",
+    );
+  });
+
+  /** Sentry's queue cannot be opened; the local database still can. */
+  function breakSentryQueue(open: (database: string) => unknown) {
+    const realOpen = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, "open").mockImplementation(((
+      name: string,
+      version?: number,
+    ) =>
+      name === OFFLINE_QUEUE_DB
+        ? open(name)
+        : realOpen(name, version)) as typeof indexedDB.open);
+  }
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase(OFFLINE_QUEUE_DB);
+      request.onsuccess = request.onerror = request.onblocked = () => resolve();
+    });
+  });
+
+  it("signing out empties the queue of errors kept offline and the identity given to Sentry", async () => {
+    const queue = await seedSentryQueue(4);
+    const monitor: Monitor = { identify: vi.fn(), forget: vi.fn() };
+    attachMonitor(monitor);
+    identifyMonitoring({ member: "Camille", device: "3fa9c1d2" });
+
+    await purgeDevice(db, { revocationPending: false });
+    await vi.waitFor(async () => expect(await queueSize(queue)).toBe(0));
+
+    expect(monitor.forget).toHaveBeenCalledOnce();
+    queue.close();
+  });
+
+  it("leaves the local database as it was emptied, whatever Sentry does", async () => {
+    breakSentryQueue(() => {
+      throw new Error("blocked");
+    });
+    attachMonitor({
+      identify: vi.fn(),
+      forget: () => {
+        throw new Error("boom");
+      },
+    });
+
+    await expect(
+      purgeDevice(db, { revocationPending: false }),
+    ).resolves.toBeUndefined();
+
+    expect(await readAccount(db)).toBeNull();
+    expect((await readSignedOut(db))?.revocationPending).toBe(false);
+  });
+
+  it("does not wait for Sentry's queue", async () => {
+    // A queue that never answers: the purge is done long before the limit.
+    breakSentryQueue(() => ({}) as IDBOpenDBRequest);
+
+    await expect(
+      purgeDevice(db, { revocationPending: false }),
+    ).resolves.toBeUndefined();
+
+    expect(await readAccount(db)).toBeNull();
+  });
+
+  it("a refused session empties nothing of Sentry's either", async () => {
+    const queue = await seedSentryQueue(2);
+    const monitor: Monitor = { identify: vi.fn(), forget: vi.fn() };
+    attachMonitor(monitor);
+
+    await markSessionRefused(db, await readSignedInAt(db));
+
+    expect(await queueSize(queue)).toBe(2);
+    expect(monitor.forget).not.toHaveBeenCalled();
+    queue.close();
   });
 });
