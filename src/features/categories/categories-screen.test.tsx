@@ -196,7 +196,7 @@ describe("the categories screen", () => {
     expect(
       within(form)
         .getByText("Mijoté", { selector: "span" })
-        .querySelector("svg.lucide-carrot"),
+        .parentElement!.querySelector("svg.lucide-carrot"),
     ).not.toBeNull();
     await user.click(within(form).getByRole("button", { name: "Enregistrer" }));
 

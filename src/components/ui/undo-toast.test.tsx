@@ -10,7 +10,7 @@ const NOTICE: UndoNotice = {
   message: "« Piles » supprimé de la liste.",
   onUndo: () => {},
 };
-const DURATION = 8000;
+const DURATION = 5000;
 
 const onDismiss = vi.fn();
 
@@ -144,16 +144,163 @@ describe.each([
     expect(undo()).toHaveFocus();
   });
 
-  it("stays while the focus is in it, and goes after its delay otherwise", () => {
+  it("goes after 5 seconds without any gesture", () => {
     appear();
-    pass(DURATION);
-    if (typing) {
-      expect(onDismiss).toHaveBeenCalledOnce();
-      return;
-    }
+    pass(DURATION - BEFORE - AFTER - 1);
     expect(onDismiss).not.toHaveBeenCalled();
-    fireEvent.blur(undo());
+    pass(1);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+});
+
+describe("what holds the message", () => {
+  /** The gesture that shows the message, before it appears. */
+  function appearAfter(gesture: () => void, children: ReactNode = null) {
+    const screenWith = (notice: UndoNotice | null) => (
+      <>
+        {children}
+        <UndoToast notice={notice} onDismiss={onDismiss} />
+      </>
+    );
+    const { rerender } = render(screenWith(null));
+    gesture();
+    rerender(screenWith(NOTICE));
+    pass(BEFORE + AFTER);
+    expect(undo()).toHaveFocus();
+  }
+
+  const press = (key: string) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+  it("nothing when the focus was taken after a press on the screen", () => {
+    appearAfter(() => {
+      press("Enter");
+      fireEvent.pointerDown(document.body);
+    });
     pass(DURATION);
     expect(onDismiss).toHaveBeenCalledOnce();
   });
+
+  it("nothing after a field of the phone was typed in, then closed", () => {
+    appearAfter(
+      () => {
+        const field = screen.getByTestId("field");
+        fireEvent.pointerDown(field);
+        act(() => field.focus());
+        press("a");
+        press("Enter");
+        act(() => field.blur());
+      },
+      <input data-testid="field" />,
+    );
+    pass(DURATION);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("the focus, for who uses the keyboard, until it leaves", () => {
+    appearAfter(
+      () => press("Enter"),
+      <button type="button" data-testid="next" />,
+    );
+    pass(DURATION * 3);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    act(() => screen.getByTestId("next").focus());
+    pass(DURATION);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("a key pressed on « Annuler », even if the message took the focus", () => {
+    appearAfter(() => fireEvent.pointerDown(document.body));
+    press("Shift");
+    pass(DURATION * 3);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("the focus the person brings to it, whatever their gesture", () => {
+    show(<button type="button" data-testid="target" />, { keepFocus: true });
+    act(() => undo().focus());
+    pass(DURATION * 3);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("nothing more when the window is left, then reached again", () => {
+    appearAfter(() => fireEvent.pointerDown(document.body));
+    // The browser says so on the button, which stays the active element.
+    fireEvent.blur(undo());
+    fireEvent.focus(undo());
+    pass(DURATION);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  const message = () => screen.getByRole("status");
+  const over = (pointerType: string) =>
+    fireEvent(
+      message(),
+      Object.assign(new MouseEvent("pointerover", { bubbles: true }), {
+        pointerType,
+      }),
+    );
+
+  it("the mouse over it, for as long as it is", () => {
+    show(null, { keepFocus: true });
+    over("mouse");
+    pass(DURATION * 3);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    fireEvent.pointerLeave(message());
+    pass(DURATION);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("not a finger", () => {
+    show(null, { keepFocus: true });
+    over("touch");
+    pass(DURATION);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a press on the message", () => {
+  const onUndo = vi.fn();
+
+  beforeEach(() => {
+    onUndo.mockClear();
+    render(<UndoToast notice={{ ...NOTICE, onUndo }} onDismiss={onDismiss} />);
+  });
+
+  it("closes it without undoing", () => {
+    fireEvent.click(screen.getByText("« Piles » supprimé de la liste."));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+
+  it("undoes on « Annuler », and closes it once", () => {
+    fireEvent.click(undo());
+    expect(onUndo).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("is no control of its own: « Annuler » is the only one", () => {
+    expect(screen.getAllByRole("button")).toEqual([undo()]);
+    expect(screen.getByRole("status")).not.toHaveAttribute("tabindex");
+  });
+
+  it("closes on Escape too", () => {
+    fireEvent.keyDown(undo(), { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+});
+
+it("a second message replaces the first, for 5 seconds of its own", () => {
+  const { rerender } = render(
+    <UndoToast notice={NOTICE} onDismiss={onDismiss} />,
+  );
+  pass(DURATION - 1);
+  rerender(<UndoToast notice={{ ...NOTICE, id: 2 }} onDismiss={onDismiss} />);
+  pass(DURATION - 1);
+  expect(onDismiss).not.toHaveBeenCalled();
+  pass(1);
+  expect(onDismiss).toHaveBeenCalledOnce();
 });
