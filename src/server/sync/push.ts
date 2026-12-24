@@ -15,7 +15,8 @@
  *
  * A dish moved to another meal is deleted and created again (ticket #180):
  * what another device did meanwhile on its articles in the shopping list
- * follows it, under the same rules (`moves.ts`).
+ * follows it, under the same rules (`moves.ts`). Planned again in the meal it
+ * left, its articles are to buy again there (`buyAgain`, ticket #198).
  */
 import type { ClientBase } from "pg";
 
@@ -58,7 +59,9 @@ import {
   findProcessed,
   hasConcurrentChildWrite,
   lastMoveVersion,
+  leftByMove,
   record,
+  TO_BUY_AGAIN,
   type Departure,
   type JournalEntry,
   type Move,
@@ -75,11 +78,14 @@ import {
   journeyOf,
   leavingGesture,
   lateStateWrites,
+  marksToPutBack,
+  marksToTakeOff,
   moveCopiesOfStates,
   moveStateCopies,
   timesBefore,
   untouchedGroup,
   type Arrival,
+  type StateWrite,
 } from "./moves";
 import {
   insertRow,
@@ -125,6 +131,8 @@ interface Context {
   db: Db;
   session: Session;
   deviceId: string;
+  /** Those of the request, as received. */
+  mutations: readonly Partial<PushedMutation>[];
   now: Date;
   /** Rows whose incoming version was set aside, by a mutation of this request. */
   copies: Map<string, SetAside>;
@@ -1044,6 +1052,7 @@ async function apply(
       carried,
       arrival,
     );
+    await buyAgain(context, mutation, current, outcome);
     return followMove(context, mutation, outcome, journey);
   }
   if (mutation.type === "update") throw new Rejection("unknown_row");
@@ -1058,6 +1067,74 @@ async function apply(
   const outcome =
     creation === mutation ? created : { ...created, fields: creation.fields };
   return followMove(context, mutation, outcome, journey);
+}
+
+/**
+ * After a dish came back in a meal: if it had left it by a move, what was
+ * bought left with it, and its articles are to buy again (ticket #198). Not
+ * when a move brings it back, with its own state; nor when the device had
+ * not received the move that took it away.
+ */
+async function buyAgain(
+  context: Context,
+  { id, table, rowId, knownVersion, actedAt }: PushedMutation,
+  before: ServerRow,
+  outcome: Outcome,
+): Promise<void> {
+  const { db, deviceId } = context;
+  if (table !== "mealDishes" || before.deletedAt === null) return;
+  if (outcome.writtenRowId !== rowId) return;
+  // The deletion that ends a move is behind, in the same gesture.
+  const isMove = context.mutations.some(
+    (other) =>
+      other.type === "delete" &&
+      other.movedTo === rowId &&
+      other.actedAt === actedAt,
+  );
+  if (isMove || !(await leftByMove(db, rowId, knownVersion, deviceId))) return;
+  const marks = await marksToTakeOff(db, rowId, knownVersion, deviceId);
+  await writeStates(
+    context,
+    marks,
+    { id, knownVersion, actedAt },
+    TO_BUY_AGAIN,
+  );
+}
+
+/** Writes the state of articles on behalf of a mutation, and journals it. */
+async function writeStates(
+  context: Context,
+  writes: StateWrite[],
+  cause: Pick<PushedMutation, "id" | "knownVersion" | "actedAt">,
+  reason: string,
+): Promise<void> {
+  const { db, deviceId, session } = context;
+  for (const { table, state, fields } of writes) {
+    validate(table, { ...state, ...fields });
+    const serverVersion = await updateRow(db, table, state.id, fields);
+    await record(
+      db,
+      { userId: session.userId, deviceId },
+      {
+        id: deterministicId(reason, cause.id, state.id),
+        table,
+        rowId: state.id,
+        type: "update",
+        fields,
+        baseVersion: cause.knownVersion,
+        knownVersion: cause.knownVersion,
+        actedAt: cause.actedAt,
+      },
+      {
+        status: "applied",
+        writtenRowId: state.id,
+        serverVersion,
+        parentId: parentIdOf(table, state),
+        reason,
+      },
+    );
+    touch(context, table, state.id);
+  }
 }
 
 /**
@@ -1353,6 +1430,7 @@ export async function processPush(
     db: client,
     session: input.session,
     deviceId: input.deviceId,
+    mutations: input.mutations,
     now: input.now ?? new Date(),
     copies: new Map(),
     touched: new Map(),
@@ -1409,6 +1487,12 @@ export async function processPush(
             mutation,
             outcome.movedTo,
             outcome.serverVersion,
+          );
+          await writeStates(
+            context,
+            await marksToPutBack(client, mutation, outcome.movedTo),
+            mutation,
+            "still_bought",
           );
         }
       }

@@ -288,6 +288,48 @@ export async function isPlacedByMove(
   return (rowCount ?? 0) > 0;
 }
 
+/**
+ * Whether a row, deleted as a device sees it, left its meal by a move: what
+ * the last deletion this device made or had received says.
+ */
+export async function leftByMove(
+  db: Db,
+  rowId: string,
+  knownVersion: number,
+  deviceId: string,
+): Promise<boolean> {
+  const { rows } = await db.query<{ isMove: boolean }>(
+    `select moved_to is not null as "isMove" from sync_journal
+     where row_id = $1 and type = 'delete' and outcome <> 'rejected'
+       and (device_id = $3 or server_version <= $2)
+     order by seq desc
+     limit 1`,
+    [rowId, knownVersion, deviceId],
+  );
+  return rows[0]?.isMove ?? false;
+}
+
+/**
+ * Written by the server on the state of an article to buy again, with its
+ * dish planned again (ticket #198): the reason it is journalled with.
+ */
+export const TO_BUY_AGAIN = "to_buy_again";
+
+/** Whether the server made an article to buy again after a version. */
+export async function isToBuyAgainSince(
+  db: Db,
+  rowId: string,
+  version: number,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from sync_journal
+     where written_row_id = $1 and reason = $2 and server_version > $3
+     limit 1`,
+    [rowId, TO_BUY_AGAIN, version],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 /** Version of the last deletion that moved a dish; 0 if there was none. */
 export async function lastMoveVersion(db: Db): Promise<number> {
   const { rows } = await db.query<{ version: number }>(
