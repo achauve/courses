@@ -103,7 +103,7 @@ const METHODS = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const LEVELS = new Set(["fatal", "error", "warning", "log", "info", "debug"]);
 
 /** An HTTP method as the SDK writes it, or nothing. */
-function methodOf(value: unknown): string | undefined {
+export function methodOf(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const method = value.toUpperCase();
   return METHODS.test(method) ? method : undefined;
@@ -363,9 +363,21 @@ export function scrubServerEvent(event: ErrorEvent): ErrorEvent {
     }
     clean.user = user;
   }
+  const contexts: Record<string, unknown> = {};
   const error = event.contexts?.error;
-  if (error !== undefined) {
-    clean.contexts = { error } as ErrorEvent["contexts"];
+  if (error !== undefined) contexts.error = error;
+  // The trace the error happened on: two identifiers, nothing else.
+  const trace = asRecord(event.contexts?.trace);
+  if (
+    typeof trace?.trace_id === "string" &&
+    /^[0-9a-f]{32}$/.test(trace.trace_id) &&
+    typeof trace.span_id === "string" &&
+    /^[0-9a-f]{16}$/.test(trace.span_id)
+  ) {
+    contexts.trace = { trace_id: trace.trace_id, span_id: trace.span_id };
+  }
+  if (Object.keys(contexts).length > 0) {
+    clean.contexts = contexts as ErrorEvent["contexts"];
   }
   return clean;
 }

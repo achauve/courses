@@ -425,6 +425,37 @@ describe("an event of the server", () => {
     expect(everything(clean)).not.toContain("sid=abc");
   });
 
+  it("keeps the two identifiers of the trace the error happened on, and nothing else of it", () => {
+    const traced = event(true) as unknown as {
+      contexts: Record<string, unknown>;
+    };
+    traced.contexts.trace = {
+      trace_id: "0af7651916cd43dd8448eb211c80319c",
+      span_id: "b7ad6b7169203331",
+      data: { "http.url": LINK },
+      description: `GET ${LINK}`,
+    };
+
+    const clean = scrubServerEvent(traced as unknown as ErrorEvent);
+
+    expect(clean.contexts?.trace).toEqual({
+      trace_id: "0af7651916cd43dd8448eb211c80319c",
+      span_id: "b7ad6b7169203331",
+    });
+    expectNoLeak(clean);
+  });
+
+  it("keeps no trace whose identifiers are not identifiers", () => {
+    const traced = event(true) as unknown as {
+      contexts: Record<string, unknown>;
+    };
+    traced.contexts.trace = { trace_id: EMAIL, span_id: "x" };
+
+    const clean = scrubServerEvent(traced as unknown as ErrorEvent);
+
+    expect(clean.contexts).not.toHaveProperty("trace");
+  });
+
   it("drops the message of any other error: it may repeat a value", () => {
     const clean = scrubServerEvent(event(false));
     expect(clean.exception?.values?.[0]?.type).toBe("DatabaseError");
