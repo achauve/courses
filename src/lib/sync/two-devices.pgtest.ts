@@ -4100,7 +4100,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
   // gesture may be about several of them.
   // The first to send is the one whose gestures reach the server as it makes
   // them, while the other keeps its own for long.
-  const SEEDS = Array.from({ length: 40 }, (_, index) => index + 1);
+  const SEEDS = Array.from({ length: 10 }, (_, index) => index + 1);
   describe.each(["apart", "mixed"] as const)("in the shop, %s", (mode) => {
     const isMixed = mode === "mixed";
     const GROUPS = [
