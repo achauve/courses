@@ -606,14 +606,65 @@ describe("scrubServerLog", () => {
     expect(clean.attributes).toEqual({});
   });
 
-  it("cleans the message, which is a sentence of the code", () => {
-    const clean = scrubServerLog({
-      level: "warn",
-      message: `Refused ${EMAIL} ${TOKEN}`,
-    });
+  it("lets through the summary of a call and the sentence of a failure, as they are", () => {
+    for (const message of [
+      "sync/pull 200 58 ms",
+      "auth/verify 410",
+      "Sync: the request failed (sync/push)",
+      "Sign-in: the database cannot be reached (auth/request)",
+      "The route failed",
+      "API call",
+    ]) {
+      expect(scrubServerLog({ level: "info", message }).message).toBe(message);
+    }
+  });
 
-    expect(clean.message).not.toContain(EMAIL);
-    expect(clean.message).not.toContain(TOKEN);
+  it("replaces by the plain sentence anything that is not words, a route and numbers", () => {
+    for (const message of [
+      `Refused ${EMAIL} ${TOKEN}`,
+      `Refused ${EMAIL}`,
+      "jeton=abc",
+      'Said "Tarte aux pommes"',
+      "sync/pull?cursor=12",
+      "sync/pull [Camille]",
+      "line 1\nline 2",
+      "x".repeat(300),
+      "",
+    ]) {
+      expect(scrubServerLog({ level: "warn", message }).message).toBe(
+        "API call",
+      );
+    }
+  });
+
+  it("keeps the names the spans use for the route and the status, in their shape only", () => {
+    const kept = scrubServerLog({
+      level: "info",
+      message: "x",
+      attributes: {
+        "http.route": "/api/sync/pull",
+        "http.response.status_code": 200,
+      },
+    }).attributes;
+    expect(kept).toEqual({
+      "http.route": "/api/sync/pull",
+      "http.response.status_code": 200,
+    });
+    const odd = scrubServerLog({
+      level: "info",
+      message: "x",
+      attributes: {
+        "http.route": `/api/sync/pull?c=${TOKEN}`,
+        "http.response.status_code": "200",
+      },
+    }).attributes;
+    expect(odd).toEqual({});
+    const other = scrubServerLog({
+      level: "info",
+      message: "x",
+      attributes: { "http.route": `/${EMAIL}` },
+    }).attributes;
+    expect(other).toEqual({});
   });
 });
 
