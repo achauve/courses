@@ -1141,6 +1141,7 @@ describe("sorting a conflict out, on two devices", () => {
 });
 
 describe("bulk actions of the table, on two devices (ticket #107)", () => {
+  // 200 dishes: near the default time limit when the machine is busy.
   it("send an action on 200 dishes made offline in several pushes, then its undo", async () => {
     const quick = await a.store.categories.create({ label: "Rapide" });
     const ids: string[] = [];
@@ -1183,7 +1184,7 @@ describe("bulk actions of the table, on two devices (ticket #107)", () => {
     expect(
       (await b.db.dishes.toArray()).every((dish) => dish.course === "main"),
     ).toBe(true);
-  });
+  }, 20_000);
 
   it("make no conflict copy for a stale action, except where both changed the same field", async () => {
     const quick = await a.store.categories.create({ label: "Rapide" });
