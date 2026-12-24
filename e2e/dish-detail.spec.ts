@@ -34,6 +34,15 @@ const openFromHistory = (meal: string, dish: string) => async (page: Page) => {
 const EDIT = "Modifier le plat";
 const RECIPE = /^Voir la recette/;
 
+/**
+ * The size of a touch target, less the rounding of the measure (ticket #202).
+ * The panel slides in, so a button can be measured between two pixels: from
+ * 512 px down, Chromium has fewer decimals left for a position, and a button
+ * across that line measures 43.99997 px when its layout is exactly 44 px. A
+ * button of 43 px still fails.
+ */
+const TOUCH_TARGET = 44 - 0.01;
+
 for (const { from, path, dish, open, buttons, recipe } of [
   {
     from: "Menus, with a recipe",
@@ -86,7 +95,9 @@ for (const { from, path, dish, open, buttons, recipe } of [
     for (const target of targets) {
       await expect(target).toBeVisible();
       const { height } = (await target.boundingBox())!;
-      expect.soft(height, await target.innerText()).toBeGreaterThanOrEqual(44);
+      expect
+        .soft(height, await target.innerText())
+        .toBeGreaterThanOrEqual(TOUCH_TARGET);
     }
   });
 }
