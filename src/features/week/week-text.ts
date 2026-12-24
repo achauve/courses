@@ -2,7 +2,7 @@
  * Words and dates of the week view. Pure functions: civil dates in, French
  * text out, whatever the time zone of the device.
  */
-import type { DayMeals } from "@/lib/local-db/hooks";
+import type { DayMeals, MealRef } from "@/lib/local-db/hooks";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
 import { quoted } from "@/lib/quote";
@@ -138,9 +138,102 @@ export const noteRemovedMessage = (
   slot: MealSlot,
 ) => `${quoted(label)} retiré du ${SLOT_NOUN[slot]} de ${dayNoun(date)}.`;
 
-/** Name of the « … » of a meal: « Dîner de jeudi : note ». */
-export const mealMenuLabel = (date: CivilDate, slot: MealSlot) =>
-  `${SLOT_TITLE[slot]} de ${dayNoun(date)} : note`;
+/**
+ * Name of the « … » of a meal: « Dîner de jeudi : note, déplacer », or
+ * « Dîner de jeudi : note » when there is nothing to move.
+ */
+export const mealMenuLabel = (
+  date: CivilDate,
+  slot: MealSlot,
+  canMove: boolean,
+) =>
+  `${SLOT_TITLE[slot]} de ${dayNoun(date)} : note${canMove ? ", déplacer" : ""}`;
+
+type MealContent = Pick<DayMeals, "items" | "remarks">;
+
+/** What a slot holds: a meal, only its note, or nothing. */
+export type Movable = "meal" | "note" | null;
+
+export function movableOf(day: MealContent, slot: MealSlot): Movable {
+  if (day.items[slot].length > 0) return "meal";
+  return day.remarks[slot].length > 0 ? "note" : null;
+}
+
+/** « Déplacer le repas », in the menu of a meal. */
+export const MOVE_ACTION: Record<NonNullable<Movable>, string> = {
+  meal: "Déplacer le repas",
+  note: "Déplacer la note",
+};
+
+export const movesOnlyANote = (day: MealContent, slot: MealSlot) =>
+  movableOf(day, slot) === "note";
+
+/**
+ * What a slot holds, in a few words: « Quiche lorraine, Salade verte », or
+ * « Note : 8 personnes » when it has nothing else. Null when it is free.
+ */
+export function mealContent(day: MealContent, slot: MealSlot): string | null {
+  const names = day.items[slot].map((item) =>
+    item.kind === "dish" ? item.dish.name : item.note.label,
+  );
+  if (names.length > 0) return names.join(", ");
+  const notes = day.remarks[slot].map(({ remark }) => remark.label);
+  return notes.length > 0 ? `Note : ${notes.join(", ")}` : null;
+}
+
+/** « Déplacer le dîner de jeudi » */
+export const moveSheetTitle = (
+  date: CivilDate,
+  slot: MealSlot,
+  noteOnly: boolean,
+) =>
+  `Déplacer ${noteOnly ? "la note du" : "le"} ${SLOT_NOUN[slot]} de ${dayNoun(date)}`;
+
+/** Under the title: a press on a slot is enough. */
+export function moveHint(noteOnly: boolean, hasNote: boolean): string {
+  if (noteOnly) {
+    return "Touchez un créneau, la note y va tout de suite. S’il est pris, les deux s’échangent.";
+  }
+  return `Touchez un créneau, le repas y va tout de suite${hasNote ? " avec sa note" : ""}. S’il est pris, les deux repas s’échangent.`;
+}
+
+/**
+ * Name of a slot of the panel: « Dîner de mercredi 23 : échanger avec
+ * Omelette aux champignons », « Dîner de vendredi 25, libre : déplacer ici ».
+ */
+export function moveCellLabel(
+  day: MealContent & { date: CivilDate },
+  slot: MealSlot,
+  from: MealRef,
+  noteOnly: boolean,
+): string {
+  const name = `${SLOT_TITLE[slot]} de ${dayNoun(day.date)} ${dayNumber(day.date)}`;
+  if (day.date === from.date && slot === from.slot) {
+    return `${name} : ${noteOnly ? "la note" : "le repas"} est ici`;
+  }
+  const content = mealContent(day, slot);
+  return content === null
+    ? `${name}, libre : déplacer ici`
+    : `${name} : échanger avec ${content}`;
+}
+
+/**
+ * What a move did: « Repas déplacé au dîner de vendredi. », « Dîner de jeudi
+ * échangé avec le dîner de mercredi. ». `longPeriod`: more than seven days
+ * are planned, and a day of the week alone may be two of them.
+ */
+export function movedMessage(
+  move: { from: MealRef; to: MealRef; swapped: boolean },
+  noteOnly: boolean,
+  longPeriod: boolean,
+): string {
+  const nameOf = ({ date, slot }: MealRef) =>
+    `${SLOT_NOUN[slot]} de ${dayNoun(date)}${longPeriod ? ` ${dayNumber(date)}` : ""}`;
+  if (move.swapped) {
+    return `${capitalize(nameOf(move.from))} échangé avec le ${nameOf(move.to)}.`;
+  }
+  return `${noteOnly ? "Note déplacée" : "Repas déplacé"} au ${nameOf(move.to)}.`;
+}
 
 /** Read before the text of a note: « Note du dîner de jeudi : ». */
 export const remarkPrefix = (date: CivilDate, slot: MealSlot) =>

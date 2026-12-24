@@ -29,6 +29,8 @@ import {
   dayDate,
   dayName,
   mealMenuId,
+  movableOf,
+  type Movable,
   relativeDayLabel,
   remarkElementId,
   SLOT_TITLE,
@@ -63,6 +65,8 @@ type WeekDayProps = {
     remark: MealRemark | null,
     openedFrom: string,
   ) => void;
+  /** Opens the choice of where a meal goes (ticket #180). */
+  onMoveMeal: (meal: MealRef) => void;
 };
 
 /**
@@ -120,6 +124,7 @@ export function WeekDay({ day, today, ...actions }: WeekDayProps) {
             slot={slot}
             items={day.items[slot]}
             remarks={day.remarks[slot]}
+            movable={movableOf(day, slot)}
             isToday={isToday}
             {...actions}
           />
@@ -139,6 +144,8 @@ type MealProps = Omit<WeekDayProps, "day" | "today"> & {
   items: MealItem[];
   /** Its note: one, or rarely two (`DayMeals.remarks`). */
   remarks: MealRemarkEntry[];
+  /** What it holds that can be moved, if anything. */
+  movable: Movable;
   isToday: boolean;
 };
 
@@ -147,6 +154,7 @@ function Meal({
   slot,
   items,
   remarks,
+  movable,
   isToday,
   onOpenDish,
   onAddDish,
@@ -155,6 +163,7 @@ function Meal({
   onEditNote,
   onNoteEdited,
   onOpenRemark,
+  onMoveMeal,
 }: MealProps) {
   const meal = { date, slot };
   const edited = editing.filter(
@@ -200,8 +209,10 @@ function Meal({
           <MealMenu
             meal={meal}
             hasRemark={remark !== null}
+            movable={movable}
             isToday={isToday}
             onOpenRemark={() => onOpenRemark(meal, remark, menuId)}
+            onMove={() => onMoveMeal(meal)}
           />
           <button
             type="button"
