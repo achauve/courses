@@ -26,6 +26,9 @@ import {
   verifyRequestSchema,
 } from "@/lib/auth/protocol";
 import { answer, clientAddress, isSameOrigin } from "@/server/http";
+import { note, noteFailure, withApiLog } from "@/server/observability/api-log";
+import { deviceOf } from "@/server/observability/session-facts";
+import { traceStep } from "@/server/observability/steps";
 import { recordMember } from "@/server/sync/pull";
 
 import {
@@ -134,15 +137,15 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
   ): Promise<Response> {
     let connection: AuthConnection;
     try {
-      connection = await connect();
+      connection = await traceStep("auth connect", connect);
     } catch (error) {
-      console.error("Sign-in: the database cannot be reached", error);
+      noteFailure("Sign-in: the database cannot be reached", error);
       return unavailable();
     }
     try {
       return await run(connection.client);
     } catch (error) {
-      console.error("Sign-in: the request failed", error);
+      noteFailure("Sign-in: the request failed", error);
       return unavailable();
     } finally {
       connection.release();
@@ -155,10 +158,12 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     }
     const body = signInRequestSchema.safeParse(await readJson(request));
     if (!body.success) {
+      note({ result: "invalid" });
       return answer(400, { error: AUTH_ERRORS.invalidRequest });
     }
     const email = emailSchema.safeParse(body.data.email);
     if (!email.success) {
+      note({ result: "invalid" });
       return answer(400, { error: AUTH_ERRORS.invalidEmail });
     }
     const address = normalizeEmail(email.data);
@@ -204,12 +209,15 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       }
 
       if (wait > 0) {
+        note({ result: "throttled" });
         return answer(
           429,
           { error: AUTH_ERRORS.tooManyRequests, retryAfter: wait },
           { "Retry-After": String(wait) },
         );
       }
+      // Said by the log only: the answer is the same for every address.
+      note({ result: member === undefined ? "not_sent" : "sent" });
       if (member !== undefined) {
         // The fragment never reaches a server: no token in any access log.
         const origin = settings.appUrl ?? new URL(request.url).origin;
@@ -224,7 +232,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         // makes up for it. Its log names the failure, never the address.
         defer(async () => {
           try {
-            await transport(message);
+            await traceStep("auth mail send", () => transport(message));
           } catch (error) {
             console.error(
               error instanceof MailError
@@ -248,11 +256,16 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     }
     const body = verifyRequestSchema.safeParse(await readJson(request));
     if (!body.success) {
+      note({ result: "invalid" });
       return answer(400, { error: AUTH_ERRORS.invalidRequest });
     }
     const settings = config();
     if (settings === null) return unavailable();
-    const expired = () => answer(410, { error: AUTH_ERRORS.expired });
+    // Out of time, out of tries, already used, or no longer an account.
+    const expired = () => {
+      note({ result: "expired" });
+      return answer(410, { error: AUTH_ERRORS.expired });
+    };
 
     return withConnection(async (db) => {
       const at = now();
@@ -263,6 +276,10 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         if (attempt === null) return expired();
         const expected = hashCode(settings.secret, challengeId, code);
         if (!sameHash(expected, attempt.codeHash)) {
+          note({
+            result:
+              attempt.attemptsLeft === 0 ? "too_many_attempts" : "refused",
+          });
           return answer(400, {
             error: AUTH_ERRORS.invalidCode,
             attemptsLeft: attempt.attemptsLeft,
@@ -297,6 +314,11 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         userId: member.id,
         displayName: member.displayName,
       });
+      note({
+        result: "accepted",
+        member: member.displayName,
+        device: deviceOf(token, settings.secret),
+      });
       return answer(
         200,
         { email: member.email, displayName: member.displayName },
@@ -312,11 +334,21 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     const cleared = { "Set-Cookie": clearedSessionCookie(request) };
     const token = readSessionToken(request);
     if (token === null) return answer(200, {}, cleared);
+    // The session is not checked here: an identifier of the device, no name.
+    try {
+      note({ device: deviceOf(token, readConfig().secret) });
+    } catch {
+      // The configuration cannot be read: no device, and the call goes on.
+    }
     return withConnection(async (db) => {
       await revokeSession(db, hashToken(token), now());
       return answer(200, {}, cleared);
     });
   }
 
-  return { request: requestEmail, verify, signOut };
+  return {
+    request: withApiLog("auth/request", requestEmail),
+    verify: withApiLog("auth/verify", verify),
+    signOut: withApiLog("auth/logout", signOut),
+  };
 }
