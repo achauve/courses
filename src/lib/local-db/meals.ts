@@ -199,6 +199,67 @@ async function carryState(
   }
 }
 
+/**
+ * Gives the articles of `to`, a dish planned with a state of its own, the
+ * later gestures made on them in `from`: what the server does with those it
+ * receives after (`followMove`). The store stays that of `to`.
+ */
+async function mergeState(
+  tx: WriteContext,
+  from: string,
+  to: string,
+): Promise<void> {
+  const laterThan = (source: StateRow, target: StateRow | undefined) =>
+    Object.fromEntries(
+      GESTURES.filter(
+        ([, at]) =>
+          (timeOf(source[at]) ?? 0) > (timeOf(stateOf(target)[at]) ?? 0),
+      ).flatMap(([mark, at]) => [
+        [mark, source[mark]],
+        [at, source[at]],
+      ]),
+    ) as Partial<State>;
+
+  for (const source of await tx.where("shoppingItems", "mealDishId", from)) {
+    const { kind, dishIngredientId } = source;
+    if (kind !== "planned" || !isLive(source) || source.conflictOf !== null) {
+      continue;
+    }
+    const id = plannedShoppingItemId(to, dishIngredientId!);
+    const target = await tx.get("shoppingItems", id);
+    const later = laterThan(source, target);
+    if (Object.keys(later).length === 0) continue;
+    if (target === undefined) {
+      await tx.create("shoppingItems", id, {
+        kind: "planned",
+        label: null,
+        mealDishId: to,
+        dishIngredientId,
+        ...UNTOUCHED,
+        ...later,
+      } satisfies Fields["shoppingItems"]);
+    } else {
+      await tx.update("shoppingItems", id, { ...later, deletedAt: null });
+    }
+  }
+
+  const source = await tx.get("shoppingDishes", shoppingDishId(from));
+  if (source === undefined || !isLive(source)) return;
+  const id = shoppingDishId(to);
+  const target = await tx.get("shoppingDishes", id);
+  const later = laterThan(source, target);
+  if (Object.keys(later).length === 0) return;
+  if (target === undefined) {
+    await tx.create("shoppingDishes", id, {
+      mealDishId: to,
+      ...UNTOUCHED,
+      ...later,
+    });
+  } else {
+    await tx.update("shoppingDishes", id, { ...later, deletedAt: null });
+  }
+}
+
 /** Undefined when the target already shows the source: nothing to write. */
 function stateToWrite(
   source: State,
@@ -368,6 +429,8 @@ async function moveDish(
  * « Annuler » of a move: its dishes and its texts go back, with what was
  * done on their articles since. What was added to either meal meanwhile
  * stays; a dish or a text taken out or moved again meanwhile is left alone.
+ * A dish planned again in its first meal meanwhile is there once, with the
+ * latest gesture made on each article for either.
  */
 export async function undoMealMove(
   tx: WriteContext,
@@ -380,8 +443,8 @@ export async function undoMealMove(
     const id = mealDishId(from.date, from.slot, dishId);
     const row = await tx.get("mealDishes", id);
     if (row !== undefined && isLive(row)) {
-      // Planned there again meanwhile, with a state of its own.
-      await tx.remove("mealDishes", there);
+      await mergeState(tx, there, id);
+      await tx.remove("mealDishes", there, { movedTo: id });
     } else {
       await moveDish(tx, dishId, to, from);
     }

@@ -199,6 +199,8 @@ export interface Move {
 /** A move found by the meal it left. */
 export interface Departure extends Move {
   serverVersion: number;
+  /** What the device that moved the dish had received. */
+  knownVersion: number;
   /** Whether nothing took the dish out of that meal again since. */
   isLast: boolean;
 }
@@ -214,6 +216,7 @@ export async function findDeparture(
 ): Promise<Departure | undefined> {
   const { rows } = await db.query<Departure>(
     `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS},
+            known_version::float8 as "knownVersion",
             not exists (
               select 1 from sync_journal later
               where later.written_row_id = $1 and later.type = 'delete'
@@ -258,14 +261,39 @@ export async function lastPlacedBy(
   return rows[0]!.version;
 }
 
+/** A move into a meal; no version if the dish had left already. */
+export interface MoveInto extends Move {
+  serverVersion: number | null;
+}
+
 /** Every move that brought a dish in the meal of this row. */
-export async function movesInto(db: Db, rowId: string): Promise<Move[]> {
-  const { rows } = await db.query<Move>(
+export async function movesInto(db: Db, rowId: string): Promise<MoveInto[]> {
+  const { rows } = await db.query<MoveInto>(
     `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS}
      from sync_journal where moved_to = $1`,
     [rowId],
   );
   return rows;
+}
+
+/**
+ * Whether a move put the dish in the meal it goes to, rather than find it
+ * there: it was written before the deletion, in the same gesture. What the
+ * server adds after it (`claimDestination`) does not count.
+ */
+export async function isPlacedByMove(
+  db: Db,
+  move: Pick<Departure, "movedTo" | "deviceId" | "actedAt" | "serverVersion">,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from sync_journal
+     where row_id = $1 and device_id = $2 and acted_at = $3
+       and type <> 'delete' and outcome <> 'rejected'
+       and (server_version is null or server_version < $4)
+     limit 1`,
+    [move.movedTo, move.deviceId, move.actedAt, move.serverVersion],
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 /** Version of the last deletion that moved a dish; 0 if there was none. */

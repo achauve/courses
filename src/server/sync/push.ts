@@ -74,6 +74,9 @@ import {
   lateStateWrites,
   moveCopiesOfStates,
   moveStateCopies,
+  timesAtArrival,
+  untouchedGroup,
+  type Arrival,
 } from "./moves";
 import {
   insertRow,
@@ -147,6 +150,8 @@ interface Carried {
   seen: ReadonlySet<string>;
   /** Version of the move that carries it: it follows the later ones only. */
   after: number;
+  /** That move; none when the dish had left already. */
+  arrival?: Arrival;
 }
 
 /**
@@ -584,6 +589,31 @@ async function moveCopies(
 }
 
 /**
+ * For a write that followed a dish to another meal: the gestures of the
+ * article there, given back the time they were really made at, where the
+ * move or an earlier stay of the dish left another. What shows is the same,
+ * and the write is then judged like any other.
+ */
+async function restoredTimes(
+  { db }: Context,
+  { table }: PushedMutation,
+  current: ServerRow,
+  carried?: Carried,
+): Promise<Fields> {
+  if (carried?.arrival === undefined || !isStateTable(table)) return {};
+  const times = await timesAtArrival(db, table, current, carried.arrival);
+  const restored: Fields = {};
+  for (const [time, madeAt] of Object.entries(times ?? {})) {
+    if (sameValue(allColumns(table)[time]!, current[time], madeAt)) continue;
+    Object.assign(
+      restored,
+      madeAt === null ? untouchedGroup(table, time) : { [time]: madeAt },
+    );
+  }
+  return restored;
+}
+
+/**
  * A modification, or a creation of a row that already exists: the same thing
  * created on two devices merges, field by field, like two modifications made
  * without knowing the row. `carried`: the mutation follows a dish that moved.
@@ -625,7 +655,11 @@ async function applyChange(
           carried.seen,
         )
       : await concurrentWrites(db, current.id, mutation.baseVersion, deviceId);
-  const changes = resolveChanges(context, mutation, current, wanted);
+  const restored = await restoredTimes(context, mutation, current, carried);
+  const changes = {
+    ...restored,
+    ...resolveChanges(context, mutation, { ...current, ...restored }, wanted),
+  };
   const parentId = parentIdOf(table, { ...current, ...changes });
   const journalled = journalledChanges(mutation, current, changes);
 
@@ -1019,6 +1053,7 @@ async function followMove(
   const there = await processMutation(context, next, {
     seen,
     after: move.serverVersion,
+    arrival: { move, times: left.times },
   });
   touch(context, table, next.rowId);
   if (there.conflict?.kind !== "edit") return outcome;
@@ -1157,6 +1192,7 @@ async function carryLateWrites(
   context: Context,
   mutation: PushedMutation,
   movedTo: string,
+  serverVersion: number | null,
 ): Promise<void> {
   const move: Move = {
     movedFrom: mutation.rowId,
@@ -1175,7 +1211,21 @@ async function carryLateWrites(
       },
       late.mutation,
       // The dish is there now: it left for nowhere else since.
-      { seen: new Set([late.from]), after: Number.MAX_SAFE_INTEGER },
+      {
+        seen: new Set([late.from]),
+        after: Number.MAX_SAFE_INTEGER,
+        arrival:
+          serverVersion === null
+            ? undefined
+            : {
+                move: {
+                  ...move,
+                  serverVersion,
+                  knownVersion: mutation.knownVersion,
+                },
+                times: late.times,
+              },
+      },
     );
     touch(context, late.mutation.table, late.mutation.rowId);
     if (outcome.conflict !== undefined) {
@@ -1265,7 +1315,12 @@ export async function processPush(
         // Kept in its first meal by a conflict, the dish keeps there what
         // was done on its articles, as when it arrives after the move.
         if (outcome.status === "applied") {
-          await carryLateWrites(context, mutation, outcome.movedTo);
+          await carryLateWrites(
+            context,
+            mutation,
+            outcome.movedTo,
+            outcome.serverVersion,
+          );
         }
       }
       results.push(toResult(mutation.id, outcome));

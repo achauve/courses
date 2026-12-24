@@ -1924,6 +1924,24 @@ describe("a meal moved to another slot (ticket #180)", () => {
     return { gratin, soup, tart, text };
   }
 
+  /** Checks an article for one meal only, as unfolding its line does. */
+  async function setCheckedOn(
+    device: Device,
+    meal: MealRef,
+    label: string,
+    checked: boolean,
+  ) {
+    const line = await lineOf(device, label);
+    const sources = line.sources.filter(
+      (source) =>
+        source.kind !== "manual" &&
+        source.date === meal.date &&
+        source.slot === meal.slot,
+    );
+    expect(sources).toHaveLength(1);
+    await device.store.shopping.setChecked({ ...line, sources }, checked);
+  }
+
   /** Both send what they did offline, in this order. */
   async function meet(order: (typeof ORDERS)[number]) {
     for (const device of order === "A first" ? [a, b] : [b, a]) {
@@ -2840,6 +2858,173 @@ describe("a meal moved to another slot (ticket #180)", () => {
           saturday: ["Gratin", "Pain"],
         });
         expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+      });
+    });
+
+    describe("moved where its article had been checked, then unchecked by the move, later than the check of the other", () => {
+      /** Thursday and Friday; bought for Friday, then taken out of it. */
+      async function boughtOnFriday() {
+        const { gratin } = await planned();
+        await a.store.meals.addDishes(FRIDAY, [gratin]);
+        await converge();
+        a.time = at("10:10");
+        await setCheckedOn(a, FRIDAY, "Sel", true);
+        a.time = at("10:11");
+        await a.store.meals.removeDish(FRIDAY, gratin);
+      }
+
+      it("the check follows the meal", async () => {
+        await boughtOnFriday();
+        b.time = at("10:05");
+        await setCheckedOn(b, THURSDAY, "Sel", true);
+        a.time = at("10:12");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toEqual({
+            [FRIDAY.date]: { storeId: null, checked: true },
+          });
+        });
+      });
+
+      it("unchecked there before, and nothing written by the move: the check follows too", async () => {
+        const { gratin } = await planned();
+        await a.store.meals.addDishes(FRIDAY, [gratin]);
+        await converge();
+        a.time = at("10:10");
+        await setCheckedOn(a, FRIDAY, "Sel", true);
+        await setCheckedOn(a, FRIDAY, "Sel", false);
+        await a.store.meals.removeDish(FRIDAY, gratin);
+        b.time = at("10:05");
+        await setCheckedOn(b, THURSDAY, "Sel", true);
+        a.time = at("10:12");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toMatchObject({
+            [FRIDAY.date]: { checked: true },
+          });
+        });
+      });
+
+      it("« pas urgent » follows too, and shows", async () => {
+        await boughtOnFriday();
+        b.time = at("10:05");
+        await b.store.shopping.setNotUrgent(await lineOf(b, "Sel"), true);
+        a.time = at("10:12");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await lineOf(device, "Sel")).toMatchObject({
+            checked: false,
+            notUrgent: true,
+          });
+        });
+      });
+
+      it("a check of an article « pas urgent » before the move: bought, and no longer « pas urgent »", async () => {
+        await planned();
+        a.time = at("10:01");
+        await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+        await converge();
+        await boughtAgainOnFriday();
+        b.time = at("10:05");
+        await setCheckedOn(b, THURSDAY, "Sel", true);
+        a.time = at("10:12");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          const line = await lineOf(device, "Sel");
+          expect(line).toMatchObject({ checked: true, notUrgent: false });
+        });
+      });
+
+      /** The same as `boughtOnFriday`, once the meals are planned. */
+      async function boughtAgainOnFriday() {
+        const [gratin] = (await a.db.dishes.toArray()).filter(
+          (dish) => dish.name === "Gratin",
+        );
+        await a.store.meals.addDishes(FRIDAY, [gratin!.id]);
+        await converge();
+        a.time = at("10:10");
+        await setCheckedOn(a, FRIDAY, "Sel", true);
+        a.time = at("10:11");
+        await a.store.meals.removeDish(FRIDAY, gratin!.id);
+      }
+
+      it.each(["at arrival", "in a meal it went through"])(
+        "unchecked by the other once moved, %s, later than the check: the latest gesture wins",
+        async (where) => {
+          await boughtOnFriday();
+          b.time = at("10:05");
+          await setCheckedOn(b, THURSDAY, "Sel", true);
+          a.time = at("10:12");
+          if (where === "at arrival") {
+            await a.store.meals.move(THURSDAY, FRIDAY);
+          } else {
+            await a.store.meals.move(THURSDAY, SATURDAY);
+          }
+          a.time = at("10:13");
+          await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+          a.time = at("10:14");
+          await a.store.shopping.setChecked(await lineOf(a, "Sel"), false);
+          if (where !== "at arrival") {
+            a.time = at("10:15");
+            await a.store.meals.move(SATURDAY, FRIDAY);
+          }
+          await meet(order);
+          await onBoth(async (device) => {
+            expect(await saltByDay(device)).toMatchObject({
+              [FRIDAY.date]: { checked: false },
+            });
+          });
+        },
+      );
+    });
+
+    describe("the dish planned again in its first meal, then the move undone", () => {
+      it.each(["offline", "received before « Annuler »"])(
+        "a check made for the meal that comes back is kept, %s",
+        async (how) => {
+          const { gratin } = await planned();
+          const move = await a.store.meals.move(THURSDAY, FRIDAY);
+          await converge();
+          b.time = at("10:05");
+          await setCheckedOn(b, FRIDAY, "Sel", true);
+          if (how !== "offline") await converge();
+          a.time = at("10:06");
+          await a.store.meals.addDishes(THURSDAY, [gratin]);
+          a.time = at("10:07");
+          await a.store.meals.undoMove(move!);
+          await meet(order);
+          await onBoth(async (device) => {
+            expect(await saltByDay(device)).toMatchObject({
+              [THURSDAY.date]: { checked: true },
+            });
+            expect(await countConflicts(device.db)).toBe(0);
+          });
+        },
+      );
+
+      it("unchecked for the dish planned again, later than the check: the latest gesture wins", async () => {
+        const { gratin } = await planned();
+        const move = await a.store.meals.move(THURSDAY, FRIDAY);
+        await converge();
+        b.time = at("10:05");
+        await setCheckedOn(b, FRIDAY, "Sel", true);
+        a.time = at("10:06");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        a.time = at("10:07");
+        await setCheckedOn(a, THURSDAY, "Sel", false);
+        a.time = at("10:08");
+        await a.store.meals.undoMove(move!);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toMatchObject({
+            [THURSDAY.date]: { checked: false },
+          });
+        });
       });
     });
 
