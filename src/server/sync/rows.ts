@@ -79,6 +79,21 @@ export async function readRows(
   return rows;
 }
 
+/** The versions of a row set aside after a conflict, still to be sorted. */
+export async function liveCopies(
+  db: Db,
+  table: TableName,
+  id: string,
+): Promise<ServerRow[]> {
+  const { rows } = await db.query<ServerRow>(
+    `select ${selectList(table)} from ${TABLES[table].sqlName}
+     where conflict_of = $1 and deleted_at is null
+     order by server_version for update`,
+    [id],
+  );
+  return rows;
+}
+
 /** Columns a mutation may end up writing: everything the server does not set. */
 function writableColumns(table: TableName): string[] {
   const serverOnly = serverOnlyColumns(table);
@@ -125,4 +140,19 @@ export async function updateRow(
     [id, ...columns.map((column) => changes[column])],
   );
   return rows[0]!.version;
+}
+
+/** The state rows of a planned dish, without the versions set aside. */
+export async function stateRowsOf(
+  db: Db,
+  table: "shoppingItems" | "shoppingDishes",
+  mealDishId: string,
+): Promise<ServerRow[]> {
+  const { rows } = await db.query<ServerRow>(
+    `select ${selectList(table)} from ${TABLES[table].sqlName}
+     where meal_dish_id = $1 and conflict_of is null and deleted_at is null
+     order by server_version for update`,
+    [mealDishId],
+  );
+  return rows;
 }

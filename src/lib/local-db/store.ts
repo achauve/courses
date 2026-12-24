@@ -52,6 +52,7 @@ import {
 } from "./bulk";
 import type { LocalDb } from "./db";
 import { changeDish, createDish, linkCategory } from "./dish-save";
+import { moveMeal, undoMealMove, type MealMove } from "./meals";
 import { forgetRegularChecks } from "./meta";
 import { regularItemRoots, type DishView } from "./queries";
 import { NO_MENTION } from "./resolve";
@@ -294,6 +295,14 @@ export interface LocalStore {
      */
     addDishes(meal: MealRef, dishIds: string[]): Promise<void>;
     removeDish(meal: MealRef, dishId: string): Promise<void>;
+    /**
+     * Moves everything a meal holds to another one (ticket #180), and what
+     * that one holds, if anything, to the first. The state of the articles
+     * in the shopping list follows. Null when there is nothing to move.
+     */
+    move(from: MealRef, to: MealRef): Promise<MealMove | null>;
+    /** Puts both meals back as they were: the "Annuler" of a move. */
+    undoMove(move: MealMove): Promise<void>;
     /** Adds a free text entry to a meal ("Restaurant"). Returns its id. */
     addNote(meal: MealRef, label: string): Promise<string>;
     /** Corrects the text of a free text entry. */
@@ -1099,6 +1108,8 @@ export function createLocalStore(
         run(async (tx) => {
           await tx.remove("mealDishes", mealDishId(date, slot, dishId));
         }),
+      move: (from, to) => run((tx) => moveMeal(tx, from, to)),
+      undoMove: (move) => run((tx) => undoMealMove(tx, move)),
       addNote: ({ date, slot }, label) =>
         run(async (tx) => {
           const id = newId();

@@ -99,7 +99,7 @@ Décrit dans `docs/data-model.md`, d'après l'ADR `docs/adr/0001-offline-sync.md
 Décrite dans `docs/sync.md`, d'après l'ADR (§ 6.2).
 
 - Toute route qui lit ou écrit des données passe d'abord par `requireSession` (`src/server/auth/session.ts`), avant de lire la requête ou d'ouvrir la base. Ne pas l'assouplir, ne pas le contourner : l'identité de développement n'existe que pour Vitest.
-- Rien n'est écrasé ni supprimé par une mutation périmée : la règle de conflit est dans `src/server/sync/push.ts`, et chaque ligne du tableau de cas de l'ADR a son test dans `src/server/sync/conflicts.pgtest.ts`. Toute modification de la règle passe par ces tests.
+- Rien n'est écrasé ni supprimé par une mutation périmée : la règle de conflit est dans `src/server/sync/push.ts` et, pour un plat déplacé dans un autre repas, dans `src/server/sync/moves.ts` ; chaque ligne du tableau de cas de l'ADR a son test dans `src/server/sync/conflicts.pgtest.ts`. Toute modification de la règle passe par ces tests.
 - L'état local est l'état du serveur sur lequel les mutations en attente sont rejouées. Ce qui vient du serveur entre par `src/lib/sync/apply.ts`, jamais par `write` : cela ne doit pas créer de mutation.
 - Un échec de synchro ne vide jamais la file de mutations, et un verrouillage non plus.
 - Trier un conflit passe par `resolveConflict` (`src/lib/local-db/resolve.ts`) : une écriture ordinaire, jamais une mention posée par l'appareil.

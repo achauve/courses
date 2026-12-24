@@ -50,6 +50,12 @@ export interface Mutation {
   knownVersion: number;
   /** When the gesture was made, on the clock of the device. */
   actedAt: string;
+  /**
+   * For the deletion of a dish of a meal: the row of the same dish in the
+   * meal it was moved to (ticket #180). The server then makes what another
+   * device did meanwhile on its articles follow it there.
+   */
+  movedTo?: string;
 }
 
 /** A mutation before the local database gives it its place in the queue. */
