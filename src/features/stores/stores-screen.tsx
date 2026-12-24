@@ -510,7 +510,7 @@ function StoreRow({
           </button>
           <span className="flex min-w-0 flex-1 flex-col items-start">
             <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-medium break-words">{store.label}</span>
+              <span className="font-medium wrap-anywhere">{store.label}</span>
               {isDefault ? (
                 <span className="inline-flex h-6 items-center rounded-full border border-border bg-muted px-2 text-xs/none font-semibold whitespace-nowrap text-muted-foreground">
                   Par défaut
