@@ -253,10 +253,12 @@ export async function addDishes(
 }
 
 /**
- * Takes off the marks this device sees, and says nothing of the others: a
- * purchase the other device made meanwhile is not one this gesture undoes.
- * Nor is a mark still set that no longer counts, which stays older than the
- * gesture that ended it. Undefined when there is none to take off.
+ * Takes off the marks this device sees, each right after its own time: at
+ * the time of the gesture, it would beat what the other device did on the
+ * same article since. Nothing is said of the other marks: one the other
+ * device made meanwhile is not one this gesture undoes, and one still set
+ * that no longer counts stays older than the gesture that ended it.
+ * Undefined when there is none to take off.
  */
 function toBuyAgain(row: StateRow, now: string): Partial<State> | undefined {
   if (!isLive(row)) return undefined;
@@ -269,7 +271,7 @@ function toBuyAgain(row: StateRow, now: string): Partial<State> | undefined {
   if (taken.length === 0) return undefined;
   return Object.fromEntries(
     taken.flatMap(([mark, at]) => {
-      const time = Math.max(Date.parse(now), (timeOf(row[at]) ?? 0) + 1);
+      const time = (timeOf(row[at]) ?? Date.parse(now)) + 1;
       return [
         [mark, false],
         [at, new Date(time).toISOString()],
