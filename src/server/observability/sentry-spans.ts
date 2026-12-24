@@ -185,7 +185,6 @@ function identityAttributes(
   return clean;
 }
 
-/** The name of the resource: the service, and nothing of the machine. */
 /** The environment the SDK names (`environment` of `Sentry.init`). */
 export const SENTRY_ENVIRONMENT = "production";
 
@@ -193,43 +192,49 @@ export const SENTRY_ENVIRONMENT = "production";
 const RELEASE = /^[0-9a-f]{7,64}$/;
 
 /**
- * The release and the environment of the spans, with the same values as the
- * SDK: the commit of the deployment (`next.config.ts`, `release.name`) and
- * `production`. Read from the environment, and left out when the commit is not
- * one: no value is made up.
+ * The release of the spans, with the same value as the SDK: the commit of the
+ * deployment (`next.config.ts`, `release.name`). Read from the environment,
+ * and left out when it is not a commit: no value is made up.
  *
- * The documentation of Sentry does not say which attribute of an OTLP span
- * sets them, so they are written in the two places an OTLP source can use: as
- * the resource attributes of OpenTelemetry (`deployment.environment.name`,
- * `service.version`), and as the attributes `sentry.release` and
- * `sentry.environment` that the SDK itself writes on its logs and spans.
+ * Sentry reads it from the attribute `sentry.release` of a span, and ignores
+ * `service.version` as a resource attribute (reference of Sentry for
+ * OpenTelemetry, "Rules"). The environment goes the other way: it is mapped
+ * from the resource attribute `deployment.environment.name`, and a span
+ * attribute is not needed.
  */
-export function releaseAttributes(
+export function releaseOf(
   env: Record<string, string | undefined> = process.env,
-): { release?: string; environment: string } {
-  const release = matching(env.VERCEL_GIT_COMMIT_SHA, RELEASE);
-  return release === undefined
-    ? { environment: SENTRY_ENVIRONMENT }
-    : { release, environment: SENTRY_ENVIRONMENT };
+): string | undefined {
+  return matching(env.VERCEL_GIT_COMMIT_SHA, RELEASE);
 }
 
-/** The resource of the spans: the service, its version and its environment. */
-export function resourceOf(
-  env: Record<string, string | undefined> = process.env,
-) {
-  const { release, environment } = releaseAttributes(env);
+/** The resource of the spans: the service and its environment, nothing of the machine. */
+export function resourceOf() {
   return resourceFromAttributes({
     "service.name": "courses",
-    "deployment.environment.name": environment,
-    ...(release === undefined ? {} : { "service.version": release }),
+    "deployment.environment.name": SENTRY_ENVIRONMENT,
   });
+}
+
+/**
+ * Made once, and handed to every copy: the OTLP exporter groups the spans of
+ * a request by the identity of their resource object, so a resource per span
+ * would make a `resourceSpans` per span. The environment does not change
+ * during the life of the process.
+ */
+let shared:
+  { resource: ReturnType<typeof resourceOf>; release?: string } | undefined;
+
+function sharedResource() {
+  shared ??= { resource: resourceOf(), release: releaseOf() };
+  return shared;
 }
 
 /**
  * A copy of a span for Sentry, rebuilt from a closed list: ids, name, kind,
  * times, status without its message, and the attributes of `cleanAttributes`
- * with the identity of the call, the release and the environment. No event,
- * no link, no resource but the service, its version and its environment.
+ * with the identity of the call and the release. No event, no link, no
+ * resource but the service and its environment.
  */
 export function cleanSpan(span: ReadableSpan): ReadableSpan {
   const context = span.spanContext();
@@ -238,8 +243,7 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
     ...cleanAttributes(span.attributes, name),
     ...identityAttributes(span, context.traceId),
   };
-  const { release, environment } = releaseAttributes();
-  attributes["sentry.environment"] = environment;
+  const { resource, release } = sharedResource();
   if (release !== undefined) attributes["sentry.release"] = release;
   const scope = span.instrumentationScope;
   const parent = span.parentSpanContext;
@@ -267,7 +271,7 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
     links: [],
     events: [],
     ended: true,
-    resource: resourceOf(),
+    resource,
     instrumentationScope: {
       name: matching(scope?.name, /^[\w@./-]{1,60}$/) ?? "courses",
     },
@@ -494,4 +498,5 @@ export function createSentrySpanProcessor(
 /** For the tests. */
 export function resetSpanProcessor(): void {
   processor = undefined;
+  shared = undefined;
 }
