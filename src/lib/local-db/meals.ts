@@ -116,9 +116,8 @@ function sameState(left: State, right: State): boolean {
  * shows, the gestures take new times, just after those of the target and in
  * the same order, since that order is what tells a mark that still counts.
  * No later than needed: a purchase the other made since must still win.
- * `since`: the time of a gesture that is itself the reason to write.
  */
-function overwriting(source: State, target: State, since: string | null) {
+function overwriting(source: State, target: State) {
   const state: State = { ...UNTOUCHED, ...pickState(source) };
   const kept = { ...state };
   for (const [mark, at] of GESTURES) {
@@ -133,7 +132,6 @@ function overwriting(source: State, target: State, since: string | null) {
   const renewedTimes = new Map<number, number>();
   let earliest = Math.max(
     ...GESTURES.map(([, at]) => (timeOf(target[at]) ?? 0) + 1),
-    timeOf(since) ?? 0,
   );
   for (const time of times) {
     const renewed = Math.max(time, earliest);
@@ -206,12 +204,9 @@ async function carryState(
 function stateToWrite(
   source: State,
   target: StateRow | undefined,
-  since: string | null = null,
 ): State | undefined {
   if (sameState(source, stateOf(target))) return undefined;
-  return target === undefined
-    ? pickState(source)
-    : overwriting(source, target, since);
+  return target === undefined ? pickState(source) : overwriting(source, target);
 }
 
 /** Puts a dish in a meal, whether it was there before or not. */
@@ -257,10 +252,24 @@ export async function addDishes(
   }
 }
 
-function toBuyAgain(row: StateRow, now: string): State | undefined {
-  const { storeId, storeOverridden } = row;
-  const wanted = { ...UNTOUCHED, storeId, storeOverridden };
-  return stateToWrite(wanted, row, now);
+/**
+ * Takes off the marks this device sees, and says nothing of the others: a
+ * purchase the other device made meanwhile is not one this gesture undoes.
+ * Undefined when there is none to take off.
+ */
+function toBuyAgain(row: StateRow, now: string): Partial<State> | undefined {
+  if (!isLive(row)) return undefined;
+  const taken = GESTURES.filter(([mark]) => row[mark] === true);
+  if (taken.length === 0) return undefined;
+  return Object.fromEntries(
+    taken.flatMap(([mark, at]) => {
+      const time = Math.max(Date.parse(now), (timeOf(row[at]) ?? 0) + 1);
+      return [
+        [mark, false],
+        [at, new Date(time).toISOString()],
+      ];
+    }),
+  );
 }
 
 /** Brings back a dish taken out of a meal, as it was: « Annuler ». */

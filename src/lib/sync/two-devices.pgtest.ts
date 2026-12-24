@@ -2427,7 +2427,29 @@ describe("a meal moved to another slot (ticket #180)", () => {
       },
     );
 
-    it("the dish planned again to buy: its new state does not go with the meal, the purchase does", async () => {
+    it("the dish planned again to buy: its new state does not go with the meal, the gesture of the other does", async () => {
+      const { gratin } = await planned();
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+      await converge();
+      a.time = at("10:10");
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:11");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      // Unchecked by mistake, and checked again.
+      b.time = at("10:04");
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), false);
+      b.time = at("10:05");
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toMatchObject({
+          [THURSDAY.date]: { checked: false },
+          [FRIDAY.date]: { checked: true },
+        });
+      });
+    });
+
+    it("known limit: the meal moved and the dish planned again in its place, a purchase made meanwhile counts for both", async () => {
       const { gratin } = await planned();
       await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
       await converge();
@@ -2440,7 +2462,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
       await meet(order);
       await onBoth(async (device) => {
         expect(await saltByDay(device)).toMatchObject({
-          [THURSDAY.date]: { checked: false },
+          [THURSDAY.date]: { checked: true },
           [FRIDAY.date]: { checked: true },
         });
       });
@@ -2776,6 +2798,43 @@ describe("a meal moved to another slot (ticket #180)", () => {
         expect(await countConflicts(device.db)).toBeGreaterThanOrEqual(2);
       });
     });
+
+    it.each(["never marked", "« pas urgent »", "taken out of the list"])(
+      "a dish taken out then planned again while the other buys its article, %s before: the purchase stays",
+      async (mark) => {
+        const { gratin } = await planned();
+        if (mark === "« pas urgent »") {
+          await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+        }
+        const line = await lineOf(b, "Sel");
+        if (mark === "taken out of the list") {
+          await a.store.shopping.removeLine(await lineOf(a, "Sel"));
+        }
+        await converge();
+        // Bought from the list it still showed, as from a screen left open.
+        b.time = at("10:10");
+        await b.store.shopping.setChecked(line, true);
+        a.time = at("10:15");
+        await a.store.meals.removeDish(THURSDAY, gratin);
+        a.time = at("10:16");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        // Known as bought by who plans it again: to buy, like before.
+        expect(await lineOf(a, "Crème")).toMatchObject({ checked: false });
+        expect(await lineOf(a, "Sel")).toMatchObject({
+          checked: false,
+          notUrgent: false,
+        });
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await shown(device, THURSDAY)).toEqual(["Gratin", "Pain"]);
+          expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+          expect(await lineOf(device, "Crème")).toMatchObject({
+            checked: false,
+          });
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      },
+    );
 
     it("a dish taken out then planned again on both with the picker: once, to buy, with nothing to sort", async () => {
       const { gratin } = await planned();
