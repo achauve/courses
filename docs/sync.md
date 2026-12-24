@@ -198,12 +198,33 @@ Le résultat est donc celui de deux gestes faits hors ligne, que le changement d
 | Supprime le plat | Change ou ajoute quelque chose | Le plat reste, marqué (condition 2). Sans changement, ou si on y a seulement retiré un ingrédient ou une catégorie, il reste supprimé. |
 | Change le plat, ses catégories ou ses ingrédients | « Supprimer ce plat » | Le plat reste, marqué (condition 3). |
 
+**Les petits formulaires** suivent les deux mêmes règles : catégorie, magasin, texte libre d'un repas, article régulier, article de la liste, cellules du tableau des plats. Chaque ligne lue par un écran porte la version affichée (`seen`), et la fonction d'écriture la reçoit (`opened`).
+
+| L'autre, pendant que le formulaire est ouvert | Dans le formulaire | Résultat |
+|---|---|---|
+| Change le nom | Rien n'a été tapé, ou autre chose a changé | Le nom de l'autre est gardé. |
+| Change le nom | Change aussi le nom | Une copie à trier (condition 1). |
+| Supprime la ligne | Tape un nom | Le formulaire reste ouvert (`useKeptRows`) et la ligne revient, marquée (condition 2). |
+
+La version annoncée est celle de la valeur affichée :
+
+- **catégorie, magasin, texte libre** : la valeur de l'ouverture ;
+- **article régulier, article de la liste, cellules Nom et Lien** : le champ suit l'autre appareil tant que rien n'est tapé, puis garde la valeur de la première frappe ;
+- **cellules Nom et Lien, une fois quelque chose tapé** : la bulle « Modifié sur un autre appareil » montre la nouvelle valeur. Entrée y répond en connaissance de cause et la remplace, sans copie. Tabulation ou un clic ailleurs n'y répondent pas : copie à trier ;
+- **cellules Type et Catégories** : seul un vrai choix est écrit. Une catégorie cochée puis décochée n'est pas un changement ;
+- **suppression d'une catégorie ou d'un magasin** : la valeur que la question montrait. Renommé entre-temps, il est gardé, marqué (condition 3) ;
+- **« Annuler » d'un lien retiré** : la fiche d'avant le retrait. Un autre lien mis entre-temps donne une copie à trier.
+
+Un article régulier supprimé alors que rien n'y est tapé ferme son formulaire, avec un message (#164). Le panneau d'un article de la liste reste ouvert quand l'autre le renomme ou le change de magasin ; supprimé pendant qu'un nom est tapé, l'article revient avec le geste suivant. Le jour d'un texte libre en cours de modification reste affiché si l'autre raccourcit la période. La note d'un repas (`mealRemarks`) n'est pas concernée : son panneau prévient avant de remplacer.
+
+Pour une fiche de plat :
+
 - **La même ligne d'ingrédient déplacée des deux côtés** : la place suit la règle « copie » comme le reste de la ligne. Deux places différentes données à la même ligne font donc une copie à trier, avec deux lignes du même nom ; deux lignes différentes déplacées gardent les deux places.
 - **Supprimé sur le même téléphone** (un autre onglet, un conflit trié) puis changé dans la fiche encore ouverte : le plat ou l'ingrédient revient, sans marque, puisqu'une seule personne a fait les deux gestes.
 - **Limite connue : une marque de trop.** Une fiche rouverte pendant qu'un changement de ce téléphone attend encore d'être envoyé peut montrer un autre champ de l'autre appareil, arrivé entre-temps. Supprimer le plat depuis cette fiche le garde, marqué : l'appareil ne sait pas si le champ en attente en cachait un autre. Rien n'est perdu.
 - **Contrepartie : la fiche ne montre pas ce qui arrive pendant qu'elle est ouverte.** On le voit en la fermant.
 
-Testé dans `two-devices.pgtest.ts` (« the form of a dish left open »), chaque cas avec le changement reçu ou non, et avec l'écran affiché dans `dishes-screen.test.tsx`.
+Testé dans `two-devices.pgtest.ts` (« the form of a dish left open » et « a small form left open »), chaque cas avec le changement reçu ou non, et avec l'écran affiché dans `dishes-screen.test.tsx` et `open-forms.test.tsx`.
 
 **Plats sans ingrédient dans la liste** (`shoppingDishes`) : la règle des articles planifiés. L'état coché suit le dernier geste ; une ligne d'état créée des deux côtés, l'un cochant et l'autre déplaçant sans se connaître, est cochée dans le nouveau magasin, sans copie (le magasin de départ, #148) ; déplacée de deux côtés vers deux magasins, elle donne une copie à trier, comme un ingrédient (testé dans `conflicts.pgtest.ts` et `two-devices.pgtest.ts`).
 
