@@ -132,11 +132,42 @@ class SessionRefused extends Error {
 function toPushed(mutation: Mutation): PushedMutation {
   const { id, table, rowId, type, baseVersion, knownVersion, actedAt } =
     mutation;
+  const movedTo =
+    mutation.movedTo === undefined ? {} : { movedTo: mutation.movedTo };
   const fields =
     type === "create"
       ? withoutUnsetLateColumns(table, mutation.fields)
       : mutation.fields;
-  return { id, table, rowId, type, fields, baseVersion, knownVersion, actedAt };
+  return {
+    id,
+    table,
+    rowId,
+    type,
+    fields,
+    baseVersion,
+    knownVersion,
+    actedAt,
+    ...movedTo,
+  };
+}
+
+/**
+ * The next mutations to send, oldest first. The move of a meal (`movedTo`,
+ * ticket #180) is not cut between two pushes, which the server applies apart:
+ * the other device would see its dishes in both meals, and could take them out
+ * of one while the move takes them out of the other. One gesture gives one
+ * time to all its mutations. A move larger than a push is cut all the same.
+ */
+async function nextBatch(db: LocalDb): Promise<Mutation[]> {
+  const pending = await listPendingMutations(db, 2 * PUSH_BATCH_SIZE);
+  const batch = pending.slice(0, PUSH_BATCH_SIZE);
+  const { actedAt } = batch.at(-1) ?? {};
+  if (pending[PUSH_BATCH_SIZE]?.actedAt !== actedAt) return batch;
+  const others = batch.findLastIndex((entry) => entry.actedAt !== actedAt) + 1;
+  const isMove = pending
+    .slice(others)
+    .some((entry) => entry.actedAt === actedAt && entry.movedTo !== undefined);
+  return isMove && others > 0 ? batch.slice(0, others) : batch;
 }
 
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
@@ -209,7 +240,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   async function push(): Promise<void> {
     const deviceId = await readDeviceId(db);
     for (;;) {
-      const batch = await listPendingMutations(db, PUSH_BATCH_SIZE);
+      const batch = await nextBatch(db);
       if (batch.length === 0) return;
       const response = await post(
         SYNC_PATHS.push,

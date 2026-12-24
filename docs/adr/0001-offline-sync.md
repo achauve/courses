@@ -287,6 +287,12 @@ Cette définition confirme l'interprétation du chef de projet, avec deux préci
 | Élément sans libellé (lien repas–plat) | Selon les lignes ci-dessus | La mention s'affiche à côté du nom du plat, dans le repas. Sans champ modifiable, un lien ne peut connaître qu'un conflit de suppression. |
 | Version de B mise de côté, triée par A, puis B modifie encore la même ligne sans avoir reçu ni la mise de côté ni le tri (#185) | Oui, condition 2, sur la copie | La copie revient avec le dernier geste de B, à trier. La version gardée par A ne change pas. |
 | Version de B mise de côté, renommée par A, puis B la renomme encore sans l'avoir su (#185) | Oui, condition 1, sur la copie | Le nom donné par A reste ; celui de B va dans une nouvelle copie à trier. |
+| Repas déplacé par A pendant que B coche, passe en pas urgent, retire de la liste ou change de magasin un de ses articles (#180) | Non | Le geste de B suit le repas dans son nouveau créneau, quel que soit l'ordre d'arrivée. |
+| Même repas déplacé par A et par B vers deux créneaux (#180) | Plats : non. Texte libre et note : oui, condition 1 | Les plats sont dans les deux créneaux, sans mention. Le texte reste où A l'a mis ; la version de B, avec son créneau, va dans une copie. |
+| Même repas déplacé des deux côtés vers le même créneau, ou même échange (#180) | Non : même valeur | Le repas y est une seule fois. |
+| Repas déplacé par A pendant que B en retire un plat (#180) | Non : deux lignes différentes | Le plat reste, dans le nouveau créneau, sans mention. |
+| Repas déplacé par A vers un créneau où le même plat était déjà, pendant que B l'en retire (#180) | Oui, conditions 2 et 3 | Le plat y reste, marqué « conflit (suppression par B, date) ». |
+| Texte libre ou note déplacé par A et corrigé par B (#180) | Non | Déplacé et corrigé. La date et le créneau comptent comme un seul champ. |
 
 Deux personnes qui partent du même état d'une case ne peuvent faire que le même geste ; des gestes contraires supposent donc que la case ait changé deux fois d'un côté, comme dans la ligne ci-dessus.
 

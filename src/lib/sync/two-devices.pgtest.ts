@@ -12,8 +12,11 @@ import { openTestDatabase, type TestDatabase } from "@/db/testing";
 import { countConflicts, listConflicts } from "@/lib/local-db/conflicts";
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
-import { REREAD_FROM } from "@/lib/local-db/meta";
-import { countPendingMutations } from "@/lib/local-db/mutations";
+import { REREAD_FROM, readCursor, readDeviceId } from "@/lib/local-db/meta";
+import {
+  countPendingMutations,
+  listPendingMutations,
+} from "@/lib/local-db/mutations";
 import {
   readSnapshot,
   selectCategories,
@@ -31,11 +34,12 @@ import {
   createLocalStore,
   type DishInput,
   type LocalStore,
+  type MealRef,
   type Opened,
 } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
-import { mealRemarkId, newId } from "@/lib/model/ids";
+import { mealDishId, mealRemarkId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
@@ -75,6 +79,8 @@ class Device {
   readonly engine: SyncEngine;
   /** How many pushes still reach the server before the network goes. */
   pushesBeforeFailure: number | null = null;
+  /** The pushes arrive, the pulls do not. */
+  pullsFail = false;
   /**
    * Runs once the server has processed the next push, before the device has
    * its answer; the answer is lost if it throws.
@@ -98,6 +104,9 @@ class Device {
           }
           this.pushesBeforeFailure -= 1;
         }
+        if (path !== SYNC_PATHS.push && this.pullsFail) {
+          throw new TypeError("Failed to fetch");
+        }
         const push = path === SYNC_PATHS.push;
         const answer = await routes[push ? "push" : "pull"](
           new Request(`http://localhost:3000${path}`, init),
@@ -109,6 +118,14 @@ class Device {
         return answer;
       },
     });
+  }
+
+  /** Synchronises; the push reaches the server, and its answer is lost. */
+  async syncAndLoseAnswer(): Promise<void> {
+    this.beforePushAnswer = () =>
+      Promise.reject(new TypeError("Failed to fetch"));
+    await this.engine.sync();
+    this.beforePushAnswer = null;
   }
 
   /** Opens the application for the first time. */
@@ -1855,6 +1872,1837 @@ describe("the taken articles of a store cleared (ticket #162)", () => {
       }
     });
   });
+});
+
+describe("a meal moved to another slot (ticket #180)", () => {
+  const THURSDAY: MealRef = { date: "2026-12-24", slot: "dinner" };
+  const FRIDAY: MealRef = { date: "2026-12-25", slot: "dinner" };
+  const SATURDAY: MealRef = { date: "2026-12-26", slot: "lunch" };
+  const at = (time: string) => `2026-12-18T${time}:00.000Z`;
+  const ORDERS = ["A first", "B first"] as const;
+
+  const shown = async (device: Device, { date, slot }: MealRef) => {
+    const [day] = selectMeals(await readSnapshot(device.db), date, 1);
+    return day.items[slot]
+      .map((item) => (item.kind === "dish" ? item.dish.name : item.note.label))
+      .sort();
+  };
+  const notesOf = async (device: Device, { date, slot }: MealRef) => {
+    const [day] = selectMeals(await readSnapshot(device.db), date, 1);
+    return day.remarks[slot].map(({ remark }) => remark.label).sort();
+  };
+  const week = async (device: Device) => ({
+    thursday: await shown(device, THURSDAY),
+    friday: await shown(device, FRIDAY),
+    saturday: await shown(device, SATURDAY),
+  });
+  const lineOf = async (device: Device, label: string) =>
+    selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+      (line) => line.label === label,
+    )!;
+
+  /** Thursday: a gratin (« Crème », « Sel ») and « Pain »; Friday: a soup. */
+  async function planned() {
+    const gratin = await a.store.dishes.save({
+      name: "Gratin",
+      categoryIds: [],
+      ingredients: ["Crème", "Sel"].map((label) => ({
+        label,
+        defaultStoreId: null,
+      })),
+    });
+    const soup = await newDish(a, "Soupe");
+    const tart = await newDish(a, "Tarte");
+    await a.store.meals.addDishes(THURSDAY, [gratin]);
+    const text = await a.store.meals.addNote(THURSDAY, "Pain");
+    await a.store.meals.addDishes(FRIDAY, [soup]);
+    a.time = at("09:00");
+    await a.store.shopping.setChecked(await lineOf(a, "Crème"), true);
+    await converge();
+    a.time = at("10:00");
+    b.time = at("09:30");
+    return { gratin, soup, tart, text };
+  }
+
+  /** Both send what they did offline, in this order. */
+  async function meet(order: (typeof ORDERS)[number]) {
+    for (const device of order === "A first" ? [a, b] : [b, a]) {
+      await device.sync();
+    }
+    await converge();
+    expect(await journalOutcomes()).not.toHaveProperty("rejected");
+  }
+
+  async function onBoth(check: (device: Device) => Promise<void>) {
+    await check(a);
+    await check(b);
+  }
+
+  it("moved, swapped and undone, it is the same on the other device, the state of the list included", async () => {
+    await planned();
+    const move = await a.store.meals.move(THURSDAY, FRIDAY);
+    await converge();
+    await onBoth(async (device) => {
+      expect(await week(device)).toEqual({
+        thursday: ["Soupe"],
+        friday: ["Gratin", "Pain"],
+        saturday: [],
+      });
+      expect(await lineOf(device, "Crème")).toMatchObject({ checked: true });
+      expect(await countConflicts(device.db)).toBe(0);
+    });
+
+    await a.store.meals.undoMove(move!);
+    await converge();
+    await onBoth(async (device) => {
+      expect(await week(device)).toEqual({
+        thursday: ["Gratin", "Pain"],
+        friday: ["Soupe"],
+        saturday: [],
+      });
+      expect(await lineOf(device, "Crème")).toMatchObject({ checked: true });
+      expect(await countConflicts(device.db)).toBe(0);
+    });
+  });
+
+  it("gives the order of addition of the first meal back after « Annuler »", async () => {
+    const { tart } = await planned();
+    await a.store.meals.addDishes(SATURDAY, [tart]);
+    await converge();
+    const labels = async (device: Device) =>
+      selectShoppingList(await readSnapshot(device.db), WEEK)
+        .lines.filter((line) => !line.checked)
+        .sort((one, other) => one.addedRank - other.addedRank)
+        .map((line) => line.label);
+    expect(await labels(b)).toEqual(["Sel", "Soupe", "Tarte"]);
+
+    const move = await a.store.meals.move(THURSDAY, FRIDAY);
+    await converge();
+    // Two new rows: at the end, the meal moved first.
+    expect(await labels(a)).toEqual(["Tarte", "Sel", "Soupe"]);
+    expect(await labels(b)).toEqual(["Tarte", "Sel", "Soupe"]);
+    await a.store.meals.undoMove(move!);
+    await converge();
+    expect(await labels(b)).toEqual(["Sel", "Soupe", "Tarte"]);
+  });
+
+  describe.each(ORDERS)("offline on both, %s", (order) => {
+    it("to two slots: the dishes are in both, the text is to be sorted", async () => {
+      await planned();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        const { thursday, friday, saturday } = await week(device);
+        expect(thursday).toEqual(["Soupe"]);
+        expect(friday).toContain("Gratin");
+        expect(saturday).toContain("Gratin");
+        // One version in each meal: the one in place, and the copy.
+        expect(friday).toContain("Pain");
+        expect(saturday).toContain("Pain");
+        expect(await listConflicts(device.db)).toMatchObject([
+          { table: "mealNotes", kind: "edit" },
+        ]);
+        expect(await lineOf(device, "Crème")).toMatchObject({ checked: true });
+      });
+    });
+
+    it("to the same slot, or the same swap: once, with nothing to sort", async () => {
+      await planned();
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      await b.store.meals.move(FRIDAY, THURSDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await week(device)).toEqual({
+          thursday: ["Soupe"],
+          friday: ["Gratin", "Pain"],
+          saturday: [],
+        });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("two meals to the same free slot: both are there", async () => {
+      await planned();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.meals.move(FRIDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await week(device)).toEqual({
+          thursday: [],
+          friday: [],
+          saturday: ["Gratin", "Pain", "Soupe"],
+        });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("while the other adds a dish: it stays where it was added", async () => {
+      const { tart } = await planned();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.meals.addDishes(THURSDAY, [tart]);
+      await b.store.meals.addDishes(SATURDAY, [tart]);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await week(device)).toEqual({
+          thursday: ["Tarte"],
+          friday: ["Soupe"],
+          saturday: ["Gratin", "Pain", "Tarte"],
+        });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("known limit: while the other takes the dish out, it stays, in its new meal, without a mention", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.meals.removeDish(THURSDAY, gratin);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("while the other is at the shop: what it does on the articles follows the meal", async () => {
+      await planned();
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await b.store.shopping.setChecked(await lineOf(b, "Crème"), false);
+      await b.store.shopping.setChecked(await lineOf(b, "Soupe"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+        expect(await lineOf(device, "Crème")).toMatchObject({ checked: false });
+        expect(await lineOf(device, "Soupe")).toMatchObject({ checked: true });
+        expect((await lineOf(device, "Sel")).sources).toMatchObject([FRIDAY]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    // Each gesture counts, not only the first on an article nobody touched.
+    it.each(["one push", "two pushes"])(
+      "several gestures of the other on the same article, in %s",
+      async (pushes) => {
+        const market = await a.store.stores.create({ label: "Marché" });
+        await planned();
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        const gestures = [
+          async () =>
+            b.store.shopping.setChecked(await lineOf(b, "Soupe"), true),
+          async () =>
+            b.store.shopping.moveToStore(await lineOf(b, "Sel"), market),
+          async () => b.store.shopping.setChecked(await lineOf(b, "Sel"), true),
+          async () =>
+            b.store.shopping.setChecked(await lineOf(b, "Soupe"), false),
+        ];
+        if (order === "A first") await a.sync();
+        for (const [index, gesture] of gestures.entries()) {
+          b.time = at(`09:3${index}`);
+          await gesture();
+          // Sent without the answer to the pull: B still knows of no move.
+          if (pushes === "two pushes" && index === 1) {
+            await b.syncAndLoseAnswer();
+          }
+        }
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await lineOf(device, "Sel")).toMatchObject({
+            checked: true,
+            storeId: market,
+          });
+          expect(await lineOf(device, "Soupe")).toMatchObject({
+            checked: false,
+          });
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      },
+    );
+
+    it.each(["with the move", "before it"])(
+      "two stores chosen, one by whoever moves the meal, sent %s: one conflict, that sorts the article of the new meal",
+      async (sent) => {
+        const market = await a.store.stores.create({ label: "Marché" });
+        const grocer = await a.store.stores.create({ label: "Primeur" });
+        await planned();
+        await a.store.shopping.moveToStore(await lineOf(a, "Sel"), market);
+        await b.store.shopping.moveToStore(await lineOf(b, "Sel"), grocer);
+        if (sent === "before it" && order === "A first") await a.sync();
+        a.time = at("10:01");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+
+        const first = order === "A first" ? market : grocer;
+        const second = order === "A first" ? grocer : market;
+        await onBoth(async (device) => {
+          expect(await lineOf(device, "Sel")).toMatchObject({ storeId: first });
+          expect(await countConflicts(device.db)).toBe(1);
+        });
+        const [conflict] = await listConflicts(b.db);
+        await resolveConflict(
+          b.db,
+          { table: "shoppingItems", rowId: conflict.row.id },
+          "keepOther",
+          { today: WEEK },
+        );
+        await converge();
+        await onBoth(async (device) => {
+          const line = await lineOf(device, "Sel");
+          expect(line).toMatchObject({ storeId: second });
+          expect(line.sources).toMatchObject([FRIDAY]);
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      },
+    );
+
+    it("an older gesture against one done then undone before the move: the latest wins", async () => {
+      await planned();
+      await b.store.shopping.removeLine(await lineOf(b, "Sel"));
+      b.time = at("09:31");
+      await b.store.shopping.setChecked(await lineOf(b, "Soupe"), true);
+      a.time = at("09:50");
+      const removed = await a.store.shopping.removeLine(await lineOf(a, "Sel"));
+      await a.store.shopping.setChecked(await lineOf(a, "Soupe"), true);
+      a.time = at("09:51");
+      await a.store.shopping.restoreLine(removed);
+      await a.store.shopping.setChecked(await lineOf(a, "Soupe"), false);
+      a.time = at("10:00");
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({ checked: false });
+        expect(await lineOf(device, "Soupe")).toMatchObject({ checked: false });
+      });
+    });
+
+    it("moved, undone and moved again: what the first move carried contests nothing", async () => {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Primeur" });
+      await planned();
+      await a.store.shopping.moveToStore(await lineOf(a, "Sel"), market);
+      const move = await a.store.meals.move(THURSDAY, FRIDAY);
+      await converge();
+      a.time = at("10:01");
+      await a.store.meals.undoMove(move!);
+      await converge();
+      a.time = at("10:02");
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      await b.store.shopping.moveToStore(await lineOf(b, "Sel"), grocer);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({ storeId: grocer });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("moved, undone and moved again offline: the store of the other is no conflict, and its last gesture counts", async () => {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Primeur" });
+      await planned();
+      await a.store.shopping.moveToStore(await lineOf(a, "Sel"), market);
+      await converge();
+      const move = await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:01");
+      await a.store.meals.undoMove(move!);
+      a.time = at("10:02");
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      await b.store.shopping.moveToStore(await lineOf(b, "Sel"), grocer);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({
+          storeId: grocer,
+          checked: true,
+        });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("to a meal where the dish already was, while the other takes it out of there: it stays, flagged", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.addDishes(FRIDAY, [gratin]);
+      await a.sync();
+      await a.store.meals.removeDish(FRIDAY, gratin);
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await shown(device, FRIDAY)).toContain("Gratin");
+        expect(await shown(device, THURSDAY)).not.toContain("Gratin");
+        expect(await listConflicts(device.db)).toMatchObject([
+          { table: "mealDishes", kind: "delete" },
+        ]);
+      });
+    });
+
+    it("a dish found in the new meal can be taken out of it afterwards, with nothing to sort", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.addDishes(FRIDAY, [gratin]);
+      await a.sync();
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      await meet(order);
+      await a.store.meals.removeDish(FRIDAY, gratin);
+      await converge();
+      await onBoth(async (device) => {
+        expect(await shown(device, FRIDAY)).not.toContain("Gratin");
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("a note moved by one: corrected by the other, it is both; the other writes one where it goes, both are there", async () => {
+      await planned();
+      const id = await a.store.meals.addRemark(THURSDAY, "6 personnes");
+      await converge();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.meals.changeRemark(id, "8 personnes");
+      await b.store.meals.addRemark(SATURDAY, "Sans gluten");
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await notesOf(device, THURSDAY)).toEqual([]);
+        expect(await notesOf(device, SATURDAY)).toEqual([
+          "8 personnes",
+          "Sans gluten",
+        ]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("a note moved to two meals, then sorted: one meal, whole", async () => {
+      await planned();
+      const id = await a.store.meals.addRemark(THURSDAY, "6 personnes");
+      await converge();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.meals.move(THURSDAY, { ...FRIDAY, slot: "lunch" });
+      await meet(order);
+      const conflict = (await listConflicts(a.db)).find(
+        ({ table }) => table === "mealRemarks",
+      )!;
+      await resolveConflict(
+        a.db,
+        { table: "mealRemarks", rowId: conflict.row.id },
+        "keepOther",
+        { today: WEEK },
+      );
+      await converge();
+      await onBoth(async (device) => {
+        expect(await device.db.mealRemarks.get(id)).toMatchObject(
+          order === "A first" ? { ...FRIDAY, slot: "lunch" } : SATURDAY,
+        );
+      });
+    });
+
+    it("a note corrected on both and moved by one: keeping the other text does not bring it back to its first meal", async () => {
+      await planned();
+      const id = await a.store.meals.addRemark(THURSDAY, "4 personnes");
+      await converge();
+      const mover = order === "A first" ? a : b;
+      const other = mover === a ? b : a;
+      await mover.store.meals.changeRemark(id, "6 personnes");
+      await other.store.meals.changeRemark(id, "8 personnes");
+      await mover.sync();
+      await other.sync();
+      await mover.store.meals.move(THURSDAY, SATURDAY);
+      await converge();
+      const [conflict] = await listConflicts(other.db);
+      await resolveConflict(
+        other.db,
+        { table: "mealRemarks", rowId: conflict.row.id },
+        "keepOther",
+        { today: WEEK },
+      );
+      await converge();
+      await onBoth(async (device) => {
+        expect(await notesOf(device, THURSDAY)).toEqual([]);
+        expect(await notesOf(device, SATURDAY)).toEqual(["8 personnes"]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("the dish taken out and planned again by the other: in both meals, with what was bought", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      a.time = at("10:01");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        const cream = await lineOf(device, "Crème");
+        expect(await shown(device, THURSDAY)).toContain("Gratin");
+        expect(await shown(device, SATURDAY)).toContain("Gratin");
+        // Known limit: bought once, it counts for the two meals.
+        expect(
+          cream.sources.map((source) => [
+            source.kind === "manual" ? null : source.date,
+            source.checked,
+          ]),
+        ).toEqual([
+          [THURSDAY.date, true],
+          [SATURDAY.date, true],
+        ]);
+      });
+    });
+
+    /** What one meal shows of « Sel », by day: its store, taken or not. */
+    async function saltByDay(device: Device) {
+      const found = selectShoppingList(
+        await readSnapshot(device.db),
+        WEEK,
+      ).lines.filter(({ label }) => label === "Sel");
+      return Object.fromEntries(
+        found.flatMap((line) =>
+          line.sources.flatMap((source) =>
+            source.kind === "manual"
+              ? []
+              : [
+                  [
+                    source.date,
+                    { storeId: line.storeId, checked: source.checked },
+                  ] as const,
+                ],
+          ),
+        ),
+      );
+    }
+
+    describe("two meals that share a dish, each moved by a day", () => {
+      async function shifted(
+        gesture: (salt: Awaited<ReturnType<typeof lineOf>>) => Promise<void>,
+      ) {
+        const { gratin } = await planned();
+        await a.store.meals.addDishes(FRIDAY, [gratin]);
+        await converge();
+        await gesture(await lineOf(b, "Sel"));
+        await a.store.meals.move(FRIDAY, SATURDAY);
+        a.time = at("10:01");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+      }
+
+      it("bought by the other: bought for both", async () => {
+        await shifted((salt) => b.store.shopping.setChecked(salt, true));
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toMatchObject({
+            [FRIDAY.date]: { checked: true },
+            [SATURDAY.date]: { checked: true },
+          });
+        });
+      });
+
+      it("put in another store by the other: there for both", async () => {
+        const market = await a.store.stores.create({ label: "Marché" });
+        await shifted((salt) => b.store.shopping.moveToStore(salt, market));
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toMatchObject({
+            [FRIDAY.date]: { storeId: market },
+            [SATURDAY.date]: { storeId: market },
+          });
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      });
+
+      it("taken out of the list by the other: out for both", async () => {
+        await shifted(async (salt) => {
+          await b.store.shopping.removeLine(salt);
+        });
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toEqual({});
+        });
+      });
+    });
+
+    it.each(["taken out again", "left there"])(
+      "the dish planned again in its first meal, then %s: a purchase follows the meal",
+      async (then) => {
+        const { gratin } = await planned();
+        // Checked then unchecked once: its state row exists everywhere.
+        await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+        await a.store.shopping.setChecked(await lineOf(a, "Sel"), false);
+        await converge();
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:11");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        a.time = at("10:12");
+        if (then === "taken out again") {
+          await a.store.meals.removeDish(THURSDAY, gratin);
+        }
+        b.time = at("10:05");
+        await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toMatchObject({
+            [FRIDAY.date]: { checked: true },
+          });
+        });
+      },
+    );
+
+    describe("the dish planned again in its first meal by both, without knowing of each other (ticket #180)", () => {
+      /** A moves the meal, and plans the gratin again in its place. */
+      async function movedAndPlannedAgain(gratin: string) {
+        a.time = at("10:05");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:06");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+      }
+
+      async function boughtByDay(device: Device, label: string) {
+        const line = await lineOf(device, label);
+        return Object.fromEntries(
+          line.sources.flatMap((source) =>
+            source.kind === "manual" ? [] : [[source.date, source.checked]],
+          ),
+        );
+      }
+
+      it("the meal moved by both, then an article to buy for the dish planned again: still bought for the meal that left", async () => {
+        const { gratin } = await planned();
+        await movedAndPlannedAgain(gratin);
+        b.time = at("10:07");
+        await b.store.meals.move(THURSDAY, FRIDAY);
+        b.time = at("10:08");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        b.time = at("10:09");
+        const cream = await lineOf(b, "Crème");
+        await b.store.shopping.setChecked(
+          {
+            ...cream,
+            sources: cream.sources.filter(
+              (source) =>
+                source.kind !== "manual" && source.date === THURSDAY.date,
+            ),
+          },
+          false,
+        );
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await boughtByDay(device, "Crème")).toEqual({
+            [THURSDAY.date]: false,
+            [FRIDAY.date]: true,
+          });
+        });
+      });
+
+      it("the dish taken out and planned again by the other, then an article bought for it: not bought for the meal that left", async () => {
+        const { gratin } = await planned();
+        await movedAndPlannedAgain(gratin);
+        b.time = at("10:07");
+        await b.store.meals.removeDish(THURSDAY, gratin);
+        b.time = at("10:08");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        b.time = at("10:09");
+        await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await boughtByDay(device, "Sel")).toEqual({
+            [THURSDAY.date]: true,
+            [FRIDAY.date]: false,
+          });
+          expect(await boughtByDay(device, "Crème")).toMatchObject({
+            [FRIDAY.date]: true,
+          });
+        });
+      });
+    });
+
+    it("known limit, until ticket #198: the meal moved and the dish planned again in its place, its article is still bought there", async () => {
+      const { gratin } = await planned();
+      a.time = at("10:01");
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+      a.time = at("10:10");
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:11");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toMatchObject({
+          [THURSDAY.date]: { checked: true },
+          [FRIDAY.date]: { checked: true },
+        });
+      });
+    });
+
+    it("known limit: the meal moved and the dish planned again in its place, a purchase made meanwhile counts for both", async () => {
+      const { gratin } = await planned();
+      await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+      await converge();
+      a.time = at("10:10");
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:11");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      b.time = at("10:05");
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toMatchObject({
+          [THURSDAY.date]: { checked: true },
+          [FRIDAY.date]: { checked: true },
+        });
+      });
+    });
+
+    it("a purchase undone by the other before the meal moved, and the dish planned again: it stays undone", async () => {
+      const { gratin } = await planned();
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      a.time = at("10:06");
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+      a.time = at("10:07");
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), false);
+      a.time = at("10:10");
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:11");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toMatchObject({
+          [THURSDAY.date]: { checked: false },
+          [FRIDAY.date]: { checked: false },
+        });
+      });
+    });
+
+    it("bought, then taken out of the first meal, by the same one: the purchase still follows the meal", async () => {
+      const { gratin } = await planned();
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+      a.time = at("10:01");
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toMatchObject({
+          [SATURDAY.date]: { checked: true },
+        });
+      });
+    });
+
+    it.each([
+      [FRIDAY, SATURDAY],
+      [SATURDAY, FRIDAY],
+    ])(
+      "two versions of a text and of a note to sort, in two meals that one of them swaps: each goes where it was sent (from %o)",
+      async (from, to) => {
+        const { text } = await planned();
+        const note = await a.store.meals.addRemark(THURSDAY, "6 personnes");
+        await converge();
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await b.store.meals.move(THURSDAY, SATURDAY);
+        await a.sync();
+        await converge();
+        a.time = at("10:10");
+        await a.store.shopping.addItem({ label: "Pile", storeId: null });
+        b.time = at("10:11");
+        const move = await b.store.meals.move(from, to);
+        await meet(order);
+        const places = async (original: MealRef, copy: MealRef) =>
+          onBoth(async (device) => {
+            for (const [table, id] of [
+              ["mealNotes", text],
+              ["mealRemarks", note],
+            ] as const) {
+              const rows = await device.db[table].toArray();
+              expect(rows.find((row) => row.id === id)).toMatchObject(original);
+              expect(rows.find((row) => row.conflictOf === id)).toMatchObject(
+                copy,
+              );
+            }
+          });
+        await places(SATURDAY, FRIDAY);
+        b.time = at("10:12");
+        await b.store.meals.undoMove(move!);
+        await meet(order);
+        await places(FRIDAY, SATURDAY);
+      },
+    );
+
+    it("moved away and back, then elsewhere: a purchase follows to the end", async () => {
+      await planned();
+      const move = await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:01");
+      await a.store.meals.undoMove(move!);
+      a.time = at("10:02");
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toEqual({
+          [SATURDAY.date]: { storeId: null, checked: true },
+        });
+      });
+    });
+
+    it("a dish taken out, put back by « Annuler », then moved: a purchase follows", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toMatchObject({
+          [SATURDAY.date]: { checked: true },
+        });
+      });
+    });
+
+    it.each(["by « Annuler »", "by hand"])(
+      "a meal moved back %s where the article had another mark: a purchase made before wins",
+      async (how) => {
+        await planned();
+        await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+        a.time = at("10:01");
+        await a.store.shopping.setChecked(await lineOf(a, "Sel"), false);
+        a.time = at("10:02");
+        const move = await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:03");
+        await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+        await converge();
+        b.time = at("10:10");
+        await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+        a.time = at("10:20");
+        if (how === "by hand") {
+          // Its other dish stays: only the meal of the gratin comes back.
+          await a.store.meals.move(FRIDAY, THURSDAY);
+        } else {
+          await a.store.meals.undoMove(move!);
+        }
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await saltByDay(device)).toEqual({
+            [THURSDAY.date]: { storeId: null, checked: true },
+          });
+        });
+      },
+    );
+
+    it("moved back to a meal where it had been bought, then taken out: a purchase made before wins", async () => {
+      const { gratin } = await planned();
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+      a.time = at("10:01");
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      a.time = at("10:02");
+      await a.store.meals.addDishes(SATURDAY, [gratin]);
+      await converge();
+      b.time = at("10:10");
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      a.time = at("10:20");
+      await a.store.meals.move(SATURDAY, THURSDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toMatchObject({
+          [THURSDAY.date]: { checked: true },
+        });
+      });
+    });
+
+    it("a purchase counts for one meal, when the other planned the dish in a second one and moved it", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.addDishes(FRIDAY, [gratin]);
+      a.time = at("10:01");
+      await a.store.meals.move(FRIDAY, SATURDAY);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      b.time = at("09:31");
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        const salt = await lineOf(device, "Sel");
+        expect(
+          salt.sources.map((source) => [
+            source.kind === "manual" ? null : source.date,
+            source.checked,
+          ]),
+        ).toEqual([
+          [FRIDAY.date, true],
+          [SATURDAY.date, false],
+        ]);
+      });
+    });
+
+    it.each(["in one push", "with the answer lost in between"])(
+      "a text and a note corrected on both, then their meal moved, %s: both versions are in the new meal",
+      async (sent) => {
+        const { text } = await planned();
+        const note = await a.store.meals.addRemark(THURSDAY, "4 personnes");
+        await converge();
+        await a.store.meals.renameNote(text, "Baguette");
+        await a.store.meals.changeRemark(note, "6 personnes");
+        await b.store.meals.renameNote(text, "Brioche");
+        await b.store.meals.changeRemark(note, "8 personnes");
+        if (sent !== "in one push") {
+          if (order === "A first") await a.sync();
+          await b.syncAndLoseAnswer();
+        }
+        b.time = at("09:31");
+        await b.store.meals.move(THURSDAY, SATURDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          for (const table of ["mealNotes", "mealRemarks"] as const) {
+            const rows = (await device.db[table].toArray()).filter(
+              (row) => row.deletedAt === null,
+            );
+            expect(rows).toHaveLength(2);
+            for (const row of rows) expect(row).toMatchObject(SATURDAY);
+          }
+          expect(await countConflicts(device.db)).toBe(2);
+        });
+      },
+    );
+
+    it("a note written on both, then its meal moved by one: both versions are in the new meal", async () => {
+      await planned();
+      await a.store.meals.addRemark(THURSDAY, "6 personnes");
+      await b.store.meals.addRemark(THURSDAY, "8 personnes");
+      b.time = at("09:31");
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        const rows = await device.db.mealRemarks.toArray();
+        expect(rows).toHaveLength(2);
+        for (const row of rows) expect(row).toMatchObject(SATURDAY);
+        expect(await countConflicts(device.db)).toBe(1);
+      });
+    });
+
+    it("the same note written on both, then its meal moved by one: one note, in the new meal", async () => {
+      await planned();
+      await a.store.meals.addRemark(THURSDAY, "6 personnes");
+      await b.store.meals.addRemark(THURSDAY, "6 personnes");
+      b.time = at("09:31");
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await notesOf(device, THURSDAY)).toEqual([]);
+        expect(await notesOf(device, SATURDAY)).toEqual(["6 personnes"]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("a store chosen in a meal the dish then left by « Annuler »: still a choice against that of the other", async () => {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Primeur" });
+      await planned();
+      await a.store.shopping.moveToStore(await lineOf(a, "Sel"), market);
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      b.time = at("09:31");
+      const move = await b.store.meals.move(FRIDAY, SATURDAY);
+      b.time = at("09:32");
+      await b.store.shopping.moveToStore(await lineOf(b, "Sel"), grocer);
+      b.time = at("09:33");
+      await b.store.meals.undoMove(move!);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({
+          storeId: order === "A first" ? market : grocer,
+        });
+        const kept = (await listConflicts(device.db)).map(
+          ({ row }) => (row as { storeId: string | null }).storeId,
+        );
+        expect(new Set(kept)).toEqual(
+          new Set([order === "A first" ? grocer : market]),
+        );
+      });
+    });
+
+    it("a text sorted by the other while its meal moves: it stays sorted", async () => {
+      const { text } = await planned();
+      await a.store.meals.renameNote(text, "Baguette");
+      await b.store.meals.renameNote(text, "Brioche");
+      await a.sync();
+      await converge();
+      const [conflict] = await listConflicts(b.db);
+      await resolveConflict(
+        b.db,
+        { table: "mealNotes", rowId: conflict.row.id },
+        "keepOther",
+        { today: WEEK },
+      );
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await week(device)).toEqual({
+          thursday: [],
+          friday: ["Soupe"],
+          saturday: ["Brioche", "Gratin"],
+        });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("moved twice in a row while the other checks: it follows to the end", async () => {
+      await planned();
+      await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:01");
+      await a.store.meals.move(FRIDAY, SATURDAY);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await week(device)).toEqual({
+          thursday: ["Soupe"],
+          friday: [],
+          saturday: ["Gratin", "Pain"],
+        });
+        expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+      });
+    });
+
+    it("moved then undone while the other checks: the check is kept", async () => {
+      await planned();
+      const move = await a.store.meals.move(THURSDAY, FRIDAY);
+      a.time = at("10:01");
+      await a.store.meals.undoMove(move!);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await shown(device, THURSDAY)).toEqual(["Gratin", "Pain"]);
+        expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("moved by one, moved and undone by the other: nothing is lost, and it is to be sorted", async () => {
+      await planned();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      const move = await b.store.meals.move(THURSDAY, SATURDAY);
+      b.time = at("09:31");
+      await b.store.meals.undoMove(move!);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await shown(device, THURSDAY)).toContain("Gratin");
+        expect(await shown(device, SATURDAY)).toContain("Gratin");
+        expect(await countConflicts(device.db)).toBeGreaterThanOrEqual(2);
+      });
+    });
+
+    it.each(["never marked", "« pas urgent »", "taken out of the list"])(
+      "a dish taken out then planned again while the other buys its article, %s before: the purchase stays",
+      async (mark) => {
+        const { gratin } = await planned();
+        if (mark === "« pas urgent »") {
+          await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+        }
+        const line = await lineOf(b, "Sel");
+        if (mark === "taken out of the list") {
+          await a.store.shopping.removeLine(await lineOf(a, "Sel"));
+        }
+        await converge();
+        // Bought from the list it still showed, as from a screen left open.
+        b.time = at("10:10");
+        await b.store.shopping.setChecked(line, true);
+        a.time = at("10:15");
+        await a.store.meals.removeDish(THURSDAY, gratin);
+        a.time = at("10:16");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await shown(device, THURSDAY)).toEqual(["Gratin", "Pain"]);
+          expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+          expect(await lineOf(device, "Crème")).toMatchObject({
+            checked: true,
+          });
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      },
+    );
+
+    it.each([
+      ["before", "10:02"],
+      ["after", "10:06"],
+    ])(
+      "an article bought by both, by the other %s, then its dish taken out and planned again by one: still bought",
+      async (_, time) => {
+        const { gratin } = await planned();
+        a.time = at("10:03");
+        await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+        b.time = at(time);
+        await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+        a.time = at("10:08");
+        await a.store.meals.removeDish(THURSDAY, gratin);
+        a.time = at("10:09");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      },
+    );
+
+    it("an article « pas urgent » for one, taken out of the list by the other, then its dish planned again by the first: it stays out", async () => {
+      const { gratin } = await planned();
+      a.time = at("10:03");
+      await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+      await converge();
+      b.time = at("10:06");
+      await b.store.shopping.removeLine(await lineOf(b, "Sel"));
+      a.time = at("10:08");
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      a.time = at("10:09");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await saltByDay(device)).toEqual({});
+        expect(await shown(device, THURSDAY)).toEqual(["Gratin", "Pain"]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it.each(["received", "not received"])(
+      "the move undone after the other planned the dish again in its place, %s: bought before it, still bought",
+      async (how) => {
+        const { gratin } = await planned();
+        a.time = at("10:05");
+        const move = await a.store.meals.move(THURSDAY, FRIDAY);
+        await converge();
+        b.time = at("10:08");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        if (how === "received") await converge();
+        a.time = at("10:09");
+        await a.store.meals.undoMove(move!);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await shown(device, THURSDAY)).toContain("Gratin");
+          expect(await shown(device, FRIDAY)).not.toContain("Gratin");
+          expect(await lineOf(device, "Crème")).toMatchObject({
+            checked: true,
+          });
+        });
+      },
+    );
+
+    it("a dish planned again while the other marks its article « pas urgent », as it was before its purchase: the mark stays", async () => {
+      const { gratin } = await planned();
+      // The old mark no longer counts, and is still there.
+      await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+      a.time = at("10:01");
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+      a.time = at("10:02");
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), false);
+      await converge();
+      b.time = at("10:10");
+      await b.store.shopping.setNotUrgent(await lineOf(b, "Sel"), true);
+      a.time = at("10:15");
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      a.time = at("10:16");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({
+          checked: false,
+          notUrgent: true,
+        });
+      });
+    });
+
+    it("a dish taken out then planned again on both with the picker: once, as it was, with nothing to sort", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      await converge();
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      b.time = at("10:02");
+      await b.store.meals.addDishes(THURSDAY, [gratin]);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await shown(device, THURSDAY)).toEqual(["Gratin", "Pain"]);
+        const cream = await lineOf(device, "Crème");
+        expect(cream).toMatchObject({ checked: true });
+        expect(cream.sources).toHaveLength(1);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    it("planned again on both, then taken by one: the later check wins", async () => {
+      const { gratin } = await planned();
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      await converge();
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      b.time = at("10:02");
+      await b.store.meals.addDishes(THURSDAY, [gratin]);
+      b.time = at("10:03");
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+      });
+    });
+
+    it("a text corrected on both and moved by one: keeping the other text does not bring it back to its first meal", async () => {
+      const { text } = await planned();
+      await a.store.meals.renameNote(text, "Baguette");
+      await b.store.meals.renameNote(text, "Brioche");
+      await (order === "A first" ? a : b).sync();
+      await (order === "A first" ? b : a).sync();
+      // The device whose version is in place moves the meal, without having
+      // received the version set aside.
+      const mover = order === "A first" ? a : b;
+      const other = mover === a ? b : a;
+      expect(await countConflicts(mover.db)).toBe(0);
+      await mover.store.meals.move(THURSDAY, SATURDAY);
+      await converge();
+
+      const [conflict] = await listConflicts(other.db);
+      expect(conflict).toMatchObject({ table: "mealNotes", kind: "edit" });
+      await resolveConflict(
+        other.db,
+        { table: "mealNotes", rowId: conflict.row.id },
+        "keepOther",
+        { today: WEEK },
+      );
+      await converge();
+      await onBoth(async (device) => {
+        expect(await shown(device, THURSDAY)).toEqual([]);
+        expect(await shown(device, SATURDAY)).toEqual([
+          mover === a ? "Brioche" : "Baguette",
+          "Gratin",
+        ]);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+
+    describe.each(["received", "not received"])(
+      "a text renamed from a field left open while the other moves its meal, the move %s",
+      (how) => {
+        /** B opens « Pain », A does `gesture`, then B writes « Brioche ». */
+        async function renamedMeanwhile(gesture: (text: string) => unknown) {
+          const { text } = await planned();
+          const [day] = selectMeals(await readSnapshot(b.db), THURSDAY.date, 1);
+          const [opened] = day.items.dinner.flatMap((item) =>
+            item.kind === "note" ? [{ seen: item.seen }] : [],
+          );
+          await gesture(text);
+          if (how === "received") {
+            await a.sync();
+            await b.sync();
+          }
+          b.time = at("10:05");
+          await b.store.meals.renameNote(text, "Brioche", opened);
+          await meet(order);
+        }
+
+        it("renamed, in its new meal", async () => {
+          await renamedMeanwhile(() => a.store.meals.move(THURSDAY, SATURDAY));
+          await onBoth(async (device) => {
+            expect(await week(device)).toEqual({
+              thursday: [],
+              friday: ["Soupe"],
+              saturday: ["Brioche", "Gratin"],
+            });
+            expect(await countConflicts(device.db)).toBe(0);
+          });
+        });
+
+        it("in a swap too", async () => {
+          await renamedMeanwhile(() => a.store.meals.move(THURSDAY, FRIDAY));
+          await onBoth(async (device) => {
+            expect(await week(device)).toEqual({
+              thursday: ["Soupe"],
+              friday: ["Brioche", "Gratin"],
+              saturday: [],
+            });
+            expect(await countConflicts(device.db)).toBe(0);
+          });
+        });
+
+        it("renamed by the other too: both texts are in the new meal, to sort", async () => {
+          await renamedMeanwhile(async (text) => {
+            await a.store.meals.renameNote(text, "Baguette");
+            a.time = at("10:01");
+            await a.store.meals.move(THURSDAY, SATURDAY);
+          });
+          await onBoth(async (device) => {
+            expect(await countConflicts(device.db)).toBe(1);
+            const texts = (await device.db.mealNotes.toArray()).filter(
+              (row) => row.deletedAt === null,
+            );
+            expect(texts.map(({ label }) => label).sort()).toEqual([
+              "Baguette",
+              "Brioche",
+            ]);
+            for (const row of texts) expect(row).toMatchObject(SATURDAY);
+          });
+        });
+
+        it("taken out by the other after the move: the new text is there", async () => {
+          await renamedMeanwhile(async (text) => {
+            await a.store.meals.move(THURSDAY, SATURDAY);
+            a.time = at("10:01");
+            await a.store.meals.removeNote(text);
+          });
+          await onBoth(async (device) => {
+            expect(await shown(device, SATURDAY)).toEqual([
+              "Brioche",
+              "Gratin",
+            ]);
+          });
+        });
+      },
+    );
+
+    it.each(["received", "not received"])(
+      "an article checked from the list still open, the move %s, then the meal moved again by the other: it follows to the end",
+      async (how) => {
+        await planned();
+        const open = await lineOf(b, "Sel");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await a.sync();
+        if (how === "received") await b.sync();
+        b.time = at("10:05");
+        await b.store.shopping.setChecked(open, true);
+        a.time = at("10:06");
+        await a.store.meals.move(FRIDAY, SATURDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
+          expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      },
+    );
+
+    it("a text moved to two meals: keeping the other version takes its meal", async () => {
+      const { text } = await planned();
+      await a.store.meals.move(THURSDAY, SATURDAY);
+      await b.store.meals.move(THURSDAY, FRIDAY);
+      await meet(order);
+      const [conflict] = await listConflicts(a.db);
+      await resolveConflict(
+        a.db,
+        { table: "mealNotes", rowId: conflict.row.id },
+        "keepOther",
+        { today: WEEK },
+      );
+      await converge();
+      const kept = order === "A first" ? FRIDAY : SATURDAY;
+      await onBoth(async (device) => {
+        expect(await device.db.mealNotes.get(text)).toMatchObject(kept);
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    });
+  });
+
+  describe("an article written once its dish was taken out, with no move: what the server journals of it (ticket #198)", () => {
+    const SALT = { dish: "Gratin", label: "Sel" };
+    const PEPPER = { dish: "Tian", label: "Poivre" };
+    const both = [SALT, PEPPER];
+
+    /** Two dishes alike, taken out by A while B had its list open. */
+    async function takenOut(gesture: "« Annuler »" | "a check" | "a store") {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Épicerie" });
+      const dishes: string[] = [];
+      for (const { dish, label } of both) {
+        const ingredients = [{ label, defaultStoreId: null }];
+        dishes.push(
+          await a.store.dishes.save({
+            name: dish,
+            categoryIds: [],
+            ingredients,
+          }),
+        );
+      }
+      await a.store.meals.addDishes(THURSDAY, dishes);
+      await converge();
+
+      const acts: (() => Promise<unknown>)[] = [];
+      const others: (() => Promise<unknown>)[] = [];
+      for (const { label } of both) {
+        const line = await lineOf(b, label);
+        const { shopping } = b.store;
+        if (gesture === "« Annuler »") {
+          const removed = await shopping.removeLine(line);
+          acts.push(() => shopping.restoreLine(removed));
+        } else if (gesture === "a check") {
+          acts.push(() => shopping.setChecked(line, true));
+        } else {
+          acts.push(() => shopping.moveToStore(line, market));
+        }
+        const theirs = await lineOf(a, label);
+        others.push(() => a.store.shopping.moveToStore(theirs, grocer));
+      }
+      await converge();
+      for (const dish of dishes) await a.store.meals.removeDish(THURSDAY, dish);
+      // Something else since: B knows of more than the removal.
+      await a.store.stores.create({ label: "Halles" });
+      await converge();
+      b.time = at("10:05");
+      for (const act of acts) await act();
+      const rowIds = dishes.map((id) =>
+        mealDishId(THURSDAY.date, THURSDAY.slot, id),
+      );
+      return { dishes, rowIds, others };
+    }
+
+    /** The article of the dish of each row, and the versions set aside. */
+    const articlesOf = async (device: Device, mealDish: string) =>
+      (await device.db.shoppingItems.toArray()).filter(
+        (row) => row.mealDishId === mealDish,
+      );
+
+    it.each(["« Annuler »", "a check", "a store"] as const)(
+      "%s: B says it knew nothing of the removal",
+      async (gesture) => {
+        const { rowIds } = await takenOut(gesture);
+        const cursor = await readCursor(b.db);
+        const queued = await listPendingMutations(b.db);
+        for (const [index, rowId] of rowIds.entries()) {
+          const removal = (await b.db.mealDishes.get(rowId))!.serverVersion!;
+          expect(removal).toBeLessThan(cursor);
+          const { table, rowId: article, knownVersion } = queued[index];
+          expect(table).toBe("shoppingItems");
+          expect(await b.db.shoppingItems.get(article)).toMatchObject({
+            mealDishId: rowId,
+          });
+          expect(knownVersion).toBe(removal - 1);
+        }
+        await converge();
+        const { rows } = await database.client.query<{ known: string }>(
+          "select known_version as known from sync_journal where mutation_id = any($1) order by seq",
+          [queued.map(({ id }) => id)],
+        );
+        expect(rows.map(({ known }) => Number(known))).toEqual(
+          queued.map(({ knownVersion }) => knownVersion),
+        );
+      },
+    );
+
+    it.each(
+      (["« Annuler »", "a check", "a store"] as const).flatMap((gesture) =>
+        ORDERS.map((order) => ({ gesture, order })),
+      ),
+    )(
+      "$gesture, $order: nothing else changes with it",
+      async ({ gesture, order }) => {
+        const { dishes, rowIds, others } = await takenOut(gesture);
+        // The second says all B knows, as it did before ticket #180.
+        const [, second] = await listPendingMutations(b.db);
+        await b.db.mutations.update(second.seq!, {
+          knownVersion: await readCursor(b.db),
+        });
+        a.time = at("10:04");
+        for (const other of others) await other();
+        await meet(order);
+        a.time = at("10:10");
+        await a.store.meals.addDishes(THURSDAY, dishes);
+        await converge();
+
+        await onBoth(async (device) => {
+          const [salt, pepper] = await Promise.all(
+            rowIds.map(async (rowId) =>
+              (await articlesOf(device, rowId)).map((row) => ({
+                storeId: row.storeId,
+                storeOverridden: row.storeOverridden,
+                checked: row.checked,
+                checkedAt: row.checkedAt,
+                removed: row.removed,
+                removedAt: row.removedAt,
+                deletedAt: row.deletedAt,
+                setAside: row.conflictOf !== null,
+              })),
+            ),
+          );
+          const inOrder = (rows: typeof salt) =>
+            rows.map((row) => JSON.stringify(row)).sort();
+          expect(salt.length).toBeGreaterThan(0);
+          expect(inOrder(salt)).toEqual(inOrder(pepper));
+        });
+        const { rows } = await database.client.query<{ outcome: string }>(
+          `select outcome from sync_journal
+           where device_id = $1 and row_id = any($2)
+           order by seq desc limit 2`,
+          [
+            await readDeviceId(b.db),
+            await Promise.all(
+              rowIds.map(
+                async (rowId) =>
+                  (await articlesOf(b, rowId)).find(
+                    (row) => row.conflictOf === null,
+                  )!.id,
+              ),
+            ),
+          ],
+        );
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toEqual(rows[1]);
+      },
+    );
+  });
+
+  it("« Annuler » leaves alone a dish the other took out or moved on meanwhile", async () => {
+    const { gratin } = await planned();
+    const move = await a.store.meals.move(THURSDAY, FRIDAY);
+    await converge();
+    await b.store.meals.removeDish(FRIDAY, gratin);
+    await b.store.meals.move(THURSDAY, SATURDAY);
+    await converge();
+    await a.store.meals.undoMove(move!);
+    await converge();
+    await onBoth(async (device) => {
+      expect(await week(device)).toEqual({
+        thursday: ["Pain"],
+        friday: [],
+        saturday: ["Soupe"],
+      });
+      expect(await countConflicts(device.db)).toBe(0);
+    });
+  });
+
+  it("keeps a check when the push of the move stops halfway", async () => {
+    await planned();
+    await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+    // 199 changes before the move: its own do not fit in the first push.
+    for (let index = 0; index < 199; index += 1) {
+      await a.store.shopping.addItem({
+        label: `Article ${index}`,
+        storeId: null,
+      });
+    }
+    await a.store.meals.move(THURSDAY, SATURDAY);
+    a.pushesBeforeFailure = 1;
+    await a.engine.sync();
+    await b.sync();
+    // The dish is in both meals meanwhile, never in none.
+    expect(await shown(b, SATURDAY)).toEqual(["Gratin"]);
+    expect(await shown(b, THURSDAY)).toEqual(["Gratin", "Pain"]);
+
+    a.pushesBeforeFailure = null;
+    await converge();
+    await onBoth(async (device) => {
+      expect(await shown(device, THURSDAY)).toEqual([]);
+      expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
+      expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+      expect(await lineOf(device, "Crème")).toMatchObject({ checked: true });
+    });
+  });
+
+  it("never sends a move in two pushes: the network cannot leave a dish in both meals", async () => {
+    const { gratin } = await planned();
+    for (let index = 0; index < 199; index += 1) {
+      await a.store.shopping.addItem({
+        label: `Article ${index}`,
+        storeId: null,
+      });
+    }
+    a.time = at("10:01");
+    await a.store.meals.move(THURSDAY, SATURDAY);
+    a.pushesBeforeFailure = 1;
+    await a.engine.sync();
+    await b.sync();
+    // Nothing of the move yet, and nothing to take out of Saturday.
+    expect(await shown(b, THURSDAY)).toEqual(["Gratin", "Pain"]);
+    expect(await shown(b, SATURDAY)).toEqual([]);
+    await b.store.meals.removeDish(THURSDAY, gratin);
+    a.pushesBeforeFailure = null;
+    await converge();
+    await onBoth(async (device) => {
+      expect(await shown(device, THURSDAY)).toEqual([]);
+      expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
+      expect(await countConflicts(device.db)).toBe(0);
+    });
+  });
+
+  it.each(["A first", "B first"] as const)(
+    "a store changed knowingly, while the pull of the other had failed: no conflict once the meal moves (%s)",
+    async (order) => {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Primeur" });
+      await planned();
+      await b.store.shopping.moveToStore(await lineOf(b, "Sel"), market);
+      // Its push arrives, the pull that follows does not.
+      b.pullsFail = true;
+      await b.engine.sync();
+      b.pullsFail = false;
+      await a.sync();
+      a.time = at("10:01");
+      await a.store.shopping.moveToStore(await lineOf(a, "Sel"), grocer);
+      b.time = at("10:02");
+      await b.store.meals.move(THURSDAY, SATURDAY);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({ storeId: grocer });
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    },
+  );
+
+  it("a note moved by both, the queue of one aiming at its version set aside: the place is still contested", async () => {
+    await planned();
+    const note = await a.store.meals.addRemark(THURSDAY, "4 personnes");
+    await converge();
+    await a.store.meals.changeRemark(note, "6 personnes");
+    await a.store.meals.move(THURSDAY, FRIDAY);
+    await a.sync();
+    await b.store.meals.changeRemark(note, "8 personnes");
+    for (let index = 0; index < 199; index += 1) {
+      await b.store.shopping.addItem({
+        label: `Article ${index}`,
+        storeId: null,
+      });
+    }
+    b.time = at("10:01");
+    await b.store.meals.move(THURSDAY, SATURDAY);
+    await b.sync();
+    await converge();
+    await onBoth(async (device) => {
+      const rows = await device.db.mealRemarks.toArray();
+      expect(rows.find((row) => row.id === note)).toMatchObject(FRIDAY);
+      expect(rows.find((row) => row.conflictOf === note)).toMatchObject(
+        SATURDAY,
+      );
+    });
+  });
+
+  it.each(["the other", "the same device"])(
+    "« Annuler » in the list, once %s has moved the meal: it acts where the dish is",
+    async (mover) => {
+      const market = await a.store.stores.create({ label: "Marché" });
+      await planned();
+      const salt = await lineOf(b, "Sel");
+      const cream = await lineOf(b, "Crème");
+      const removed = await b.store.shopping.removeLine(salt);
+      await b.store.shopping.moveToStore(cream, market);
+      b.time = at("09:31");
+      if (mover === "the other") {
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await a.sync();
+        await b.sync();
+      } else {
+        await b.store.meals.move(THURSDAY, FRIDAY);
+      }
+      b.time = at("09:32");
+      await b.store.shopping.restoreLine(removed);
+      await b.store.shopping.moveToStore(cream, null);
+      await converge();
+      await onBoth(async (device) => {
+        for (const label of ["Sel", "Crème"]) {
+          expect(await lineOf(device, label)).toMatchObject({ storeId: null });
+        }
+        expect(await countConflicts(device.db)).toBe(0);
+      });
+    },
+  );
+
+  // The version of B is set aside, then sorted by A before the move B made
+  // of the meal arrives: that move aims at a version nobody sees any more.
+  describe.each(["slow", "lost"] as const)(
+    "a version set aside, its answer %s, sorted by the other before the move arrives",
+    (answer) => {
+      /** B sends what it did, then moves the meal, that waits on the device. */
+      async function sortedBeforeTheMove(choice: ResolutionChoice) {
+        if (answer === "slow") {
+          // The answer arrives, and the move is left for the next push.
+          for (let index = 0; index < 199; index += 1) {
+            await b.store.shopping.addItem({
+              label: `Article ${index}`,
+              storeId: null,
+            });
+          }
+          b.time = at("10:01");
+          await b.store.meals.move(THURSDAY, SATURDAY);
+          b.pushesBeforeFailure = 1;
+          await b.engine.sync();
+          b.pushesBeforeFailure = null;
+        } else {
+          await b.syncAndLoseAnswer();
+        }
+        expect(await countPendingMutations(b.db)).toBeGreaterThan(0);
+        await a.sync();
+        a.time = at("10:30");
+        for (const { table, row } of await listConflicts(a.db)) {
+          await resolveConflict(a.db, { table, rowId: row.id }, choice, {
+            today: WEEK,
+            now: () => new Date(a.time),
+          });
+        }
+        expect(await countConflicts(a.db)).toBe(0);
+        await a.sync();
+        if (answer === "lost") {
+          b.time = at("11:00");
+          await b.store.meals.move(THURSDAY, SATURDAY);
+        }
+        await converge();
+      }
+
+      describe.each([
+        ["keepCurrent", "Baguette", "6 personnes"],
+        ["keepOther", "Brioche", "8 personnes"],
+      ] as const)("%s", (choice, label, persons) => {
+        async function corrected(movedByA: boolean) {
+          const { text } = await planned();
+          const note = await a.store.meals.addRemark(THURSDAY, "4 personnes");
+          await converge();
+          await a.store.meals.renameNote(text, "Baguette");
+          await a.store.meals.changeRemark(note, "6 personnes");
+          if (movedByA) await a.store.meals.move(THURSDAY, FRIDAY);
+          await a.sync();
+          await b.store.meals.renameNote(text, "Brioche");
+          await b.store.meals.changeRemark(note, "8 personnes");
+          return { text, note };
+        }
+
+        it("the text and the note go with the meal", async () => {
+          const { text, note } = await corrected(false);
+          await sortedBeforeTheMove(choice);
+          await onBoth(async (device) => {
+            expect(await shown(device, THURSDAY)).toEqual([]);
+            expect(await device.db.mealNotes.get(text)).toMatchObject({
+              ...SATURDAY,
+              label,
+            });
+            expect(await device.db.mealRemarks.get(note)).toMatchObject({
+              ...SATURDAY,
+              label: persons,
+            });
+            expect(await countConflicts(device.db)).toBe(0);
+          });
+        });
+
+        it("moved by the other too: the place is to be sorted", async () => {
+          const { text, note } = await corrected(true);
+          await sortedBeforeTheMove(choice);
+          await onBoth(async (device) => {
+            for (const [table, id] of [
+              ["mealNotes", text],
+              ["mealRemarks", note],
+            ] as const) {
+              const rows = await device.db[table].toArray();
+              expect(rows.find((row) => row.id === id)).toMatchObject(FRIDAY);
+              expect(rows.find((row) => row.conflictOf === id)).toMatchObject({
+                ...SATURDAY,
+                deletedAt: null,
+              });
+            }
+            expect(await countConflicts(device.db)).toBe(2);
+          });
+        });
+
+        it("the dish moves, with a store that one of them chose", async () => {
+          const market = await a.store.stores.create({ label: "Marché" });
+          const grocer = await a.store.stores.create({ label: "Primeur" });
+          await planned();
+          await a.store.shopping.moveToStore(await lineOf(a, "Sel"), market);
+          await a.sync();
+          await b.store.shopping.moveToStore(await lineOf(b, "Sel"), grocer);
+          await sortedBeforeTheMove(choice);
+          await onBoth(async (device) => {
+            expect(await shown(device, THURSDAY)).toEqual([]);
+            expect(await shown(device, SATURDAY)).toEqual(["Gratin", "Pain"]);
+            const kept = [
+              (await lineOf(device, "Sel")).storeId,
+              ...(await listConflicts(device.db)).map(
+                ({ row }) => (row as { storeId: string | null }).storeId,
+              ),
+            ];
+            const chosen = choice === "keepCurrent" ? market : grocer;
+            expect(kept).toContain(chosen);
+          });
+        });
+      });
+    },
+  );
+
+  // Whatever both do offline, and however they meet: the two devices end the
+  // same, no mutation is refused, and nothing planned disappears.
+  it.each(Array.from({ length: 60 }, (_, index) => index + 1))(
+    "any sequence of moves, additions, checks and « Annuler » (%i)",
+    async (seed) => {
+      let state = seed * 2_654_435_761;
+      const random = (max: number) => {
+        // xorshift: the same sequence for a seed.
+        state ^= state << 13;
+        state ^= state >>> 17;
+        state ^= state << 5;
+        return (state >>> 0) % max;
+      };
+      const pick = <Item>(items: readonly Item[]) =>
+        items[random(items.length)];
+      const stores = [
+        await a.store.stores.create({ label: "Marché" }),
+        await a.store.stores.create({ label: "Primeur" }),
+        null,
+      ];
+      const { gratin, soup, tart } = await planned();
+      const slots = [THURSDAY, FRIDAY, SATURDAY];
+      await a.store.meals.addRemark(THURSDAY, "6 personnes");
+      const expected = new Set([gratin, soup]);
+      const undo = new Map<Device, () => Promise<void>>();
+      let minute = 0;
+
+      for (let step = 0; step < 30; step += 1) {
+        const device = pick([a, b]);
+        minute += 1;
+        device.time = new Date(
+          Date.parse(at("10:00")) + minute * 60_000,
+        ).toISOString();
+        switch (random(9)) {
+          case 0:
+          case 1: {
+            const move = await device.store.meals.move(
+              pick(slots),
+              pick(slots),
+            );
+            if (move !== null) {
+              undo.set(device, () => device.store.meals.undoMove(move));
+            }
+            break;
+          }
+          case 2:
+            await undo.get(device)?.();
+            undo.delete(device);
+            break;
+          case 3: {
+            const dish = pick([gratin, soup, tart]);
+            await device.store.meals.addDishes(pick(slots), [dish]);
+            expected.add(dish);
+            break;
+          }
+          case 4:
+          case 5:
+          case 6: {
+            const { lines } = selectShoppingList(
+              await readSnapshot(device.db),
+              WEEK,
+            );
+            if (lines.length === 0) break;
+            const line = pick(lines);
+            const { shopping } = device.store;
+            switch (random(5)) {
+              case 0:
+                await shopping.moveToStore(line, pick(stores));
+                break;
+              case 1:
+                await shopping.setNotUrgent(line, random(2) === 0);
+                break;
+              case 2: {
+                const removed = await shopping.removeLine(line);
+                undo.set(device, () => shopping.restoreLine(removed));
+                break;
+              }
+              default:
+                await shopping.setChecked(line, !line.checked);
+            }
+            break;
+          }
+          case 7:
+            await device.syncAndLoseAnswer();
+            break;
+          default:
+            await device.sync();
+        }
+      }
+      await meet(pick(ORDERS));
+
+      expect(await journalOutcomes()).not.toHaveProperty("rejected");
+      const live = (await a.db.mealDishes.toArray()).filter(
+        (row) => row.deletedAt === null,
+      );
+      expect(new Set(live.map((row) => row.dishId))).toEqual(expected);
+      const texts = (await a.db.mealNotes.toArray()).filter(
+        (row) => row.deletedAt === null && row.conflictOf === null,
+      );
+      expect(texts.map((row) => row.label)).toEqual(["Pain"]);
+      const notes = (await a.db.mealRemarks.toArray()).filter(
+        (row) => row.deletedAt === null && row.conflictOf === null,
+      );
+      expect(notes.map((row) => row.label)).toEqual(["6 personnes"]);
+    },
+  );
 });
 
 describe("a version set aside, sorted before its author knows (ticket #185)", () => {

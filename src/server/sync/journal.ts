@@ -25,6 +25,8 @@ export interface Outcome {
    */
   fields?: Record<string, unknown>;
   reason?: string;
+  /** With a deletion: the row that takes over (`moves.ts`), once checked. */
+  movedTo?: string;
 }
 
 /** A write found in the journal. */
@@ -115,10 +117,10 @@ export async function record(
        mutation_id, user_id, device_id, table_name, row_id, parent_id, type,
        fields, base_version, known_version, outcome, conflict_kind,
        conflict_table, conflict_row_id, written_row_id, server_version,
-       reason, acted_at
+       reason, acted_at, moved_to
      ) values (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-       $17, $18
+       $17, $18, $19
      )`,
     [
       mutation.id,
@@ -139,6 +141,7 @@ export async function record(
       outcome.serverVersion,
       outcome.reason ?? null,
       mutation.actedAt,
+      outcome.movedTo ?? null,
     ],
   );
 }
@@ -146,17 +149,18 @@ export async function record(
 /**
  * Concurrent writes of a row: those recorded above the version the device
  * knew, by another device. Writes of the same device are never concurrent
- * with one another.
+ * with one another. `deviceId` null: those of every device.
  */
 export async function concurrentWrites(
   db: Db,
   rowId: string,
   baseVersion: number,
-  deviceId: string,
+  deviceId: string | null,
 ): Promise<JournalEntry[]> {
   const { rows } = await db.query<JournalEntry>(
     `select ${ENTRY_COLUMNS} from sync_journal
-     where written_row_id = $1 and server_version > $2 and device_id <> $3
+     where written_row_id = $1 and server_version > $2
+       and ($3::uuid is null or device_id <> $3)
      order by server_version`,
     [rowId, baseVersion, deviceId],
   );
@@ -181,4 +185,94 @@ export async function hasConcurrentChildWrite(
     [parentId, knownVersion, deviceId],
   );
   return (rowCount ?? 0) > 0;
+}
+
+/** The move that took a dish out of a meal. */
+export interface Move {
+  /** The row of the dish in the meal it left. */
+  movedFrom: string;
+  movedTo: string;
+  deviceId: string;
+  actedAt: string;
+}
+
+/** A move found by the meal it left. */
+export interface Departure extends Move {
+  serverVersion: number;
+  /** Whether nothing took the dish out of that meal again since. */
+  isLast: boolean;
+}
+
+/**
+ * The first move that took a dish out of a meal after a version. An ordinary
+ * deletion does not count: the dish came back before it could move.
+ */
+export async function findDeparture(
+  db: Db,
+  rowId: string,
+  after: number,
+): Promise<Departure | undefined> {
+  const { rows } = await db.query<Departure>(
+    `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS},
+            not exists (
+              select 1 from sync_journal later
+              where later.written_row_id = $1 and later.type = 'delete'
+                and later.outcome = 'applied'
+                and later.server_version > departure.server_version
+            ) as "isLast"
+     from sync_journal departure
+     where written_row_id = $1 and type = 'delete' and outcome = 'applied'
+       and moved_to is not null and server_version > $2
+     order by server_version
+     limit 1`,
+    [rowId, after],
+  );
+  return rows[0];
+}
+
+/**
+ * Version at which a device last put a row in place; 0 if it never did. One
+ * that found the row there already wrote nothing, and has no version of its
+ * own: it counts from the last write before it.
+ */
+export async function lastPlacedBy(
+  db: Db,
+  rowId: string,
+  deviceId: string,
+): Promise<number> {
+  const { rows } = await db.query<{ version: number }>(
+    `select coalesce(max(coalesce(placed.server_version, (
+              select earlier.server_version from sync_journal earlier
+              where earlier.seq < placed.seq
+                and earlier.server_version is not null
+              order by earlier.seq desc
+              limit 1
+            ))), 0)::float8 as version
+     from sync_journal placed
+     where type <> 'delete' and device_id = $2
+       and (written_row_id = $1
+            or (row_id = $1 and written_row_id is null
+                and outcome = 'applied'))`,
+    [rowId, deviceId],
+  );
+  return rows[0]!.version;
+}
+
+/** Every move that brought a dish in the meal of this row. */
+export async function movesInto(db: Db, rowId: string): Promise<Move[]> {
+  const { rows } = await db.query<Move>(
+    `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS}
+     from sync_journal where moved_to = $1`,
+    [rowId],
+  );
+  return rows;
+}
+
+/** Version of the last deletion that moved a dish; 0 if there was none. */
+export async function lastMoveVersion(db: Db): Promise<number> {
+  const { rows } = await db.query<{ version: number }>(
+    `select coalesce(max(server_version), 0)::float8 as version
+     from sync_journal where moved_to is not null`,
+  );
+  return rows[0]!.version;
 }
