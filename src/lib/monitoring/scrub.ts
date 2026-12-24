@@ -98,7 +98,7 @@ export function scrubText(text: string): string {
  * text, and an `#id` may name a store or a dish: both go, and so does any
  * character a selector made of tags and classes does not need.
  */
-function selectorOnly(text: string): string {
+export function selectorOnly(text: string): string {
   return text
     .replace(/\[(?:"[^"]*"|'[^']*'|[^\]])*\]/g, "")
     .replace(/#[^\s.>:]*/g, "")

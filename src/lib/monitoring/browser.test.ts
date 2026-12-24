@@ -177,8 +177,8 @@ describe("startBrowserMonitoring", () => {
       "BrowserTracing",
       "ConsoleLogs",
     ]);
-    // Nothing is measured but the page loads, the navigations and the calls:
-    // no resource, no long task, no interaction.
+    // The page loads, the navigations, the calls, their timings, the long
+    // tasks and frames and the interactions; not the resources.
     expect(sentry.browserTracingIntegration).toHaveBeenCalledWith(
       expect.objectContaining({
         ignoreResourceSpans: [
@@ -188,9 +188,10 @@ describe("startBrowserMonitoring", () => {
           "resource.link",
           "resource.other",
         ],
-        enableLongTask: false,
-        enableLongAnimationFrame: false,
-        enableInp: false,
+        enableLongTask: true,
+        enableLongAnimationFrame: true,
+        enableInp: true,
+        enableHTTPTimings: true,
         linkPreviousTrace: "off",
       }),
     );

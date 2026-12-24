@@ -281,6 +281,125 @@ describe("scrubBrowserSpan", () => {
     expect(broken.attributes).toEqual({});
   });
 
+  it("keeps the timings of a request, as numbers, and the protocol it travelled", () => {
+    const timings = {
+      "http.request.redirect_start": 0,
+      "http.request.redirect_end": 0,
+      "http.request.worker_start": 1_700_000_000.01,
+      "http.request.fetch_start": 1_700_000_000.02,
+      "http.request.domain_lookup_start": 1_700_000_000.03,
+      "http.request.domain_lookup_end": 1_700_000_000.04,
+      "http.request.connect_start": 1_700_000_000.05,
+      "http.request.secure_connection_start": 1_700_000_000.06,
+      "http.request.connection_end": 1_700_000_000.07,
+      "http.request.request_start": 1_700_000_000.08,
+      "http.request.response_start": 1_700_000_000.09,
+      "http.request.response_end": 1_700_000_000.1,
+      "http.request.time_to_first_byte": 0.012,
+      "network.protocol.name": "http",
+      "network.protocol.version": "2",
+    };
+
+    const clean = scrubBrowserSpan(streamed(timings), { generation: 0 });
+
+    for (const [key, value] of Object.entries(timings)) {
+      expect(clean.attributes[key]).toBe(value);
+    }
+    // A timing that is not a number, a protocol that is not one: dropped.
+    const odd = scrubBrowserSpan(
+      streamed({
+        "http.request.fetch_start": `https://app.example.test/?c=${TOKEN}`,
+        "network.protocol.name": EMAIL,
+        "network.protocol.version": `jeton=${TOKEN}`,
+      }),
+      { generation: 0 },
+    ).attributes;
+    expect(Object.keys(odd)).toEqual([GENERATION_ATTRIBUTE]);
+  });
+
+  it("keeps a long frame as numbers, names of code and the path of the script", () => {
+    const frame = {
+      "sentry.op": "ui.long-animation-frame",
+      "browser.script.invoker": "BUTTON#save-tarte-aux-pommes.onclick",
+      "browser.script.invoker_type": "event-listener",
+      "browser.script.source_char_position": 1234,
+      "code.file.path": `https://app.example.test/_next/static/chunks/abc.js?v=${TOKEN}#x`,
+      "code.function.name": "handleClick",
+    };
+
+    const { attributes } = scrubBrowserSpan(
+      streamed(frame, "Main UI thread blocked"),
+      {
+        generation: 0,
+      },
+    );
+
+    expect(attributes["browser.script.invoker"]).toBe("BUTTON.onclick");
+    expect(attributes["browser.script.invoker_type"]).toBe("event-listener");
+    expect(attributes["browser.script.source_char_position"]).toBe(1234);
+    expect(attributes["code.file.path"]).toBe("/_next/static/chunks/abc.js");
+    expect(attributes["code.function.name"]).toBe("handleClick");
+    const hostile = scrubBrowserSpan(
+      streamed({
+        "browser.script.invoker_type": "Tarte aux pommes",
+        "code.function.name": `read ${EMAIL}`,
+        "browser.script.source_char_position": "12",
+      }),
+      { generation: 0 },
+    ).attributes;
+    expect(Object.keys(hostile)).toEqual([GENERATION_ATTRIBUTE]);
+  });
+
+  it("tells the element of an interaction, of the largest paint and of a layout shift by tags and classes only", () => {
+    const { attributes } = scrubBrowserSpan(
+      streamed({
+        "sentry.op": "ui.interaction.click",
+        "browser.web_vital.inp.target":
+          'body > main.p-4 > button#add-lait.px-3[aria-label="Ajouter Lait"][title="Tarte"]',
+        "browser.web_vital.inp.interaction_type": "click",
+        "browser.web_vital.inp.value": 120,
+        "browser.web_vital.inp.input_delay": 4,
+        "browser.web_vital.inp.processing_duration": 30,
+        "browser.web_vital.inp.presentation_delay": 86,
+        "sentry.exclusive_time": 120,
+        "browser.web_vital.lcp.element": 'img.hero[alt="Tarte aux pommes"]',
+        "browser.web_vital.lcp.url": `https://app.example.test/icons/a.png?c=${TOKEN}`,
+        "browser.web_vital.lcp.id": "tarte-aux-pommes",
+        "browser.web_vital.lcp.size": 5000,
+        "browser.web_vital.cls.source.1": 'div.card[data-name="Lait"]',
+        "browser.web_vital.cls.source.2": "<unknown>",
+        "ui.component_name": "AddItemButton",
+      }),
+      { generation: 0 },
+    );
+
+    expect(attributes["browser.web_vital.inp.target"]).toBe(
+      "body > main.p-4 > button.px-3",
+    );
+    expect(attributes["browser.web_vital.inp.interaction_type"]).toBe("click");
+    for (const key of [
+      "browser.web_vital.inp.value",
+      "browser.web_vital.inp.input_delay",
+      "browser.web_vital.inp.processing_duration",
+      "browser.web_vital.inp.presentation_delay",
+      "sentry.exclusive_time",
+      "browser.web_vital.lcp.size",
+    ]) {
+      expect(typeof attributes[key]).toBe("number");
+    }
+    expect(attributes["browser.web_vital.lcp.element"]).toBe("img.hero");
+    expect(attributes["browser.web_vital.lcp.url"]).toBe("/icons/a.png");
+    expect(attributes["browser.web_vital.cls.source.1"]).toBe("div.card");
+    expect(attributes).not.toHaveProperty("browser.web_vital.cls.source.2");
+    // The identifier of an element may name what the household wrote.
+    expect(attributes).not.toHaveProperty("browser.web_vital.lcp.id");
+    expect(attributes["ui.component_name"]).toBe("AddItemButton");
+    const wire = JSON.stringify(attributes);
+    for (const forbidden of ["Lait", "Tarte", "tarte", "add-lait", TOKEN]) {
+      expect(wire).not.toContain(forbidden);
+    }
+  });
+
   it("marks a span with no generation when nobody is signed in", () => {
     const clean = scrubBrowserSpan(streamed({ "sentry.op": "pageload" }), {
       generation: undefined,

@@ -152,9 +152,13 @@ export function startBrowserMonitoring(): void {
           xhr: true,
           sentry: false,
         }),
-        // The page loads, the navigations and the calls to our own routes.
-        // Nothing else is measured: no resource, no long task, no
-        // interaction, and the previous trace is not kept in the storage.
+        // The page loads, the navigations and the calls to our own routes,
+        // with the timings of each request, the long tasks and frames, and
+        // the interactions (INP). Whatever such a span says of an element or
+        // a script is cleaned (see `scrub-telemetry.ts`). Left out: the spans
+        // of resources (scripts, styles, images: the application is
+        // precached, they carry no information), and the link to the
+        // previous trace (links never leave).
         Sentry.browserTracingIntegration({
           ignoreResourceSpans: [
             "resource.script",
@@ -163,10 +167,10 @@ export function startBrowserMonitoring(): void {
             "resource.link",
             "resource.other",
           ],
-          enableLongTask: false,
-          enableLongAnimationFrame: false,
-          enableInp: false,
-          enableHTTPTimings: false,
+          enableLongTask: true,
+          enableLongAnimationFrame: true,
+          enableInp: true,
+          enableHTTPTimings: true,
           linkPreviousTrace: "off",
         }),
         // The console, as logs: the sentence the code wrote, cleaned like the

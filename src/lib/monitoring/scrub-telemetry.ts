@@ -17,7 +17,13 @@
  */
 import type { Log } from "@sentry/nextjs";
 
-import { SIGN_IN_PATH, methodOf, scrubText, scrubUrl } from "./scrub";
+import {
+  SIGN_IN_PATH,
+  methodOf,
+  scrubText,
+  scrubUrl,
+  selectorOnly,
+} from "./scrub";
 
 /** The attribute that tells which sign-out a span or a log was made after. */
 export const GENERATION_ATTRIBUTE = "app.gen";
@@ -105,6 +111,22 @@ const ADDRESS_KEYS = [
 /** The numeric attributes the browser measures of a page load. */
 const NUMBER_PREFIXES = ["browser.web_vital."];
 const NUMBER_KEYS = new Set([
+  // Interactions, long frames and the timings of a request (numbers only).
+  "sentry.exclusive_time",
+  "browser.script.source_char_position",
+  "http.request.redirect_start",
+  "http.request.redirect_end",
+  "http.request.worker_start",
+  "http.request.fetch_start",
+  "http.request.domain_lookup_start",
+  "http.request.domain_lookup_end",
+  "http.request.connect_start",
+  "http.request.secure_connection_start",
+  "http.request.connection_end",
+  "http.request.request_start",
+  "http.request.response_start",
+  "http.request.response_end",
+  "http.request.time_to_first_byte",
   "http.response.status_code",
   "http.status_code",
   "sentry.sample_rate",
@@ -114,6 +136,29 @@ const NUMBER_KEYS = new Set([
   "http.response.body.size",
   "http.response.size",
 ]);
+
+/**
+ * An element told as its tags and its classes: the same cleaning as the click
+ * of the trail of actions. An id, an attribute between brackets (a title, a
+ * label) and any other character go; nothing remains of a text.
+ */
+function selector(value: unknown): string | undefined {
+  // What the SDK says of an element it cannot describe.
+  if (typeof value !== "string" || value.trim() === "<unknown>") {
+    return undefined;
+  }
+  const kept = selectorOnly(value.slice(0, MAX_INPUT)).trim();
+  return kept === "" ? undefined : kept;
+}
+
+/** An address of a script or of an image: its path, never its parameters. */
+function addressPath(value: unknown): string | undefined {
+  return typeof value === "string"
+    ? scrubUrl(value.slice(0, MAX_INPUT))
+    : undefined;
+}
+
+const CLS_SOURCE = /^browser\.web_vital\.cls\.source\.\d{1,2}$/;
 
 /** The text attributes of a span of the browser. */
 const BROWSER_SPAN_TEXT: Record<string, Rule> = {
@@ -132,6 +177,20 @@ const BROWSER_SPAN_TEXT: Record<string, Rule> = {
   "http.method": method,
   "user.id": matching(DEVICE),
   "user.name": text,
+  // What the interaction, the long frame and the largest paint say of an
+  // element or a script: tags and classes, names of code, paths.
+  "browser.web_vital.inp.target": selector,
+  "browser.web_vital.inp.interaction_type": matching(/^[a-z-]{1,20}$/),
+  "browser.web_vital.lcp.element": selector,
+  "browser.web_vital.lcp.url": addressPath,
+  "ui.component_name": matching(IDENTIFIER),
+  "browser.script.invoker": selector,
+  "browser.script.invoker_type": matching(/^[a-z-]{1,30}$/),
+  "code.file.path": addressPath,
+  "code.function.name": matching(IDENTIFIER),
+  // How the request travelled: `http` and `1.1`, `2`, `3`.
+  "network.protocol.name": matching(/^[a-z]{1,10}$/),
+  "network.protocol.version": matching(/^[\w.]{1,10}$/),
 };
 
 /** A value as the SDK holds it: bare, or with its type (`{ value, type }`). */
@@ -154,7 +213,9 @@ function browserAttributes(
     const value = bare(raw);
     const rule = ownKey(BROWSER_SPAN_TEXT, key)
       ? BROWSER_SPAN_TEXT[key]
-      : undefined;
+      : CLS_SOURCE.test(key)
+        ? selector
+        : undefined;
     if (rule !== undefined) {
       const kept = rule(value);
       if (kept !== undefined) clean[key] = kept;
