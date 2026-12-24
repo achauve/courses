@@ -187,7 +187,7 @@ test("a meal moves to a free slot, two meals swap, and « Annuler » puts them b
     );
   const tonight = slot(0, "Dîner");
   const free = slot(4, "Dîner");
-  const tomorrow = slot(1, "Déjeuner");
+  const tomorrow = slot(1, "Dîner");
   const more = tonight.getByRole("button", { name: /^Dîner de .* : note/ });
   const panel = page.getByRole("dialog", { name: /^Déplacer le dîner de/ });
   const undo = page.getByRole("button", { name: "Annuler" });
@@ -208,7 +208,7 @@ test("a meal moves to a free slot, two meals swap, and « Annuler » puts them b
 
   await expect(tonight.locator("ul").getByRole("button")).not.toHaveCount(0);
   const evening = await dishes(tonight);
-  const noon = await dishes(tomorrow);
+  const next = await dishes(tomorrow);
 
   await openPanel();
   for (const button of await panel.getByRole("button").all()) {
@@ -241,7 +241,7 @@ test("a meal moves to a free slot, two meals swap, and « Annuler » puts them b
     evening.length,
   );
 
-  // Back by the same way, then swapped with lunch of the day after.
+  // Back by the same way, then swapped with the dinner of the day after.
   await press(free.getByRole("button", { name: /^Dîner de .* : note/ }));
   await press(page.getByRole("menuitem", { name: "Déplacer le repas" }));
   await press(cell(0, ", libre : déplacer ici").last());
@@ -249,18 +249,18 @@ test("a meal moves to a free slot, two meals swap, and « Annuler » puts them b
   await openPanel();
   await press(cell(1, " : échanger avec").first());
   await expect(
-    page.getByText(/^Dîner de .* échangé avec le déjeuner de/),
+    page.getByText(/^Dîner de .* échangé avec le dîner de/),
   ).toBeVisible();
   await expect(panel).toBeHidden();
   await expect
     .poll(async () => (await dishes(tomorrow)).sort())
     .toEqual([...evening].sort());
-  expect((await dishes(tonight)).sort()).toEqual([...noon].sort());
+  expect((await dishes(tonight)).sort()).toEqual([...next].sort());
   await press(undo);
   await expect
     .poll(async () => (await dishes(tonight)).sort())
     .toEqual([...evening].sort());
-  expect((await dishes(tomorrow)).sort()).toEqual([...noon].sort());
+  expect((await dishes(tomorrow)).sort()).toEqual([...next].sort());
 });
 
 test("a longer period is chosen without network, and a shorter one keeps the meals (ticket #127)", async ({
