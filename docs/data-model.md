@@ -110,7 +110,7 @@ Limites connues :
 - **Plusieurs changements pendant la même absence de réseau de l'autre téléphone**, avec le même plat plus d'une fois dans la semaine (#180) :
   - le plat déplacé vers un créneau où il avait déjà été acheté puis retiré, redéplacé, remis dans ce créneau, puis le dernier déplacement annulé : une coche faite en magasin peut être perdue ;
   - le même plat plusieurs jours de suite, tous décalés d'un jour : décocher en magasin l'article d'un jour peut le décocher aussi pour un autre ;
-  - un article retiré de la liste, puis « Annuler » dans la liste après une synchronisation, alors que le plat a été déplacé, remis au départ puis retiré par l'autre : l'article ne revient pas dans la liste.
+  - un article retiré de la liste, une synchronisation, puis « Annuler » dans la liste : si l'autre a déplacé le repas et remis le même plat au départ, ou annulé le déplacement et ajouté le même plat à l'arrivée, l'article ne revient pas pour l'un des deux repas. Le message « Annuler » ne reste que 5 secondes.
 - Un plat qui portait une suppression à trier la perd quand son repas est déplacé : il reste, dans son nouveau créneau.
 - Un plat supprimé de Plats par l'autre disparaît aussi du créneau d'arrivée.
 - Un même créneau vide rempli hors ligne des deux côtés, chacun avec sa note, puis déplacé par l'un : les deux versions de la note sont au repas d'arrivée, à trier, même celle qui parlait de l'autre repas. Le serveur ne sait pas pour quel plat une note a été écrite. Si les deux notes ont le même texte, il n'y en a qu'une, au repas d'arrivée, sans mention.
