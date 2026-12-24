@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces } from "next/font/google";
 
+import { MonitoringIdentity } from "@/features/auth/monitoring-identity";
 import {
   APP_DESCRIPTION,
   APP_NAME,
@@ -58,7 +59,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <MonitoringIdentity />
+      </body>
     </html>
   );
 }

@@ -1,3 +1,9 @@
+import { trace } from "@opentelemetry/api";
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -9,12 +15,16 @@ import {
   type LogSink,
 } from "./api-log";
 
+import { awaitsIdentity, identityOf, onCallChange } from "./call-registry";
+import { setLogReporter, type LogReport } from "./log-report";
+
 const lines: { level: string; line: Record<string, unknown> }[] = [];
 const collect: LogSink = (level, line) => {
   lines.push({ level, line: JSON.parse(line) });
 };
 
 afterEach(() => {
+  setLogReporter();
   setLogSink();
   lines.length = 0;
   vi.restoreAllMocks();
@@ -198,5 +208,85 @@ describe("withApiLog", () => {
 
   it("is a no-op to note outside a call", () => {
     expect(() => note({ member: "Camille" })).not.toThrow();
+  });
+});
+
+describe("the logs and the spans of a call, for Sentry", () => {
+  it("hands the line to the log reporter, from the closed list, even when it is not written", async () => {
+    const reports: LogReport[] = [];
+    setLogReporter((report) => reports.push(report));
+
+    await withApiLog("sync/push", async () => {
+      note({ member: "Camille", device: "3fa9c1d2", received: 4 });
+      noteFailure(
+        "Sync: the request failed",
+        Object.assign(new Error("x"), {
+          code: "40001",
+        }),
+      );
+      return Response.json({}, { status: 503 });
+    })(request());
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toEqual({
+      level: "error",
+      message: "Sync: the request failed",
+      attributes: {
+        route: "sync/push",
+        status: 503,
+        ms: expect.any(Number),
+        member: "Camille",
+        device: "3fa9c1d2",
+        received: 4,
+        error: "Error",
+        code: "40001",
+      },
+    });
+  });
+
+  it("registers the person of a call for its spans, and the call over, awaits nobody", async () => {
+    const exporter = new InMemorySpanExporter();
+    trace.disable();
+    trace.setGlobalTracerProvider(
+      new BasicTracerProvider({
+        spanProcessors: [new SimpleSpanProcessor(exporter)],
+      }),
+    );
+    const heard: string[] = [];
+    const stop = onCallChange((traceId) => heard.push(traceId));
+    try {
+      await withApiLog("sync/pull", async () => {
+        note({ member: "Camille", device: "3fa9c1d2" });
+        return Response.json({});
+      })(request());
+    } finally {
+      stop();
+      trace.disable();
+    }
+
+    const [span] = exporter.getFinishedSpans();
+    const traceId = span!.spanContext().traceId;
+    // Told when the guard named the person, and again when the call was over.
+    expect(heard).toEqual([traceId, traceId]);
+    expect(identityOf(traceId)).toEqual({
+      member: "Camille",
+      device: "3fa9c1d2",
+    });
+    expect(awaitsIdentity(traceId)).toBe(false);
+    expect(span?.attributes).toMatchObject({
+      "app.member": "Camille",
+      "app.device": "3fa9c1d2",
+    });
+  });
+
+  it("a call with no real trace registers nothing and still answers", async () => {
+    trace.disable();
+
+    const response = await withApiLog("sync/pull", async () => {
+      note({ member: "Camille" });
+      return Response.json({});
+    })(request());
+
+    expect(response.status).toBe(200);
   });
 });
