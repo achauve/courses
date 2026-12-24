@@ -2452,6 +2452,62 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
+    describe("the dish planned again in its first meal by both, without knowing of each other (ticket #180)", () => {
+      /** A moves the meal, and plans the gratin again in its place. */
+      async function movedAndPlannedAgain(gratin: string) {
+        a.time = at("10:05");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:06");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+      }
+
+      async function boughtByDay(device: Device, label: string) {
+        const line = await lineOf(device, label);
+        return Object.fromEntries(
+          line.sources.flatMap((source) =>
+            source.kind === "manual" ? [] : [[source.date, source.checked]],
+          ),
+        );
+      }
+
+      it("the meal moved by both: what was bought stays bought where it went", async () => {
+        const { gratin } = await planned();
+        await movedAndPlannedAgain(gratin);
+        b.time = at("10:07");
+        await b.store.meals.move(THURSDAY, FRIDAY);
+        b.time = at("10:08");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await boughtByDay(device, "Crème")).toEqual({
+            [THURSDAY.date]: false,
+            [FRIDAY.date]: true,
+          });
+        });
+      });
+
+      it("the dish taken out and planned again by the other, then an article bought for it: not bought for the meal that left", async () => {
+        const { gratin } = await planned();
+        await movedAndPlannedAgain(gratin);
+        b.time = at("10:07");
+        await b.store.meals.removeDish(THURSDAY, gratin);
+        b.time = at("10:08");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        b.time = at("10:09");
+        await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await boughtByDay(device, "Sel")).toEqual({
+            [THURSDAY.date]: true,
+            [FRIDAY.date]: false,
+          });
+          expect(await boughtByDay(device, "Crème")).toMatchObject({
+            [FRIDAY.date]: true,
+          });
+        });
+      });
+    });
+
     it("known limit: the same for an article both bought, before the meal moved", async () => {
       const { gratin } = await planned();
       a.time = at("10:01");

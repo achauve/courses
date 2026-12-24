@@ -230,16 +230,29 @@ export async function findDeparture(
   return rows[0];
 }
 
-/** Version at which a device last put a row in place; 0 if it never did. */
+/**
+ * Version at which a device last put a row in place; 0 if it never did. One
+ * that found the row there already wrote nothing, and has no version of its
+ * own: it counts from the last write before it.
+ */
 export async function lastPlacedBy(
   db: Db,
   rowId: string,
   deviceId: string,
 ): Promise<number> {
   const { rows } = await db.query<{ version: number }>(
-    `select coalesce(max(server_version), 0)::float8 as version
-     from sync_journal
-     where written_row_id = $1 and type <> 'delete' and device_id = $2`,
+    `select coalesce(max(coalesce(placed.server_version, (
+              select earlier.server_version from sync_journal earlier
+              where earlier.seq < placed.seq
+                and earlier.server_version is not null
+              order by earlier.seq desc
+              limit 1
+            ))), 0)::float8 as version
+     from sync_journal placed
+     where type <> 'delete' and device_id = $2
+       and (written_row_id = $1
+            or (row_id = $1 and written_row_id is null
+                and outcome = 'applied'))`,
     [rowId, deviceId],
   );
   return rows[0]!.version;
