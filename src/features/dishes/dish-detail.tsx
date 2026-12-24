@@ -49,6 +49,9 @@ export function DishDetail({
   const dish = useDish(dishId);
   // Still reading the local database: nothing to show yet.
   if (dish === undefined) return null;
+  // Side by side, the buttons share the width; stacked with the actions, on a
+  // phone, `flex-1` would take their height instead (ticket #191).
+  const wide = cn(!actions && "flex-1", "lg:min-w-32 lg:flex-none");
 
   return (
     <Sheet
@@ -131,7 +134,7 @@ export function DishDetail({
             >
               <Button
                 variant="outline"
-                className={`${BUTTON_OUTLINE} flex-1 lg:min-w-32 lg:flex-none`}
+                className={cn(BUTTON_OUTLINE, wide)}
                 onClick={() => onEdit(dish.id)}
               >
                 <Pencil aria-hidden="true" />
@@ -142,7 +145,7 @@ export function DishDetail({
                 className={cn(
                   buttonVariants({ variant: "outline" }),
                   BUTTON_OUTLINE,
-                  "flex-1 lg:min-w-32 lg:flex-none",
+                  wide,
                 )}
               >
                 Voir la recette
