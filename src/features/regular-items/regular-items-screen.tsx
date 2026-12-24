@@ -12,10 +12,14 @@ import {
   useStores,
   type RegularItemView,
 } from "@/lib/local-db/hooks";
+import { useKeptRows } from "@/lib/use-kept-rows";
 
 import { AddRegularItem } from "./add-regular-item";
 import { RegularItemList, type FocusTarget } from "./regular-item-list";
 import { removedText, takenText } from "./regular-item-text";
+
+const NO_ITEMS: RegularItemView[] = [];
+const idOf = (item: RegularItemView) => item.id;
 
 const DELETE_FAILED =
   "La suppression a échoué : l’article est toujours là. Réessayez.";
@@ -35,6 +39,13 @@ export function RegularItemsScreen() {
   const localStore = useLocalStore();
   const [addedId, setAddedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  // What is typed is never lost: the article stays open then (ticket #190).
+  const [touched, setTouched] = useState(false);
+  const shown = useKeptRows(
+    items ?? NO_ITEMS,
+    touched && editing !== null ? [editing] : [],
+    idOf,
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
   const noticeId = useRef(0);
@@ -44,9 +55,14 @@ export function RegularItemsScreen() {
 
   const dismiss = useCallback(() => setNotice(null), []);
 
-  // Deleted on the other phone while it was open here: said, and not opened
-  // again by itself if it comes back.
-  if (editing !== null && items && !items.some((row) => row.id === editing)) {
+  // Deleted on the other phone while it was open here, nothing typed: said,
+  // and not opened again by itself if it comes back.
+  if (
+    editing !== null &&
+    !touched &&
+    items &&
+    !items.some((row) => row.id === editing)
+  ) {
     setEditing(null);
     setFailure(EDITED_DELETED);
   }
@@ -133,16 +149,18 @@ export function RegularItemsScreen() {
               {failure}
             </p>
           ) : null}
-          {items.length > 0 ? (
+          {shown.length > 0 ? (
             <RegularItemList
-              items={items}
+              items={shown}
               stores={stores}
               addedId={addedId}
               editing={editing}
               onEditingChange={(id) => {
                 setEditing(id);
+                setTouched(false);
                 setFailure(null);
               }}
+              onTouched={() => setTouched(true)}
               pendingFocusRef={pendingFocusRef}
               onDelete={(item) => void remove(item)}
               onFailure={setFailure}

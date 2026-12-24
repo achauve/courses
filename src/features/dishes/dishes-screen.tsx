@@ -14,12 +14,14 @@ import {
 } from "@/components/ui/styles";
 import {
   useCategories,
+  useDish,
   useDishes,
   useMealUses,
   type DishView,
 } from "@/lib/local-db/hooks";
 import type { Course } from "@/lib/model/courses";
 import { useSyncStatus } from "@/lib/sync-status";
+import { useKeptRows } from "@/lib/use-kept-rows";
 import { useIsDesktop } from "@/lib/use-media-query";
 
 import { useToday } from "@/features/week/use-today";
@@ -30,7 +32,7 @@ import { selectedCountLabel } from "./bulk-text";
 import { DishBulkActions } from "./dish-bulk-actions";
 import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
-import { DishTable } from "./dish-table";
+import { DishTable, type EditingCell } from "./dish-table";
 import { DEFAULT_SORT, type DishSort } from "./dish-table-sort";
 import {
   capitalize,
@@ -43,6 +45,7 @@ import {
 
 const CATEGORIES_PATH = "/plats/categories";
 const NO_DISHES: DishView[] = [];
+const idOf = (dish: DishView) => dish.id;
 
 /**
  * The form opened over the list. `dishId: null` creates a dish, named `name`
@@ -83,6 +86,17 @@ export function DishesScreen() {
   const syncStatus = useSyncStatus();
   const shown = list?.dishes ?? NO_DISHES;
 
+  // The dish of the cell being edited stays in the table, with what is typed
+  // in it, once deleted or out of the filter (ticket #190).
+  const [editing, setEditing] = useState<EditingCell | null>(null);
+  const editedId = tableMode ? (editing?.dishId ?? null) : null;
+  const tableDishes = useKeptRows(
+    shown,
+    editedId === null ? [] : [editedId],
+    idOf,
+    useDish(editedId),
+  );
+
   // The dishes checked for a bulk action, in table mode only. Only shown
   // dishes stay checked: one deleted, or hidden by the search or a filter,
   // leaves the selection, so that an action never reaches a dish out of
@@ -103,7 +117,7 @@ export function DishesScreen() {
   const clearSelection = () => setSelectedIds(new Set());
 
   const loaded = list !== undefined && categories !== undefined;
-  const isEmpty = loaded && list.total === 0;
+  const isEmpty = loaded && list.total === 0 && tableDishes.length === 0;
   const query = search.trim();
   const narrowed = query !== "" || chosen.length > 0 || course !== null;
 
@@ -206,10 +220,12 @@ export function DishesScreen() {
             </p>
           ) : null}
 
-          {shown.length > 0 && tableMode ? (
+          {tableDishes.length > 0 && tableMode ? (
             uses !== undefined && today !== null ? (
               <DishTable
-                dishes={shown}
+                dishes={tableDishes}
+                editing={editing}
+                onEditingChange={setEditing}
                 uses={uses}
                 today={today}
                 categories={categories}

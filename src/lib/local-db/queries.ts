@@ -54,7 +54,10 @@ export interface Snapshot extends Dataset {
   cursor: number;
 }
 
-export interface CategoryView extends Category {
+/** A row a form can change, with the version it is shown in (ticket #190). */
+export type Shown<Row> = Row & { seen: Seen };
+
+export interface CategoryView extends Shown<Category> {
   /** Number of dishes that carry this category. */
   dishCount: number;
 }
@@ -81,7 +84,7 @@ export interface DishView extends Dish {
 }
 
 /** An article the household buys regularly (ticket #164). */
-export interface RegularItemView extends RegularItem {
+export interface RegularItemView extends Shown<RegularItem> {
   /** Null without a store, or when that store has been deleted. */
   store: Store | null;
   /** The versions set aside by a conflict, still to be sorted. */
@@ -115,6 +118,8 @@ export interface MealEntry {
 /** A free text entry of a meal ("Restaurant"). */
 export interface MealNoteEntry {
   note: MealNote;
+  /** The version it is shown in (ticket #190). */
+  seen: Seen;
   /** True while a change of this entry waits to be sent. */
   pending: boolean;
 }
@@ -173,7 +178,7 @@ export interface ShoppingLineView extends ShoppingLine {
    * The article typed by hand behind the line, if any: its conflict mention,
    * and what renaming or deleting it applies to.
    */
-  manualItem: ShoppingItem | null;
+  manualItem: Shown<ShoppingItem> | null;
 }
 
 export interface ShoppingSection {
@@ -280,36 +285,49 @@ export function withCopiesAfterOriginals<
 }
 
 /**
- * The versions of a dish, its links and its lines a view shows (ticket
- * #190). A pending change hides what was received since for its fields: the
+ * The versions of the rows a view shows (ticket #190): a dish, its links and
+ * its lines, or one row. A pending change hides what was received since for its fields: the
  * view shows them as they were when it was made, and nothing says the
  * household saw a later value.
  */
-function seenIn(
-  { unsent, cursor }: Snapshot,
-  received: ReadonlyMap<string, number>,
-): Seen {
-  const pendingOf = (rowId: string) => unsent.get(rowId) ?? [];
-  let known = cursor;
-  for (const [rowId, version] of received) {
-    for (const { baseVersion, knownVersion } of pendingOf(rowId)) {
-      if (baseVersion < version) known = Math.min(known, knownVersion);
+class SeenRows implements Seen {
+  readonly cursor: number;
+  // Private, so that two views of the same rows are equal.
+  readonly #unsent: Snapshot["unsent"];
+  readonly #received: ReadonlyMap<string, number>;
+
+  constructor(
+    { unsent, cursor }: Snapshot,
+    received: ReadonlyMap<string, number>,
+  ) {
+    this.#unsent = unsent;
+    this.#received = received;
+    let known = cursor;
+    for (const [rowId, version] of received) {
+      for (const { baseVersion, knownVersion } of unsent.get(rowId) ?? []) {
+        if (baseVersion < version) known = Math.min(known, knownVersion);
+      }
     }
+    this.cursor = known;
   }
-  return {
-    cursor: known,
-    versionOf(rowId, fields) {
-      const version = received.get(rowId);
-      if (version === undefined) return undefined;
-      const hiding = pendingOf(rowId).filter(
-        (pending) =>
-          fields.length === 0 ||
-          fields.some((name) => Object.hasOwn(pending.fields, name)),
-      );
-      return Math.min(version, ...hiding.map((pending) => pending.baseVersion));
-    },
-  };
+
+  versionOf(rowId: string, fields: string[]): number | undefined {
+    const version = this.#received.get(rowId);
+    if (version === undefined) return undefined;
+    const hiding = (this.#unsent.get(rowId) ?? []).filter(
+      (pending) =>
+        fields.length === 0 ||
+        fields.some((name) => Object.hasOwn(pending.fields, name)),
+    );
+    return Math.min(version, ...hiding.map((pending) => pending.baseVersion));
+  }
 }
+
+/** The version a row is shown in, for a form that changes this row alone. */
+const seenRow = (
+  snapshot: Snapshot,
+  { id, serverVersion }: { id: string; serverVersion: number | null },
+): Seen => new SeenRows(snapshot, new Map([[id, serverVersion ?? 0]]));
 
 /** Views of every dish, deleted ones included, by identifier. */
 function dishViews(snapshot: Snapshot): Map<string, DishView> {
@@ -339,7 +357,7 @@ function dishViews(snapshot: Snapshot): Map<string, DishView> {
         categories: [],
         ingredients: [],
         pending: snapshot.pending.has(dish.id),
-        seen: seenIn(snapshot, received.get(dish.id)!),
+        seen: new SeenRows(snapshot, received.get(dish.id)!),
       },
     ]),
   );
@@ -419,9 +437,11 @@ export function selectCategories(snapshot: Snapshot): CategoryView[] {
     }
   }
   return withCopiesAfterOriginals(
-    snapshot.categories
-      .filter(isLive)
-      .map((row) => ({ ...row, dishCount: dishCounts.get(row.id) ?? 0 })),
+    snapshot.categories.filter(isLive).map((row) => ({
+      ...row,
+      dishCount: dishCounts.get(row.id) ?? 0,
+      seen: seenRow(snapshot, row),
+    })),
     byCategoryOrder,
   );
 }
@@ -548,8 +568,13 @@ export function selectNoteUses(
 }
 
 /** The stores of the household, in display order. */
-export function selectStores(snapshot: Snapshot): Store[] {
-  return withCopiesAfterOriginals(snapshot.stores.filter(isLive), byPosition);
+export function selectStores(snapshot: Snapshot): Shown<Store>[] {
+  return withCopiesAfterOriginals(
+    snapshot.stores
+      .filter(isLive)
+      .map((row) => ({ ...row, seen: seenRow(snapshot, row) })),
+    byPosition,
+  );
 }
 
 /**
@@ -574,6 +599,7 @@ export function selectRegularItems(snapshot: Snapshot): RegularItemView[] {
   const view = (row: RegularItem): RegularItemView => ({
     ...row,
     store: row.storeId === null ? null : (stores.get(row.storeId) ?? null),
+    seen: seenRow(snapshot, row),
     copies: snapshot.regularItems
       .filter((copy) => isLive(copy) && copy.conflictOf === row.id)
       .map(view),
@@ -729,6 +755,7 @@ export function selectMeals(
     day.items[note.slot].push({
       kind: "note",
       note,
+      seen: seenRow(snapshot, note),
       pending: snapshot.pending.has(note.id),
     });
   }
@@ -848,7 +875,7 @@ const isBoughtBefore = (item: ShoppingItem, day: CivilDate) =>
 
 /** What the lines of the list are read against. */
 interface LineContext {
-  pending: Snapshot["pending"];
+  snapshot: Snapshot;
   stores: Store[];
   /** Usual store of each ingredient line, by identifier. */
   usualStores: Map<string, string | null>;
@@ -858,13 +885,16 @@ interface LineContext {
 }
 
 function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
-  const { pending, stores, usualStores, dishStores, items } = context;
+  const { snapshot, stores, usualStores, dishStores, items } = context;
   let usualStoreId: string | null | undefined;
   let movedFrom: ShoppingLineView["movedFrom"] = null;
-  let manualItem: ShoppingItem | null = null;
+  let manualItem: ShoppingLineView["manualItem"] = null;
   for (const source of line.sources) {
     if (source.kind === "manual") {
-      manualItem ??= items.get(source.itemId) ?? null;
+      const item = items.get(source.itemId);
+      if (manualItem === null && item !== undefined) {
+        manualItem = { ...item, seen: seenRow(snapshot, item) };
+      }
       continue;
     }
     const usual =
@@ -880,7 +910,7 @@ function lineView(line: ShoppingLine, context: LineContext): ShoppingLineView {
   }
   return {
     ...line,
-    pending: line.sources.some((source) => pending.has(source.itemId)),
+    pending: line.sources.some((source) => snapshot.pending.has(source.itemId)),
     usualStoreId,
     movedFrom,
     manualItem,
@@ -937,7 +967,7 @@ export function selectShoppingList(
     length,
   );
   const context: LineContext = {
-    pending: snapshot.pending,
+    snapshot,
     stores,
     usualStores: new Map(
       snapshot.dishIngredients.map((row) => [

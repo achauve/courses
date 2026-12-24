@@ -24,6 +24,8 @@ type RegularItemEditorProps = {
   item: RegularItemView;
   items: RegularItemView[];
   stores: Store[];
+  /** Something was typed or chosen: from then on, it must stay open. */
+  onTouched: () => void;
   /** Saved or cancelled. */
   onDone: () => void;
 };
@@ -31,16 +33,27 @@ type RegularItemEditorProps = {
 /**
  * A regular item opened in place (`.cateditor`): its name and its store.
  * Nothing is written before « Enregistrer »; Escape cancels.
+ *
+ * It follows the other phone until something is typed or chosen here, then
+ * shows the article as it was at that time: the change is made from that
+ * version, and only what was changed is written (ticket #190).
  */
 export function RegularItemEditor({
-  item,
+  item: current,
   items,
   stores,
+  onTouched,
   onDone,
 }: RegularItemEditorProps) {
   const localStore = useLocalStore();
-  // Undefined until typed or chosen here: only that is written, so that a
-  // change the other phone made meanwhile is not put back as it was.
+  const [opened, setOpened] = useState<RegularItemView | null>(null);
+  const item = opened ?? current;
+  const touch = () => {
+    if (opened !== null) return;
+    setOpened(item);
+    onTouched();
+  };
+  // Undefined until typed or chosen here.
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [picking, setPicking] = useState<HTMLElement | null>(null);
@@ -63,14 +76,16 @@ export function RegularItemEditor({
       setError(NAME_MISSING);
       return;
     }
-    const taken = takenLabel(text, items, item);
+    const taken = text === item.label ? null : takenLabel(text, items, item);
     if (taken !== null) {
       setError(takenText(taken));
       return;
     }
     const changes = {
       ...(text === item.label ? {} : { label: text }),
-      ...(picked === undefined ? {} : { storeId: picked }),
+      ...(picked === undefined || picked === item.storeId
+        ? {}
+        : { storeId: picked }),
     };
     if (Object.keys(changes).length === 0) {
       onDone();
@@ -78,7 +93,7 @@ export function RegularItemEditor({
     }
     setSaving(true);
     try {
-      if (!(await localStore.regularItems.update(item.id, changes))) {
+      if (!(await localStore.regularItems.update(item.id, changes, item))) {
         setSaving(false);
         setError(takenText(text));
         return;
@@ -117,6 +132,7 @@ export function RegularItemEditor({
             autoFocus
             value={label}
             onChange={(event) => {
+              touch();
               setTyped(event.target.value);
               setError(null);
             }}
@@ -185,6 +201,7 @@ export function RegularItemEditor({
           value={store?.id ?? null}
           stores={stores}
           onSelect={(id) => {
+            touch();
             setPicked(id);
             setPicking(null);
           }}

@@ -51,7 +51,7 @@ import { lineKey } from "@/lib/model/shopping-list";
 
 import { AddItem } from "./add-item";
 import { ImportList } from "./import-list";
-import { ItemSheet } from "./item-sheet";
+import { isManual, ItemSheet } from "./item-sheet";
 import type { RegularCheck } from "./regular-check";
 import { RegularPanel } from "./regular-panel";
 import { sectionKey, ShoppingSection } from "./shopping-section";
@@ -68,6 +68,7 @@ import {
 import { useShoppingOrder } from "./use-shopping-order";
 import {
   listCounts,
+  NOT_URGENT_FAILED,
   NOTHING_URGENT_TITLE,
   nothingUrgentText,
   SHOW_NOT_URGENT,
@@ -95,6 +96,39 @@ const BULK_ADD = cn(
   "px-2.5 text-muted-foreground hover:text-foreground lg:px-3",
 );
 
+/** The sheet open over the list. */
+interface OpenSheet {
+  /** Its line, as it was shown last. */
+  line: ShoppingLineView;
+  /**
+   * The new name typed for an article added by hand, and the article as it
+   * was shown when the first key was pressed; null: nothing typed.
+   */
+  typed: {
+    name: string;
+    article: NonNullable<ShoppingLineView["manualItem"]>;
+  } | null;
+}
+
+/**
+ * The line of an open sheet as it is now, null once it is gone. An article
+ * added by hand is followed when the other phone renames it or moves it, and
+ * stays once deleted if a name is being typed for it (ticket #190).
+ */
+function lineOfSheet(
+  { line, typed }: OpenSheet,
+  lines: ShoppingLineView[],
+): ShoppingLineView | null {
+  const article = typed?.article ?? (isManual(line) ? line.manualItem : null);
+  return (
+    lines.find(({ sources }) =>
+      sources.some((source) => source.itemId === article?.id),
+    ) ??
+    lines.find(({ key }) => key === line.key) ??
+    (typed ? line : null)
+  );
+}
+
 /**
  * The shopping list of the planned period, as the Menus view shows it: the ingredients of
  * the meals, plus the articles added by hand, by store. Made to be checked
@@ -117,7 +151,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [settling, setSettling] = useState<ReadonlySet<string>>(new Set());
   const [reviewing, setReviewing] = useState(false);
-  const [sheet, setSheet] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [importing, setImporting] = useState(false);
   const regularItems = useRegularItems();
   const [regularOpen, setRegularOpen] = useState(false);
@@ -159,7 +193,23 @@ function ShoppingList({ today }: { today: CivilDate }) {
   // articles « pas urgent » wait (ticket #138).
   const allTaken = total > 0 && remaining === 0 && settling.size === 0;
   const hideTaken = hideSetting === "1" && !reviewing;
-  const sheetLine = list?.lines.find((line) => line.key === sheet) ?? null;
+  const sheetLine = sheet && list ? lineOfSheet(sheet, list.lines) : null;
+  if (sheet !== null && sheetLine !== null && sheet.line !== sheetLine) {
+    setSheet({ ...sheet, line: sheetLine });
+  }
+  const typed = sheet?.typed ?? null;
+  const article =
+    typed?.article ??
+    (sheetLine && isManual(sheetLine) ? sheetLine.manualItem : null);
+
+  // Its article was deleted by the other phone while a name was typed: one
+  // more gesture on it brings it back, as « Renommer » does (ticket #190).
+  const gone = sheetLine !== null && !list?.lines.includes(sheetLine);
+  const bringBack = async () => {
+    if (article && gone) {
+      await localStore.shopping.updateItem(article.id, {}, article);
+    }
+  };
 
   const toggleSet = (set: ReadonlySet<string>, key: string, on: boolean) => {
     const next = new Set(set);
@@ -202,6 +252,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
     const from = line.storeId;
     const ref = { sources: line.sources };
     try {
+      await bringBack();
       await localStore.shopping.moveToStore(ref, storeId);
     } catch (error) {
       console.error(error);
@@ -217,10 +268,10 @@ function ShoppingList({ today }: { today: CivilDate }) {
     });
   };
 
-  const rename = (line: ShoppingLineView, label: string) => {
-    if (!line.manualItem) return;
+  const rename = (label: string) => {
+    if (article === null) return;
     localStore.shopping
-      .updateItem(line.manualItem.id, { label })
+      .updateItem(article.id, { label }, article)
       .then(() => setSheet(null))
       .catch(() => notify("L’article n’a pas pu être renommé. Réessayez."));
   };
@@ -272,6 +323,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
     const back = () => focusAfter({ key: line.key, wait: false });
     let id: string | null;
     try {
+      await bringBack();
       id = await localStore.regularItems.create({ label: line.label, storeId });
     } catch (error) {
       console.error(error);
@@ -300,6 +352,11 @@ function ShoppingList({ today }: { today: CivilDate }) {
   // leaves the list for the meals planned now, the menu keeps it.
   const remove = async (line: ShoppingLineView) => {
     setSheet(null);
+    // Deleted by the other phone already: nothing to undo here.
+    if (gone) {
+      notify(removedMessage(line.label));
+      return;
+    }
     const neighbour = neighbourOf(listRef.current, line.key);
     let removed: RemovedLine;
     try {
@@ -509,7 +566,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
                       )
                     }
                     onCheck={check}
-                    onOptions={(line) => setSheet(line.key)}
+                    onOptions={(line) => setSheet({ line, typed: null })}
                     onClear={(taken) => void clearTaken(section, taken)}
                     {...order.sectionProps(section)}
                   />
@@ -581,16 +638,29 @@ function ShoppingList({ today }: { today: CivilDate }) {
 
       {sheetLine && stores ? (
         <ItemSheet
-          key={sheetLine.key}
           line={sheetLine}
           stores={stores}
           onClose={() => setSheet(null)}
           onMove={(storeId) => move(sheetLine, storeId)}
-          onRename={(label) => rename(sheetLine, label)}
+          article={
+            article && {
+              label: article.label ?? sheetLine.label,
+              typed: typed?.name ?? null,
+            }
+          }
+          onType={(name) => {
+            if (sheet && article) {
+              setSheet({ ...sheet, typed: { name, article } });
+            }
+          }}
+          onRename={rename}
           onDelete={() => void remove(sheetLine)}
           onNotUrgent={(notUrgent) => {
             setSheet(null);
-            order.setNotUrgent(sheetLine, notUrgent);
+            bringBack().then(
+              () => order.setNotUrgent(sheetLine, notUrgent),
+              () => notify(NOT_URGENT_FAILED),
+            );
           }}
           regular={
             regularItems !== undefined &&

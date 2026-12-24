@@ -25,10 +25,14 @@ import {
 
 type NoteRowProps = {
   note: MealNote;
+  /** Its text is being changed in place. */
+  editing: boolean;
+  onEdit: () => void;
+  /** The text to keep, or null: nothing typed, or cancelled. */
+  onEditDone: (label: string | null) => void;
   slot: MealSlot;
   pending: boolean;
   isToday: boolean;
-  onRename: (label: string) => void;
   onRemove: () => void;
 };
 
@@ -48,10 +52,11 @@ export function NoteRow({
   slot,
   pending,
   isToday,
-  onRename,
+  editing,
+  onEdit,
+  onEditDone,
   onRemove,
 }: NoteRowProps) {
-  const [editing, setEditing] = useState(false);
   // Once the text is changed, the row takes the focus back from the field.
   const refocus = useRef(false);
   const trigger = (button: HTMLButtonElement | null) => {
@@ -66,8 +71,7 @@ export function NoteRow({
         label={note.label}
         onDone={(label) => {
           refocus.current = true;
-          setEditing(false);
-          if (label !== null && label !== note.label) onRename(label);
+          onEditDone(label);
         }}
       />
     );
@@ -103,10 +107,7 @@ export function NoteRow({
         aria-label={note.label}
         className={MENU_CONTENT}
       >
-        <DropdownMenuItem
-          className={MENU_ITEM}
-          onClick={() => setEditing(true)}
-        >
+        <DropdownMenuItem className={MENU_ITEM} onClick={onEdit}>
           <Pencil aria-hidden="true" />
           Modifier le texte
         </DropdownMenuItem>
@@ -121,7 +122,8 @@ export function NoteRow({
 
 /**
  * The text changed in place: Enter or ✓ keeps it, Escape or ✕ leaves it as
- * it was. `onDone(null)` when nothing is to be written.
+ * it was. `onDone(null)` when nothing is to be written: the text it opened
+ * with too, whatever the other phone made of it since (ticket #190).
  */
 function NoteField({
   label,
@@ -130,7 +132,8 @@ function NoteField({
   label: string;
   onDone: (label: string | null) => void;
 }) {
-  const [value, setValue] = useState(label);
+  const [opened] = useState(label);
+  const [value, setValue] = useState(opened);
   const text = value.trim();
 
   return (
@@ -138,7 +141,7 @@ function NoteField({
       className="-mx-2 flex min-h-11 items-center gap-1 py-1 pl-2"
       onSubmit={(event) => {
         event.preventDefault();
-        onDone(text === "" ? null : text);
+        onDone(text === "" || text === opened ? null : text);
       }}
     >
       {/* The field replaces the row the person just chose to change. */}

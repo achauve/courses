@@ -57,6 +57,8 @@ type RegularItemListProps = {
   editing: string | null;
   onEditingChange: (id: string | null) => void;
   pendingFocusRef: RefObject<FocusTarget | null>;
+  /** Something was typed in the article being changed. */
+  onTouched: () => void;
   onDelete: (item: RegularItemView) => void;
   onFailure: (message: string | null) => void;
 };
@@ -72,6 +74,7 @@ export function RegularItemList({
   editing,
   onEditingChange,
   pendingFocusRef,
+  onTouched,
   onDelete,
   onFailure,
 }: RegularItemListProps) {
@@ -212,6 +215,7 @@ export function RegularItemList({
                 registerEdit={register(item.id, "edit")}
                 onOpenMenu={(anchor) => setMenu({ id: item.id, anchor })}
                 onEdit={() => onEditingChange(item.id)}
+                onTouched={onTouched}
                 onEditDone={() => closeEditor(item.id)}
                 onDelete={() => onDelete(item)}
               />
@@ -269,6 +273,7 @@ type RegularItemRowProps = {
   registerEdit: (element: HTMLButtonElement | null) => void;
   onOpenMenu: (anchor: HTMLElement) => void;
   onEdit: () => void;
+  onTouched: () => void;
   onEditDone: () => void;
   onDelete: () => void;
 };
@@ -283,6 +288,7 @@ function RegularItemRow({
   registerEdit,
   onOpenMenu,
   onEdit,
+  onTouched,
   onEditDone,
   onDelete,
 }: RegularItemRowProps) {
@@ -322,6 +328,7 @@ function RegularItemRow({
           item={item}
           items={items}
           stores={stores}
+          onTouched={onTouched}
           onDone={onEditDone}
         />
       ) : (
