@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { mealDishId } from "@/lib/model/ids";
+import { mealDishId, plannedShoppingItemId } from "@/lib/model/ids";
+import { newRowDefaults } from "@/lib/model/schema";
 import type { MealItem } from "./queries";
 
 import type { LocalDb } from "./db";
@@ -514,6 +515,56 @@ describe("a slot where the dish was before", () => {
       expect(state).toMatchObject({ checkedAt: at("08:31") });
     },
   );
+
+  it("planned again, every article is to buy, whatever its marks and the order of their times", async () => {
+    // Later than the clock too: a phone behind the time of the other.
+    const times = ["09:00", "09:01", "11:00"].map(at);
+    const marks = [
+      null,
+      ...times.flatMap((time) => [
+        [true, time] as const,
+        [false, time] as const,
+      ]),
+    ];
+    const states = marks.flatMap((checked) =>
+      marks.flatMap((notUrgent) =>
+        marks.map((removed) => ({
+          checked: checked?.[0] ?? false,
+          checkedAt: checked?.[1] ?? null,
+          notUrgent: notUrgent?.[0] ?? null,
+          notUrgentAt: notUrgent?.[1] ?? null,
+          removed: removed?.[0] ?? null,
+          removedAt: removed?.[1] ?? null,
+        })),
+      ),
+    );
+    const labels = states.map((_, index) => `Article ${index}`);
+    const dish = await newDish("Banquet", ...labels);
+    await store.meals.addDishes(THURSDAY, [dish]);
+    // As the server would give them.
+    const planned = mealDishId(THURSDAY.date, THURSDAY.slot, dish);
+    const ingredients = await db.dishIngredients.toArray();
+    await db.shoppingItems.bulkPut(
+      states.map((state, index) => ({
+        ...newRowDefaults(),
+        ...state,
+        id: plannedShoppingItemId(planned, ingredients[index].id),
+        kind: "planned",
+        label: null,
+        mealDishId: planned,
+        dishIngredientId: ingredients[index].id,
+        storeId: null,
+        storeOverridden: false,
+      })),
+    );
+
+    clock = at("10:00");
+    await store.meals.removeDish(THURSDAY, dish);
+    await store.meals.addDishes(THURSDAY, [dish]);
+    const lines = await list();
+    expect(lines).toHaveLength(states.length);
+    expect(lines.filter((line) => line.checked || line.notUrgent)).toEqual([]);
+  });
 
   it("planned again with the picker, a dish that left comes back to buy; the store stays", async () => {
     const { gratin, salad, market } = await thursday();

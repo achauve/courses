@@ -2836,6 +2836,30 @@ describe("a meal moved to another slot (ticket #180)", () => {
       },
     );
 
+    it("a dish planned again while the other marks its article « pas urgent », as it was before its purchase: the mark stays", async () => {
+      const { gratin } = await planned();
+      // The old mark no longer counts, and is still there.
+      await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
+      a.time = at("10:01");
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+      a.time = at("10:02");
+      await a.store.shopping.setChecked(await lineOf(a, "Sel"), false);
+      await converge();
+      b.time = at("10:10");
+      await b.store.shopping.setNotUrgent(await lineOf(b, "Sel"), true);
+      a.time = at("10:15");
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      a.time = at("10:16");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
+      await meet(order);
+      await onBoth(async (device) => {
+        expect(await lineOf(device, "Sel")).toMatchObject({
+          checked: false,
+          notUrgent: true,
+        });
+      });
+    });
+
     it("a dish taken out then planned again on both with the picker: once, to buy, with nothing to sort", async () => {
       const { gratin } = await planned();
       await a.store.meals.removeDish(THURSDAY, gratin);

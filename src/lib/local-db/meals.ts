@@ -255,11 +255,17 @@ export async function addDishes(
 /**
  * Takes off the marks this device sees, and says nothing of the others: a
  * purchase the other device made meanwhile is not one this gesture undoes.
- * Undefined when there is none to take off.
+ * Nor is a mark still set that no longer counts, which stays older than the
+ * gesture that ended it. Undefined when there is none to take off.
  */
 function toBuyAgain(row: StateRow, now: string): Partial<State> | undefined {
   if (!isLive(row)) return undefined;
-  const taken = GESTURES.filter(([mark]) => row[mark] === true);
+  const seen = {
+    checked: row.checked,
+    notUrgent: isNotUrgent(row),
+    removed: isRemoved(row),
+  };
+  const taken = GESTURES.filter(([mark]) => seen[mark]);
   if (taken.length === 0) return undefined;
   return Object.fromEntries(
     taken.flatMap(([mark, at]) => {
