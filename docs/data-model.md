@@ -104,8 +104,8 @@ Limites connues :
 - Un plat retiré par l'un pendant que l'autre déplace le repas reste, dans son nouveau créneau, sans mention.
 - Quand l'arrivée gardait un état plus récent, un geste de l'autre téléphone plus ancien que cet état perd. Si l'horloge du téléphone avance, le serveur ramène ces heures à la sienne : un article retiré de la liste peut alors y revenir, ou une mention « pas urgent » tomber.
 - **Avant la synchronisation, un plat remis à la place d'un repas déplacé montre encore ses anciens achats** (#198) : le téléphone qui vient de le remettre, hors ligne, affiche ses articles « pris » ; ils passent « à acheter » à la synchronisation. Entre les deux, sur ce téléphone :
+  - vider les articles pris retire aussi un article de ce plat, s'il paraît pris pour tous ses repas : il ne reviendra pas dans la liste, d'où un risque d'oubli (« Annuler » le rend) ;
   - cocher d'un coup un article prévu dans plusieurs repas n'écrit rien pour ce plat, qui paraît déjà coché : l'article reviendra « à acheter » pour lui ;
-  - vider les articles pris retire aussi un article de ce plat, s'il paraît pris pour tous ses repas : il ne reviendra pas dans la liste (« Annuler » le rend) ;
   - redéplacer ce plat emporte ses anciens achats.
 - **Un plat remis par un téléphone qui n'avait pas reçu le déplacement garde son état** (#198) : pour lui, le plat avait seulement été retiré. Un article déjà pris compte alors pour les deux repas.
 - **Un achat compte pour deux repas** quand le plat est dans les deux sans que l'acheteur l'ait su : le repas déplacé puis le même plat remis dans le premier créneau, ou le repas déplacé par chacun vers un créneau différent. Un article de trop marqué pris, sans mention. Selon l'ordre d'arrivée, l'achat peut aussi n'être qu'à un seul des deux : quand l'acheteur a fait lui-même le premier déplacement, et que l'autre a fait le même avant d'en faire un second.
