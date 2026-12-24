@@ -20,7 +20,7 @@
  * held before, from an earlier stay of the dish, is no gesture on it, and
  * the times a device gave to what it copied over it are not those of the
  * gestures: a gesture that follows is judged against the real ones
- * (`timesAtArrival`).
+ * (`gesturesAtArrival`).
  *
  * A version set aside on the first row follows too (`moveStateCopies`).
  * Without `movedTo`, nothing here applies.
@@ -229,20 +229,21 @@ export interface Arrival {
 }
 
 /**
- * When each gesture of a dish that moved was really made, for its state in
- * the meal where it arrived: since the move, there or in a meal it went
- * through, by whoever; else before the move, where it left from. Neither an
- * earlier stay of the dish nor what a move copied counts. Undefined when the
- * move found the dish there already: the state is that of this one.
+ * The gestures of a dish that moved, for its state in the meal where it
+ * arrived: `since`, those made since the move, there or in a meal it went
+ * through, by whoever, each with its columns, by its time column; and when
+ * the others were made before it (`times`). Neither an earlier stay of the
+ * dish nor what a move copied counts. Undefined when the move found the dish
+ * there already: the state is that of this one.
  */
-export async function timesAtArrival(
+export async function gesturesAtArrival(
   db: Db,
   table: StateTable,
-  state: ServerRow,
+  state: Fields,
   { move, times }: Arrival,
-): Promise<Fields | undefined> {
+): Promise<{ since: Record<string, Fields>; times: Fields } | undefined> {
   if (!(await isPlacedByMove(db, move))) return undefined;
-  const since: Record<string, string> = {};
+  const since: Record<string, Fields> = {};
   const visited = new Set([move.movedFrom]);
   const visit = async (
     mealDishId: string,
@@ -252,16 +253,24 @@ export async function timesAtArrival(
     visited.add(mealDishId);
     const moves = await movesInto(db, mealDishId);
     const rowId = stateIdIn(table, state, mealDishId);
+    // The journal keeps what changed: a gesture that only changed its time
+    // has its value from the writes before.
+    const row: Fields = {};
     for (const entry of await concurrentWrites(db, rowId, 0, null)) {
+      Object.assign(row, entry.fields);
       if (entry.serverVersion >= until || !isSince(entry)) continue;
       if (moves.some((into) => isWriteOfMove(entry, into))) continue;
       for (const time of gestureTimeColumns(table)) {
         const madeAt = entry.fields[time];
         if (typeof madeAt !== "string") continue;
-        const latest = since[time];
-        if (latest === undefined || Date.parse(madeAt) > Date.parse(latest)) {
-          since[time] = madeAt;
+        const latest = since[time]?.[time] as string | undefined;
+        if (latest !== undefined && Date.parse(madeAt) < Date.parse(latest)) {
+          continue;
         }
+        const group = Object.keys(untouchedGroup(table, time));
+        since[time] = Object.fromEntries(
+          group.map((name) => [name, row[name] ?? null]),
+        );
       }
     }
     for (const { movedFrom, serverVersion } of moves) {
@@ -286,12 +295,7 @@ export async function timesAtArrival(
       (entry.deviceId !== move.deviceId &&
         entry.serverVersion > move.knownVersion),
   );
-  return Object.fromEntries(
-    gestureTimeColumns(table).map((time) => [
-      time,
-      since[time] ?? times[time] ?? null,
-    ]),
-  );
+  return { since, times };
 }
 
 /**

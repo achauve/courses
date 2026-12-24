@@ -66,6 +66,7 @@ import {
 import {
   carriedWrite,
   departureOf,
+  gesturesAtArrival,
   gesturesOnState,
   isSameDishElsewhere,
   isStateTable,
@@ -74,7 +75,6 @@ import {
   lateStateWrites,
   moveCopiesOfStates,
   moveStateCopies,
-  timesAtArrival,
   untouchedGroup,
   type Arrival,
 } from "./moves";
@@ -594,23 +594,58 @@ async function moveCopies(
  * move or an earlier stay of the dish left another. What shows is the same,
  * and the write is then judged like any other.
  */
-async function restoredTimes(
+async function restoredGestures(
   { db }: Context,
   { table }: PushedMutation,
   current: ServerRow,
   carried?: Carried,
 ): Promise<Fields> {
   if (carried?.arrival === undefined || !isStateTable(table)) return {};
-  const times = await timesAtArrival(db, table, current, carried.arrival);
-  const restored: Fields = {};
-  for (const [time, madeAt] of Object.entries(times ?? {})) {
-    if (sameValue(allColumns(table)[time]!, current[time], madeAt)) continue;
+  const made = await gesturesAtArrival(db, table, current, carried.arrival);
+  if (made === undefined) return {};
+  const columns = allColumns(table);
+  const gestures: Fields = {};
+  for (const time of gestureTimeColumns(table)) {
+    const before = made.times[time] ?? null;
     Object.assign(
-      restored,
-      madeAt === null ? untouchedGroup(table, time) : { [time]: madeAt },
+      gestures,
+      made.since[time] ??
+        (before === null ? untouchedGroup(table, time) : { [time]: before }),
     );
   }
-  return restored;
+  return pick(
+    gestures,
+    Object.keys(gestures).filter(
+      (name) => !sameValue(columns[name]!, current[name], gestures[name]),
+    ),
+  );
+}
+
+/**
+ * The same for a write that creates the state of the article there: the move
+ * had nothing to write for it, and what was done since in a meal the dish
+ * went through is only in the journal. The later gestures are kept.
+ */
+async function withLaterGestures(
+  { db }: Context,
+  mutation: PushedMutation,
+  carried?: Carried,
+): Promise<PushedMutation> {
+  const { table, fields } = mutation;
+  if (carried?.arrival === undefined || !isStateTable(table)) return mutation;
+  const made = await gesturesAtArrival(db, table, fields, carried.arrival);
+  const later = Object.entries(made?.since ?? {}).filter(
+    ([time, gesture]) =>
+      typeof fields[time] !== "string" ||
+      Date.parse(gesture[time] as string) > Date.parse(fields[time]),
+  );
+  return {
+    ...mutation,
+    fields: Object.assign(
+      { ...fields },
+      ...later.map(([, gesture]) => gesture),
+    ) as Fields,
+  };
 }
 
 /**
@@ -655,7 +690,7 @@ async function applyChange(
           carried.seen,
         )
       : await concurrentWrites(db, current.id, mutation.baseVersion, deviceId);
-  const restored = await restoredTimes(context, mutation, current, carried);
+  const restored = await restoredGestures(context, mutation, current, carried);
   const changes = {
     ...restored,
     ...resolveChanges(context, mutation, { ...current, ...restored }, wanted),
@@ -994,7 +1029,11 @@ async function apply(
     return followMove(context, mutation, outcome, carried);
   }
   if (mutation.type === "update") throw new Rejection("unknown_row");
-  const outcome = await applyCreation(context, mutation);
+  const creation = await withLaterGestures(context, mutation, carried);
+  const created = await applyCreation(context, creation);
+  // Journalled as it was written.
+  const outcome =
+    creation === mutation ? created : { ...created, fields: creation.fields };
   return followMove(context, mutation, outcome, carried);
 }
 

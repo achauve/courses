@@ -41,6 +41,7 @@ import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
 import { mealDishId, mealRemarkId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
+import { isNotUrgent, isRemoved } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
 import { createSyncRoutes } from "@/server/sync/http";
@@ -3886,6 +3887,310 @@ describe("a meal moved to another slot (ticket #180)", () => {
         (row) => row.deletedAt === null && row.conflictOf === null,
       );
       expect(notes.map((row) => row.label)).toEqual(["6 personnes"]);
+    },
+  );
+
+  // The case that matters most: one phone in the shop, without network, does
+  // nothing but use the list; the other, at home, changes the week. Each dish
+  // planned is followed from meal to meal with the gestures made on its
+  // articles, and the latest of them must be what the list shows.
+  it.each(Array.from({ length: 40 }, (_, index) => index + 1))(
+    "in the shop: whatever the other plans, moves and undoes, no gesture on the list is lost (%i)",
+    async (seed) => {
+      let state = seed * 2_654_435_761;
+      const random = (max: number) => {
+        state ^= state << 13;
+        state ^= state >>> 17;
+        state ^= state << 5;
+        return (state >>> 0) % max;
+      };
+      const pick = <Item>(items: readonly Item[]) =>
+        items[random(items.length)]!;
+      const { gratin, soup, tart } = await planned();
+      const dishIds = [gratin, soup, tart];
+      const slots = [THURSDAY, FRIDAY, SATURDAY];
+      const GROUPS = [
+        ["checked", "checkedAt"],
+        ["notUrgent", "notUrgentAt"],
+        ["removed", "removedAt"],
+      ] as const;
+      type StateRow =
+        Dataset["shoppingItems"][number] | Dataset["shoppingDishes"][number];
+
+      /** A dish planned once, wherever it is moved. */
+      interface Planned {
+        dishId: string;
+        /**
+         * Planned where the dish had been: it finds its former state there,
+         * and shares what is done on it without knowing (ticket #198).
+         */
+        isAgain: boolean;
+        /**
+         * The other times the dish was planned in a meal this one went
+         * through: B, who does not know, may have done for one what now
+         * shows for the other.
+         */
+        mates: Set<Planned>;
+        /** By article, then by gesture: the latest value, and its time. */
+        gestures: Map<string, Record<string, unknown>>;
+      }
+      /** The planned dishes, by the row that holds them now. */
+      let meals = new Map<string, Planned>();
+      /** The same as B knows them. */
+      let mealsOfB = new Map<string, Planned>();
+      const holders = new Map<string, Set<Planned>>();
+
+      const liveDishes = async () =>
+        (await a.db.mealDishes.toArray())
+          .filter((row) => row.deletedAt === null)
+          // Not by identifier: the same sequence for a seed.
+          .sort(
+            (one, two) =>
+              one.date.localeCompare(two.date) ||
+              dishIds.indexOf(one.dishId) - dishIds.indexOf(two.dishId),
+          );
+      const stateRows = async (device: Device): Promise<StateRow[]> => [
+        ...(await device.db.shoppingItems.toArray()),
+        ...(await device.db.shoppingDishes.toArray()),
+      ];
+      const articleOf = (row: StateRow) =>
+        "dishIngredientId" in row ? row.dishIngredientId! : "dish";
+      const remember = (
+        planned: Planned,
+        article: string,
+        gestures: Record<string, unknown>,
+      ) => {
+        const known = planned.gestures.get(article) ?? {};
+        for (const [mark, at] of GROUPS) {
+          const time = gestures[at] as string | null | undefined;
+          if (time == null || time < ((known[at] as string) ?? "")) continue;
+          known[mark] = gestures[mark];
+          known[at] = time;
+        }
+        planned.gestures.set(article, known);
+      };
+      const inShop: {
+        planned: Planned;
+        article: string;
+        gestures: Record<string, unknown>;
+      }[] = [];
+      /** Keeps what a device just did on the list, for each dish of it. */
+      const noteGestures = async (
+        device: Device,
+        known: Map<string, Planned>,
+      ) => {
+        for (const row of await stateRows(device)) {
+          const planned = known.get(row.mealDishId!);
+          if (planned === undefined) continue;
+          const done = GROUPS.filter(([, at]) => row[at] === device.time);
+          if (done.length === 0) continue;
+          const gestures = Object.fromEntries(
+            done.flatMap(([mark, at]) => [
+              [mark, row[mark]],
+              [at, row[at]],
+            ]),
+          );
+          remember(planned, articleOf(row), gestures);
+          if (device === b) {
+            inShop.push({ planned, article: articleOf(row), gestures });
+          }
+        }
+      };
+      /** Follows each dish through what A just changed in the week. */
+      const followMeals = async (isMove: boolean) => {
+        const rows = await liveDishes();
+        const next = new Map<string, Planned>();
+        for (const row of rows) {
+          const same = meals.get(row.id);
+          if (same !== undefined) next.set(row.id, same);
+        }
+        const left = [...meals].filter(([id]) => !next.has(id));
+        for (const row of rows) {
+          if (next.has(row.id)) continue;
+          const from = left.find(([, { dishId }]) => dishId === row.dishId);
+          next.set(
+            row.id,
+            isMove
+              ? from![1]
+              : {
+                  dishId: row.dishId,
+                  isAgain: holders.has(row.id),
+                  mates: new Set(),
+                  gestures: new Map(),
+                },
+          );
+        }
+        // Back where it had been planned again: one dish, and the latest
+        // gesture on each article.
+        for (const [, gone] of isMove ? left : []) {
+          if ([...next.values()].includes(gone)) continue;
+          const stays = rows.find((row) => row.id === undoneTo(gone.dishId));
+          const other = stays && next.get(stays.id);
+          if (other === undefined) continue;
+          for (const [article, gestures] of gone.gestures) {
+            remember(other, article, gestures);
+          }
+          for (const mate of [gone, ...gone.mates]) other.mates.add(mate);
+          other.isAgain = true;
+        }
+        for (const [id, planned] of next) {
+          const held = holders.get(id) ?? new Set();
+          holders.set(id, held);
+          for (const other of held) {
+            if (other === planned) continue;
+            for (const mate of [other, ...other.mates]) {
+              if (mate !== planned) planned.mates.add(mate);
+            }
+          }
+          held.add(planned);
+        }
+        meals = next;
+      };
+      let undoable: Awaited<ReturnType<LocalStore["meals"]["move"]>> = null;
+      const undoneTo = (dishId: string) => {
+        const from = undoable?.dishes.find((dish) => dish.dishId === dishId);
+        return from && mealDishId(from.from.date, from.from.slot, dishId);
+      };
+
+      const actOnList = async (device: Device, known: Map<string, Planned>) => {
+        const { lines } = selectShoppingList(
+          await readSnapshot(device.db),
+          WEEK,
+        );
+        if (lines.length === 0) return;
+        const line = pick(
+          lines.sort((one, two) => one.label.localeCompare(two.label)),
+        );
+        const { shopping } = device.store;
+        const gesture = random(8);
+        if (gesture === 0) {
+          await shopping.setNotUrgent(line, random(2) === 0);
+        } else if (gesture === 1) {
+          await shopping.removeLine(line);
+        } else {
+          const sources = random(2) === 0 ? line.sources : [pick(line.sources)];
+          await shopping.setChecked({ ...line, sources }, !line.checked);
+        }
+        await noteGestures(device, known);
+      };
+
+      await followMeals(false);
+      mealsOfB = new Map(meals);
+      // What was bought before.
+      for (const row of await stateRows(a)) {
+        remember(meals.get(row.mealDishId!)!, articleOf(row), { ...row });
+      }
+
+      for (let step = 0; step < 30; step += 1) {
+        const time = new Date(
+          Date.parse(at("10:01")) + step * 60_000,
+        ).toISOString();
+        if (random(3) === 0) {
+          b.time = time;
+          await actOnList(b, mealsOfB);
+          continue;
+        }
+        if (random(8) === 0) {
+          // Some network, for a moment; the answer may be lost.
+          if (random(2) === 0) await b.syncAndLoseAnswer();
+          else await b.sync();
+          // Nothing to send, no answer to lose.
+          if (b.engine.getState().status === "synced") {
+            mealsOfB = new Map(meals);
+          }
+          continue;
+        }
+        a.time = time;
+        switch (random(6)) {
+          case 0:
+          case 1: {
+            const move = await a.store.meals.move(pick(slots), pick(slots));
+            if (move === null) break;
+            await followMeals(true);
+            undoable = move;
+            break;
+          }
+          case 2:
+            if (undoable === null) break;
+            await a.store.meals.undoMove(undoable);
+            await followMeals(true);
+            undoable = null;
+            break;
+          case 3:
+            await a.store.meals.addDishes(pick(slots), [
+              pick([gratin, soup, tart]),
+            ]);
+            await followMeals(false);
+            break;
+          case 4: {
+            const row = pick(await liveDishes());
+            if (row === undefined) break;
+            await a.store.meals.removeDish(row, row.dishId);
+            await followMeals(false);
+            break;
+          }
+          default:
+            await actOnList(a, meals);
+        }
+        if (random(4) === 0) await a.syncAndLoseAnswer();
+        else await a.sync();
+      }
+      await meet("B first");
+
+      expect(await countConflicts(a.db)).toBe(0);
+      const rows = await stateRows(a);
+      for (const [id, { dishId, isAgain, mates, gestures }] of meals) {
+        for (const [article, expected] of gestures) {
+          const others = [...meals.values(), ...mealsOfB.values()].filter(
+            (other) => other.dishId === dishId,
+          );
+          const isLatest = GROUPS.every(([, time]) =>
+            others.every(
+              (other) =>
+                ((other.gestures.get(article)?.[time] as string) ?? "") <=
+                ((expected[time] as string) ?? ""),
+            ),
+          );
+          if (isAgain && !isLatest) continue;
+          const row = rows.find(
+            (found) => found.mealDishId === id && articleOf(found) === article,
+          );
+          const shownAs = (value: Record<string, unknown>) => {
+            const full = {
+              checked: (value.checked as boolean) ?? false,
+              checkedAt: (value.checkedAt as string) ?? null,
+              notUrgent: (value.notUrgent as boolean) ?? null,
+              notUrgentAt: (value.notUrgentAt as string) ?? null,
+              removed: (value.removed as boolean) ?? null,
+              removedAt: (value.removedAt as string) ?? null,
+            };
+            return {
+              checked: full.checked,
+              notUrgent: isNotUrgent(full),
+              removed: isRemoved(full),
+            };
+          };
+          // Each gesture B made for a mate may show here, if it is later.
+          let possible = [expected];
+          for (const done of inShop) {
+            if (done.article !== article || !mates.has(done.planned)) continue;
+            possible = possible.flatMap((one) => {
+              const other = { ...one };
+              for (const [mark, at] of GROUPS) {
+                const time = done.gestures[at] as string | undefined;
+                if (time === undefined) continue;
+                if (time < ((one[at] as string) ?? "")) continue;
+                other[mark] = done.gestures[mark];
+                other[at] = time;
+              }
+              return JSON.stringify(other) === JSON.stringify(one)
+                ? [one]
+                : [one, other];
+            });
+          }
+          expect(possible.map(shownAs)).toContainEqual(shownAs({ ...row }));
+        }
+      }
     },
   );
 });
