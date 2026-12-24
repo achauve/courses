@@ -186,27 +186,40 @@ export function note(facts: ApiFacts): void {
 }
 
 /**
+ * Writes at once a failure that belongs to no call: a connection of the pool
+ * that fails while idle, a task that runs after the answer. Never put in the
+ * state of a call, even when it runs in the context of one that is over (the
+ * events of a socket run in the context where the socket was opened).
+ */
+export function logFailure(msg: string, error: unknown): void {
+  try {
+    write(
+      "error",
+      JSON.stringify({
+        level: "error",
+        event: "error",
+        msg,
+        ...describeError(error),
+      }),
+    );
+  } catch {
+    // Never a reason to fail.
+  }
+}
+
+/**
  * Records that the call failed, with a fixed sentence and where the error
  * comes from (never what it says). Written with the line of the call; with no
- * call (a task that runs after the answer), written at once.
+ * call, written at once.
  */
 export function noteFailure(msg: string, error: unknown): void {
   try {
-    const failure: Failure = { msg, info: describeError(error) };
     const state = storage.getStore();
     if (state === undefined) {
-      write(
-        "error",
-        JSON.stringify({
-          level: "error",
-          event: "error",
-          msg,
-          ...failure.info,
-        }),
-      );
+      logFailure(msg, error);
       return;
     }
-    state.failure = failure;
+    state.failure = { msg, info: describeError(error) };
   } catch {
     // Never a reason to fail.
   }

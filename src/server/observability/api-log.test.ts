@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  logFailure,
   note,
   noteFailure,
   setLogSink,
@@ -140,6 +141,29 @@ describe("withApiLog", () => {
       },
     ]);
     expect(JSON.stringify(lines)).not.toContain("db.x");
+  });
+
+  it("writes a failure of the pool at once, even from the context of a call that is over", async () => {
+    setLogSink(collect);
+    let later = () => {};
+    await withApiLog("sync/pull", async () => {
+      later = () =>
+        logFailure("Database: an idle connection failed", new Error("host=db"));
+      return Response.json({}, { status: 200 });
+    })(request());
+    lines.length = 0;
+
+    later();
+
+    expect(lines).toEqual([
+      {
+        level: "error",
+        line: expect.objectContaining({
+          event: "error",
+          msg: "Database: an idle connection failed",
+        }),
+      },
+    ]);
   });
 
   it("keeps only the facts it knows, short and without control characters", async () => {

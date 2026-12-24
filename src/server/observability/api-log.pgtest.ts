@@ -12,6 +12,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 
 import { trace } from "@opentelemetry/api";
@@ -88,6 +89,10 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  // The sync routes read the secret from the environment, as in production;
+  // the sign-in routes are given the same one by the configuration above.
+  vi.stubEnv("AUTH_SECRET", SECRET);
+  vi.stubEnv("AUTH_MEMBERS", JSON.stringify({ [CAMILLE]: "Camille" }));
   outbox = [];
   lines.length = 0;
   setLogSink((_level, line) => {
@@ -97,6 +102,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setLogSink();
+  vi.unstubAllEnvs();
 });
 
 function post(path: string, body: unknown, cookie?: string): Request {
@@ -220,8 +226,6 @@ describe("the lines of the five routes, with a real database", () => {
   });
 
   it("names a failure of the database by its place, not by what it says", async () => {
-    const { cookie } = await signIn();
-    lines.length = 0;
     const failing = createSyncRoutes(
       async () => ({
         client: {
@@ -243,11 +247,7 @@ describe("the lines of the five routes, with a real database", () => {
     );
 
     const response = await failing.pull(
-      post(
-        "/api/sync/pull",
-        { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 },
-        cookie,
-      ),
+      post("/api/sync/pull", { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 }),
     );
 
     expect(response.status).toBe(500);

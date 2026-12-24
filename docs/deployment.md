@@ -299,7 +299,17 @@ Le statut n'est « réussi » que si le job s'est terminé **en succès** : un j
 
 ## Étape 10 : lire les journaux et les traces de l'application
 
-Chaque appel à l'API (synchronisation et connexion) écrit **une ligne de journal**, et les appels à la base de données apparaissent dans les **traces**. Rien n'est à installer : le dépôt le fait déjà. Il reste **un réglage à activer vous-même** dans Vercel (les traces), et à savoir où regarder.
+Chaque appel à l'API (synchronisation et connexion) écrit **une ligne de journal**, et les appels à la base de données apparaissent dans les **traces**. Rien n'est à installer : le dépôt le fait déjà.
+
+### À faire d'abord : activer les traces dans Vercel
+
+C'est **le seul réglage à faire vous-même**, et sans lui les traces restent vides (le journal, lui, n'en dépend pas). Dans votre compte Vercel :
+
+1. Ouvrez le projet, puis **Settings → Tracing**.
+2. Cliquez **Add Sampling Rule**, choisissez l'environnement **Production** et un taux de **100 %**. Le foyer fait peu d'appels : cela reste très en dessous du quota gratuit d'un million d'unités de span par mois.
+3. **Save**. Rien d'autre à cocher. La règle compte à partir du déploiement suivant ; tant qu'aucune règle n'existe, rien n'est collecté.
+
+La suite explique où lire le journal et les traces.
 
 ### Ce que l'on y voit, et ce que l'on n'y voit jamais
 
@@ -337,12 +347,10 @@ Une ligne ressemble à ceci (valeurs inventées) :
 
 ### Les traces : Vercel, onglet **Traces**
 
-Les traces sont **désactivées tant que vous n'avez pas ajouté une règle d'échantillonnage** :
+Les traces ne sont collectées que si la règle d'échantillonnage de « À faire d'abord » existe.
 
-1. Dans le projet : **Settings → Tracing** (ou, depuis **Logs**, l'icône de réglages à côté du filtre de traçage).
-2. **Add Sampling Rule**, environnement **Production**, taux **100 %** (le foyer fait peu d'appels : cela reste très en dessous du quota gratuit de 1 million d'unités de span par mois), **Save**.
-3. Regardez ensuite dans **Traces** (barre latérale), ou dans **Logs** : choisissez une requête, onglet **Trace** à côté de **Logs**.
-4. **Durée de conservation** : 3 jours sur Hobby, 14 jours sur Pro.
+1. Regardez dans **Traces** (barre latérale), ou dans **Logs** : choisissez une requête, onglet **Trace** à côté de **Logs**.
+2. **Durée de conservation** : 3 jours sur Hobby, 14 jours sur Pro.
 
 Une trace de `sync/push` montre un span `api sync/push` (attributs `app.route`, `app.member`, `http.response.status_code`), en dessous quelques **étapes**, et sous elles un span par requête à la base. Les étapes expliquent où le temps est passé ou où l'appel a échoué :
 
@@ -369,7 +377,9 @@ Aucun texte de requête du serveur n'est construit avec une valeur : les seuls m
 
 ### Ce qui reste à constater dans votre compte
 
-Les libellés ci-dessus sont ceux de la documentation de Vercel lue en décembre 2026 (voir « Sources »). Après le premier déploiement qui contient ce changement : faites une synchronisation depuis un appareil, puis vérifiez dans **Logs** une ligne `sync/push` ou `sync/pull` avec votre prénom, et dans **Traces** une requête à la base sous un appel. Si les traces restent vides, la règle d'échantillonnage du point 2 manque. Le journal, lui, ne dépend d'aucun réglage.
+**Une limite connue des traces** : une erreur qui sortirait d'une route sans être attrapée (ce que le code ne fait pas aujourd'hui : les pannes de la base sont attrapées et deviennent un `500` ou un `503`) serait enregistrée par Next.js lui-même sur son propre span, avec son message. Le journal de l'application, lui, n'écrit jamais ce message.
+
+Les libellés ci-dessus sont ceux de la documentation de Vercel lue en décembre 2026 (voir « Sources »). Après le premier déploiement qui contient ce changement : faites une synchronisation depuis un appareil, puis vérifiez dans **Logs** une ligne `sync/push` ou `sync/pull` avec votre prénom, et dans **Traces** une requête à la base sous un appel. Si les traces restent vides, la règle d'échantillonnage de « À faire d'abord » manque. Le journal, lui, ne dépend d'aucun réglage.
 
 ## Ajouter un membre de la famille
 
