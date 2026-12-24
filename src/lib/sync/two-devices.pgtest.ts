@@ -12,8 +12,11 @@ import { openTestDatabase, type TestDatabase } from "@/db/testing";
 import { countConflicts, listConflicts } from "@/lib/local-db/conflicts";
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
-import { REREAD_FROM } from "@/lib/local-db/meta";
-import { countPendingMutations } from "@/lib/local-db/mutations";
+import { REREAD_FROM, readCursor, readDeviceId } from "@/lib/local-db/meta";
+import {
+  countPendingMutations,
+  listPendingMutations,
+} from "@/lib/local-db/mutations";
 import {
   readSnapshot,
   selectCategories,
@@ -36,7 +39,7 @@ import {
 } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
-import { mealRemarkId, newId } from "@/lib/model/ids";
+import { mealDishId, mealRemarkId, newId } from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
@@ -3172,6 +3175,153 @@ describe("a meal moved to another slot (ticket #180)", () => {
         expect(await countConflicts(device.db)).toBe(0);
       });
     });
+  });
+
+  describe("an article written once its dish was taken out, with no move: what the server journals of it (ticket #198)", () => {
+    const SALT = { dish: "Gratin", label: "Sel" };
+    const PEPPER = { dish: "Tian", label: "Poivre" };
+    const both = [SALT, PEPPER];
+
+    /** Two dishes alike, taken out by A while B had its list open. */
+    async function takenOut(gesture: "« Annuler »" | "a check" | "a store") {
+      const market = await a.store.stores.create({ label: "Marché" });
+      const grocer = await a.store.stores.create({ label: "Épicerie" });
+      const dishes: string[] = [];
+      for (const { dish, label } of both) {
+        const ingredients = [{ label, defaultStoreId: null }];
+        dishes.push(
+          await a.store.dishes.save({
+            name: dish,
+            categoryIds: [],
+            ingredients,
+          }),
+        );
+      }
+      await a.store.meals.addDishes(THURSDAY, dishes);
+      await converge();
+
+      const acts: (() => Promise<unknown>)[] = [];
+      const others: (() => Promise<unknown>)[] = [];
+      for (const { label } of both) {
+        const line = await lineOf(b, label);
+        const { shopping } = b.store;
+        if (gesture === "« Annuler »") {
+          const removed = await shopping.removeLine(line);
+          acts.push(() => shopping.restoreLine(removed));
+        } else if (gesture === "a check") {
+          acts.push(() => shopping.setChecked(line, true));
+        } else {
+          acts.push(() => shopping.moveToStore(line, market));
+        }
+        const theirs = await lineOf(a, label);
+        others.push(() => a.store.shopping.moveToStore(theirs, grocer));
+      }
+      await converge();
+      for (const dish of dishes) await a.store.meals.removeDish(THURSDAY, dish);
+      // Something else since: B knows of more than the removal.
+      await a.store.stores.create({ label: "Halles" });
+      await converge();
+      b.time = at("10:05");
+      for (const act of acts) await act();
+      const rowIds = dishes.map((id) =>
+        mealDishId(THURSDAY.date, THURSDAY.slot, id),
+      );
+      return { dishes, rowIds, others };
+    }
+
+    /** The article of the dish of each row, and the versions set aside. */
+    const articlesOf = async (device: Device, mealDish: string) =>
+      (await device.db.shoppingItems.toArray()).filter(
+        (row) => row.mealDishId === mealDish,
+      );
+
+    it.each(["« Annuler »", "a check", "a store"] as const)(
+      "%s: B says it knew nothing of the removal",
+      async (gesture) => {
+        const { rowIds } = await takenOut(gesture);
+        const cursor = await readCursor(b.db);
+        const queued = await listPendingMutations(b.db);
+        for (const [index, rowId] of rowIds.entries()) {
+          const removal = (await b.db.mealDishes.get(rowId))!.serverVersion!;
+          expect(removal).toBeLessThan(cursor);
+          const { table, rowId: article, knownVersion } = queued[index];
+          expect(table).toBe("shoppingItems");
+          expect(await b.db.shoppingItems.get(article)).toMatchObject({
+            mealDishId: rowId,
+          });
+          expect(knownVersion).toBe(removal - 1);
+        }
+        await converge();
+        const { rows } = await database.client.query<{ known: string }>(
+          "select known_version as known from sync_journal where mutation_id = any($1) order by seq",
+          [queued.map(({ id }) => id)],
+        );
+        expect(rows.map(({ known }) => Number(known))).toEqual(
+          queued.map(({ knownVersion }) => knownVersion),
+        );
+      },
+    );
+
+    it.each(
+      (["« Annuler »", "a check", "a store"] as const).flatMap((gesture) =>
+        ORDERS.map((order) => ({ gesture, order })),
+      ),
+    )(
+      "$gesture, $order: nothing else changes with it",
+      async ({ gesture, order }) => {
+        const { dishes, rowIds, others } = await takenOut(gesture);
+        // The second says all B knows, as it did before ticket #180.
+        const [, second] = await listPendingMutations(b.db);
+        await b.db.mutations.update(second.seq!, {
+          knownVersion: await readCursor(b.db),
+        });
+        a.time = at("10:04");
+        for (const other of others) await other();
+        await meet(order);
+        a.time = at("10:10");
+        await a.store.meals.addDishes(THURSDAY, dishes);
+        await converge();
+
+        await onBoth(async (device) => {
+          const [salt, pepper] = await Promise.all(
+            rowIds.map(async (rowId) =>
+              (await articlesOf(device, rowId)).map((row) => ({
+                storeId: row.storeId,
+                storeOverridden: row.storeOverridden,
+                checked: row.checked,
+                checkedAt: row.checkedAt,
+                removed: row.removed,
+                removedAt: row.removedAt,
+                deletedAt: row.deletedAt,
+                setAside: row.conflictOf !== null,
+              })),
+            ),
+          );
+          const inOrder = (rows: typeof salt) =>
+            rows.map((row) => JSON.stringify(row)).sort();
+          expect(salt.length).toBeGreaterThan(0);
+          expect(inOrder(salt)).toEqual(inOrder(pepper));
+        });
+        const { rows } = await database.client.query<{ outcome: string }>(
+          `select outcome from sync_journal
+           where device_id = $1 and row_id = any($2)
+           order by seq desc limit 2`,
+          [
+            await readDeviceId(b.db),
+            await Promise.all(
+              rowIds.map(
+                async (rowId) =>
+                  (await articlesOf(b, rowId)).find(
+                    (row) => row.conflictOf === null,
+                  )!.id,
+              ),
+            ),
+          ],
+        );
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toEqual(rows[1]);
+      },
+    );
   });
 
   it("« Annuler » leaves alone a dish the other took out or moved on meanwhile", async () => {
