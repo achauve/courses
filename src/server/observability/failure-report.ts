@@ -28,17 +28,27 @@ export interface FailureReport {
 
 export type FailureReporter = (report: FailureReport) => void;
 
-let reporter: FailureReporter | undefined;
+/**
+ * Kept on `globalThis`, not in a variable of this module: Next.js bundles
+ * `src/instrumentation.ts` (which starts Sentry and registers the reporter)
+ * and each route separately, so that each has its own copy of this module. A
+ * variable would be set in one copy and read in another, and nothing would
+ * ever be reported (seen on the production build; the unit tests have a
+ * single copy and cannot see it).
+ */
+const REPORTER_KEY = Symbol.for("courses.failureReporter");
+
+type WithReporter = { [REPORTER_KEY]?: FailureReporter };
 
 /** Registers where failures go; without argument, nowhere. */
 export function setFailureReporter(next?: FailureReporter): void {
-  reporter = next;
+  (globalThis as WithReporter)[REPORTER_KEY] = next;
 }
 
 /** Reports a failure. Never throws, never waits. */
 export function reportFailure(report: FailureReport): void {
   try {
-    reporter?.(report);
+    (globalThis as WithReporter)[REPORTER_KEY]?.(report);
   } catch {
     // Reporting a failure is never a reason to fail.
   }
