@@ -112,30 +112,39 @@ function sameState(left: State, right: State): boolean {
 /**
  * What to write over `target` for it to show `source`. The gestures keep
  * their own time, so that a later one made on another device still wins.
- * When the target holds a later gesture, the server would keep that one: the
- * gestures then take new times, later than any of the target and in the same
- * order, since that order is what tells a mark that still counts.
+ * The server keeps a later gesture the target holds: if that changes what
+ * shows, the gestures take new times, just after those of the target and in
+ * the same order, since that order is what tells a mark that still counts.
+ * No later than needed: a purchase the other made since must still win.
+ * `since`: the time of a gesture that is itself the reason to write.
  */
-function overwriting(source: State, target: State, now: string): State {
-  const outdated = GESTURES.some(([, at]) => {
-    const [ours, theirs] = [timeOf(source[at]), timeOf(target[at])];
-    return theirs !== null && (ours === null || ours < theirs);
-  });
-  const state = { ...UNTOUCHED, ...pickState(source) };
-  if (!outdated) return state;
+function overwriting(source: State, target: State, since: string | null) {
+  const state: State = { ...UNTOUCHED, ...pickState(source) };
+  const kept = { ...state };
+  for (const [mark, at] of GESTURES) {
+    const theirs = timeOf(target[at]);
+    if (theirs === null || theirs <= (timeOf(source[at]) ?? 0)) continue;
+    Object.assign(kept, { [mark]: target[mark], [at]: target[at] });
+  }
+  if (sameState(kept, source)) return kept;
 
   const times = [...new Set(GESTURES.map(([, at]) => timeOf(source[at]) ?? 0))];
   times.sort((a, b) => a - b);
-  const latest = Math.max(...GESTURES.map(([, at]) => timeOf(target[at]) ?? 0));
-  const first = Math.max(Date.parse(now) - times.length + 1, latest + 1);
+  const renewedTimes = new Map<number, number>();
+  let earliest = Math.max(
+    ...GESTURES.map(([, at]) => (timeOf(target[at]) ?? 0) + 1),
+    timeOf(since) ?? 0,
+  );
+  for (const time of times) {
+    const renewed = Math.max(time, earliest);
+    renewedTimes.set(time, renewed);
+    earliest = renewed + 1;
+  }
   const renewed = Object.fromEntries(
-    GESTURES.flatMap(([mark, at]) => {
-      const rank = times.indexOf(timeOf(source[at]) ?? 0);
-      return [
-        [mark, source[mark] ?? false],
-        [at, new Date(first + rank).toISOString()],
-      ];
-    }),
+    GESTURES.flatMap(([mark, at]) => [
+      [mark, source[mark] ?? false],
+      [at, new Date(renewedTimes.get(timeOf(source[at]) ?? 0)!).toISOString()],
+    ]),
   );
   return { ...state, ...renewed };
 }
@@ -166,7 +175,7 @@ async function carryState(
     );
     const id = plannedShoppingItemId(to, dishIngredientId);
     const target = await tx.get("shoppingItems", id);
-    const state = stateToWrite(stateOf(source), target, tx.now);
+    const state = stateToWrite(stateOf(source), target);
     if (state === undefined) continue;
     if (target === undefined) {
       await tx.create("shoppingItems", id, {
@@ -184,7 +193,7 @@ async function carryState(
   const id = shoppingDishId(to);
   const source = await tx.get("shoppingDishes", shoppingDishId(from));
   const target = await tx.get("shoppingDishes", id);
-  const state = stateToWrite(stateOf(source), target, tx.now);
+  const state = stateToWrite(stateOf(source), target);
   if (state === undefined) return;
   if (target === undefined) {
     await tx.create("shoppingDishes", id, { mealDishId: to, ...state });
@@ -197,12 +206,12 @@ async function carryState(
 function stateToWrite(
   source: State,
   target: StateRow | undefined,
-  now: string,
+  since: string | null = null,
 ): State | undefined {
   if (sameState(source, stateOf(target))) return undefined;
   return target === undefined
     ? pickState(source)
-    : overwriting(source, target, now);
+    : overwriting(source, target, since);
 }
 
 /** Puts a dish in a meal, whether it was there before or not. */
@@ -284,15 +293,8 @@ async function contentOf(
   }
   const order = compareMealRows(pending);
   // Versions set aside included: they are those of this meal, and follow it.
-  // An original before its copies, which follow it on the server.
   const textsOf = <Row extends MealNote | MealRemark>(rows: Row[]) =>
-    rows
-      .filter((row) => row.slot === slot && isLive(row))
-      .sort(
-        (a, b) =>
-          Number(a.conflictOf !== null) - Number(b.conflictOf !== null) ||
-          order(a, b),
-      );
+    rows.filter((row) => row.slot === slot && isLive(row)).sort(order);
   return {
     dishes: dishes.sort(order),
     notes: textsOf(await tx.where("mealNotes", "date", date)),
@@ -342,16 +344,38 @@ export async function moveMeal(
       await moveDish(tx, dishId, source, target);
       move.dishes.push({ dishId, from: source, to: target });
     }
-    for (const [table, part] of TEXT_TABLES) {
+    for (const [, part] of TEXT_TABLES) {
       for (const { id } of content[part]) {
-        await tx.update(table, id, target);
         move[part].push({ id, from: source, to: target });
       }
     }
   };
   await transfer(leaving, coming, move.from, move.to);
   if (move.swapped) await transfer(coming, leaving, move.to, move.from);
+  for (const [table, part] of TEXT_TABLES) {
+    const rows = originalsFirst([...leaving[part], ...coming[part]]);
+    const rank = new Map(rows.map(({ id }, index) => [id, index]));
+    move[part].sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+    for (const { id, to: target } of move[part]) {
+      await tx.update(table, id, target);
+    }
+  }
   return move;
+}
+
+/**
+ * Texts, each before the versions of it that were set aside. The server makes
+ * those of the same meal follow their original (`moveCopies`): in a swap, one
+ * that went first would be with it for a moment, and be taken back.
+ */
+function originalsFirst<Row extends MealNote | MealRemark>(rows: Row[]) {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const depth = (row: Row): number => {
+    const original = row.conflictOf === null ? null : byId.get(row.conflictOf);
+    if (original === undefined) return 1;
+    return original === null ? 0 : depth(original) + 1;
+  };
+  return [...rows].sort((a, b) => depth(a) - depth(b));
 }
 
 async function moveDish(

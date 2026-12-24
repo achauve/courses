@@ -192,29 +192,53 @@ export interface Move {
   actedAt: string;
 }
 
+/** A move found by the meal it left. */
+export interface Departure extends Move {
+  serverVersion: number;
+  /** Whether nothing took the dish out of that meal again since. */
+  isLast: boolean;
+}
+
 /**
- * The move that deleted a row, when a device had not received it yet; none
- * when the last deletion of the row was not a move, or was known to the
- * device.
+ * The first move that took a dish out of a meal after a version. An ordinary
+ * deletion does not count: the dish came back before it could move.
  */
-export async function findUnseenMove(
+export async function findDeparture(
   db: Db,
   rowId: string,
-  knownVersion: number,
-): Promise<Move | undefined> {
-  const { rows } = await db.query<
-    Omit<Move, "movedTo"> & { movedTo: string | null; serverVersion: number }
-  >(
-    `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS} from sync_journal
+  after: number,
+): Promise<Departure | undefined> {
+  const { rows } = await db.query<Departure>(
+    `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS},
+            not exists (
+              select 1 from sync_journal later
+              where later.written_row_id = $1 and later.type = 'delete'
+                and later.outcome = 'applied'
+                and later.server_version > departure.server_version
+            ) as "isLast"
+     from sync_journal departure
      where written_row_id = $1 and type = 'delete' and outcome = 'applied'
-     order by server_version desc
+       and moved_to is not null and server_version > $2
+     order by server_version
      limit 1`,
-    [rowId],
+    [rowId, after],
   );
-  const last = rows[0];
-  if (last === undefined || last.movedTo === null) return undefined;
-  if (last.serverVersion <= knownVersion) return undefined;
-  return { ...last, movedTo: last.movedTo };
+  return rows[0];
+}
+
+/** Version at which a device last put a row in place; 0 if it never did. */
+export async function lastPlacedBy(
+  db: Db,
+  rowId: string,
+  deviceId: string,
+): Promise<number> {
+  const { rows } = await db.query<{ version: number }>(
+    `select coalesce(max(server_version), 0)::float8 as version
+     from sync_journal
+     where written_row_id = $1 and type <> 'delete' and device_id = $2`,
+    [rowId, deviceId],
+  );
+  return rows[0]!.version;
 }
 
 /** Every move that brought a dish in the meal of this row. */

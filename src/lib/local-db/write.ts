@@ -118,6 +118,17 @@ export function write<Result>(
   // the gesture is written cannot make it look better informed than it was.
   let cursor: Promise<number> | undefined;
 
+  // An article whose dish has left its meal is only written by « Annuler »,
+  // for a gesture made before the dish left: the server makes it follow the
+  // dish, as any gesture made without knowing of the move (ticket #180).
+  const knownVersion = async (row: AnyRow) => {
+    const known = await (cursor ??= readCursor(db));
+    if (typeof row.mealDishId !== "string") return known;
+    const dish = await db.mealDishes.get(row.mealDishId);
+    if (dish === undefined || dish.deletedAt === null) return known;
+    return Math.max(0, Math.min(known, (dish.serverVersion ?? 0) - 1));
+  };
+
   const enqueue = async (
     table: TableName,
     type: MutationType,
@@ -133,7 +144,7 @@ export function write<Result>(
       type,
       fields,
       baseVersion: row.serverVersion ?? 0,
-      knownVersion: await (cursor ??= readCursor(db)),
+      knownVersion: await knownVersion(row),
       actedAt: now,
       ...(movedTo === undefined ? {} : { movedTo }),
     });

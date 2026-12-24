@@ -13,7 +13,7 @@
  * that row is then written on the row that takes over, in the name of its
  * author, under the same rules:
  *
- *   - it arrives after the move: as soon as it is applied (`unseenMove`);
+ *   - it arrives after the move: as soon as it is applied (`departureOf`);
  *   - it arrived before: when the move arrives (`lateStateWrites`).
  *
  * A version set aside on the first row follows too (`moveStateCopies`).
@@ -36,8 +36,10 @@ import type { PushedMutation } from "@/lib/sync/protocol";
 
 import {
   concurrentWrites,
-  findUnseenMove,
+  findDeparture,
+  lastPlacedBy,
   movesInto,
+  type Departure,
   type JournalEntry,
   type Move,
 } from "./journal";
@@ -109,20 +111,96 @@ function stateFieldsIn(
 }
 
 /**
- * The move that took the dish of a state row to another meal, when the
- * device that writes this state had not received it. None when the dish is
- * there, even if it left and came back.
+ * The move that took the dish of a state row to another meal, after a
+ * version. The dish the author of a gesture saw is the one that left first:
+ * another one may be there since, planned again or moved in its turn. A dish
+ * that came back by moves is followed from its last departure; none if it is
+ * there. `deviceId`: the device whose gesture it is, null for a gesture
+ * already carried by a move. If it put the dish there again itself since, its
+ * gesture is about that one, whatever left before.
  */
-export async function unseenMove(
+export async function departureOf(
   db: Db,
   state: ServerRow,
-  knownVersion: number,
-): Promise<Move | undefined> {
+  after: number,
+  deviceId: string | null,
+): Promise<Departure | undefined> {
   const mealDishId = state.mealDishId;
   if (typeof mealDishId !== "string") return undefined;
   const row = await lockRow(db, "mealDishes", mealDishId);
-  if (row === undefined || row.deletedAt === null) return undefined;
-  return findUnseenMove(db, mealDishId, knownVersion);
+  if (row === undefined) return undefined;
+  const placed =
+    deviceId === null ? 0 : await lastPlacedBy(db, mealDishId, deviceId);
+  let departure = await findDeparture(db, mealDishId, Math.max(after, placed));
+  // Versions only grow along the moves: this ends.
+  let move = departure;
+  while (move !== undefined) {
+    const { movedTo, serverVersion } = move;
+    move = await findDeparture(db, movedTo, serverVersion);
+    if (move?.movedTo !== mealDishId) continue;
+    departure = await findDeparture(db, mealDishId, move.serverVersion);
+    move = departure;
+  }
+  return (
+    departure && {
+      ...departure,
+      isLast: departure.isLast && row.deletedAt !== null,
+    }
+  );
+}
+
+/** The gestures of a state nobody touched. */
+const UNTOUCHED = { checked: false } as const;
+
+/**
+ * A gesture on the state of a dish that left, and what to carry of it. Most
+ * often the state row says it: what the gesture left there. Not when the
+ * dish was planned there again since: the row is that of the new one, « à
+ * acheter », and the gesture itself goes, except where another one, later
+ * than it, was already there when the dish left.
+ */
+export async function leavingGesture(
+  db: Db,
+  table: StateTable,
+  state: ServerRow,
+  mutation: PushedMutation,
+  departure: Departure,
+): Promise<{ state: ServerRow; write: PushedMutation }> {
+  if (departure.isLast) return { state, write: mutation };
+  const before = (await concurrentWrites(db, state.id, 0, null)).filter(
+    (entry) => entry.serverVersion < departure.serverVersion,
+  );
+  const fields: Fields = {};
+  const left: Fields = {};
+  for (const [name, value] of Object.entries(mutation.fields)) {
+    const time = gestureTimeOf(table, name);
+    // Its own store: settled there, the row holds it whole.
+    if (time === undefined) {
+      fields[name] = value;
+      continue;
+    }
+    const madeAt = mutation.fields[time];
+    if (typeof madeAt !== "string") continue;
+    const isBeaten = before.some(
+      (entry) =>
+        typeof entry.fields[time] === "string" &&
+        Date.parse(entry.fields[time]) > Date.parse(madeAt),
+    );
+    if (!isBeaten) fields[name] = left[name] = value;
+  }
+  const untouched = Object.fromEntries(
+    Object.keys(TABLES[table].columns)
+      .filter((name) => gestureTimeOf(table, name) !== undefined)
+      .map((name) => [name, null]),
+  );
+  const chosen = startStateColumns(table).some((name) =>
+    Object.hasOwn(fields, name),
+  );
+  const store = chosen ? {} : (TABLES[table].startState as Fields);
+  return {
+    state: { ...state, ...untouched, ...UNTOUCHED, ...store, ...left },
+    write: { ...mutation, fields },
+  };
 }
 
 /**

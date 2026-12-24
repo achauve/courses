@@ -65,14 +65,15 @@ import {
 } from "./journal";
 import {
   carriedWrite,
+  departureOf,
   gesturesOnState,
   isSameDishElsewhere,
   isStateTable,
   isWriteOfMove,
+  leavingGesture,
   lateStateWrites,
   moveCopiesOfStates,
   moveStateCopies,
-  unseenMove,
 } from "./moves";
 import {
   insertRow,
@@ -137,6 +138,8 @@ type Fields = Record<string, unknown>;
 interface Carried {
   /** The state rows it went through. */
   seen: ReadonlySet<string>;
+  /** Version of the move that carries it: it follows the later ones only. */
+  after: number;
 }
 
 function businessColumns(table: TableName): Record<string, ColumnDef> {
@@ -466,6 +469,12 @@ function journalledChanges(
 const isPlace = (table: TableName, name: string) =>
   togetherWith(table, name).length > 1;
 
+/** Whether a modification only takes a text to another meal. */
+function isMoveOfText(table: TableName, fields: Fields): boolean {
+  const names = Object.keys(fields);
+  return names.length > 0 && names.every((name) => isPlace(table, name));
+}
+
 function withoutPlace(table: TableName, fields: Fields): Fields {
   return Object.fromEntries(
     Object.entries(fields).filter(([name]) => !isPlace(table, name)),
@@ -487,7 +496,8 @@ function isBeside(table: TableName, copy: ServerRow, original: ServerRow) {
  * else did. Undefined when the move itself is contested. `setAside`: the copy
  * made of the row the mutation aims at, when it does not aim at one itself.
  * Contested by what the device had not received: on a copy, `baseVersion` is
- * that of the copy, and says nothing of the original.
+ * that of the copy, and says nothing of the original. A device that had
+ * received the copy sees two texts, and says where each one goes.
  */
 async function originalToMove(
   context: Context,
@@ -495,10 +505,7 @@ async function originalToMove(
   setAside: ServerRow | undefined,
 ): Promise<ServerRow | undefined> {
   const { table, fields, knownVersion } = mutation;
-  const names = Object.keys(fields);
-  if (names.length === 0 || !names.every((name) => isPlace(table, name))) {
-    return undefined;
-  }
+  if (!isMoveOfText(table, fields)) return undefined;
   const copy = setAside ?? (await lockRow(context.db, table, mutation.rowId));
   if (copy === undefined || copy.conflictOf === null) return undefined;
   const original = await lockRow(context.db, table, copy.conflictOf);
@@ -509,6 +516,10 @@ async function originalToMove(
   ) {
     return undefined;
   }
+  const [birth] = await concurrentWrites(context.db, copy.id, 0, null);
+  if (birth !== undefined && birth.serverVersion <= knownVersion) {
+    return undefined;
+  }
   const writes = await concurrentWrites(
     context.db,
     original.id,
@@ -516,7 +527,7 @@ async function originalToMove(
     context.deviceId,
   );
   const contested = writes.some((entry) =>
-    names.some((name) => wrote(table, entry, name)),
+    Object.keys(fields).some((name) => wrote(table, entry, name)),
   );
   return contested ? undefined : original;
 }
@@ -600,12 +611,19 @@ async function applyChange(
   if (
     deletion !== undefined &&
     current.conflictOf !== null &&
-    Object.keys(changes).length > 0 &&
-    Object.keys(changes).every((name) => isPlace(table, name))
+    isMoveOfText(table, changes)
   ) {
     // A version set aside, sorted meanwhile: that its meal moved is no
-    // reason to bring it back (ticket #180).
-    return { status: "applied", ...NOTHING_WRITTEN, parentId };
+    // reason to bring it back when the row in place went there too (ticket
+    // #180). Otherwise the move is to be sorted, and comes back with it.
+    const original = await lockRow(db, table, current.conflictOf);
+    if (
+      original !== undefined &&
+      original.deletedAt === null &&
+      isBeside(table, { ...current, ...changes }, original)
+    ) {
+      return { status: "applied", ...NOTHING_WRITTEN, parentId };
+    }
   }
   if (deletion !== undefined) {
     const row = validate(table, {
@@ -856,6 +874,16 @@ async function apply(
       touch(context, mutation.table, original.id);
       return applyChange(context, mutation, original);
     }
+    if (
+      copy !== undefined &&
+      copy.deletedAt !== null &&
+      isMoveOfText(mutation.table, mutation.fields)
+    ) {
+      // Sorted before this push came again: the move is judged on it, as
+      // when the device had the answer and aims at it by itself.
+      touch(context, mutation.table, copy.id);
+      return applyChange(context, mutation, copy);
+    }
     if (copy !== undefined) return applyToCopy(context, mutation, copy);
   }
 
@@ -890,7 +918,12 @@ async function followMove(
   // A version set aside is sorted where it is.
   if (state === undefined || state.conflictOf !== null) return outcome;
   const seen = new Set(carried?.seen).add(state.id);
-  let move = await unseenMove(db, state, mutation.knownVersion);
+  let move = await departureOf(
+    db,
+    state,
+    carried?.after ?? mutation.knownVersion,
+    carried === undefined ? context.deviceId : null,
+  );
 
   if (outcome.conflict?.kind === "edit") {
     // Set aside: that version goes, not the one in place.
@@ -900,22 +933,26 @@ async function followMove(
       if (!copy || seen.has(copy.conflictOf!)) break;
       seen.add(copy.conflictOf!);
       state = (await lockRow(db, table, copy.conflictOf!))!;
-      move = await unseenMove(db, state, mutation.knownVersion);
+      move = await departureOf(db, state, move.serverVersion, null);
     }
     return outcome;
   }
 
   if (move === undefined) return outcome;
+  const left = await leavingGesture(db, table, state, mutation, move);
   const next = await carriedWrite(
     db,
     table,
-    state,
-    [mutation],
+    left.state,
+    [left.write],
     move.movedTo,
     mutation,
   );
   if (next === undefined || seen.has(next.rowId)) return outcome;
-  const there = await processMutation(context, next, { seen });
+  const there = await processMutation(context, next, {
+    seen,
+    after: move.serverVersion,
+  });
   touch(context, table, next.rowId);
   if (there.conflict?.kind !== "edit") return outcome;
   // Contested where the dish is now: the device learns it, so that what it
@@ -1070,7 +1107,8 @@ async function carryLateWrites(
         copies: new Map(),
       },
       late.mutation,
-      { seen: new Set([late.from]) },
+      // The dish is there now: it left for nowhere else since.
+      { seen: new Set([late.from]), after: Number.MAX_SAFE_INTEGER },
     );
     touch(context, late.mutation.table, late.mutation.rowId);
     if (outcome.conflict !== undefined) {
