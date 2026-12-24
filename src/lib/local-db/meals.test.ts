@@ -514,7 +514,7 @@ describe("a slot where the dish was before", () => {
     },
   );
 
-  it("known limit, until the next part of #180: planned again where it was, a dish that left finds the state it had there", async () => {
+  it("known limit, until ticket #198: planned again where it was, a dish that left finds the state it had there", async () => {
     const { gratin, salad } = await thursday();
     const before = byLabel(await listed());
     await store.meals.move(THURSDAY, FRIDAY);

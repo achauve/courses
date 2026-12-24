@@ -2497,7 +2497,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
-    it("known limit, until the next part of #180: the meal moved and the dish planned again in its place, its article is still bought there", async () => {
+    it("known limit, until ticket #198: the meal moved and the dish planned again in its place, its article is still bought there", async () => {
       const { gratin } = await planned();
       a.time = at("10:01");
       await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
