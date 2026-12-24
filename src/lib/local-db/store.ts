@@ -9,10 +9,9 @@
  * stay as they are, and the reads leave them out.
  */
 import { pickCategoryColor } from "@/lib/model/categories";
-import { DEFAULT_COURSE, type Course } from "@/lib/model/courses";
+import type { Course } from "@/lib/model/courses";
 import { toCivilDate, type CivilDate } from "@/lib/model/dates";
 import {
-  dishCategoryId,
   householdSettingsId,
   mealDishId,
   mealRemarkId,
@@ -36,7 +35,6 @@ import {
 import type {
   CategoryColor,
   CategoryIcon,
-  DishCategory,
   Fields,
   RegularItem,
 } from "@/lib/model/schema";
@@ -52,8 +50,9 @@ import {
   type BulkResult,
 } from "./bulk";
 import type { LocalDb } from "./db";
+import { changeDish, createDish, linkCategory } from "./dish-save";
 import { forgetRegularChecks } from "./meta";
-import { regularItemRoots } from "./queries";
+import { regularItemRoots, type DishView } from "./queries";
 import { NO_MENTION } from "./resolve";
 import {
   RowNotFoundError,
@@ -222,8 +221,11 @@ export interface LocalStore {
     /**
      * Creates or changes a dish with its categories and ingredients, as the
      * dish form saves it: in one gesture. Lines left out are deleted.
+     * `opened`: the dish as the form showed it. Only what differs from it is
+     * written, as someone who knew nothing later: what the other device
+     * changed meanwhile stays, or gives a conflict to sort (ticket #190).
      */
-    save(input: DishInput): Promise<string>;
+    save(input: DishInput, opened?: DishView): Promise<string>;
     /**
      * Changes only the fields given, with the same writes as `save`: what
      * is left out is not written, a value equal to the one stored writes
@@ -233,9 +235,13 @@ export interface LocalStore {
     change(id: string, changes: DishChanges): Promise<boolean>;
     /**
      * Deletes a dish and takes it out of the meals from `today` on. Past
-     * meals keep it.
+     * meals keep it. `opened`: the dish as the form showed it; changed by the
+     * other device since, it is kept, with a conflict to sort.
      */
-    remove(id: string, options?: { today?: CivilDate }): Promise<void>;
+    remove(
+      id: string,
+      options?: { today?: CivilDate; opened?: DishView },
+    ): Promise<void>;
     /**
      * Bulk actions of the table (ticket #107), each in one gesture. Dishes
      * deleted meanwhile and dishes that would not change are left out; the
@@ -741,29 +747,6 @@ async function writeRemark(
   });
 }
 
-/**
- * Puts a category on a dish: one link per category, with a deterministic
- * identifier. A link removed earlier is restored, not created again.
- * Returns whether anything was written.
- */
-async function linkCategory(
-  tx: WriteContext,
-  links: DishCategory[],
-  dishId: string,
-  categoryId: string,
-): Promise<boolean> {
-  const linkId = dishCategoryId(dishId, categoryId);
-  const link = links.find((row) => row.id === linkId);
-  if (link === undefined) {
-    await tx.create("dishCategories", linkId, { dishId, categoryId });
-    return true;
-  }
-  if (!isLive(link)) {
-    return tx.update("dishCategories", linkId, { deletedAt: null });
-  }
-  return false;
-}
-
 export function createLocalStore(
   db: LocalDb,
   options: WriteOptions = {},
@@ -970,87 +953,19 @@ export function createLocalStore(
     },
 
     dishes: {
-      save: (input) =>
-        run(async (tx) => {
-          const id = input.id ?? newId();
-          if (input.id === undefined) {
-            await tx.create("dishes", id, {
-              name: input.name,
-              recipeUrl: input.recipeUrl ?? null,
-              course: input.course ?? DEFAULT_COURSE,
-              defaultStoreId: input.defaultStoreId ?? null,
-            });
-          } else {
-            await tx.update("dishes", id, {
-              name: input.name,
-              ...(input.recipeUrl === undefined
-                ? {}
-                : { recipeUrl: input.recipeUrl }),
-              ...(input.course === undefined ? {} : { course: input.course }),
-              ...(input.defaultStoreId === undefined
-                ? {}
-                : { defaultStoreId: input.defaultStoreId }),
-            });
-          }
-
-          // Categories: those given and no other.
-          const links = await tx.where("dishCategories", "dishId", id);
-          const wanted = new Set(input.categoryIds);
-          for (const categoryId of wanted) {
-            await linkCategory(tx, links, id, categoryId);
-          }
-          for (const link of links) {
-            if (isLive(link) && !wanted.has(link.categoryId)) {
-              await tx.remove("dishCategories", link.id);
-            }
-          }
-
-          // Ingredients: the lines given are kept in that order, the others
-          // are deleted. Only the lines that moved get a new position.
-          const current = (
-            await tx.where("dishIngredients", "dishId", id)
-          ).filter(isLive);
-          const currentById = new Map(current.map((line) => [line.id, line]));
-          const lines = input.ingredients.map((line) => {
-            // A line of another dish, or a deleted one, is not ours to change.
-            if (line.id !== undefined && !currentById.has(line.id)) {
-              throw new RowNotFoundError("dishIngredients", line.id);
-            }
-            return {
-              ...line,
-              id: line.id ?? newId(),
-              isNew: line.id === undefined,
-            };
-          });
-          const positions = assignPositions(
-            lines.map((line) => ({
-              id: line.id,
-              position: currentById.get(line.id)?.position ?? null,
-            })),
-          );
-          const keptIds = new Set(lines.map((line) => line.id));
-          for (const line of current) {
-            if (!keptIds.has(line.id)) {
-              await tx.remove("dishIngredients", line.id);
-            }
-          }
-          for (const line of lines) {
-            const fields = {
-              label: line.label,
-              defaultStoreId: line.defaultStoreId,
-              position: positions.get(line.id)!,
-            };
-            if (line.isNew) {
-              await tx.create("dishIngredients", line.id, {
-                dishId: id,
-                ...fields,
-              });
-            } else {
-              await tx.update("dishIngredients", line.id, fields);
-            }
-          }
-          return id;
-        }),
+      save: (input, opened) => {
+        const { id } = input;
+        if (id === undefined) return run((tx) => createDish(tx, input));
+        return write(db, (tx) => changeDish(tx, id, input, opened), {
+          ...options,
+          // A row the form did not show arrived after it was opened.
+          seen: opened && {
+            cursor: opened.seen.cursor,
+            versionOf: (rowId, fields) =>
+              opened.seen.versionOf(rowId, fields) ?? opened.seen.cursor,
+          },
+        });
+      },
 
       change: (id, changes) =>
         run(async (tx) => {
@@ -1082,13 +997,22 @@ export function createLocalStore(
           return changed;
         }),
 
-      remove: (id, { today = toCivilDate(new Date()) } = {}) =>
-        run(async (tx) => {
-          if ((await tx.get("dishes", id)) === undefined) {
-            throw new RowNotFoundError("dishes", id);
-          }
-          await removeDish(tx, id, today);
-        }),
+      remove: (id, { today = toCivilDate(new Date()), opened } = {}) =>
+        write(
+          db,
+          async (tx) => {
+            if ((await tx.get("dishes", id)) === undefined) {
+              throw new RowNotFoundError("dishes", id);
+            }
+            await removeDish(tx, id, today);
+          },
+          {
+            ...options,
+            // The meals are as they are now: the question asked before
+            // names them as they change.
+            seen: opened?.seen,
+          },
+        ),
       addCategory: (dishIds, categoryId) =>
         run((tx) => addCategory(tx, dishIds, categoryId)),
       removeCategory: (dishIds, categoryId) =>

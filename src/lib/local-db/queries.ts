@@ -34,6 +34,9 @@ import {
 import { TABLE_NAMES } from "@/lib/model/tables";
 
 import type { LocalDb } from "./db";
+import { readCursor } from "./meta";
+import type { Mutation } from "./mutations";
+import type { Seen } from "./write";
 
 /** Every row of the local database, and what is still waiting to be sent. */
 export interface Snapshot extends Dataset {
@@ -42,6 +45,13 @@ export interface Snapshot extends Dataset {
    * mutation in the queue.
    */
   pending: ReadonlyMap<string, number>;
+  /** The pending mutations of each row: what they change, and from what. */
+  unsent: ReadonlyMap<
+    string,
+    Pick<Mutation, "fields" | "baseVersion" | "knownVersion">[]
+  >;
+  /** How far the device has received the changes of the others. */
+  cursor: number;
 }
 
 export interface CategoryView extends Category {
@@ -66,6 +76,8 @@ export interface DishView extends Dish {
   ingredients: IngredientView[];
   /** True while a change of the dish, its categories or its lines waits. */
   pending: boolean;
+  /** The versions shown, for what is written from this view later. */
+  seen: Seen;
 }
 
 /** An article the household buys regularly (ticket #164). */
@@ -214,12 +226,17 @@ const isLive = (row: { deletedAt: string | null }) => row.deletedAt === null;
 /** Reads the whole local database in one consistent read. */
 export function readSnapshot(db: LocalDb): Promise<Snapshot> {
   return db.transaction("r", db.tables, async () => {
-    const [tables, mutations] = await Promise.all([
+    const [tables, mutations, cursor] = await Promise.all([
       Promise.all(TABLE_NAMES.map((table) => db.table(table).toArray())),
       db.mutations.orderBy("seq").toArray(),
+      readCursor(db),
     ]);
     const pending = new Map<string, number>();
+    const unsent = new Map<string, Mutation[]>();
     for (const mutation of mutations) {
+      const others = unsent.get(mutation.rowId);
+      if (others === undefined) unsent.set(mutation.rowId, [mutation]);
+      else others.push(mutation);
       if (!pending.has(mutation.rowId)) {
         pending.set(mutation.rowId, mutation.seq);
       }
@@ -229,6 +246,8 @@ export function readSnapshot(db: LocalDb): Promise<Snapshot> {
         TABLE_NAMES.map((table, index) => [table, tables[index]]),
       ) as Dataset),
       pending,
+      unsent,
+      cursor,
     };
   });
 }
@@ -260,6 +279,38 @@ export function withCopiesAfterOriginals<
   return roots.sort(compare).flatMap(withCopies);
 }
 
+/**
+ * The versions of a dish, its links and its lines a view shows (ticket
+ * #190). A pending change hides what was received since for its fields: the
+ * view shows them as they were when it was made, and nothing says the
+ * household saw a later value.
+ */
+function seenIn(
+  { unsent, cursor }: Snapshot,
+  received: ReadonlyMap<string, number>,
+): Seen {
+  const pendingOf = (rowId: string) => unsent.get(rowId) ?? [];
+  let known = cursor;
+  for (const [rowId, version] of received) {
+    for (const { baseVersion, knownVersion } of pendingOf(rowId)) {
+      if (baseVersion < version) known = Math.min(known, knownVersion);
+    }
+  }
+  return {
+    cursor: known,
+    versionOf(rowId, fields) {
+      const version = received.get(rowId);
+      if (version === undefined) return undefined;
+      const hiding = pendingOf(rowId).filter(
+        (pending) =>
+          fields.length === 0 ||
+          fields.some((name) => Object.hasOwn(pending.fields, name)),
+      );
+      return Math.min(version, ...hiding.map((pending) => pending.baseVersion));
+    },
+  };
+}
+
 /** Views of every dish, deleted ones included, by identifier. */
 function dishViews(snapshot: Snapshot): Map<string, DishView> {
   const categories = new Map(
@@ -268,6 +319,14 @@ function dishViews(snapshot: Snapshot): Map<string, DishView> {
   const stores = new Map(
     snapshot.stores.filter(isLive).map((row) => [row.id, row]),
   );
+  // Deleted rows too: a link taken off, seen as such, may be put back.
+  const received = new Map<string, Map<string, number>>();
+  for (const { id, serverVersion } of snapshot.dishes) {
+    received.set(id, new Map([[id, serverVersion ?? 0]]));
+  }
+  for (const row of [...snapshot.dishCategories, ...snapshot.dishIngredients]) {
+    received.get(row.dishId)?.set(row.id, row.serverVersion ?? 0);
+  }
   const views = new Map<string, DishView>(
     snapshot.dishes.map((dish) => [
       dish.id,
@@ -280,6 +339,7 @@ function dishViews(snapshot: Snapshot): Map<string, DishView> {
         categories: [],
         ingredients: [],
         pending: snapshot.pending.has(dish.id),
+        seen: seenIn(snapshot, received.get(dish.id)!),
       },
     ]),
   );
