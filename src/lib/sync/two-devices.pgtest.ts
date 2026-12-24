@@ -3497,6 +3497,79 @@ describe("a meal moved to another slot (ticket #180)", () => {
           await saltIs(THURSDAY, shownAs);
         },
       );
+
+      it.each(["nothing sent yet", "an answer lost"])(
+        "then the move undone, %s, after an older uncheck of the other: the later check is kept",
+        async (how) => {
+          const { gratin } = await planned();
+          a.time = at("10:00");
+          await setCheckedOn(a, THURSDAY, "Sel", true);
+          await converge();
+          b.time = at("10:01");
+          await setCheckedOn(b, THURSDAY, "Sel", false);
+          a.time = at("10:04");
+          await setCheckedOn(a, THURSDAY, "Sel", false);
+          a.time = at("10:05");
+          await setCheckedOn(a, THURSDAY, "Sel", true);
+          a.time = at("10:10");
+          const move = await a.store.meals.move(THURSDAY, FRIDAY);
+          a.time = at("10:11");
+          await a.store.meals.addDishes(THURSDAY, [gratin]);
+          if (how === "an answer lost") {
+            await a.syncAndLoseAnswer();
+            await b.sync();
+          }
+          a.time = at("10:12");
+          await a.store.meals.undoMove(move!);
+          await meet(order);
+          await saltIs(THURSDAY, BOUGHT);
+        },
+      );
+
+      it("known limit: taken out of the list by the other before, then bought by the one that moves the meal: out of it for this meal", async () => {
+        const { gratin } = await planned();
+        b.time = at("10:01");
+        await b.store.shopping.removeLine(await lineFor(b, THURSDAY, "Sel"));
+        a.time = at("10:04");
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:11");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await saltIs(THURSDAY, { ...TO_BUY, removed: true });
+        await saltIs(FRIDAY, BOUGHT);
+      });
+
+      it("known limit: taken out by the other while the meal moved, then planned again by it: it keeps its state", async () => {
+        const { gratin } = await planned();
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        await converge();
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        b.time = at("10:05");
+        await b.store.meals.removeDish(THURSDAY, gratin);
+        await meet(order);
+        b.time = at("10:20");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        await converge();
+        expect(await stateOn(a, THURSDAY)).toEqual(BOUGHT);
+        expect(await stateOn(a, FRIDAY)).toEqual(BOUGHT);
+      });
+
+      it("taken out of the meal where it went, then planned again by hand: to buy", async () => {
+        const { gratin } = await planned();
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await converge();
+        a.time = at("10:11");
+        await a.store.meals.removeDish(FRIDAY, gratin);
+        a.time = at("10:12");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await saltIs(THURSDAY, TO_BUY);
+      });
     });
 
     it("moved then undone while the other checks: the check is kept", async () => {

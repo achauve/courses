@@ -483,7 +483,8 @@ export async function marksToTakeOff(
  * For a dish that a move brings to a meal where it had been planned again
  * without the device seeing its articles to buy (« Annuler » of the move):
  * the device wrote nothing for a mark it saw there already. The gestures of
- * the dish that comes, where the meal has none.
+ * the dish that comes, where the meal has none or an older one: the latest
+ * of each article, as on the device (`mergeState`).
  */
 export async function marksToPutBack(
   db: Db,
@@ -499,7 +500,15 @@ export async function marksToPutBack(
       if (!(await isToBuyAgainSince(db, id, knownVersion))) continue;
       const fields: Fields = {};
       for (const time of gestureTimeColumns(table)) {
-        if (state[time] !== null || source[time] === null) continue;
+        const theirs = source[time];
+        const latest = state[time];
+        if (typeof theirs !== "string") continue;
+        if (
+          typeof latest === "string" &&
+          Date.parse(latest) >= Date.parse(theirs)
+        ) {
+          continue;
+        }
         for (const name of Object.keys(untouchedGroup(table, time))) {
           fields[name] = source[name];
         }
