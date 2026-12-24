@@ -3413,6 +3413,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
           await a.store.meals.addDishes(THURSDAY, [gratin]);
           expect(await stateOn(a, THURSDAY)).toEqual(BOUGHT);
           a.time = at("10:20");
+          return gratin;
         }
 
         it("the article bought for every meal at once: to buy again for this one", async () => {
@@ -3425,7 +3426,9 @@ describe("a meal moved to another slot (ticket #180)", () => {
         });
 
         it("the articles taken cleared from the list: out of it for this meal too", async () => {
-          await notSentYet();
+          const gratin = await notSentYet();
+          // Bought for every meal that is left: only such a line is cleared.
+          await a.store.meals.removeDish(SATURDAY, gratin);
           const list = selectShoppingList(await readSnapshot(a.db), WEEK);
           await a.store.shopping.clearTaken(list.lines);
           await meet(order);
