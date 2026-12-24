@@ -11,12 +11,14 @@ import type {
   MealEntry,
   MealItem,
   MealNote,
+  MealNoteEntry,
   MealRef,
   MealRemark,
   MealRemarkEntry,
 } from "@/lib/local-db/hooks";
 import type { CivilDate } from "@/lib/model/dates";
 import type { MealSlot } from "@/lib/model/ids";
+import { useKeptRows } from "@/lib/use-kept-rows";
 
 import { MealMenu } from "./meal-menu";
 import { NoteRow } from "./note-row";
@@ -33,14 +35,25 @@ import {
   SLOTS,
 } from "./week-text";
 
+/** A free text being changed in place. */
+export interface EditedNote {
+  meal: MealRef;
+  /** As it was shown when its field opened. */
+  opened: MealNoteEntry;
+}
+
 type WeekDayProps = {
   day: DayMeals;
   today: CivilDate;
   onOpenDish: (meal: MealRef, entry: MealEntry) => void;
   /** The « + » of a meal: opens the choice of dishes. */
   onAddDish?: (meal: MealRef) => void;
-  onRenameNote?: (note: MealNote, label: string) => void;
   onRemoveNote?: (meal: MealRef, note: MealNote) => void;
+  /** The free texts being changed in place, of every day. */
+  editing: readonly EditedNote[];
+  onEditNote: (edited: EditedNote) => void;
+  /** Done with one. `label`: the text to keep, or null for none. */
+  onNoteEdited: (edited: EditedNote, label: string | null) => void;
   /**
    * Opens the panel of the note of a meal (null: to write one), from the
    * element that takes the focus back.
@@ -116,6 +129,9 @@ export function WeekDay({ day, today, ...actions }: WeekDayProps) {
   );
 }
 
+const itemId = (item: MealItem) =>
+  item.kind === "dish" ? item.mealDish.id : item.note.id;
+
 type MealProps = Omit<WeekDayProps, "day" | "today"> & {
   date: CivilDate;
   slot: MealSlot;
@@ -134,12 +150,24 @@ function Meal({
   isToday,
   onOpenDish,
   onAddDish,
-  onRenameNote,
   onRemoveNote,
+  editing,
+  onEditNote,
+  onNoteEdited,
   onOpenRemark,
 }: MealProps) {
   const meal = { date, slot };
-  const empty = items.length === 0;
+  const edited = editing.filter(
+    (one) => one.meal.date === date && one.meal.slot === slot,
+  );
+  const shown = useKeptRows(
+    items,
+    edited.map(({ opened }) => opened.note.id),
+    itemId,
+  );
+  const editedNote = (id: string) =>
+    edited.find(({ opened }) => opened.note.id === id);
+  const empty = shown.length === 0;
   const headingId = `${dayAnchor(date)}-${slot}`;
   const menuId = mealMenuId(date, slot);
   const remark = remarks[0]?.remark ?? null;
@@ -191,7 +219,7 @@ function Meal({
       </div>
       {empty ? null : (
         <ul className="pb-1 lg:col-start-1 lg:row-start-1 lg:pb-0">
-          {items.map((item) =>
+          {shown.map((item) =>
             item.kind === "dish" ? (
               <li key={item.mealDish.id}>
                 <DishRow
@@ -207,7 +235,12 @@ function Meal({
                   slot={slot}
                   pending={item.pending}
                   isToday={isToday}
-                  onRename={(label) => onRenameNote?.(item.note, label)}
+                  editing={editedNote(item.note.id) !== undefined}
+                  onEdit={() => onEditNote({ meal, opened: item })}
+                  onEditDone={(label) => {
+                    const done = editedNote(item.note.id);
+                    if (done) onNoteEdited(done, label);
+                  }}
                   onRemove={() => onRemoveNote?.(meal, item.note)}
                 />
               </li>

@@ -24,12 +24,13 @@ import {
 } from "@/lib/local-db/hooks";
 import { addDays, type CivilDate } from "@/lib/model/dates";
 import type { PlanLength } from "@/lib/model/plan-length";
+import { useKeptRows } from "@/lib/use-kept-rows";
 
 import { MealPicker } from "./meal-picker";
 import { PlanLengthControl } from "./plan-length";
 import { RemarkSheet } from "./remark-sheet";
 import { useToday } from "./use-today";
-import { WeekDay } from "./week-day";
+import { WeekDay, type EditedNote } from "./week-day";
 import { WeekStrip } from "./week-strip";
 import {
   mealMenuId,
@@ -71,6 +72,9 @@ export function WeekScreen() {
   return <Week today={today} />;
 }
 
+const NO_DAYS: DayMeals[] = [];
+const dateOf = (day: DayMeals) => day.date;
+
 function Week({ today }: { today: CivilDate }) {
   const days = useMeals(today);
   const planLength = usePlanLength();
@@ -80,6 +84,15 @@ function Week({ today }: { today: CivilDate }) {
   const [remarkPanel, setRemarkPanel] = useState<RemarkPanel | null>(null);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
   const noticeCount = useRef(0);
+
+  // The free texts being changed: their day stays, even out of the period
+  // once the other phone made it shorter, or past midnight (ticket #190).
+  const [editing, setEditing] = useState<readonly EditedNote[]>([]);
+  const shownDays = useKeptRows(
+    days ?? NO_DAYS,
+    editing.map(({ meal }) => meal.date),
+    dateOf,
+  );
 
   const closePanel = () => setPanel(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
@@ -117,8 +130,11 @@ function Week({ today }: { today: CivilDate }) {
     });
   };
 
-  const renameNote = (note: MealNote, label: string) => {
-    store.meals.renameNote(note.id, label).catch(() => {
+  const noteEdited = (edited: EditedNote, label: string | null) => {
+    setEditing((current) => current.filter((one) => one !== edited));
+    if (label === null) return;
+    const { opened } = edited;
+    store.meals.renameNote(opened.note.id, label, opened).catch(() => {
       notify("Le texte n’a pas pu être modifié. Réessayez.");
     });
   };
@@ -201,9 +217,10 @@ function Week({ today }: { today: CivilDate }) {
         }
       />
 
-      {days ? (
+      {/* At midnight, the days are read again: a text being changed stays. */}
+      {days || shownDays.length > 0 ? (
         <>
-          <WeekStrip days={days} today={today} />
+          {days ? <WeekStrip days={days} today={today} /> : null}
           <div className="mt-2 flex flex-col gap-3 lg:mt-5 lg:block lg:overflow-hidden lg:rounded-xl lg:border lg:border-border lg:bg-card lg:shadow-sm">
             <div
               aria-hidden="true"
@@ -213,7 +230,7 @@ function Week({ today }: { today: CivilDate }) {
               <span>Déjeuner</span>
               <span>Dîner</span>
             </div>
-            {days.map((day) => (
+            {shownDays.map((day) => (
               <WeekDay
                 key={day.date}
                 day={day}
@@ -222,7 +239,11 @@ function Week({ today }: { today: CivilDate }) {
                   setPanel({ kind: "detail", dishId: entry.dish.id, meal })
                 }
                 onAddDish={setPicker}
-                onRenameNote={renameNote}
+                editing={editing}
+                onEditNote={(edited) =>
+                  setEditing((current) => [...current, edited])
+                }
+                onNoteEdited={noteEdited}
                 onRemoveNote={removeNote}
                 onOpenRemark={(meal, remark, openedFrom) =>
                   setRemarkPanel({ meal, remark, openedFrom })

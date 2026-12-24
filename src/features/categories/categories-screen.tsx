@@ -16,6 +16,7 @@ import {
   type CategoryView,
 } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+import { useKeptRows } from "@/lib/use-kept-rows";
 
 import { ConflictFlag } from "@/features/dishes/dish-badges";
 
@@ -27,6 +28,9 @@ import {
   deletionText,
   deletionTitle,
 } from "./category-text";
+
+const NO_CATEGORIES: CategoryView[] = [];
+const idOf = (category: CategoryView) => category.id;
 
 const CREATE_FAILED = "La catégorie n’a pas pu être créée. Réessayez.";
 const DELETE_FAILED =
@@ -42,6 +46,11 @@ export function CategoriesScreen() {
   const categories = useCategories();
   const localStore = useLocalStore();
   const [editing, setEditing] = useState<string | null>(null);
+  const shown = useKeptRows(
+    categories ?? NO_CATEGORIES,
+    editing === null ? [] : [editing],
+    idOf,
+  );
   const [deleting, setDeleting] = useState<CategoryView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const removing = useRef(false);
@@ -58,7 +67,7 @@ export function CategoriesScreen() {
     if (removing.current) return;
     removing.current = true;
     try {
-      await localStore.categories.remove(category.id);
+      await localStore.categories.remove(category.id, category);
       setFailure(null);
     } catch (error) {
       console.error(error);
@@ -95,12 +104,12 @@ export function CategoriesScreen() {
             </p>
           ) : null}
 
-          {categories.length > 0 ? (
+          {shown.length > 0 ? (
             <ul
               aria-label="Catégories"
               className="mt-4 overflow-hidden rounded-xl border border-border bg-card"
             >
-              {categories.map((category) => (
+              {shown.map((category) => (
                 <li
                   key={category.id}
                   className="border-t border-border first:border-t-0"

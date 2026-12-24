@@ -70,7 +70,8 @@ type CategoryEditorProps = {
 /**
  * A category opened in place (`.cateditor`): its name, its hue, its
  * pictogram, and a preview of its tag. Nothing is written before
- * « Enregistrer »; Escape cancels.
+ * « Enregistrer », then only what differs from what it opened with (ticket
+ * #190); Escape cancels.
  */
 export function CategoryEditor({
   category,
@@ -78,11 +79,12 @@ export function CategoryEditor({
   onDone,
 }: CategoryEditorProps) {
   const localStore = useLocalStore();
-  const [label, setLabel] = useState(category.label);
-  const [color, setColor] = useState(category.color);
+  const [opened] = useState(category);
+  const [label, setLabel] = useState(opened.label);
+  const [color, setColor] = useState(opened.color);
   // A pictogram only a later version knows stays chosen, though not drawn:
   // saving writes it over only if another one is picked.
-  const [icon, setIcon] = useState<string>(category.icon ?? NO_ICON);
+  const [icon, setIcon] = useState<string>(opened.icon ?? NO_ICON);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const nameId = useId();
@@ -91,18 +93,20 @@ export function CategoryEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    const nameError = categoryLabelError(label, categories, category.id);
-    if (nameError) {
-      setError(nameError);
-      return;
-    }
     const changes: CategoryChanges = {};
-    if (label.trim() !== category.label) changes.label = label.trim();
-    if (color !== category.color) changes.color = color;
+    if (label.trim() !== opened.label) {
+      const nameError = categoryLabelError(label, categories, opened.id);
+      if (nameError) {
+        setError(nameError);
+        return;
+      }
+      changes.label = label.trim();
+    }
+    if (color !== opened.color) changes.color = color;
     const nextIcon = icon === NO_ICON ? null : icon;
     // An unknown pictogram can only be the one the category already has.
     if (
-      nextIcon !== category.icon &&
+      nextIcon !== opened.icon &&
       (nextIcon === null || isCategoryIcon(nextIcon))
     ) {
       changes.icon = nextIcon;
@@ -113,7 +117,7 @@ export function CategoryEditor({
     }
     setSaving(true);
     try {
-      await localStore.categories.update(category.id, changes);
+      await localStore.categories.update(opened.id, changes, opened);
     } catch (failure) {
       console.error(failure);
       setSaving(false);
@@ -124,7 +128,7 @@ export function CategoryEditor({
   }
 
   const preview = {
-    label: label.trim() || category.label,
+    label: label.trim() || opened.label,
     color,
     icon: icon === NO_ICON ? null : icon,
   };

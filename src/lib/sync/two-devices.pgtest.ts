@@ -16,18 +16,22 @@ import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import {
   readSnapshot,
+  selectCategories,
   selectDish,
   selectDishes,
   selectMeals,
   selectRegularItems,
   selectShoppingList,
+  selectStores,
   type DishView,
+  type Snapshot,
 } from "@/lib/local-db/queries";
 import { resolveConflict, type ResolutionChoice } from "@/lib/local-db/resolve";
 import {
   createLocalStore,
   type DishInput,
   type LocalStore,
+  type Opened,
 } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
@@ -2627,5 +2631,351 @@ describe("the form of a dish left open while the other device changes it (ticket
     const { name, cards } = await outcome();
     expect(name).toBeUndefined();
     expect(cards).toEqual([]);
+  });
+});
+
+describe("a small form left open while the other device changes its row (ticket #190)", () => {
+  interface SmallForm {
+    what: string;
+    table:
+      | "categories"
+      | "stores"
+      | "mealNotes"
+      | "regularItems"
+      | "shoppingItems"
+      | "dishes";
+    column: "label" | "name" | "recipeUrl";
+    /** What it opens with, then what each writes there. */
+    texts: [opened: string, byA: string, byB: string];
+    create: (store: LocalStore, text: string) => Promise<unknown>;
+    /** The row as the form shows it. */
+    shown: (snapshot: Snapshot) => ({ id: string } & Opened) | undefined;
+    /** Writes the text; without `opened`, with nothing of a form open. */
+    change: (
+      store: LocalStore,
+      id: string,
+      text: string,
+      opened?: Opened,
+    ) => Promise<unknown>;
+    remove: (store: LocalStore, id: string) => Promise<unknown>;
+  }
+
+  const [LINK, LINK_A, LINK_B] = ["", "-a", "-b"].map(
+    (end) => `https://recettes.example.test/tian${end}`,
+  ) as [string, string, string];
+  const tian = (snapshot: Snapshot) => selectDishes(snapshot)[0];
+  const saveTian = (store: LocalStore, name: string, recipeUrl?: string) =>
+    store.dishes.save({ name, recipeUrl, categoryIds: [], ingredients: [] });
+
+  const FORMS: SmallForm[] = [
+    {
+      what: "a category",
+      table: "categories",
+      column: "label",
+      texts: ["Grillades", "Grillades A", "Grillades B"],
+      create: (store, label) => store.categories.create({ label }),
+      shown: (snapshot) =>
+        selectCategories(snapshot).find(({ label }) =>
+          label.startsWith("Grillades"),
+        ),
+      change: (store, id, label, opened) =>
+        store.categories.update(id, { label }, opened),
+      remove: (store, id) => store.categories.remove(id),
+    },
+    {
+      what: "a store",
+      table: "stores",
+      column: "label",
+      texts: ["Halles", "Halles A", "Halles B"],
+      create: (store, label) => store.stores.create({ label }),
+      shown: (snapshot) => selectStores(snapshot)[0],
+      change: (store, id, label, opened) =>
+        store.stores.rename(id, label, opened),
+      remove: (store, id) => store.stores.remove(id),
+    },
+    {
+      what: "a free text",
+      table: "mealNotes",
+      column: "label",
+      texts: ["Restaurant", "Restaurant A", "Restaurant B"],
+      create: (store, label) => store.meals.addNote(DINNER, label),
+      shown: (snapshot) => {
+        const [item] = selectMeals(snapshot, WEEK)[0]!.items.dinner;
+        return item?.kind === "note"
+          ? { id: item.note.id, seen: item.seen }
+          : undefined;
+      },
+      change: (store, id, label, opened) =>
+        store.meals.renameNote(id, label, opened),
+      remove: (store, id) => store.meals.removeNote(id),
+    },
+    {
+      what: "a regular item",
+      table: "regularItems",
+      column: "label",
+      texts: ["Lait", "Lait A", "Lait B"],
+      create: (store, label) =>
+        store.regularItems.create({ label, storeId: null }),
+      shown: (snapshot) => selectRegularItems(snapshot)[0],
+      change: (store, id, label, opened) =>
+        store.regularItems.update(id, { label }, opened),
+      remove: (store, id) => store.regularItems.remove(id),
+    },
+    {
+      what: "an article of the list",
+      table: "shoppingItems",
+      column: "label",
+      texts: ["Piles", "Piles A", "Piles B"],
+      create: (store, label) =>
+        store.shopping.addItem({ label, storeId: null }),
+      shown: (snapshot) =>
+        selectShoppingList(snapshot, WEEK).lines[0]?.manualItem ?? undefined,
+      change: (store, id, label, opened) =>
+        store.shopping.updateItem(id, { label }, opened),
+      remove: (store, id) => store.shopping.removeItem(id),
+    },
+    {
+      what: "the name in the table of dishes",
+      table: "dishes",
+      column: "name",
+      texts: ["Tian", "Tian A", "Tian B"],
+      create: (store, name) => saveTian(store, name),
+      shown: tian,
+      change: (store, id, name, opened) =>
+        store.dishes.change(id, { name }, opened as DishView | undefined),
+      remove: (store, id) => store.dishes.remove(id, { today: WEEK }),
+    },
+    {
+      what: "the link in the table of dishes",
+      table: "dishes",
+      column: "recipeUrl",
+      texts: [LINK, LINK_A, LINK_B],
+      create: (store, link) => saveTian(store, "Tian", link),
+      shown: tian,
+      change: (store, id, recipeUrl, opened) =>
+        store.dishes.change(id, { recipeUrl }, opened as DishView | undefined),
+      remove: (store, id) => store.dishes.remove(id, { today: WEEK }),
+    },
+  ];
+
+  describe.each(FORMS)("$what", (form) => {
+    const { table, column, texts, create, change, remove } = form;
+    const [opened, byA, byB] = texts;
+
+    const shownBy = async (device: Device) =>
+      form.shown(await readSnapshot(device.db))!;
+
+    /** The live texts and the conflicts, the same on both devices. */
+    async function outcome() {
+      await converge();
+      const live = (await readDataset(b.db))[table]
+        .filter((row) => row.deletedAt === null)
+        .map((row) => (row as unknown as Record<string, unknown>)[column]);
+      return {
+        texts: live.filter((text) => texts.includes(text as string)).sort(),
+        cards: (await listConflicts(b.db)).map(({ kind }) => kind),
+      };
+    }
+
+    beforeEach(async () => {
+      await create(a.store, opened);
+      await converge();
+    });
+
+    describe.each([
+      { when: "received while the form is open", received: true },
+      { when: "not received yet", received: false },
+    ])("the change of A $when", ({ received }) => {
+      it("changed on both sides: a card, both texts kept", async () => {
+        const form = await shownBy(b);
+        await change(a.store, form.id, byA);
+        await a.sync();
+        if (received) await b.sync();
+        await change(b.store, form.id, byB, form);
+
+        expect(await outcome()).toEqual({ texts: [byA, byB], cards: ["edit"] });
+      });
+
+      it("deleted by A, changed by B: it stays, with a card", async () => {
+        const form = await shownBy(b);
+        await remove(a.store, form.id);
+        await a.sync();
+        if (received) await b.sync();
+        await change(b.store, form.id, byB, form);
+
+        expect(await outcome()).toEqual({ texts: [byB], cards: ["delete"] });
+      });
+
+      it("the same text on both sides: nothing to sort", async () => {
+        const form = await shownBy(b);
+        await change(a.store, form.id, byB);
+        await a.sync();
+        if (received) await b.sync();
+        await change(b.store, form.id, byB, form);
+
+        expect(await outcome()).toEqual({ texts: [byB], cards: [] });
+      });
+    });
+
+    it("makes no card for a text of A that B saw", async () => {
+      const { id } = await shownBy(b);
+      await change(a.store, id, byA);
+      await converge();
+      await change(b.store, id, byB, await shownBy(b));
+
+      expect(await outcome()).toEqual({ texts: [byB], cards: [] });
+    });
+
+    it("deleted by the same phone, then changed: it comes back without a card", async () => {
+      const form = await shownBy(b);
+      await remove(b.store, form.id);
+      await change(b.store, form.id, byB, form);
+
+      expect(await outcome()).toEqual({ texts: [byB], cards: [] });
+    });
+
+    it("opened again over a change not sent yet, that hides the one of A: a card", async () => {
+      const form = await shownBy(b);
+      await change(a.store, form.id, byA);
+      await a.sync();
+      // B writes while the text of A is on its way, then loses the network.
+      b.beforePullAnswer = async () => {
+        await change(b.store, form.id, byB, form);
+        b.pushesBeforeFailure = 0;
+      };
+      await b.engine.sync();
+      b.pushesBeforeFailure = null;
+      expect(await b.db.table(table).get(form.id)).toMatchObject({
+        [column]: byB,
+        serverVersion: (await a.db.table(table).get(form.id)).serverVersion,
+      });
+      await change(b.store, form.id, opened, await shownBy(b));
+
+      expect(await outcome()).toEqual({
+        texts: [opened, byA].sort(),
+        cards: ["edit"],
+      });
+    });
+  });
+
+  it.each([
+    { name: "a category", received: true },
+    { name: "a category", received: false },
+    { name: "a store", received: true },
+    { name: "a store", received: false },
+  ])(
+    "$name renamed by A (received: $received), deleted by B from a question asked before: a card",
+    async ({ name, received }) => {
+      const form = FORMS.find(({ what }) => what === name)!;
+      const [first, byA] = form.texts;
+      await form.create(a.store, first);
+      await converge();
+      const asked = form.shown(await readSnapshot(b.db))!;
+      await form.change(a.store, asked.id, byA);
+      await a.sync();
+      if (received) await b.sync();
+      await b.store[form.table as "categories" | "stores"].remove(
+        asked.id,
+        asked,
+      );
+
+      await converge();
+      expect(await a.db.table(form.table).get(asked.id)).toMatchObject({
+        label: byA,
+        deletedAt: null,
+        conflictKind: "delete",
+      });
+    },
+  );
+
+  it.each([
+    { theirs: null, cards: [], links: [LINK] },
+    { theirs: LINK_A, cards: ["edit"], links: [LINK, LINK_A] },
+  ])(
+    "a link taken off by B, sent, then put back over $theirs",
+    async ({ theirs, cards, links }) => {
+      const id = await saveTian(a.store, "Tian", LINK);
+      await converge();
+      const shown = tian(await readSnapshot(b.db))!;
+      await b.store.dishes.change(id, { recipeUrl: null }, shown);
+      await converge();
+      if (theirs !== null) {
+        await a.store.dishes.change(id, { recipeUrl: theirs });
+        await converge();
+      }
+      await b.store.dishes.change(id, { recipeUrl: LINK }, shown);
+
+      await converge();
+      expect(
+        selectDishes(await readSnapshot(a.db))
+          .map(({ recipeUrl }) => recipeUrl)
+          .sort(),
+      ).toEqual(links);
+      expect((await listConflicts(a.db)).map(({ kind }) => kind)).toEqual(
+        cards,
+      );
+    },
+  );
+
+  it("a hue changed by B and a name by A are both kept", async () => {
+    const id = await a.store.categories.create({
+      label: "Grillades",
+      color: "sky",
+    });
+    await converge();
+    const opened = selectCategories(await readSnapshot(b.db)).find(
+      (category) => category.id === id,
+    )!;
+    await a.store.categories.update(id, { label: "Grillades A" });
+    await converge();
+    await b.store.categories.update(id, { color: "plum" }, opened);
+
+    await converge();
+    expect(await a.db.categories.get(id)).toMatchObject({
+      label: "Grillades A",
+      color: "plum",
+      conflictKind: null,
+    });
+  });
+
+  it("a category put by B on a dish A deleted brings the dish back; one taken off does not", async () => {
+    const category = await a.store.categories.create({ label: "Grillades" });
+    const [added, removed] = await Promise.all(
+      ["Tian", "Gratin"].map((name) =>
+        a.store.dishes.save({
+          name,
+          categoryIds: name === "Gratin" ? [category] : [],
+          ingredients: [],
+        }),
+      ),
+    );
+    await converge();
+    const snapshot = await readSnapshot(b.db);
+    const shown = (id: string) => selectDish(snapshot, id)!;
+    await a.store.dishes.remove(added!, { today: WEEK });
+    await a.store.dishes.remove(removed!, { today: WEEK });
+    await converge();
+
+    await b.store.dishes.change(
+      added!,
+      { addCategoryIds: [category] },
+      shown(added!),
+    );
+    await b.store.dishes.change(
+      removed!,
+      { removeCategoryIds: [category] },
+      shown(removed!),
+    );
+
+    await converge();
+    expect(
+      selectDishes(await readSnapshot(a.db)).map(({ name, categories }) => ({
+        name,
+        categories: categories.map(({ label }) => label),
+      })),
+    ).toEqual([{ name: "Tian", categories: ["Grillades"] }]);
+    expect((await listConflicts(a.db)).map(({ kind }) => kind)).toEqual([
+      "delete",
+    ]);
   });
 });
