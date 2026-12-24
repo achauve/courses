@@ -97,7 +97,7 @@ function Week({ today }: { today: CivilDate }) {
       return;
     }
     notify(removedMessage(entry.dish.name, meal.date, meal.slot), () => {
-      store.meals.restoreDish(meal, entry.dish.id).catch(() => {
+      store.meals.addDishes(meal, [entry.dish.id]).catch(() => {
         notify("Le plat n’a pas pu être remis dans le repas.");
       });
     });

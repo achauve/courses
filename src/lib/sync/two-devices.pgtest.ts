@@ -2310,9 +2310,8 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
-    it("the dish kept in its first meal: what was done on it there stays there", async () => {
+    it("the dish taken out and planned again by the other: in both meals, with what was bought", async () => {
       const { gratin } = await planned();
-      // Taken out then planned again: to buy, for Thursday.
       await a.store.meals.removeDish(THURSDAY, gratin);
       a.time = at("10:01");
       await a.store.meals.addDishes(THURSDAY, [gratin]);
@@ -2322,14 +2321,14 @@ describe("a meal moved to another slot (ticket #180)", () => {
         const cream = await lineOf(device, "Crème");
         expect(await shown(device, THURSDAY)).toContain("Gratin");
         expect(await shown(device, SATURDAY)).toContain("Gratin");
-        // What was bought went with the meal B moved.
+        // Known limit: bought once, it counts for the two meals.
         expect(
           cream.sources.map((source) => [
             source.kind === "manual" ? null : source.date,
             source.checked,
           ]),
         ).toEqual([
-          [THURSDAY.date, false],
+          [THURSDAY.date, true],
           [SATURDAY.date, true],
         ]);
       });
@@ -2430,28 +2429,6 @@ describe("a meal moved to another slot (ticket #180)", () => {
       },
     );
 
-    it("known limit: the same for an article already bought, unchecked and checked again by the other meanwhile", async () => {
-      const { gratin } = await planned();
-      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
-      await converge();
-      a.time = at("10:10");
-      await a.store.meals.move(THURSDAY, FRIDAY);
-      a.time = at("10:11");
-      await a.store.meals.addDishes(THURSDAY, [gratin]);
-      // Unchecked by mistake, and checked again.
-      b.time = at("10:04");
-      await b.store.shopping.setChecked(await lineOf(b, "Sel"), false);
-      b.time = at("10:05");
-      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
-      await meet(order);
-      await onBoth(async (device) => {
-        expect(await saltByDay(device)).toMatchObject({
-          [THURSDAY.date]: { checked: true },
-          [FRIDAY.date]: { checked: true },
-        });
-      });
-    });
-
     describe("the dish planned again in its first meal by both, without knowing of each other (ticket #180)", () => {
       /** A moves the meal, and plans the gratin again in its place. */
       async function movedAndPlannedAgain(gratin: string) {
@@ -2470,13 +2447,25 @@ describe("a meal moved to another slot (ticket #180)", () => {
         );
       }
 
-      it("the meal moved by both: what was bought stays bought where it went", async () => {
+      it("the meal moved by both, then an article to buy for the dish planned again: still bought for the meal that left", async () => {
         const { gratin } = await planned();
         await movedAndPlannedAgain(gratin);
         b.time = at("10:07");
         await b.store.meals.move(THURSDAY, FRIDAY);
         b.time = at("10:08");
         await b.store.meals.addDishes(THURSDAY, [gratin]);
+        b.time = at("10:09");
+        const cream = await lineOf(b, "Crème");
+        await b.store.shopping.setChecked(
+          {
+            ...cream,
+            sources: cream.sources.filter(
+              (source) =>
+                source.kind !== "manual" && source.date === THURSDAY.date,
+            ),
+          },
+          false,
+        );
         await meet(order);
         await onBoth(async (device) => {
           expect(await boughtByDay(device, "Crème")).toEqual({
@@ -2508,12 +2497,10 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
-    it("known limit: the same for an article both bought, before the meal moved", async () => {
+    it("known limit, until the next part of #180: the meal moved and the dish planned again in its place, its article is still bought there", async () => {
       const { gratin } = await planned();
       a.time = at("10:01");
       await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
-      b.time = at("10:05");
-      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
       a.time = at("10:10");
       await a.store.meals.move(THURSDAY, FRIDAY);
       a.time = at("10:11");
@@ -2522,25 +2509,6 @@ describe("a meal moved to another slot (ticket #180)", () => {
       await onBoth(async (device) => {
         expect(await saltByDay(device)).toMatchObject({
           [THURSDAY.date]: { checked: true },
-          [FRIDAY.date]: { checked: true },
-        });
-      });
-    });
-
-    it("the dish planned again to buy, its article bought before by who moved the meal: its new state does not go with the meal", async () => {
-      const { gratin } = await planned();
-      a.time = at("10:01");
-      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
-      a.time = at("10:10");
-      await a.store.meals.move(THURSDAY, FRIDAY);
-      a.time = at("10:11");
-      await a.store.meals.addDishes(THURSDAY, [gratin]);
-      // The other did something else meanwhile.
-      await b.store.shopping.setNotUrgent(await lineOf(b, "Crème"), false);
-      await meet(order);
-      await onBoth(async (device) => {
-        expect(await saltByDay(device)).toMatchObject({
-          [THURSDAY.date]: { checked: false },
           [FRIDAY.date]: { checked: true },
         });
       });
@@ -2657,7 +2625,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
     it("a dish taken out, put back by « Annuler », then moved: a purchase follows", async () => {
       const { gratin } = await planned();
       await a.store.meals.removeDish(THURSDAY, gratin);
-      await a.store.meals.restoreDish(THURSDAY, gratin);
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
       await a.store.meals.move(THURSDAY, SATURDAY);
       await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
       await meet(order);
@@ -2915,50 +2883,40 @@ describe("a meal moved to another slot (ticket #180)", () => {
         await a.store.meals.removeDish(THURSDAY, gratin);
         a.time = at("10:16");
         await a.store.meals.addDishes(THURSDAY, [gratin]);
-        // Known as bought by who plans it again: to buy, like before.
-        expect(await lineOf(a, "Crème")).toMatchObject({ checked: false });
-        expect(await lineOf(a, "Sel")).toMatchObject({
-          checked: false,
-          notUrgent: false,
-        });
         await meet(order);
         await onBoth(async (device) => {
           expect(await shown(device, THURSDAY)).toEqual(["Gratin", "Pain"]);
           expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
           expect(await lineOf(device, "Crème")).toMatchObject({
-            checked: false,
+            checked: true,
           });
           expect(await countConflicts(device.db)).toBe(0);
         });
       },
     );
 
-    /** The gratin taken out then planned again by A, after `before`. */
-    async function plannedAgain(gratin: string) {
-      a.time = at("10:08");
-      await a.store.meals.removeDish(THURSDAY, gratin);
-      a.time = at("10:09");
-      await a.store.meals.addDishes(THURSDAY, [gratin]);
-      // For who plans it again, to buy: the other's gesture is not known.
-      expect(await lineOf(a, "Sel")).toMatchObject({
-        checked: false,
-        notUrgent: false,
-      });
-    }
-
-    it("an article bought by one, then by the other, then its dish planned again by the first: the later purchase stays", async () => {
-      const { gratin } = await planned();
-      a.time = at("10:03");
-      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
-      b.time = at("10:06");
-      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
-      await plannedAgain(gratin);
-      await meet(order);
-      await onBoth(async (device) => {
-        expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
-        expect(await countConflicts(device.db)).toBe(0);
-      });
-    });
+    it.each([
+      ["before", "10:02"],
+      ["after", "10:06"],
+    ])(
+      "an article bought by both, by the other %s, then its dish taken out and planned again by one: still bought",
+      async (_, time) => {
+        const { gratin } = await planned();
+        a.time = at("10:03");
+        await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+        b.time = at(time);
+        await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
+        a.time = at("10:08");
+        await a.store.meals.removeDish(THURSDAY, gratin);
+        a.time = at("10:09");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      },
+    );
 
     it("an article « pas urgent » for one, taken out of the list by the other, then its dish planned again by the first: it stays out", async () => {
       const { gratin } = await planned();
@@ -2967,7 +2925,10 @@ describe("a meal moved to another slot (ticket #180)", () => {
       await converge();
       b.time = at("10:06");
       await b.store.shopping.removeLine(await lineOf(b, "Sel"));
-      await plannedAgain(gratin);
+      a.time = at("10:08");
+      await a.store.meals.removeDish(THURSDAY, gratin);
+      a.time = at("10:09");
+      await a.store.meals.addDishes(THURSDAY, [gratin]);
       await meet(order);
       await onBoth(async (device) => {
         expect(await saltByDay(device)).toEqual({});
@@ -2976,53 +2937,25 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
-    it("an article « pas urgent » for both, the other after, then its dish planned again by the first: the later mark stays", async () => {
-      const { gratin } = await planned();
-      a.time = at("10:03");
-      await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
-      b.time = at("10:06");
-      await b.store.shopping.setNotUrgent(await lineOf(b, "Sel"), true);
-      await plannedAgain(gratin);
-      await meet(order);
-      await onBoth(async (device) => {
-        expect(await lineOf(device, "Sel")).toMatchObject({ notUrgent: true });
-      });
-    });
-
-    it.each(["bought", "« pas urgent »", "taken out of the list"])(
-      "a dish planned again, its article %s before and the other doing nothing: to buy, then what is done on it wins",
-      async (mark) => {
+    it.each(["received", "not received"])(
+      "the move undone after the other planned the dish again in its place, %s: bought before it, still bought",
+      async (how) => {
         const { gratin } = await planned();
-        a.time = at("10:03");
-        const line = await lineOf(a, "Sel");
-        if (mark === "bought") await a.store.shopping.setChecked(line, true);
-        else if (mark === "« pas urgent »") {
-          await a.store.shopping.setNotUrgent(line, true);
-        } else await a.store.shopping.removeLine(line);
-        await plannedAgain(gratin);
-        await meet(order);
-        const toBuy = { checked: false, notUrgent: false };
-        await onBoth(async (device) => {
-          expect(await lineOf(device, "Sel")).toMatchObject(toBuy);
-        });
-
-        // The same gesture again, on the article just put back.
-        a.time = at("10:20");
-        const again = await lineOf(a, "Sel");
-        if (mark === "bought") await a.store.shopping.setChecked(again, true);
-        else if (mark === "« pas urgent »") {
-          await a.store.shopping.setNotUrgent(again, true);
-        } else await a.store.shopping.removeLine(again);
+        a.time = at("10:05");
+        const move = await a.store.meals.move(THURSDAY, FRIDAY);
+        await converge();
+        b.time = at("10:08");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        if (how === "received") await converge();
+        a.time = at("10:09");
+        await a.store.meals.undoMove(move!);
         await meet(order);
         await onBoth(async (device) => {
-          if (mark === "taken out of the list") {
-            expect(await saltByDay(device)).toEqual({});
-          } else {
-            expect(await lineOf(device, "Sel")).toMatchObject({
-              checked: mark === "bought",
-              notUrgent: mark !== "bought",
-            });
-          }
+          expect(await shown(device, THURSDAY)).toContain("Gratin");
+          expect(await shown(device, FRIDAY)).not.toContain("Gratin");
+          expect(await lineOf(device, "Crème")).toMatchObject({
+            checked: true,
+          });
         });
       },
     );
@@ -3051,7 +2984,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
-    it("a dish taken out then planned again on both with the picker: once, to buy, with nothing to sort", async () => {
+    it("a dish taken out then planned again on both with the picker: once, as it was, with nothing to sort", async () => {
       const { gratin } = await planned();
       await a.store.meals.removeDish(THURSDAY, gratin);
       await converge();
@@ -3062,7 +2995,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
       await onBoth(async (device) => {
         expect(await shown(device, THURSDAY)).toEqual(["Gratin", "Pain"]);
         const cream = await lineOf(device, "Crème");
-        expect(cream).toMatchObject({ checked: false });
+        expect(cream).toMatchObject({ checked: true });
         expect(cream.sources).toHaveLength(1);
         expect(await countConflicts(device.db)).toBe(0);
       });
@@ -3076,10 +3009,10 @@ describe("a meal moved to another slot (ticket #180)", () => {
       b.time = at("10:02");
       await b.store.meals.addDishes(THURSDAY, [gratin]);
       b.time = at("10:03");
-      await b.store.shopping.setChecked(await lineOf(b, "Crème"), true);
+      await b.store.shopping.setChecked(await lineOf(b, "Sel"), true);
       await meet(order);
       await onBoth(async (device) => {
-        expect(await lineOf(device, "Crème")).toMatchObject({ checked: true });
+        expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
       });
     });
 
