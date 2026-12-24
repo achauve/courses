@@ -36,7 +36,7 @@ export function ConflictCard({
   return (
     <li
       aria-labelledby={titleId}
-      className="rounded-[calc(var(--radius)+4px)] border border-border bg-card p-4"
+      className="rounded-[calc(var(--radius)+4px)] border border-border bg-card p-4 wrap-anywhere"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
@@ -53,7 +53,7 @@ export function ConflictCard({
       </h2>
       <p className="mt-0.5 text-sm text-muted-foreground">{view.text}</p>
 
-      <div className="mt-3 grid gap-2 lg:grid-cols-2">
+      <div className="mt-3 grid grid-cols-1 gap-2 lg:grid-cols-2">
         {view.versions.map((version, index) => (
           <Version
             // The first is always the version in place.
@@ -159,7 +159,7 @@ function Value({ version }: { version: VersionView }) {
   }
   if (version.look === "remark") {
     return (
-      <span className="flex items-start gap-2 font-semibold wrap-anywhere">
+      <span className="flex items-start gap-2 font-semibold">
         <MessageSquareText
           aria-hidden="true"
           className="mt-1 size-4 flex-none text-muted-foreground"

@@ -471,7 +471,7 @@ function OrderingRow({
       )}
     >
       <span className="flex min-w-0 flex-1 flex-col py-2">
-        <span className="font-medium">{line.label}</span>
+        <span className="font-medium wrap-anywhere">{line.label}</span>
         {lineMeta(line).map((text) => (
           <span key={text} className="truncate text-sm/5 text-muted-foreground">
             {text}

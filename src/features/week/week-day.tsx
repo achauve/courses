@@ -258,7 +258,7 @@ function DishRow({
       )}
       onClick={onOpen}
     >
-      <span className="leading-6 font-medium">
+      <span className="leading-6 font-medium wrap-anywhere">
         {dish.name}
         {pending ? (
           <span className="ml-1 inline-flex align-[-0.1875rem]">
@@ -267,7 +267,7 @@ function DishRow({
         ) : null}
       </span>
       {hasDishTags(dish) ? (
-        <span className="flex flex-auto items-baseline justify-end gap-1 before:mr-1 before:min-w-3 before:flex-[1_1_0.75rem] before:border-b-2 before:border-dotted before:border-muted-foreground/40 before:content-[''] @max-[18rem]:flex-wrap @max-[18rem]:justify-start @max-[18rem]:before:hidden">
+        <span className="flex min-w-0 flex-auto flex-wrap items-baseline justify-end gap-1 before:mr-1 before:min-w-3 before:flex-[1_1_0.75rem] before:border-b-2 before:border-dotted before:border-muted-foreground/40 before:content-[''] @max-[18rem]:justify-start @max-[18rem]:before:hidden">
           <DishTags dish={dish} />
         </span>
       ) : null}
