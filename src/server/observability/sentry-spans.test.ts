@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { beginCall, endCall, identifyCall } from "./call-registry";
 import {
+  resetSpanProcessor,
   CleaningExporter,
   IDENTITY_WAIT_MS,
   IdentifyingProcessor,
@@ -223,6 +224,59 @@ describe("cleanAttributes", () => {
 });
 
 describe("cleanSpan", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetSpanProcessor();
+  });
+
+  it("gives the spans the release of the SDK in `sentry.release`, and the environment as a resource attribute", () => {
+    vi.stubEnv(
+      "VERCEL_GIT_COMMIT_SHA",
+      "3f9a1c0d7b2e4a5f8c6d1e0b9a8f7e6d5c4b3a29",
+    );
+
+    const clean = cleanSpan(makeSpan("api sync/pull", {}));
+
+    expect(clean.resource.attributes).toEqual({
+      "service.name": "courses",
+      "deployment.environment.name": "production",
+    });
+    expect(clean.attributes["sentry.release"]).toBe(
+      "3f9a1c0d7b2e4a5f8c6d1e0b9a8f7e6d5c4b3a29",
+    );
+    // Not read by Sentry, so not sent: the version of the service, and the
+    // environment as an attribute of a span.
+    expect(clean.resource.attributes).not.toHaveProperty("service.version");
+    expect(clean.attributes).not.toHaveProperty("sentry.environment");
+  });
+
+  it("makes no release up: none, or a value that is not a commit, leaves it out", () => {
+    for (const value of [
+      undefined,
+      "",
+      "main",
+      `v1 ${EMAIL}`,
+      "g".repeat(40),
+    ]) {
+      resetSpanProcessor();
+      vi.stubEnv("VERCEL_GIT_COMMIT_SHA", value as string);
+      const clean = cleanSpan(makeSpan("api sync/pull", {}));
+
+      expect(clean.attributes).not.toHaveProperty("sentry.release");
+      expect(clean.resource.attributes).toEqual({
+        "service.name": "courses",
+        "deployment.environment.name": "production",
+      });
+    }
+  });
+
+  it("hands every copy the same resource object, so that a request has one `resourceSpans`", () => {
+    const first = cleanSpan(makeSpan("api sync/pull", {}));
+    const second = cleanSpan(makeSpan("pg select", {}));
+
+    expect(second.resource).toBe(first.resource);
+  });
+
   it("rebuilds the span: no event, no link, no message, only the name of the service", () => {
     const span = makeSpan(
       "api auth/verify",
@@ -237,7 +291,10 @@ describe("cleanSpan", () => {
     expect(clean.events).toEqual([]);
     expect(clean.links).toEqual([]);
     expect(clean.status).toEqual({ code: SpanStatusCode.ERROR });
-    expect(clean.resource.attributes).toEqual({ "service.name": "courses" });
+    expect(clean.resource.attributes).toEqual({
+      "service.name": "courses",
+      "deployment.environment.name": "production",
+    });
     expect(clean.spanContext().traceId).toBe(span.spanContext().traceId);
     expect(clean.spanContext().spanId).toBe(span.spanContext().spanId);
     expect(clean.startTime).toEqual(span.startTime);
@@ -281,6 +338,30 @@ describe("cleanSpan", () => {
     expect(clean.attributes).toEqual({});
   });
 });
+
+/** How many messages of field `field` a protobuf message holds at its top level. */
+function topLevelMessages(buffer: Buffer, field: number): number {
+  let position = 0;
+  let count = 0;
+  const varint = () => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      const byte = buffer[position++]!;
+      result += (byte & 0x7f) * 2 ** shift;
+      if (!(byte & 0x80)) return result;
+      shift += 7;
+    }
+  };
+  while (position < buffer.length) {
+    const key = varint();
+    if ((key & 7) !== 2) throw new Error("unexpected wire type");
+    const length = varint();
+    if (key >> 3 === field) count += 1;
+    position += length;
+  }
+  return count;
+}
 
 describe("CleaningExporter, on the wire", () => {
   const fetchMock = vi.fn();
@@ -354,6 +435,20 @@ describe("CleaningExporter, on the wire", () => {
     ]) {
       expect(body).not.toContain(forbidden);
     }
+  });
+
+  it("groups the spans of a request under one resource, with the environment", async () => {
+    await exportThroughTheWire([
+      makeSpan("api sync/pull", {}),
+      makeSpan("sync session", {}),
+      makeSpan("pg select", {}),
+    ]);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = Buffer.from(init.body as ArrayBuffer);
+    expect(topLevelMessages(body, 1)).toBe(1);
+    expect(body.toString("latin1")).toContain("deployment.environment.name");
+    expect(body.toString("latin1")).not.toContain("service.version");
   });
 
   it("does not send a span of its own request to Sentry", async () => {

@@ -185,14 +185,56 @@ function identityAttributes(
   return clean;
 }
 
-/** The name of the resource: the service, and nothing of the machine. */
-const RESOURCE = resourceFromAttributes({ "service.name": "courses" });
+/** The environment the SDK names (`environment` of `Sentry.init`). */
+export const SENTRY_ENVIRONMENT = "production";
+
+/** A commit: the name of the release, as `VERCEL_GIT_COMMIT_SHA` gives it. */
+const RELEASE = /^[0-9a-f]{7,64}$/;
+
+/**
+ * The release of the spans, with the same value as the SDK: the commit of the
+ * deployment (`next.config.ts`, `release.name`). Read from the environment,
+ * and left out when it is not a commit: no value is made up.
+ *
+ * Sentry reads it from the attribute `sentry.release` of a span, and ignores
+ * `service.version` as a resource attribute (reference of Sentry for
+ * OpenTelemetry, "Rules"). The environment goes the other way: it is mapped
+ * from the resource attribute `deployment.environment.name`, and a span
+ * attribute is not needed.
+ */
+export function releaseOf(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  return matching(env.VERCEL_GIT_COMMIT_SHA, RELEASE);
+}
+
+/** The resource of the spans: the service and its environment, nothing of the machine. */
+export function resourceOf() {
+  return resourceFromAttributes({
+    "service.name": "courses",
+    "deployment.environment.name": SENTRY_ENVIRONMENT,
+  });
+}
+
+/**
+ * Made once, and handed to every copy: the OTLP exporter groups the spans of
+ * a request by the identity of their resource object, so a resource per span
+ * would make a `resourceSpans` per span. The environment does not change
+ * during the life of the process.
+ */
+let shared:
+  { resource: ReturnType<typeof resourceOf>; release?: string } | undefined;
+
+function sharedResource() {
+  shared ??= { resource: resourceOf(), release: releaseOf() };
+  return shared;
+}
 
 /**
  * A copy of a span for Sentry, rebuilt from a closed list: ids, name, kind,
  * times, status without its message, and the attributes of `cleanAttributes`
- * with the identity of the call. No event, no link, no resource but the name
- * of the service.
+ * with the identity of the call and the release. No event, no link, no
+ * resource but the service and its environment.
  */
 export function cleanSpan(span: ReadableSpan): ReadableSpan {
   const context = span.spanContext();
@@ -201,6 +243,8 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
     ...cleanAttributes(span.attributes, name),
     ...identityAttributes(span, context.traceId),
   };
+  const { resource, release } = sharedResource();
+  if (release !== undefined) attributes["sentry.release"] = release;
   const scope = span.instrumentationScope;
   const parent = span.parentSpanContext;
   return {
@@ -227,7 +271,7 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
     links: [],
     events: [],
     ended: true,
-    resource: RESOURCE,
+    resource,
     instrumentationScope: {
       name: matching(scope?.name, /^[\w@./-]{1,60}$/) ?? "courses",
     },
@@ -454,4 +498,5 @@ export function createSentrySpanProcessor(
 /** For the tests. */
 export function resetSpanProcessor(): void {
   processor = undefined;
+  shared = undefined;
 }

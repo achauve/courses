@@ -28,6 +28,8 @@ export interface MonitoringIdentity {
 export interface Monitor {
   identify(identity: MonitoringIdentity): void;
   forget(): void;
+  /** Runs `work` in a trace of its own, until the promise it returns settles. */
+  newTrace?<T>(work: () => Promise<T>): Promise<T>;
 }
 
 let monitor: Monitor | undefined;
@@ -78,6 +80,29 @@ export function attachMonitor(next: Monitor): void {
     } catch {
       // Sentry never gets in the way of the application.
     }
+  }
+}
+
+/**
+ * Runs `work` in a trace of its own: the calls it makes to our routes, and
+ * the spans of the server that answer them, share a trace that nothing else
+ * in the page shares. Without Sentry (no project address, chunk not loaded
+ * yet, or a failure) it only runs `work`, exactly once, and changes nothing
+ * of what `work` does or returns. The synchronisation goes through here, so
+ * that it does not depend on Sentry.
+ */
+export function inNewTrace<T>(work: () => Promise<T>): Promise<T> {
+  let started = false;
+  const run = () => {
+    started = true;
+    return work();
+  };
+  try {
+    return monitor?.newTrace === undefined ? run() : monitor.newTrace(run);
+  } catch (error) {
+    // Sentry failed before `work` ran: it runs without a trace of its own.
+    if (started) throw error;
+    return run();
   }
 }
 
