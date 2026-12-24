@@ -51,14 +51,17 @@ const nextConfig: NextConfig = {
  *
  * What the options do, one by one. The ones that switch off are there because
  * the errors of the server reach Sentry by a single entry point
- * (`src/server/observability/failure-report.ts`) and nothing else may wrap the
- * routes:
+ * (`src/server/observability/failure-report.ts`), the spans of the server
+ * come from OpenTelemetry (`src/server/observability/sentry-spans.ts`), and
+ * nothing else may wrap the routes:
  * - `autoInstrument: false` and `buildTimeInstrumentation: false`: no wrapper
  *   around the routes, the server components or the proxy, at build time;
  * - `routeManifestInjection: false`: no list of the routes in the browser
- *   bundle (it names transactions, and there are none);
- * - `bundleSizeOptimizations`: the code of tracing and of the debug messages
- *   is left out of the bundle;
+ *   bundle (the routes of the application have no parameter: a page is named
+ *   by its path);
+ * - `bundleSizeOptimizations`: the debug messages are left out of the bundle.
+ *   The code of tracing is kept: the browser traces its page loads, its
+ *   navigations and its calls to our own routes;
  * - `telemetry: false`: the build does not report to Sentry about itself;
  * - `sourcemaps`: uploaded only with `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and
  *   `SENTRY_PROJECT` (all three come from Vercel, none is required), and
@@ -95,7 +98,6 @@ function withMonitoring(config: NextConfig): NextConfig {
     },
     bundleSizeOptimizations: {
       excludeDebugStatements: true,
-      excludeTracing: true,
     },
   });
 }

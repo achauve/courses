@@ -6,15 +6,22 @@
  *
  * What it does, and what it does not:
  * - it does not touch OpenTelemetry: `enableOpenTelemetrySetup: false` keeps
- *   Sentry from registering a tracer provider of its own, so the traces of
- *   Vercel (ticket #200) stay those of `@vercel/otel`;
+ *   Sentry from registering a tracer provider of its own, so the provider is
+ *   the one of `@vercel/otel` (ticket #200), the only one. The spans go to
+ *   Sentry by a span processor given to it (`./sentry-spans`); here, the
+ *   `OpenTelemetry` integration puts the error and the log of a call on the
+ *   trace of the span that is active, so that all three are linked;
  * - it wraps nothing: no automatic instrumentation of the routes, of the
  *   server components or of the proxy, and no `onRequestError` hook. The only
  *   way an error reaches Sentry is `reportServerFailure`, called by
- *   `api-log` for the five routes, next to the line of the log;
+ *   `api-log` for the five routes, next to the line of the log, and the only
+ *   way a log does is `reportServerLog`, from the same line. This is why an
+ *   error is never sent twice, and never with its message: nothing else is
+ *   there to send it;
  * - an event is built from what the log may say (`describeError`), with the
  *   stack of the error and never its message, then rebuilt once more by
- *   `scrubServerEvent` before it leaves.
+ *   `scrubServerEvent` before it leaves; a log is rebuilt by
+ *   `scrubServerLog`.
  *
  * Whatever fails here is swallowed: Sentry never changes an answer.
  */
@@ -22,9 +29,12 @@ import * as Sentry from "@sentry/nextjs";
 import { after } from "next/server";
 
 import { REPORTED_TAG, scrubServerEvent } from "@/lib/monitoring/scrub";
+import { scrubServerLog } from "@/lib/monitoring/scrub-telemetry";
 
 import { stackFrameLines } from "./error-info";
 import { setFailureReporter, type FailureReport } from "./failure-report";
+import { setLogReporter, type LogReport } from "./log-report";
+import { flushSpans } from "./sentry-spans";
 
 /**
  * The integrations kept among the defaults: they only group and filter the
@@ -64,12 +74,15 @@ export const FLUSH_TIMEOUT_MS = 2000;
  * uses for its e-mail, which Next.js hands to `waitUntil` on Vercel. The
  * answer is never held back and never changed; the wait is short, and a
  * flush that fails is swallowed. Outside a request (`after` refuses), the
- * flush simply starts without being awaited.
+ * flush simply starts without being awaited. It sends the errors, the logs
+ * (which the SDK keeps in a buffer) and the spans (kept by the span
+ * processor): `@vercel/otel` flushes the spans by itself on Vercel, and this
+ * does it everywhere else, and for the logs.
  */
 function flushAfterTheAnswer(): void {
   const flush = async () => {
     try {
-      await Sentry.flush(FLUSH_TIMEOUT_MS);
+      await Promise.all([Sentry.flush(FLUSH_TIMEOUT_MS), flushSpans()]);
     } catch {
       // A send that fails is lost, never a reason to fail.
     }
@@ -99,17 +112,32 @@ export function reportServerFailure(report: FailureReport): void {
   flushAfterTheAnswer();
 }
 
+/** Sends a line of the log of a call to Sentry Logs. */
+export function reportServerLog(report: LogReport): void {
+  Sentry.withScope((scope) => {
+    const { member, device } = report.attributes;
+    const user: { id?: string; username?: string } = {};
+    if (typeof device === "string") user.id = device;
+    if (typeof member === "string") user.username = member;
+    if (Object.keys(user).length > 0) scope.setUser(user);
+    Sentry.logger[report.level](report.message, report.attributes);
+  });
+  flushAfterTheAnswer();
+}
+
 function start(): void {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
   if (!dsn) return;
   Sentry.init({
     dsn,
     environment: "production",
-    // Errors only, no traces; and the provider of `@vercel/otel` stays.
+    // The provider of `@vercel/otel` stays the only one.
     enableOpenTelemetrySetup: false,
     enableRuntimeChannelInjection: false,
     // "static" is the lifecycle without streamed spans: the SDK then does not
-    // add its `SpanStreaming` integration. No span is ever sent to Sentry.
+    // add its `SpanStreaming` integration. The SDK makes no span of its own
+    // here (`autoInstrument` is off, no sample rate is set): the spans come
+    // from OpenTelemetry (`./sentry-spans`).
     traceLifecycle: "static",
     maxBreadcrumbs: 0,
     beforeBreadcrumb: () => null,
@@ -123,11 +151,17 @@ function start(): void {
       urlQueryParams: false,
       databaseQueryData: false,
     },
-    integrations: (defaults) =>
-      defaults.filter((integration) => KEPT_INTEGRATIONS.has(integration.name)),
+    integrations: (defaults) => [
+      ...defaults.filter((integration) =>
+        KEPT_INTEGRATIONS.has(integration.name),
+      ),
+      Sentry.openTelemetryIntegration(),
+    ],
     beforeSend: (event) => scrubServerEvent(event),
+    beforeSendLog: (log) => scrubServerLog(log),
   });
   setFailureReporter(reportServerFailure);
+  setLogReporter(reportServerLog);
 }
 
 try {

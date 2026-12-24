@@ -1,7 +1,9 @@
 /**
  * Sentry in the browser (ticket #204): errors that nobody caught, promises
- * that were rejected, and the trail of actions before them. No replay of the
- * screen, no measure of slowness, no session tracking, no console.
+ * that were rejected, and the trail of actions before them; the traces of the
+ * page loads, of the navigations and of the calls to our own routes; and the
+ * console as logs. No replay of the screen, no session tracking, and no
+ * console in the trail of actions.
  *
  * This file is a chunk of its own: `src/instrumentation-client.ts` imports it
  * only when the environment gives a project address (`NEXT_PUBLIC_SENTRY_DSN`).
@@ -12,13 +14,25 @@
  */
 import * as Sentry from "@sentry/nextjs";
 
-import { attachMonitor, monitoringGeneration } from "./identity";
+import { consoleLogsIntegration } from "./console-logs";
+import {
+  attachMonitor,
+  lastForgetAt,
+  monitoringGeneration,
+  telemetryGeneration,
+} from "./identity";
 import {
   SIGN_IN_PATH,
   scrubBreadcrumb,
   scrubBrowserEvent,
   scrubUrl,
 } from "./scrub";
+import {
+  dropOutdatedTelemetry,
+  holdsAnError,
+  scrubBrowserLog,
+  scrubBrowserSpan,
+} from "./scrub-telemetry";
 
 /** The integrations kept among the defaults: errors and their causes only. */
 const KEPT_INTEGRATIONS = new Set([
@@ -52,9 +66,13 @@ type TransportOptions = Parameters<typeof offlineTransport>[0];
 /**
  * The transport: errors met offline wait in IndexedDB, in a database of their
  * own that the synchronisation never reads, and leave when the network is
- * back. The sign-out an envelope was made before is remembered: an envelope
- * that was being sent while the person signed out is not put back in the
- * queue.
+ * back. Only errors wait: the spans and the logs made without a network are
+ * lost, so that they never push an error out of the queue of 20. The sign-out
+ * an envelope was made before is remembered: an envelope that was being sent
+ * while the person signed out is not put back in the queue. The spans and the
+ * logs of before a sign-out, or made while nobody was signed in, are taken out
+ * of the envelope on its way to the network, whenever the SDK flushes its
+ * buffers.
  */
 function makeTransport(options: TransportOptions) {
   const started = monitoringGeneration();
@@ -64,13 +82,17 @@ function makeTransport(options: TransportOptions) {
     maxQueueSize: MAX_QUEUED,
     flushAtStartup: true,
     shouldStore: (envelope) =>
+      holdsAnError(envelope) &&
       (madeAt.get(envelope) ?? started) === monitoringGeneration(),
   });
   return {
     ...inner,
     send: (envelope: Parameters<typeof inner.send>[0]) => {
-      madeAt.set(envelope, monitoringGeneration());
-      return inner.send(envelope);
+      // Nobody signed in: only the errors go, as they always did.
+      const outgoing = dropOutdatedTelemetry(envelope, telemetryGeneration());
+      if (outgoing === undefined) return Promise.resolve({});
+      madeAt.set(outgoing, monitoringGeneration());
+      return inner.send(outgoing);
     },
   };
 }
@@ -109,7 +131,7 @@ export function startBrowserMonitoring(): void {
         urlQueryParams: false,
         databaseQueryData: false,
       },
-      // Errors only: no tracing, no sessions, no replay.
+      // No sessions, no replay. Spans and logs: see below.
       integrations: (defaults) => [
         ...defaults.filter((integration) =>
           KEPT_INTEGRATIONS.has(integration.name),
@@ -130,7 +152,49 @@ export function startBrowserMonitoring(): void {
           xhr: true,
           sentry: false,
         }),
+        // The page loads, the navigations and the calls to our own routes,
+        // with the timings of each request, the long tasks and frames, and
+        // the interactions (INP). Whatever such a span says of an element or
+        // a script is cleaned (see `scrub-telemetry.ts`). Left out: the spans
+        // of resources (scripts, styles, images: the application is
+        // precached, they carry no information), and the link to the
+        // previous trace (links never leave).
+        Sentry.browserTracingIntegration({
+          ignoreResourceSpans: [
+            "resource.script",
+            "resource.css",
+            "resource.img",
+            "resource.link",
+            "resource.other",
+          ],
+          enableLongTask: true,
+          enableLongAnimationFrame: true,
+          enableInp: true,
+          enableHTTPTimings: true,
+          linkPreviousTrace: "off",
+        }),
+        // The console, as logs: the sentence the code wrote, cleaned like the
+        // message of an error; the other arguments are told by their kind
+        // (see `console-logs.ts`).
+        consoleLogsIntegration(),
       ],
+      tracesSampleRate: 1,
+      // The headers of the trace go to our own routes and to nothing else:
+      // an address that starts with `/api/` on this origin. `traceparent` is
+      // the one the server reads; `sentry-trace` and `baggage` come with it.
+      tracePropagationTargets: [/^\/api\//],
+      propagateTraceparent: true,
+      beforeSendSpan: (span) =>
+        scrubBrowserSpan(span, {
+          generation: telemetryGeneration(),
+          onSignInScreen: onSignInScreen(),
+          signedOutAt: lastForgetAt(),
+        }),
+      beforeSendLog: (log) =>
+        scrubBrowserLog(log, {
+          generation: telemetryGeneration(),
+          onSignInScreen: onSignInScreen(),
+        }),
       maxBreadcrumbs: 30,
       beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
       beforeSend: (event) =>

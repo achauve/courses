@@ -39,11 +39,19 @@ export function scrubUrl(url: string): string {
     // `data:`, `mailto:`, `blob:`, `javascript:`: what follows the scheme is
     // not a path, and may be the content itself.
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "/";
-    return parsed.pathname || "/";
+    return withoutAddresses(parsed.pathname) || "/";
   } catch {
+    // What cannot be read as an address is cut at its parameters; one that
+    // carries a user or a scheme is not a path at all.
     const path = url.split(/[?#]/)[0] ?? "";
-    return path === "" ? "/" : path;
+    if (path === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return "/";
+    return withoutAddresses(path);
   }
+}
+
+/** An e-mail address written in a path, plainly or as `%40`. */
+function withoutAddresses(path: string): string {
+  return path.replace(EMAIL_IN_TEXT, EMAIL);
 }
 
 /**
@@ -90,7 +98,7 @@ export function scrubText(text: string): string {
  * text, and an `#id` may name a store or a dish: both go, and so does any
  * character a selector made of tags and classes does not need.
  */
-function selectorOnly(text: string): string {
+export function selectorOnly(text: string): string {
   return text
     .replace(/\[(?:"[^"]*"|'[^']*'|[^\]])*\]/g, "")
     .replace(/#[^\s.>:]*/g, "")
@@ -103,7 +111,7 @@ const METHODS = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const LEVELS = new Set(["fatal", "error", "warning", "log", "info", "debug"]);
 
 /** An HTTP method as the SDK writes it, or nothing. */
-function methodOf(value: unknown): string | undefined {
+export function methodOf(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const method = value.toUpperCase();
   return METHODS.test(method) ? method : undefined;
@@ -363,9 +371,21 @@ export function scrubServerEvent(event: ErrorEvent): ErrorEvent {
     }
     clean.user = user;
   }
+  const contexts: Record<string, unknown> = {};
   const error = event.contexts?.error;
-  if (error !== undefined) {
-    clean.contexts = { error } as ErrorEvent["contexts"];
+  if (error !== undefined) contexts.error = error;
+  // The trace the error happened on: two identifiers, nothing else.
+  const trace = asRecord(event.contexts?.trace);
+  if (
+    typeof trace?.trace_id === "string" &&
+    /^[0-9a-f]{32}$/.test(trace.trace_id) &&
+    typeof trace.span_id === "string" &&
+    /^[0-9a-f]{16}$/.test(trace.span_id)
+  ) {
+    contexts.trace = { trace_id: trace.trace_id, span_id: trace.span_id };
+  }
+  if (Object.keys(contexts).length > 0) {
+    clean.contexts = contexts as ErrorEvent["contexts"];
   }
   return clean;
 }
