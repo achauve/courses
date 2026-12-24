@@ -55,6 +55,42 @@ export function moveTo(
   return { ...without, [zone]: target };
 }
 
+/**
+ * The place a line has in `made`, given to it in `arrangement`, which may have
+ * changed since: after the same line as there, or after the closest one above
+ * still in this section; first or last if it was. The same arrangement if the
+ * line is not in it any more.
+ */
+export function withMove(
+  arrangement: Arrangement,
+  { key, made }: { key: string; made: Arrangement },
+): Arrangement {
+  const place = placeIn(made, key);
+  if (place === null || placeIn(arrangement, key) === null) return arrangement;
+  const { zone, index } = place;
+  const others = arrangement[zone].filter((item) => item !== key);
+  if (index > 0 && index === made[zone].length - 1) {
+    return moveTo(arrangement, key, zone, others.length);
+  }
+  const above = made[zone]
+    .slice(0, index)
+    .findLast((item) => others.includes(item));
+  return moveTo(
+    arrangement,
+    key,
+    zone,
+    above === undefined ? 0 : others.indexOf(above) + 1,
+  );
+}
+
+export function sameArrangement(a: Arrangement, b: Arrangement): boolean {
+  return sameOrder(a.toBuy, b.toBuy) && sameOrder(a.later, b.later);
+}
+
+function sameOrder(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((key, index) => key === b[index]);
+}
+
 export type Step = "up" | "down" | "first" | "last";
 
 /**

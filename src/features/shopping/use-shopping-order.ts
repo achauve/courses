@@ -10,12 +10,7 @@ import {
 } from "@/lib/local-db/hooks";
 import type { ShoppingLineSource } from "@/lib/model/shopping-list";
 
-import {
-  arrangementOf,
-  writtenOrder,
-  zoneChanges,
-  type Arrangement,
-} from "./order-moves";
+import { writtenOrder, zoneChanges, type Arrangement } from "./order-moves";
 import {
   addedOrderMessage,
   NOT_URGENT_FAILED,
@@ -47,7 +42,7 @@ interface Session {
   /** The lines that changed section, with the value to put back. */
   zones: { sources: ShoppingLineSource[]; notUrgent: boolean }[];
   /** The moves of this time are written one after the other. */
-  writes: Promise<void>;
+  writes: Promise<unknown>;
 }
 
 /**
@@ -153,19 +148,29 @@ export function useShoppingOrder(notify: Notify) {
     setOrdering(key);
   };
 
-  const arrange = (section: ShoppingSection, after: Arrangement) => {
+  /** Resolves once the move is written, with false if it could not be. */
+  const arrange = async (
+    section: ShoppingSection,
+    before: Arrangement,
+    after: Arrangement,
+  ): Promise<boolean> => {
     const current = session.current;
-    if (current === null || current.key !== sectionKey(section)) return;
-    current.writes = current.writes.then(() => write(current, section, after));
+    if (current === null || current.key !== sectionKey(section)) return false;
+    const written = current.writes.then(() =>
+      write(current, section, before, after),
+    );
+    current.writes = written;
+    return written;
   };
   const write = async (
     current: Session,
     section: ShoppingSection,
+    before: Arrangement,
     after: Arrangement,
-  ) => {
+  ): Promise<boolean> => {
     const byKey = new Map(section.lines.map((line) => [line.key, line]));
     try {
-      for (const change of zoneChanges(arrangementOf(section.lines), after)) {
+      for (const change of zoneChanges(before, after)) {
         const line = byKey.get(change.key);
         if (line === undefined) continue;
         current.zones.unshift({
@@ -174,16 +179,18 @@ export function useShoppingOrder(notify: Notify) {
         });
         await localStore.shopping.setNotUrgent(line, change.notUrgent);
       }
-      const before = await localStore.shopping.placeLines(
+      const places = await localStore.shopping.placeLines(
         current.storeId,
         writtenOrder(section.lines, after),
       );
-      for (const [label, position] of before) {
+      for (const [label, position] of places) {
         if (!current.places.has(label)) current.places.set(label, position);
       }
+      return true;
     } catch (error) {
       console.error(error);
       notify(ORDER_FAILED);
+      return false;
     }
   };
 
@@ -213,7 +220,8 @@ export function useShoppingOrder(notify: Notify) {
       ordering: ordering === key,
       onOrder: () => order(section),
       onDone: done,
-      onArrange: (after: Arrangement) => arrange(section, after),
+      onArrange: (before: Arrangement, after: Arrangement) =>
+        arrange(section, before, after),
       onReset: () => void reset(section),
     };
   };
