@@ -288,6 +288,69 @@ Le statut n'est « réussi » que si le job s'est terminé **en succès** : un j
 
 **Si un job ou un statut change de nom**, les contrôles de Vercel ne le retrouvent plus et retiennent alors **toutes** les mises en ligne : mettez à jour les contrôles dans Vercel dans la foulée (ou supprimez-les le temps de la PR).
 
+## Étape 10 : lire les journaux et les traces de l'application
+
+Chaque appel à l'API (synchronisation et connexion) écrit **une ligne de journal**, et les appels à la base de données apparaissent dans les **traces**. Rien n'est à installer : le dépôt le fait déjà. Il reste **un réglage à activer vous-même** dans Vercel (les traces), et à savoir où regarder.
+
+### Ce que l'on y voit, et ce que l'on n'y voit jamais
+
+Seulement des nombres, des identifiants techniques et le **prénom** de la personne, tel que vous l'avez écrit dans `AUTH_MEMBERS`. **Jamais** : une adresse e-mail, un jeton, un code de connexion, un secret, une variable d'environnement, ni rien de ce que le foyer écrit (nom de plat, d'article, de magasin, note). Les tests du dépôt le vérifient pour chaque route, y compris quand elle échoue. Le journal et la trace ne changent jamais une réponse et ne font jamais échouer un appel : si leur écriture échoue, l'appel continue.
+
+### Le journal : Vercel, onglet **Logs**
+
+1. Ouvrez le projet dans Vercel, puis **Logs** dans la barre latérale. Aucun réglage à activer : les journaux sont disponibles sur toutes les formules.
+2. Choisissez l'environnement **Production**, puis tapez dans la recherche le début d'un champ, par exemple `sync/push` ou `"member":"Camille"`. La recherche libre porte sur le texte de la ligne : un champ du JSON n'est pas un filtre du tableau de bord. Pour voir seulement les problèmes, filtrez le **niveau** (`Error`, `Warning`).
+3. **Durée de conservation** : 1 heure sur la formule gratuite (Hobby), 1 jour sur Pro. Un incident se regarde donc **tout de suite**.
+
+Une ligne ressemble à ceci (valeurs inventées) :
+
+```json
+{"level":"info","event":"api","route":"sync/push","status":200,"ms":42,"member":"Camille","device":"3fa9c1d2","schema":14,"received":5,"applied":4,"conflicts":1,"rejected":0}
+```
+
+| Champ                          | Sens                                                                                                                                                                                                                          |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `level`                        | `info` (réponse réussie), `warn` (refus : `4xx`, dont `401` d'un appareil non connecté), `error` (panne : `5xx`). Vercel en fait le niveau affiché d'après la façon dont la ligne est écrite.                                  |
+| `event`                        | `api` : une ligne par appel ; `error` : une panne survenue hors d'un appel (une connexion de la base qui tombe).                                                                                                              |
+| `route`                        | `sync/push`, `sync/pull`, `auth/request`, `auth/verify` ou `auth/logout`.                                                                                                                                                     |
+| `status`                       | Code de la réponse.                                                                                                                                                                                                           |
+| `ms`                           | Durée de l'appel, en millisecondes, de l'arrivée de la requête à la réponse.                                                                                                                                                  |
+| `member`                       | Prénom de la personne dont la session a été vérifiée. **Absent** quand elle ne l'a pas été (appel non connecté, demande de code, déconnexion).                                                                               |
+| `device`                       | Huit caractères qui distinguent le téléphone de l'ordinateur d'une même personne : un condensé, avec la clé secrète du serveur, de la session. On ne peut pas en tirer le jeton, ni le retrouver dans la base.               |
+| `schema`                       | Version du protocole de synchronisation de l'appareil. Un appareil trop ancien reçoit `426`.                                                                                                                                  |
+| `received`, `applied`          | Envoi (`sync/push`) : changements reçus, et changements appliqués.                                                                                                                                                            |
+| `conflicts`, `rejected`        | Envoi : changements mis de côté comme conflits (rien n'est perdu), et changements refusés pour de bon.                                                                                                                         |
+| `rows`, `from`, `to`, `more`   | Réception (`sync/pull`) : lignes renvoyées, version demandée, version renvoyée, et `true` s'il en reste à recevoir.                                                                                                            |
+| `result`                       | Connexion. `auth/request` : `sent` (un code est parti), `not_sent` (l'adresse n'a pas de compte : la réponse faite à la personne est la même, seul ce journal le dit), `throttled` (trop de demandes), `invalid`. `auth/verify` : `accepted`, `refused` (mauvais code), `too_many_attempts` (dernier essai épuisé), `expired` (code périmé, déjà utilisé, sans essai restant, ou compte retiré), `invalid`. |
+| `msg`, `error`, `code`, `at`   | En cas de panne : une phrase fixe du code (`Sync: the request failed`), le nom de l'erreur, son code (celui de Postgres, comme `23505`), et les fichiers et lignes de la pile d'appels. `table`, `column`, `constraint` et `routine` nomment l'objet de la base en cause. **Jamais le message de l'erreur** : une erreur de la base répète la valeur en cause. |
+
+« Je n'ai pas reçu le code » : cherchez `auth/request`. `sent` dit qu'un e-mail a été confié à Resend après la réponse (s'il échoue à partir, une ligne `Sign-in: …` le dit à part, sans l'adresse) ; `not_sent` que l'adresse tapée n'est pas dans `AUTH_MEMBERS` ; `throttled` que la personne a demandé trop de codes.
+
+### Les traces : Vercel, onglet **Traces**
+
+Les traces sont **désactivées tant que vous n'avez pas ajouté une règle d'échantillonnage** :
+
+1. Dans le projet : **Settings → Tracing** (ou, depuis **Logs**, l'icône de réglages à côté du filtre de traçage).
+2. **Add Sampling Rule**, environnement **Production**, taux **100 %** (le foyer fait peu d'appels : cela reste très en dessous du quota gratuit de 1 million d'unités de span par mois), **Save**.
+3. Regardez ensuite dans **Traces** (barre latérale), ou dans **Logs** : choisissez une requête, onglet **Trace** à côté de **Logs**.
+4. **Durée de conservation** : 3 jours sur Hobby, 14 jours sur Pro.
+
+Une trace de `sync/push` montre un span `api sync/push` (attributs `app.route`, `app.member`, `http.response.status_code`), et en dessous un span par requête à la base :
+
+| Attribut                         | Sens                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| nom du span                      | `pg select`, `pg insert`, `pg update`, `pg begin`, `pg commit`…                                                                      |
+| `db.query.text`                  | Le texte de la requête, **avec `$1`, `$2` à la place des valeurs** : les valeurs ne sont jamais lues. Coupé à 500 caractères.         |
+| durée du span                    | Le temps de la requête.                                                                                                              |
+| `db.response.returned_rows`      | Nombre de lignes renvoyées ou touchées.                                                                                              |
+| `db.response.status_code`, `error.type` | En cas d'échec de la requête : le code et le nom de l'erreur, sans son message.                                                |
+
+Aucun texte de requête du serveur n'est construit avec une valeur : les seuls morceaux écrits dans un texte sont des noms de tables et de colonnes du catalogue (`src/lib/model/tables.ts`). Un test du dépôt (`src/server/observability/sql-text.test.ts`) échoue si quelqu'un l'oublie.
+
+### Ce qui reste à constater dans votre compte
+
+Les libellés ci-dessus sont ceux de la documentation de Vercel lue en décembre 2026 (voir « Sources »). Après le premier déploiement qui contient ce changement : faites une synchronisation depuis un appareil, puis vérifiez dans **Logs** une ligne `sync/push` ou `sync/pull` avec votre prénom, et dans **Traces** une requête à la base sous un appel. Si les traces restent vides, la règle d'échantillonnage du point 2 manque. Le journal, lui, ne dépend d'aucun réglage.
+
 ## Ajouter un membre de la famille
 
 Les personnes qui peuvent se connecter sont toutes dans **une seule variable**, `AUTH_MEMBERS` : une table qui donne, pour chaque adresse, le prénom affiché. Tout le monde a les mêmes droits : mêmes menus, mêmes plats, même liste ; chacun peut tout modifier et supprimer. Le compte d'une personne est attaché à son **adresse** : l'ordre de la table et le prénom n'y changent rien.
@@ -383,6 +446,7 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
    - que Vercel retient bien une version quand aucun statut n'est écrit (cas d'un commit dont la CI a été remplacée avant de démarrer).
    Côté dépôt, le script qui écrit les statuts est testé avec un `gh` factice (succès, échec, annulation, saut, résultat vide ou inconnu).
 8. Que le **modèle de l'offre gratuite** de Neon et de Vercel (limites, mise en veille) convient à l'usage du foyer : à regarder dans les pages de tarifs et de limites.
+9. Que les **journaux et les traces** de l'étape 10 s'affichent comme décrit : une ligne avec votre prénom pour une synchronisation, et une requête à la base dans une trace (après avoir ajouté la règle d'échantillonnage). Le contenu des lignes et des spans est vérifié par les tests du dépôt ; leur affichage dans Vercel ne se constate que dans votre compte.
 
 ## Pour l'équipe : ce qui change dans le travail courant
 
@@ -403,6 +467,7 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
 Documentation consultée pour écrire ce guide et le paramétrage (décembre 2026) :
 
 - Vercel : [versions de Node prises en charge](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [gestionnaires de paquets](https://vercel.com/docs/package-managers), [Corepack et commande de build](https://vercel.com/docs/builds/configure-a-build), [`vercel.json`](https://vercel.com/docs/project-configuration/vercel-json), [configuration Git (`deploymentEnabled`)](https://vercel.com/docs/project-configuration/git-configuration), [régions des fonctions](https://vercel.com/docs/functions/configuring-functions/region) et [liste des régions](https://vercel.com/docs/regions), [Skew Protection](https://vercel.com/docs/skew-protection), [Deployment Checks](https://vercel.com/docs/deployments/deployment-checks) (dont « GitHub Checks » et « Bypassing Deployment Checks »), [promotion d'un déploiement](https://vercel.com/docs/deployments/promoting-a-deployment), [Vercel pour GitHub](https://vercel.com/docs/git/vercel-for-github), [Instant Rollback](https://vercel.com/docs/instant-rollback), [variables sensibles](https://vercel.com/docs/environment-variables/sensitive-environment-variables), [ajouter un domaine](https://vercel.com/docs/domains/working-with-domains/add-a-domain).
+- Journaux et traces (étape 10) : Vercel, [journaux d'exécution](https://vercel.com/docs/logs/runtime), [journaux des fonctions](https://vercel.com/docs/functions/logs), [traçage](https://vercel.com/docs/tracing), [configurer le traçage](https://vercel.com/docs/tracing/configure-tracing) et [`@vercel/otel`](https://vercel.com/docs/tracing/instrumentation) ; Next.js, `node_modules/next/dist/docs/app/guides/open-telemetry.md` et `…/api-reference/file-conventions/instrumentation.md`.
 - Neon : [pooling de connexions](https://neon.com/docs/connect/connection-pooling), [intégration gérée par Vercel et variables injectées](https://neon.com/docs/guides/vercel-managed-integration), [régions](https://neon.com/docs/introduction/regions), [pooling serverless](https://neon.com/docs/guides/serverless-connection-pooling).
 - Resend : [domaines](https://resend.com/docs/dashboard/domains/introduction), [ajouter et vérifier un domaine](https://resend.com/docs/add-a-domain), [clés d'API](https://resend.com/docs/dashboard/api-keys/introduction).
 - Le service worker sur Vercel : la documentation des adaptateurs livrée avec Next.js (`node_modules/next/dist/docs/app/api-reference/adapters/`), le code de Next.js 16.5.3 (`next/dist/build/index.js`, appel de `onBuildComplete` ; `next/dist/server/lib/route-cache-key.js`), et le code publié de l'adaptateur de Vercel, `@vercel/next` 41.0.2 (`dist/index.js` : `NEXT_ADAPTER_PATH`, copie de `public/` après la commande de build ; `dist/adapter/index.js` : `handlePublicFiles`, `config.json`), lu dans un dossier temporaire sans l'exécuter.
