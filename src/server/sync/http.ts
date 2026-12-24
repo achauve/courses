@@ -11,6 +11,8 @@ import {
   SYNC_ERRORS,
   pullRequestSchema,
   pushRequestSchema,
+  type PullResponse,
+  type PushResponse,
 } from "@/lib/sync/protocol";
 import {
   UnauthenticatedError,
@@ -19,6 +21,13 @@ import {
   type Session,
 } from "@/server/auth/session";
 import { answer, isSameOrigin } from "@/server/http";
+import {
+  note,
+  noteFailure,
+  withApiLog,
+  type ApiFacts,
+} from "@/server/observability/api-log";
+import { noteSession } from "@/server/observability/session-facts";
 
 import { readChanges, recordMember } from "./pull";
 import { processPush } from "./push";
@@ -41,7 +50,34 @@ const versionSchema = z.object({ schemaVersion: z.number().int() });
 /** Who makes the request. Replaced in tests. */
 export type Guard = (request: Request) => Promise<Session>;
 
-async function handle<Body>(
+/**
+ * The numbers of a call for the log, from the request received and the answer
+ * sent: nothing is read from the core of the synchronisation. Never a value of
+ * a row, only counts.
+ */
+function pushFacts(
+  body: { mutations: readonly unknown[] },
+  result: PushResponse,
+): ApiFacts {
+  const count = (status: string) =>
+    result.results.filter((entry) => entry.status === status).length;
+  return {
+    received: body.mutations.length,
+    applied: count("applied"),
+    conflicts: count("conflict"),
+    rejected: count("rejected"),
+  };
+}
+
+function pullFacts(body: { cursor: number }, result: PullResponse): ApiFacts {
+  const rows = Object.values(result.rows).reduce(
+    (total, list) => total + (list?.length ?? 0),
+    0,
+  );
+  return { rows, from: body.cursor, to: result.cursor, more: result.hasMore };
+}
+
+async function handle<Body, Result>(
   request: Request,
   schema: z.ZodType<Body>,
   connect: Connect,
@@ -50,7 +86,8 @@ async function handle<Body>(
     connection: Connection,
     session: Session,
     body: Body,
-  ) => Promise<unknown>,
+  ) => Promise<Result>,
+  facts: (body: Body, result: Result) => ApiFacts,
 ): Promise<Response> {
   let session: Session;
   try {
@@ -59,9 +96,10 @@ async function handle<Body>(
     if (error instanceof UnauthenticatedError) {
       return answer(401, { error: SYNC_ERRORS.unauthenticated });
     }
-    console.error("Sync: the session cannot be checked", error);
+    noteFailure("Sync: the session cannot be checked", error);
     return answer(503, { error: SYNC_ERRORS.unavailable });
   }
+  noteSession(request, session);
   if (!isSameOrigin(request)) {
     return answer(403, { error: SYNC_ERRORS.forbiddenOrigin });
   }
@@ -78,6 +116,7 @@ async function handle<Body>(
   if (!version.success) {
     return answer(400, { error: SYNC_ERRORS.invalidRequest });
   }
+  note({ schema: version.data.schemaVersion });
   if (version.data.schemaVersion < MIN_CLIENT_SCHEMA_VERSION) {
     return answer(426, {
       error: SYNC_ERRORS.clientTooOld,
@@ -91,16 +130,21 @@ async function handle<Body>(
   try {
     connection = await connect();
   } catch (error) {
-    console.error("Sync: the database cannot be reached", error);
+    noteFailure("Sync: the database cannot be reached", error);
     return answer(503, { error: SYNC_ERRORS.unavailable });
   }
   try {
     const result = await run(connection, session, body.data);
+    try {
+      note(facts(body.data, result));
+    } catch {
+      // The numbers of the log are not worth a failed sync.
+    }
     // A sync renews the session: 90 days from now, in the browser too.
     const cookie = renewedSessionCookie(request);
     return answer(200, result, cookie === null ? {} : { "Set-Cookie": cookie });
   } catch (error) {
-    console.error("Sync: the request failed", error);
+    noteFailure("Sync: the request failed", error);
     return answer(500, { error: SYNC_ERRORS.unavailable });
   } finally {
     connection.release();
@@ -117,7 +161,7 @@ export function createSyncRoutes(
   guard: Guard = (request) => requireSession(request),
 ): SyncRoutes {
   return {
-    push: (request) =>
+    push: withApiLog("sync/push", (request) =>
       handle(
         request,
         pushRequestSchema,
@@ -129,8 +173,10 @@ export function createSyncRoutes(
             deviceId: body.deviceId,
             mutations: body.mutations,
           }),
+        pushFacts,
       ),
-    pull: (request) =>
+    ),
+    pull: withApiLog("sync/pull", (request) =>
       handle(
         request,
         pullRequestSchema,
@@ -140,6 +186,8 @@ export function createSyncRoutes(
           await recordMember(client, session);
           return readChanges(client, body.cursor);
         },
+        pullFacts,
       ),
+    ),
   };
 }

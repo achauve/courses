@@ -1,6 +1,8 @@
 import { Pool } from "pg";
 
 import { requireDatabaseUrl } from "./connection";
+import { tracePool } from "./traced-pool";
+import { noteFailure } from "@/server/observability/api-log";
 
 // Kept on `globalThis` so that the development server, which reloads modules,
 // does not open a new pool at every change.
@@ -31,9 +33,9 @@ export function getPool(): Pool {
     // The database or the pooler closes idle connections (scale to zero,
     // restart). Without a listener, that error would stop the whole process.
     pool.on("error", (error) => {
-      console.error("Database: an idle connection failed", error.message);
+      noteFailure("Database: an idle connection failed", error);
     });
-    holder.coursesDbPool = pool;
+    holder.coursesDbPool = tracePool(pool);
   }
   return holder.coursesDbPool;
 }
