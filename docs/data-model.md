@@ -84,7 +84,7 @@ Un repas peut contenir, à côté de ses plats, des lignes de texte libre (« Re
 - **Identifiant aléatoire.** Celui d'un plat dans un repas est déterministe (date + créneau + plat) : le même plat ajouté des deux côtés est une seule ligne, et le rajouter restaure la ligne retirée. Pour un texte, c'est le mauvais choix. Deux « Restes » notés hors ligne au même créneau sont deux gestes, gardés tous les deux. Un texte se corrige, ce qui changerait un identifiant tiré du libellé. Une même table aurait porté les deux règles selon que `dish_id` est vide ou non.
 - **Règle de conflit ordinaire**, sans exception (voir [sync.md](sync.md#règle-de-conflit)). Ajouts concurrents au même créneau : deux lignes, sans mention. Texte corrigé des deux côtés : une copie en conflit, dans le même repas. Entrée retirée d'un côté et corrigée de l'autre : elle reste, avec la correction, marquée « supprimée par » l'auteur du retrait.
 - **Rien à exclure ailleurs.** `meal_dishes` garde sa clé étrangère obligatoire vers `dishes`. La liste de courses (`buildShoppingList`), les repas à venir d'un plat et sa suppression lisent `meal_dishes` seulement, et ignorent donc les entrées libres sans condition nouvelle. La bibliothèque de plats ne les voit pas.
-- **Coût** : la lecture d'un repas réunit deux tables. L'ordre d'ajout est celui des plats (`compareMealRows`) : heure de création sur le serveur, puis `created_version` entre les plats d'un même envoi, puis rang dans la file pour ce qui n'est pas encore envoyé. Un texte n'a pas de `created_version` : à la même heure, il passe avant les plats.
+- **Coût** : la lecture d'un repas réunit deux tables. L'ordre d'ajout est celui des plats : heure de création sur le serveur, puis rang dans la file pour ce qui n'est pas encore envoyé.
 
 ### Déplacer un repas, ou en échanger deux
 
@@ -115,7 +115,7 @@ Limites connues :
 - **Un geste suit le repas que l'autre téléphone a déplacé. Il peut rester en arrière, sans mention, si son propre téléphone redéplace ce repas avant d'avoir synchronisé le geste** : un article coché pendant que le déplacement de l'autre arrive, ou un « Annuler » dans la liste après un déplacement, puis un nouveau déplacement avant l'envoi. L'article est alors, au dernier repas, comme avant ce geste. Un geste déjà synchronisé suit.
 - Un plat qui est dans deux repas après un déplacement croisé, et que l'autre téléphone déplace de nouveau pendant qu'on achète pour les deux : l'achat peut manquer à l'un des deux.
 - Un texte ou une note déplacé par chacun vers un repas différent, puis redéplacé deux fois par un téléphone qui n'a rien reçu, en passant par le repas choisi par l'autre : les deux versions finissent au même repas. La carte reste, le repas choisi par l'autre est perdu, pas le texte.
-- Un texte libre garde l'heure de sa création : après un déplacement, il passe avant les plats.
+- Après un déplacement, un texte libre, qui garde l'heure de sa création, passe avant les plats ; et les plats, créés dans un même envoi, sont rangés par nom, comme tous ceux qu'on ajoute dans un même envoi.
 - Un texte à trier, déplacé par un téléphone qui reçoit la version mise de côté pendant que son déplacement attend encore d'être envoyé : trier avant cet envoi en gardant l'autre version ramène le texte à son ancien créneau.
 
 ### La note d'un repas

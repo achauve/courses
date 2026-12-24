@@ -532,26 +532,3 @@ describe("a slot where the dish was before", () => {
     expect(await listed()).toEqual(before);
   });
 });
-
-describe("the order of a meal moved", () => {
-  it("keeps the order of addition once the server gave one time to the whole push", async () => {
-    const zest = await newDish("Zeste");
-    const apricot = await newDish("Abricot");
-    await store.meals.addDishes(THURSDAY, [zest, apricot]);
-    await store.meals.move(THURSDAY, FRIDAY);
-    // As the server answers: one `createdAt`, a version for each.
-    let version = 0;
-    for (const dish of [zest, apricot]) {
-      const id = mealDishId(FRIDAY.date, FRIDAY.slot, dish);
-      const row = (await db.mealDishes.get(id))!;
-      version += 1;
-      await db.mealDishes.put({
-        ...row,
-        createdAt: at("11:00"),
-        createdVersion: version,
-      });
-    }
-    await db.mutations.clear();
-    expect(await shown(FRIDAY)).toEqual(["Zeste", "Abricot"]);
-  });
-});

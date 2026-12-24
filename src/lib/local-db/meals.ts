@@ -27,7 +27,6 @@ import type {
 } from "@/lib/model/schema";
 import { isNotUrgent, isRemoved } from "@/lib/model/shopping-list";
 
-import { compareMealRows } from "./meal-order";
 import type { MealRef } from "./store";
 import type { WriteContext } from "./write";
 
@@ -231,7 +230,27 @@ interface MealContent {
   remarks: MealRemark[];
 }
 
-/** What a meal holds, as the screen shows it, in order of addition. */
+/** What the order of addition of a meal is read from. */
+interface MealRow {
+  id: string;
+  createdAt: string | null;
+  createdVersion?: number | null;
+}
+
+/**
+ * Order in which a move writes the rows of a meal, that of their addition:
+ * those known to the server by the time of their creation, then, in one push,
+ * by its order (`createdVersion`, dishes only); then those created on this
+ * device, in the order of the queue (`pending`).
+ */
+function compareMealRows(pending: ReadonlyMap<string, number>) {
+  return (a: MealRow, b: MealRow): number =>
+    (a.createdAt ?? "9999").localeCompare(b.createdAt ?? "9999") ||
+    (a.createdVersion ?? 0) - (b.createdVersion ?? 0) ||
+    (pending.get(a.id) ?? 0) - (pending.get(b.id) ?? 0);
+}
+
+/** What a meal holds, in order of addition. */
 async function contentOf(
   tx: WriteContext,
   { date, slot }: MealRef,
