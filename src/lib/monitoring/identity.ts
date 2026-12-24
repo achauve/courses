@@ -40,6 +40,20 @@ export function monitoringGeneration(): number {
   return generation;
 }
 
+/** Who is signed in on this device, or nobody. */
+export function currentIdentity(): MonitoringIdentity | undefined {
+  return identity;
+}
+
+/**
+ * The sign-out this page is at, while somebody is signed in; `undefined`
+ * while nobody is. A span or a log is marked with it when it is made, and
+ * leaves only if it is still the one when the SDK sends it.
+ */
+export function telemetryGeneration(): number | undefined {
+  return identity === undefined ? undefined : generation;
+}
+
 /** Whether the environment gives a project address: no address, no Sentry. */
 export function monitoringEnabled(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_SENTRY_DSN);
