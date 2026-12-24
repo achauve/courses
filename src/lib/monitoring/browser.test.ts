@@ -123,6 +123,21 @@ describe("startBrowserMonitoring", () => {
       "NextjsClientStackFrameNormalization",
       "Breadcrumbs",
     ]);
+    // The console has no option here: it is the `Console` integration, left
+    // out above (a test of the names). A click is described by its classes.
+    expect(sentry.breadcrumbsIntegration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fetch: true,
+        history: true,
+        xhr: true,
+        sentry: false,
+      }),
+    );
+    const { dom } = sentry.breadcrumbsIntegration.mock.calls[0]![0] as {
+      dom: { maskAttribute: (key: string, value: string) => string };
+    };
+    expect(dom.maskAttribute("class", "px-3")).toBe("px-3");
+    expect(dom.maskAttribute("data-line", "Lait")).toBe("");
   });
 
   describe("the transport", () => {

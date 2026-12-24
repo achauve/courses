@@ -93,10 +93,12 @@ export function startBrowserMonitoring(): void {
         ...defaults.filter((integration) =>
           KEPT_INTEGRATIONS.has(integration.name),
         ),
-        // The trail of actions without the console; a click keeps its
-        // selector only (see `scrubBreadcrumb`).
+        // The trail of actions: a click keeps its selector only (see
+        // `scrubBreadcrumb`). In this version of the SDK the console is not
+        // an option of this integration (it has none) but an integration of
+        // its own, `Console`, which is left out of the kept list above: the
+        // console is never wrapped. The test checks both.
         Sentry.breadcrumbsIntegration({
-          // The console is not among the integrations kept above.
           // Only the classes of an element name it: any other attribute (an
           // id, a title, a label) may hold what the household wrote.
           dom: {
