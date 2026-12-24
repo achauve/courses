@@ -10,10 +10,10 @@
  *
  * Whichever arrives first, the gesture is settled on the row it aims at,
  * under the rules of `push.ts`, against what was done there; what it left on
- * that row is then written on the row that takes over, in the name of its
- * author, under the same rules:
+ * that row is then written where the dish is now, in the name of its author,
+ * under the same rules, and not in the meals it only went through:
  *
- *   - it arrives after the move: as soon as it is applied (`departureOf`);
+ *   - it arrives after the move: as soon as it is applied (`journeyOf`);
  *   - it arrived before: when the move arrives (`lateStateWrites`).
  *
  * A dish that moves arrives in the state it left with. What the other row
@@ -118,13 +118,37 @@ function stateFieldsIn(
 }
 
 /**
- * The move that took the dish of a state row to another meal, after a
+ * The moves of the dish of a state row, one after the other, after a
  * version. The dish the author of a gesture saw is the one that left first:
- * another one may be there since, planned again or moved in its turn. A dish
- * that came back by moves is followed from its last departure; none if it is
- * there. `deviceId`: the device whose gesture it is, null for a gesture
- * already carried by a move. If it put the dish there again itself since, its
- * gesture is about that one, whatever left before.
+ * another one may be there since, planned again or moved in its turn. None
+ * if it did not leave. `deviceId`: the device whose gesture it is, null for
+ * a gesture already carried by a move. If it put the dish there again itself
+ * since, its gesture is about that one, whatever left before.
+ */
+export async function journeyOf(
+  db: Db,
+  state: Fields,
+  after: number,
+  deviceId: string | null,
+): Promise<Departure[]> {
+  const mealDishId = state.mealDishId;
+  if (typeof mealDishId !== "string") return [];
+  if ((await lockRow(db, "mealDishes", mealDishId)) === undefined) return [];
+  const placed =
+    deviceId === null ? 0 : await lastPlacedBy(db, mealDishId, deviceId);
+  const journey: Departure[] = [];
+  let move = await findDeparture(db, mealDishId, Math.max(after, placed));
+  // Versions only grow along the moves: this ends.
+  while (move !== undefined) {
+    journey.push(move);
+    move = await findDeparture(db, move.movedTo, move.serverVersion);
+  }
+  return journey;
+}
+
+/**
+ * The last departure of a dish from the meal of a state row; undefined if it
+ * is there, or never left.
  */
 export async function departureOf(
   db: Db,
@@ -132,28 +156,11 @@ export async function departureOf(
   after: number,
   deviceId: string | null,
 ): Promise<Departure | undefined> {
-  const mealDishId = state.mealDishId;
-  if (typeof mealDishId !== "string") return undefined;
-  const row = await lockRow(db, "mealDishes", mealDishId);
-  if (row === undefined) return undefined;
-  const placed =
-    deviceId === null ? 0 : await lastPlacedBy(db, mealDishId, deviceId);
-  let departure = await findDeparture(db, mealDishId, Math.max(after, placed));
-  // Versions only grow along the moves: this ends.
-  let move = departure;
-  while (move !== undefined) {
-    const { movedTo, serverVersion } = move;
-    move = await findDeparture(db, movedTo, serverVersion);
-    if (move?.movedTo !== mealDishId) continue;
-    departure = await findDeparture(db, mealDishId, move.serverVersion);
-    move = departure;
-  }
-  return (
-    departure && {
-      ...departure,
-      isLast: departure.isLast && row.deletedAt !== null,
-    }
+  const journey = await journeyOf(db, state, after, deviceId);
+  const back = journey.findLastIndex(
+    (move) => move.movedTo === state.mealDishId,
   );
+  return journey[back + 1];
 }
 
 /** The columns of one gesture as they are when nobody made it. */
@@ -166,24 +173,17 @@ export function untouchedGroup(table: StateTable, time: string): Fields {
 }
 
 /**
- * A gesture on the state of a dish that left, and what to carry of it. Most
- * often the state row says it: what the gesture left there. Not when the
- * dish was planned there again since: the row is that of the new one, and
- * the gesture itself goes, except where another one, later than it, was
- * already there when the dish left. `times`: when each gesture of the dish
- * was last made there, before it left.
+ * A gesture on the state of a dish that left, and what to carry of it: the
+ * gesture itself, except where another one, later than it, was already there
+ * when the dish left (`before`). Not what the state row shows: the dish may
+ * have been planned there again since, or have come back and left again.
  */
-export async function leavingGesture(
-  db: Db,
+export function leavingGesture(
   table: StateTable,
   state: ServerRow,
   mutation: PushedMutation,
-  departure: Departure,
-): Promise<{ state: ServerRow; write: PushedMutation; times: Fields }> {
-  if (departure.isLast) return { state, write: mutation, times: state };
-  const before = (await concurrentWrites(db, state.id, 0, null)).filter(
-    (entry) => entry.serverVersion < departure.serverVersion,
-  );
+  before: Fields,
+): { state: ServerRow; write: PushedMutation } {
   const fields: Fields = {};
   const left: Fields = {};
   for (const [name, value] of Object.entries(mutation.fields)) {
@@ -193,19 +193,18 @@ export async function leavingGesture(
       fields[name] = value;
       continue;
     }
-    const madeAt = mutation.fields[time];
+    // Without a time of its own, it was made when the mutation was; with
+    // none, it is the state the row starts in.
+    const madeAt = Object.hasOwn(mutation.fields, time)
+      ? mutation.fields[time]
+      : mutation.actedAt;
     if (typeof madeAt !== "string") continue;
-    const isBeaten = before.some(
-      (entry) =>
-        typeof entry.fields[time] === "string" &&
-        Date.parse(entry.fields[time]) > Date.parse(madeAt),
-    );
-    if (!isBeaten) fields[name] = left[name] = value;
-  }
-  const times: Fields = {};
-  for (const time of gestureTimeColumns(table)) {
-    const last = before.findLast((entry) => Object.hasOwn(entry.fields, time));
-    times[time] = left[time] ?? last?.fields[time] ?? null;
+    const latest = before[time];
+    if (typeof latest === "string" && Date.parse(latest) > Date.parse(madeAt)) {
+      continue;
+    }
+    fields[name] = left[name] = value;
+    fields[time] = left[time] = madeAt;
   }
   const untouched = Object.assign(
     {},
@@ -218,83 +217,94 @@ export async function leavingGesture(
   return {
     state: { ...state, ...untouched, ...store, ...left },
     write: { ...mutation, fields },
-    times,
   };
 }
 
-/** A move that carries a write, and when each gesture was made before it. */
+/** When each gesture of a state was last made, before a version. */
+export async function timesBefore(
+  db: Db,
+  table: StateTable,
+  rowId: string,
+  version: number,
+): Promise<Fields> {
+  const before = (await concurrentWrites(db, rowId, 0, null)).filter(
+    (entry) => entry.serverVersion < version,
+  );
+  return Object.fromEntries(
+    gestureTimeColumns(table).map((time) => [
+      time,
+      before.findLast((entry) => Object.hasOwn(entry.fields, time))?.fields[
+        time
+      ] ?? null,
+    ]),
+  );
+}
+
+/** How a dish came where a write finds it. */
 export interface Arrival {
-  move: Omit<Departure, "isLast">;
+  /** Its moves, the last one to the meal where it is. */
+  journey: Departure[];
+  /** When each gesture was last made before the first of them. */
   times: Fields;
 }
 
 /**
- * The gestures of a dish that moved, for its state in the meal where it
- * arrived: `since`, those made since the move, there or in a meal it went
- * through, by whoever, each with its columns, by its time column; and when
- * the others were made before it (`times`). Neither an earlier stay of the
- * dish nor what a move copied counts. Undefined when the move found the dish
- * there already: the state is that of this one.
+ * The gestures of a dish that moved, for its state in the meal where it is:
+ * `since`, those made since it left, in each meal while it was there, by
+ * whoever, each with its columns, by its time column; and when the others
+ * were made before (`times`). Neither an earlier stay of the dish nor what a
+ * move copied counts. Undefined when the state is not that of this dish
+ * alone: a move found the same one there already, or brought it after.
  */
 export async function gesturesAtArrival(
   db: Db,
   table: StateTable,
   state: Fields,
-  { move, times }: Arrival,
+  { journey, times }: Arrival,
 ): Promise<{ since: Record<string, Fields>; times: Fields } | undefined> {
-  if (!(await isPlacedByMove(db, move))) return undefined;
   const since: Record<string, Fields> = {};
-  const visited = new Set([move.movedFrom]);
-  const visit = async (
-    mealDishId: string,
-    until: number,
-    isSince: (entry: JournalEntry) => boolean,
-  ): Promise<void> => {
-    visited.add(mealDishId);
-    const moves = await movesInto(db, mealDishId);
-    const rowId = stateIdIn(table, state, mealDishId);
-    // The journal keeps what changed: a gesture that only changed its time
-    // has its value from the writes before.
+  for (const [index, move] of journey.entries()) {
+    if (!(await isPlacedByMove(db, move))) return undefined;
+    const until = journey[index + 1]?.serverVersion ?? Infinity;
+    const into = await movesInto(db, move.movedTo);
+    if (
+      until === Infinity &&
+      into.some(
+        ({ serverVersion }) =>
+          serverVersion === null || serverVersion > move.serverVersion,
+      )
+    ) {
+      return undefined;
+    }
+    const rowId = stateIdIn(table, state, move.movedTo);
+    // The journal keeps what changed: a gesture that only changed its time, or
+    // only its value, has the other from the writes before.
     const row: Fields = {};
     for (const entry of await concurrentWrites(db, rowId, 0, null)) {
       Object.assign(row, entry.fields);
-      if (entry.serverVersion >= until || !isSince(entry)) continue;
-      if (moves.some((into) => isWriteOfMove(entry, into))) continue;
+      const { serverVersion, deviceId } = entry;
+      // Another device may have done something there that the one that moved
+      // the dish had not received: a gesture on this very dish.
+      const isThere =
+        serverVersion > move.serverVersion ||
+        (deviceId !== move.deviceId && serverVersion > move.knownVersion);
+      if (!isThere || serverVersion > until) continue;
+      if (into.some((other) => isWriteOfMove(entry, other))) continue;
       for (const time of gestureTimeColumns(table)) {
-        const madeAt = entry.fields[time];
+        const group = Object.keys(untouchedGroup(table, time));
+        const madeAt = row[time];
         if (typeof madeAt !== "string") continue;
+        if (!group.some((name) => Object.hasOwn(entry.fields, name))) continue;
         const latest = since[time]?.[time] as string | undefined;
         if (latest !== undefined && Date.parse(madeAt) < Date.parse(latest)) {
           continue;
         }
-        const group = Object.keys(untouchedGroup(table, time));
         since[time] = Object.fromEntries(
           group.map((name) => [name, row[name] ?? null]),
         );
       }
     }
-    for (const { movedFrom, serverVersion } of moves) {
-      if (serverVersion === null || visited.has(movedFrom)) continue;
-      if (serverVersion <= move.serverVersion || serverVersion >= until) {
-        continue;
-      }
-      await visit(
-        movedFrom,
-        serverVersion,
-        (entry) => entry.serverVersion > move.serverVersion,
-      );
-    }
-  };
-  // Another device may have done something there that the one that moved the
-  // dish had not received: a gesture on this very dish.
-  await visit(
-    state.mealDishId as string,
-    Number.POSITIVE_INFINITY,
-    (entry) =>
-      entry.serverVersion > move.serverVersion ||
-      (entry.deviceId !== move.deviceId &&
-        entry.serverVersion > move.knownVersion),
-  );
+  }
   return { since, times };
 }
 

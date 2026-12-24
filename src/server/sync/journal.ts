@@ -201,8 +201,6 @@ export interface Departure extends Move {
   serverVersion: number;
   /** What the device that moved the dish had received. */
   knownVersion: number;
-  /** Whether nothing took the dish out of that meal again since. */
-  isLast: boolean;
 }
 
 /**
@@ -216,14 +214,8 @@ export async function findDeparture(
 ): Promise<Departure | undefined> {
   const { rows } = await db.query<Departure>(
     `select row_id as "movedFrom", moved_to as "movedTo", ${ENTRY_COLUMNS},
-            known_version::float8 as "knownVersion",
-            not exists (
-              select 1 from sync_journal later
-              where later.written_row_id = $1 and later.type = 'delete'
-                and later.outcome = 'applied'
-                and later.server_version > departure.server_version
-            ) as "isLast"
-     from sync_journal departure
+            known_version::float8 as "knownVersion"
+     from sync_journal
      where written_row_id = $1 and type = 'delete' and outcome = 'applied'
        and moved_to is not null and server_version > $2
      order by server_version

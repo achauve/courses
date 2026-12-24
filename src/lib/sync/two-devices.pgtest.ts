@@ -2978,6 +2978,132 @@ describe("a meal moved to another slot (ticket #180)", () => {
         });
       });
 
+      describe.each(["by « Annuler »", "by hand"])("moved back %s", (how) => {
+        it.each(GESTURES)("%s stays with the meal", async (_, act, shownAs) => {
+          await boughtOnFriday();
+          b.time = at("10:05");
+          await act(b, THURSDAY);
+          a.time = at("10:12");
+          const move = await a.store.meals.move(THURSDAY, FRIDAY);
+          a.time = at("10:13");
+          if (how === "by hand") await a.store.meals.move(FRIDAY, THURSDAY);
+          else await a.store.meals.undoMove(move!);
+          await meet(order);
+          await onBoth(async (device) => {
+            expect(await stateOn(device, THURSDAY)).toEqual(shownAs);
+          });
+        });
+      });
+
+      it.each(GESTURES)(
+        "moved on, and the dish of another day in the slot it went through: %s is for the first only",
+        async (_, act, shownAs) => {
+          const { gratin } = await planned();
+          const sunday: MealRef = { date: "2026-12-27", slot: "lunch" };
+          await a.store.meals.addDishes(SATURDAY, [gratin]);
+          await setCheckedOn(a, SATURDAY, "Sel", true);
+          await converge();
+          b.time = at("10:05");
+          await act(b, THURSDAY);
+          if (order === "B first") await b.sync();
+          for (const [time, from, to] of [
+            ["10:10", THURSDAY, FRIDAY],
+            ["10:11", FRIDAY, sunday],
+            ["10:12", SATURDAY, FRIDAY],
+          ] as const) {
+            a.time = at(time);
+            await a.store.meals.move(from, to);
+            await a.sync();
+          }
+          await converge();
+          await onBoth(async (device) => {
+            expect(await stateOn(device, sunday)).toEqual(shownAs);
+            expect(await stateOn(device, FRIDAY)).toEqual({
+              ...TO_BUY,
+              checked: true,
+            });
+          });
+        },
+      );
+
+      it.each(GESTURES)(
+        "taken out of the slot it was moved to, and the dish of another day there: %s changes nothing of it",
+        async (_, act) => {
+          const { gratin } = await planned();
+          await a.store.meals.addDishes(SATURDAY, [gratin]);
+          await setCheckedOn(a, SATURDAY, "Sel", true);
+          await converge();
+          b.time = at("10:20");
+          await act(b, THURSDAY);
+          a.time = at("10:10");
+          await a.store.meals.move(THURSDAY, FRIDAY);
+          a.time = at("10:11");
+          await a.store.meals.removeDish(FRIDAY, gratin);
+          a.time = at("10:12");
+          await a.store.meals.move(SATURDAY, FRIDAY);
+          await meet(order);
+          await onBoth(async (device) => {
+            expect(await stateOn(device, FRIDAY)).toMatchObject({
+              checked: true,
+            });
+          });
+        },
+      );
+
+      describe("moved several times through the same slots", () => {
+        /** To Friday, Saturday, Friday, Saturday, then Friday again. */
+        async function hesitate(onSaturday: () => Promise<void>) {
+          for (const [time, from, to] of [
+            ["10:11", THURSDAY, FRIDAY],
+            ["10:12", FRIDAY, SATURDAY],
+            ["10:13", SATURDAY, FRIDAY],
+            ["10:14", FRIDAY, SATURDAY],
+          ] as const) {
+            a.time = at(time);
+            await a.store.meals.move(from, to);
+          }
+          await onSaturday();
+          a.time = at("10:20");
+          await a.store.meals.move(SATURDAY, FRIDAY);
+        }
+
+        it.each(GESTURES)(
+          "%s, then the article bought by the one that moves: it stays bought",
+          async (_, act) => {
+            await planned();
+            b.time = at("10:05");
+            await act(b, THURSDAY);
+            await hesitate(async () => {
+              a.time = at("10:15");
+              await setCheckedOn(a, SATURDAY, "Sel", true);
+            });
+            await meet(order);
+            await onBoth(async (device) => {
+              expect(await stateOn(device, FRIDAY)).toEqual({
+                ...TO_BUY,
+                checked: true,
+              });
+            });
+          },
+        );
+
+        it("bought then taken back by the one that moves, later than the check of the other: to buy", async () => {
+          await planned();
+          b.time = at("10:05");
+          await setCheckedOn(b, THURSDAY, "Sel", true);
+          await hesitate(async () => {
+            a.time = at("10:15");
+            await setCheckedOn(a, SATURDAY, "Sel", true);
+            a.time = at("10:16");
+            await setCheckedOn(a, SATURDAY, "Sel", false);
+          });
+          await meet(order);
+          await onBoth(async (device) => {
+            expect(await stateOn(device, FRIDAY)).toEqual(TO_BUY);
+          });
+        });
+      });
+
       it("unchecked there before, and nothing written by the move: the check follows too", async () => {
         const { gratin } = await planned();
         await a.store.meals.addDishes(FRIDAY, [gratin]);
