@@ -180,7 +180,12 @@ export function DishForm({
     }
     setSaving(true);
     try {
-      onSaved(await localStore.dishes.save(toDishInput(values, dish?.id)));
+      onSaved(
+        await localStore.dishes.save(
+          toDishInput(values, dish?.id),
+          dish ?? undefined,
+        ),
+      );
     } catch (error) {
       console.error(error);
       setErrors({ save: SAVE_FAILED });
@@ -670,7 +675,7 @@ function DeleteDishDialog({
         if (removing.current) return;
         removing.current = true;
         try {
-          await localStore.dishes.remove(dish.id, { today });
+          await localStore.dishes.remove(dish.id, { today, opened: dish });
         } catch (error) {
           console.error(error);
           removing.current = false;

@@ -96,9 +96,25 @@ export interface WriteContext {
   pendingOrder(): Promise<Map<string, number>>;
 }
 
+/**
+ * What a form showed when it was opened (ticket #190). Changes received since
+ * were not seen by the household: the gesture must not pretend they were.
+ */
+export interface Seen {
+  /** How far the device had received the changes of the others. */
+  cursor: number;
+  /**
+   * The version the form showed of these fields of a row (none: the whole
+   * row, for a deletion); undefined for a row it did not show.
+   */
+  versionOf(rowId: string, fields: string[]): number | undefined;
+}
+
 export interface WriteOptions {
   /** Clock of the device; replaced in tests. */
   now?: () => Date;
+  /** For a gesture made in a form; without it, the rows as they are now. */
+  seen?: Seen;
 }
 
 type AnyRow = Rows[TableName] & Record<string, unknown>;
@@ -143,8 +159,14 @@ export function write<Result>(
       rowId: row.id,
       type,
       fields,
-      baseVersion: row.serverVersion ?? 0,
-      knownVersion: await knownVersion(row),
+      baseVersion: Math.min(
+        row.serverVersion ?? 0,
+        options.seen?.versionOf(row.id, Object.keys(fields)) ?? Infinity,
+      ),
+      knownVersion: Math.min(
+        await knownVersion(row),
+        options.seen?.cursor ?? Infinity,
+      ),
       actedAt: now,
       ...(movedTo === undefined ? {} : { movedTo }),
     });

@@ -181,6 +181,30 @@ L'appareil applique la première moitié quand il rejoue sa création sur la lig
 
 Testé dans `conflicts.pgtest.ts` (« a gesture that follows a version set aside ») et `two-devices.pgtest.ts` (« a version set aside, sorted before its author knows »).
 
+**Un formulaire resté ouvert** (#190). Le serveur ne peut juger que si l'appareil dit ce que la personne avait **vu**. Une fiche de plat ouverte montre les valeurs du moment où elle s'est ouverte, même si une synchro en apporte d'autres entre-temps. Deux règles, sur l'appareil seulement (`changeDish` dans `dish-save.ts`, `Seen` dans `write.ts`) :
+
+- **enregistrer n'écrit que ce qui diffère de ce que la fiche montrait** : ce que la personne n'a pas touché n'est pas envoyé, donc pas écrasé ;
+- **chaque écriture part de la version que la fiche montrait** (`baseVersion` et `knownVersion`, prises dans `DishView.seen`), jamais de la dernière reçue. Un champ en attente d'envoi compte pour la version dont il est parti : il cache ce qui est arrivé depuis.
+
+Le résultat est donc celui de deux gestes faits hors ligne, que le changement de l'autre soit déjà arrivé ou non :
+
+| L'autre, pendant que la fiche est ouverte | Dans la fiche | Résultat |
+|---|---|---|
+| Change un champ, une catégorie ou un ingrédient, ajoute ou déplace un ingrédient | Autre chose | Les deux sont gardés. Un ingrédient ajouté garde sa place, ceux de la fiche se mettent après. |
+| Renomme le plat ou un ingrédient | Le renomme aussi | Une copie à trier (condition 1). |
+| Renomme un ingrédient | Le supprime | L'ingrédient reste, marqué (condition 3). |
+| Supprime un ingrédient | Autre chose, ou le déplace | L'enregistrement passe, l'ingrédient reste supprimé. |
+| Supprime un ingrédient | Le modifie | Il revient, marqué (condition 2). |
+| Supprime le plat | Change ou ajoute quelque chose | Le plat reste, marqué (condition 2). Sans changement, ou si on y a seulement retiré un ingrédient ou une catégorie, il reste supprimé. |
+| Change le plat, ses catégories ou ses ingrédients | « Supprimer ce plat » | Le plat reste, marqué (condition 3). |
+
+- **La même ligne d'ingrédient déplacée des deux côtés** : la place suit la règle « copie » comme le reste de la ligne. Deux places différentes données à la même ligne font donc une copie à trier, avec deux lignes du même nom ; deux lignes différentes déplacées gardent les deux places.
+- **Supprimé sur le même téléphone** (un autre onglet, un conflit trié) puis changé dans la fiche encore ouverte : le plat ou l'ingrédient revient, sans marque, puisqu'une seule personne a fait les deux gestes.
+- **Limite connue : une marque de trop.** Une fiche rouverte pendant qu'un changement de ce téléphone attend encore d'être envoyé peut montrer un autre champ de l'autre appareil, arrivé entre-temps. Supprimer le plat depuis cette fiche le garde, marqué : l'appareil ne sait pas si le champ en attente en cachait un autre. Rien n'est perdu.
+- **Contrepartie : la fiche ne montre pas ce qui arrive pendant qu'elle est ouverte.** On le voit en la fermant.
+
+Testé dans `two-devices.pgtest.ts` (« the form of a dish left open »), chaque cas avec le changement reçu ou non, et avec l'écran affiché dans `dishes-screen.test.tsx`.
+
 **Plats sans ingrédient dans la liste** (`shoppingDishes`) : la règle des articles planifiés. L'état coché suit le dernier geste ; une ligne d'état créée des deux côtés, l'un cochant et l'autre déplaçant sans se connaître, est cochée dans le nouveau magasin, sans copie (le magasin de départ, #148) ; déplacée de deux côtés vers deux magasins, elle donne une copie à trier, comme un ingrédient (testé dans `conflicts.pgtest.ts` et `two-devices.pgtest.ts`).
 
 **Réglages du foyer** (`householdSettings`, #101, #127) : une seule ligne, d'identifiant fixe, qui porte deux choix indépendants, chacun avec son horodatage : le magasin par défaut (`defaultStoreId`, `defaultStoreChosenAt`) et la durée prévue (`planLength`, `planLengthChosenAt`). Le catalogue dit quel horodatage suit chaque colonne (`gestureTime`) ; `push.ts` n'a aucun cas propre à cette table. Pour chaque groupe de colonnes d'un même horodatage, le serveur compare l'heure envoyée (ramenée à la sienne si elle est dans le futur, celle de la mutation si elle manque) à celle de la ligne : plus ancienne, le groupe entier est ignoré ; sinon il est écrit, horodatage compris. Une colonne n'est jamais écrite sans l'heure de son geste. Une création qui atteint une ligne existante et laisse un groupe entièrement vide (valeurs et heure à `null`) n'en dit rien : c'est ce qu'envoie un appareil qui crée la ligne pour un seul des deux choix, ou un appareil plus ancien (le serveur remplit les colonnes qu'il omet). L'appareil fait de même quand il rejoue une telle création sur la ligne reçue du serveur (`apply.ts`) : l'autre choix du foyer reste affiché pendant que la création attend d'être envoyée. Une création n'en dit rien non plus d'un groupe dont elle donne l'heure à `null` : c'est l'état où la ligne commence, pas un geste. Ainsi une ligne d'état créée pour « pas urgent », qui donne l'article non coché sans heure, ne décoche pas ce qu'un autre appareil a coché (#138) ; l'appareil fait de même en rejouant sa création. Un groupe d'une seule colonne, comme `checked` et `checkedAt` des articles, garde exactement la règle de l'état coché.
