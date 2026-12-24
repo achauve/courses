@@ -1,0 +1,92 @@
+import { expect, test, type Page } from "./fixtures";
+
+import { toCivilDate } from "../src/lib/model/dates";
+import { buildDemoData } from "../src/lib/model/demo-data";
+
+import { fillLocalDb } from "./local-db";
+import { press } from "./press";
+
+const today = toCivilDate(new Date());
+
+/** The demo data, where one dish of each screen has a recipe. */
+function withRecipes() {
+  const data = buildDemoData(today);
+  for (const dish of data.dishes) {
+    if (["Gratin dauphinois", "Quiche lorraine"].includes(dish.name)) {
+      dish.recipeUrl = "https://recettes.example.test/plat";
+    }
+  }
+  return data;
+}
+
+const openFromMenus = (dish: string) => (page: Page) =>
+  press(page.getByRole("button", { name: new RegExp(`^${dish}`) }).first());
+
+const openFromHistory = (meal: string, dish: string) => async (page: Page) => {
+  await press(page.getByRole("button", { name: meal }));
+  await press(
+    page
+      .getByRole("dialog")
+      .getByRole("button", { name: new RegExp(`^${dish}`) }),
+  );
+};
+
+const EDIT = "Modifier le plat";
+const RECIPE = /^Voir la recette/;
+
+for (const { from, path, dish, open, buttons, recipe } of [
+  {
+    from: "Menus, with a recipe",
+    path: "/",
+    dish: "Gratin dauphinois",
+    open: openFromMenus("Gratin dauphinois"),
+    buttons: [EDIT, /^Retirer d/],
+    recipe: true,
+  },
+  {
+    from: "Menus, without a recipe",
+    path: "/",
+    dish: "Ratatouille",
+    open: openFromMenus("Ratatouille"),
+    buttons: [EDIT, /^Retirer d/],
+    recipe: false,
+  },
+  {
+    from: "the history, with a recipe",
+    path: "/historique",
+    dish: "Quiche lorraine",
+    open: openFromHistory("Dîner Quiche lorraine", "Quiche lorraine"),
+    buttons: [EDIT],
+    recipe: true,
+  },
+  {
+    from: "the history, without a recipe",
+    path: "/historique",
+    dish: "Omelette aux champignons",
+    open: openFromHistory(
+      "Déjeuner Omelette aux champignons",
+      "Omelette aux champignons",
+    ),
+    buttons: [EDIT],
+    recipe: false,
+  },
+]) {
+  test(`every button under a dish opened from ${from} is at least 44 px high (ticket #191)`, async ({
+    page,
+  }) => {
+    await page.goto(path);
+    await fillLocalDb(page, withRecipes());
+    await open(page);
+    const sheet = page.getByRole("dialog", { name: dish });
+    const link = sheet.getByRole("link", { name: RECIPE });
+    await expect(link).toHaveCount(recipe ? 1 : 0);
+
+    const targets = buttons.map((name) => sheet.getByRole("button", { name }));
+    if (recipe) targets.push(link);
+    for (const target of targets) {
+      await expect(target).toBeVisible();
+      const { height } = (await target.boundingBox())!;
+      expect.soft(height, await target.innerText()).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
