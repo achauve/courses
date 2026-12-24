@@ -17,14 +17,23 @@
  */
 import type { Log } from "@sentry/nextjs";
 
-import { methodOf, scrubText, scrubUrl } from "./scrub";
+import { SIGN_IN_PATH, methodOf, scrubText, scrubUrl } from "./scrub";
 
 /** The attribute that tells which sign-out a span or a log was made after. */
 export const GENERATION_ATTRIBUTE = "app.gen";
 
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g;
+
+/** How much of a text is read at all: the patterns of the cleaning stay quick. */
+const MAX_INPUT = 2000;
+
 /** A text of a name or a category: short, on one line. */
 export function shortName(value: string): string {
-  return value.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
+  return value.replace(CONTROL_CHARACTERS, "").slice(0, 80);
+}
+
+function ownKey(rules: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(rules, key);
 }
 
 const IDENTIFIER = /^[\w$.-]{1,64}$/;
@@ -69,13 +78,18 @@ function method(value: unknown): string | undefined {
  */
 export function spanName(name: unknown): string {
   if (typeof name !== "string") return "span";
-  const flat = shortName(name);
+  // Cleaned first and cut after: an address or a token that straddles the
+  // cut would no longer be recognised.
+  const flat = name.replace(CONTROL_CHARACTERS, "").slice(0, MAX_INPUT);
   const withAddress = /^(?:([a-z]+) )?([A-Z]+) (\S+)$/.exec(flat);
   if (withAddress !== null && methodOf(withAddress[2]) !== undefined) {
     const prefix = withAddress[1] === undefined ? "" : `${withAddress[1]} `;
-    return `${prefix}${withAddress[2]} ${scrubUrl(withAddress[3] ?? "")}`;
+    return `${prefix}${withAddress[2]} ${scrubUrl(withAddress[3] ?? "")}`.slice(
+      0,
+      80,
+    );
   }
-  return scrubText(flat);
+  return scrubText(flat).slice(0, 80);
 }
 
 /** Where an address of any kind goes: as a path, under one key. */
@@ -138,7 +152,9 @@ function browserAttributes(
   if (attributes === undefined) return clean;
   for (const [key, raw] of Object.entries(attributes)) {
     const value = bare(raw);
-    const rule = BROWSER_SPAN_TEXT[key];
+    const rule = ownKey(BROWSER_SPAN_TEXT, key)
+      ? BROWSER_SPAN_TEXT[key]
+      : undefined;
     if (rule !== undefined) {
       const kept = rule(value);
       if (kept !== undefined) clean[key] = kept;
@@ -183,35 +199,120 @@ export interface SpanScrubOptions {
    * transport lets nothing through for it (see `dropOutdatedTelemetry`).
    */
   generation: number | undefined;
+  /** Whether the page is the sign-in page: nothing is said of it. */
+  onSignInScreen?: boolean;
+  /**
+   * When the last sign-out of this page happened (milliseconds since the
+   * epoch): a span that started before it was made for the person who left.
+   */
+  signedOutAt?: number;
+}
+
+/** The sign-in routes: their calls say nothing of the person who is signed in. */
+const SIGN_IN_API = "/api/auth/";
+
+/**
+ * Whether a span is not to leave at all: made on the sign-in page or by its
+ * calls, or started before the last sign-out. The span is then sent without
+ * its mark, and the transport drops it.
+ */
+function withheld(
+  span: SpanFields,
+  attributes: Record<string, string | number | boolean>,
+  options: SpanScrubOptions,
+): boolean {
+  if (options.onSignInScreen === true) return true;
+  if (
+    options.signedOutAt !== undefined &&
+    typeof span.start_timestamp === "number" &&
+    span.start_timestamp * 1000 < options.signedOutAt
+  ) {
+    return true;
+  }
+  const path = attributes["url.path"];
+  if (
+    typeof path === "string" &&
+    (path === SIGN_IN_PATH || path.startsWith(SIGN_IN_API))
+  ) {
+    return true;
+  }
+  return attributes["sentry.segment.name"] === SIGN_IN_PATH;
+}
+
+/**
+ * The name of a span of the browser. The SDK names the call of a route by its
+ * host (`POST localhost`); the name that tells the calls apart is the method
+ * and the path, which are read from the cleaned attributes.
+ */
+function browserSpanName(
+  span: SpanFields,
+  attributes: Record<string, string | number | boolean>,
+): string {
+  const path = attributes["url.path"];
+  const method = attributes["http.request.method"] ?? attributes["http.method"];
+  if (
+    attributes["sentry.op"] === "http.client" &&
+    typeof path === "string" &&
+    typeof method === "string"
+  ) {
+    return spanName(`${method} ${path}`);
+  }
+  return spanName(span.name);
 }
 
 /**
  * A span of the browser, rebuilt from a closed list: its ids, its name cut as
  * a name, its times and status, and the attributes above. No link, no
- * attribute the list does not know. The address is a path.
+ * attribute the list does not know. The address is a path. Never throws: a
+ * span that cannot be read is sent bare and without its mark, which the
+ * transport drops.
  */
 export function scrubBrowserSpan<T extends SpanFields>(
   span: T,
-  { generation }: SpanScrubOptions,
+  options: SpanScrubOptions,
 ): T {
-  const attributes = browserAttributes(span.attributes);
-  if (generation !== undefined) attributes[GENERATION_ATTRIBUTE] = generation;
-  const clean: SpanFields = {
-    trace_id: span.trace_id,
-    span_id: span.span_id,
-    name: spanName(span.name),
-    start_timestamp: span.start_timestamp,
-    status: span.status === "error" ? "error" : "ok",
-    is_segment: span.is_segment === true,
-    attributes,
-  };
-  if (span.parent_span_id !== undefined) {
-    clean.parent_span_id = span.parent_span_id;
+  try {
+    const attributes = browserAttributes(span.attributes);
+    const name = browserSpanName(span, attributes);
+    if (attributes["sentry.segment.name"] !== undefined) {
+      attributes["sentry.segment.name"] = span.is_segment
+        ? name
+        : spanName(attributes["sentry.segment.name"]);
+    }
+    if (
+      options.generation !== undefined &&
+      !withheld(span, attributes, options)
+    ) {
+      attributes[GENERATION_ATTRIBUTE] = options.generation;
+    }
+    const clean: SpanFields = {
+      trace_id: span.trace_id,
+      span_id: span.span_id,
+      name,
+      start_timestamp: span.start_timestamp,
+      status: span.status === "error" ? "error" : "ok",
+      is_segment: span.is_segment === true,
+      attributes,
+    };
+    if (span.parent_span_id !== undefined) {
+      clean.parent_span_id = span.parent_span_id;
+    }
+    if (span.end_timestamp !== undefined) {
+      clean.end_timestamp = span.end_timestamp;
+    }
+    return clean as T;
+  } catch {
+    return {
+      trace_id: span.trace_id,
+      span_id: span.span_id,
+      name: "span",
+      start_timestamp: span.start_timestamp,
+      end_timestamp: span.end_timestamp,
+      status: "ok",
+      is_segment: false,
+      attributes: {},
+    } as unknown as T;
   }
-  if (span.end_timestamp !== undefined) {
-    clean.end_timestamp = span.end_timestamp;
-  }
-  return clean as T;
 }
 
 /** The attributes the SDK puts on a log, and the two it never should. */
@@ -228,6 +329,61 @@ const LOG_BROWSER: Record<string, Rule> = {
 
 /** The longest message of a log that is kept. */
 export const MAX_LOG_MESSAGE = 300;
+
+/** A message cleaned like the message of an error, after being cut short. */
+function logMessage(message: unknown): string {
+  return scrubText(String(message).slice(0, MAX_INPUT)).slice(
+    0,
+    MAX_LOG_MESSAGE,
+  );
+}
+
+/** What a call of the console is said as, an argument at a time. */
+function describeArgument(value: unknown): string {
+  if (value === null) return "null";
+  switch (typeof value) {
+    case "string":
+      return "[text]";
+    case "number":
+    case "boolean":
+    case "bigint":
+    case "undefined":
+      return String(value);
+    case "function":
+      return "[function]";
+    case "symbol":
+      return "[symbol]";
+    default: {
+      if (Array.isArray(value)) return "[array]";
+      const named = value as { name?: unknown; message?: unknown };
+      if (typeof named.message === "string" && typeof named.name === "string") {
+        return /^\w{1,40}$/.test(named.name) ? named.name : "Error";
+      }
+      return "[object]";
+    }
+  }
+}
+
+/**
+ * The message of a log of the console, from the arguments of the call, never
+ * from their text: the first argument, when it is a text, is the sentence the
+ * code wrote and is cleaned like the message of an error; every other
+ * argument is told by its kind (`[text]`, `[object]`, or the name of the
+ * class of an error), so that an object, a list or an error that holds what
+ * the household wrote leaves none of it.
+ */
+export function consoleLogMessage(args: readonly unknown[]): string {
+  const [first, ...others] = args;
+  const parts: string[] = [];
+  if (typeof first === "string") {
+    parts.push(scrubText(first.slice(0, MAX_INPUT)));
+  } else if (args.length > 0) {
+    parts.push(describeArgument(first));
+  }
+  for (const other of others.slice(0, 10)) parts.push(describeArgument(other));
+  if (others.length > 10) parts.push("…");
+  return parts.join(" ").slice(0, MAX_LOG_MESSAGE);
+}
 
 /**
  * A log of the browser (the console), or `null` when nothing may be said:
@@ -249,7 +405,7 @@ export function scrubBrowserLog(
   attributes[GENERATION_ATTRIBUTE] = options.generation;
   return {
     level: log.level,
-    message: scrubText(String(log.message)).slice(0, MAX_LOG_MESSAGE),
+    message: logMessage(log.message),
     attributes,
   };
 }
@@ -300,7 +456,7 @@ export function scrubServerLog(log: Log): Log {
   }
   return {
     level: log.level,
-    message: scrubText(String(log.message)).slice(0, MAX_LOG_MESSAGE),
+    message: logMessage(log.message),
     attributes,
   };
 }
@@ -345,8 +501,8 @@ function cleanTraceHeader(header: Record<string, unknown>) {
  * sign-out it was made after); the mark itself never leaves. What was made
  * before a sign-out, and what was made while nobody was signed in (no
  * generation), goes nowhere, whenever the SDK flushes its buffer. An envelope that holds
- * nothing else is dropped (`undefined`). Items of any other kind (the errors)
- * are left as they are.
+ * nothing else is dropped (`undefined`). The errors and the reports of the
+ * SDK are left as they are; any other kind of item is dropped.
  */
 export function dropOutdatedTelemetry<T extends EnvelopeLike>(
   envelope: T,
@@ -358,7 +514,14 @@ export function dropOutdatedTelemetry<T extends EnvelopeLike>(
   for (const [itemHeader, payload] of items) {
     const type = (itemHeader as EnvelopeItemHeader | undefined)?.type;
     if (type !== "span" && type !== "log") {
-      kept.push([itemHeader, payload]);
+      // The errors, and the counts of what the SDK dropped. Any other kind
+      // of item (a whole transaction, a metric) is not one this application
+      // asks for, and is not let through.
+      if (type === "event" || type === "client_report") {
+        kept.push([itemHeader, payload]);
+      } else {
+        telemetry = true;
+      }
       continue;
     }
     telemetry = true;
@@ -372,6 +535,14 @@ export function dropOutdatedTelemetry<T extends EnvelopeLike>(
     const unmarked = current.map((item) => {
       const rest = { ...item.attributes };
       delete rest[GENERATION_ATTRIBUTE];
+      // The SDK may write the raw name of the segment back after the cleaning.
+      const segment = bare(rest["sentry.segment.name"]);
+      if (typeof segment === "string") {
+        rest["sentry.segment.name"] = {
+          type: "string",
+          value: spanName(segment),
+        };
+      }
       return { ...item, attributes: rest };
     });
     kept.push([

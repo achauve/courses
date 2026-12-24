@@ -375,7 +375,26 @@ describe("CleaningExporter, on the wire", () => {
     expect(done).toHaveBeenCalledWith({ code: 0 });
   });
 
-  it("reports a failure to clean, and sends nothing", () => {
+  it("loses a span that cannot be cleaned alone, not its batch", () => {
+    const inner: SpanExporter = {
+      export: vi.fn(),
+      shutdown: async () => {},
+    };
+    const exporter = new CleaningExporter(inner);
+    const done = vi.fn();
+
+    exporter.export(
+      [null as unknown as ReadableSpan, makeSpan("pg select")],
+      done,
+    );
+
+    expect(inner.export).toHaveBeenCalledTimes(1);
+    const sent = (inner.export as ReturnType<typeof vi.fn>).mock
+      .calls[0]![0] as ReadableSpan[];
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends nothing when nothing can be cleaned", () => {
     const inner: SpanExporter = {
       export: vi.fn(),
       shutdown: async () => {},
@@ -386,7 +405,7 @@ describe("CleaningExporter, on the wire", () => {
     exporter.export([null as unknown as ReadableSpan], done);
 
     expect(inner.export).not.toHaveBeenCalled();
-    expect(done).toHaveBeenCalledWith({ code: 1 });
+    expect(done).toHaveBeenCalledWith({ code: 0 });
   });
 });
 
@@ -484,5 +503,31 @@ describe("IdentifyingProcessor", () => {
     expect(() =>
       processor.onEnd(null as unknown as ReadableSpan),
     ).not.toThrow();
+  });
+});
+
+describe("IdentifyingProcessor, spans of a shared trace", () => {
+  it("names a span by the person of its call as it ended, not as the registry says later", () => {
+    const exporter = new InMemorySpanExporter();
+    const processor = new IdentifyingProcessor(
+      new SimpleSpanProcessor(exporter),
+    );
+    const span = makeSpan("api sync/pull");
+    const traceId = span.spanContext().traceId;
+
+    beginCall(traceId);
+    identifyCall(traceId, { member: "Camille", device: "3fa9c1d2" });
+    processor.onEnd(span);
+    // Another call of the same page view, by somebody else, comes after.
+    endCall(traceId);
+    beginCall(traceId);
+    identifyCall(traceId, { member: "Dominique", device: "9c8b7a6f" });
+
+    const [sent] = exporter.getFinishedSpans();
+    const clean = cleanSpan(sent!);
+    expect(clean.attributes["user.name"]).toBe("Camille");
+    expect(clean.attributes["user.id"]).toBe("3fa9c1d2");
+    endCall(traceId);
+    void processor.shutdown();
   });
 });

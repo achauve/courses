@@ -39,11 +39,19 @@ export function scrubUrl(url: string): string {
     // `data:`, `mailto:`, `blob:`, `javascript:`: what follows the scheme is
     // not a path, and may be the content itself.
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "/";
-    return parsed.pathname || "/";
+    return withoutAddresses(parsed.pathname) || "/";
   } catch {
+    // What cannot be read as an address is cut at its parameters; one that
+    // carries a user or a scheme is not a path at all.
     const path = url.split(/[?#]/)[0] ?? "";
-    return path === "" ? "/" : path;
+    if (path === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return "/";
+    return withoutAddresses(path);
   }
+}
+
+/** An e-mail address written in a path, plainly or as `%40`. */
+function withoutAddresses(path: string): string {
+  return path.replace(EMAIL_IN_TEXT, EMAIL);
 }
 
 /**

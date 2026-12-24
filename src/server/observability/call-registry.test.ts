@@ -65,6 +65,27 @@ describe("the registry of the calls", () => {
     expect(heard).toHaveLength(2);
   });
 
+  it("counts the calls that share a trace: one that ends does not release the others, one that starts does not forget the person", () => {
+    beginCall("trace-shared");
+    identifyCall("trace-shared", { member: "Camille", device: "3fa9c1d2" });
+    // A second call of the same page view, while the first is going.
+    beginCall("trace-shared");
+
+    expect(identityOf("trace-shared")).toEqual({
+      member: "Camille",
+      device: "3fa9c1d2",
+    });
+    endCall("trace-shared");
+    expect(awaitsIdentity("trace-shared")).toBe(false);
+    endCall("trace-shared");
+
+    // Another call, once the trace is quiet, starts from nobody.
+    beginCall("trace-shared");
+    expect(identityOf("trace-shared")).toEqual({});
+    expect(awaitsIdentity("trace-shared")).toBe(true);
+    endCall("trace-shared");
+  });
+
   it("keeps a bounded number of calls", () => {
     for (let index = 0; index < MAX_CALLS + 10; index++) {
       beginCall(`bounded-${index}`);

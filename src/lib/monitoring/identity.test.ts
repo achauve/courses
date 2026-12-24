@@ -6,6 +6,9 @@ import {
   attachMonitor,
   forgetMonitoring,
   identifyMonitoring,
+  lastForgetAt,
+  monitoringGeneration,
+  telemetryGeneration,
   shortDeviceId,
   type Monitor,
 } from "./identity";
@@ -151,6 +154,31 @@ describe("the identity", () => {
     attachMonitor(monitor);
 
     expect(monitor.identify).not.toHaveBeenCalled();
+  });
+
+  it("is another sign-out when somebody else is named with none seen between", async () => {
+    await forgetMonitoring();
+    identifyMonitoring({ member: "Camille", device: "3fa9c1d2" });
+    const first = telemetryGeneration();
+
+    // The same person again: nothing changes.
+    identifyMonitoring({ member: "Camille", device: "3fa9c1d2" });
+    expect(telemetryGeneration()).toBe(first);
+
+    // Somebody else, from a tab that slept through the sign-out.
+    const before = monitoringGeneration();
+    identifyMonitoring({ member: "Dominique", device: "9c8b7a6f" });
+
+    expect(monitoringGeneration()).toBe(before + 1);
+    expect(telemetryGeneration()).toBe(before + 1);
+  });
+
+  it("remembers when it last forgot somebody", async () => {
+    const since = Date.now();
+    await forgetMonitoring();
+
+    expect(lastForgetAt()).toBeGreaterThanOrEqual(since);
+    expect(telemetryGeneration()).toBeUndefined();
   });
 
   it("is never a reason for a failure", () => {

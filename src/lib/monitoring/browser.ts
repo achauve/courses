@@ -14,8 +14,10 @@
  */
 import * as Sentry from "@sentry/nextjs";
 
+import { consoleLogsIntegration } from "./console-logs";
 import {
   attachMonitor,
+  lastForgetAt,
   monitoringGeneration,
   telemetryGeneration,
 } from "./identity";
@@ -164,15 +166,13 @@ export function startBrowserMonitoring(): void {
           enableLongTask: false,
           enableLongAnimationFrame: false,
           enableInp: false,
-          enableElementTiming: false,
           enableHTTPTimings: false,
           linkPreviousTrace: "off",
         }),
-        // The console, as logs. Each message is cleaned like the message of
-        // an error (see `scrubBrowserLog`).
-        Sentry.consoleLoggingIntegration({
-          levels: ["log", "info", "warn", "error"],
-        }),
+        // The console, as logs: the sentence the code wrote, cleaned like the
+        // message of an error; the other arguments are told by their kind
+        // (see `console-logs.ts`).
+        consoleLogsIntegration(),
       ],
       tracesSampleRate: 1,
       // The headers of the trace go to our own routes and to nothing else:
@@ -181,7 +181,11 @@ export function startBrowserMonitoring(): void {
       tracePropagationTargets: [/^\/api\//],
       propagateTraceparent: true,
       beforeSendSpan: (span) =>
-        scrubBrowserSpan(span, { generation: telemetryGeneration() }),
+        scrubBrowserSpan(span, {
+          generation: telemetryGeneration(),
+          onSignInScreen: onSignInScreen(),
+          signedOutAt: lastForgetAt(),
+        }),
       beforeSendLog: (log) =>
         scrubBrowserLog(log, {
           generation: telemetryGeneration(),

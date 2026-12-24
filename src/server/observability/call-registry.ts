@@ -19,8 +19,8 @@ export interface CallIdentity {
 interface Registry {
   /** The calls in progress and the last calls over, by trace. */
   identities: Map<string, CallIdentity>;
-  /** The calls that have not answered yet. */
-  open: Set<string>;
+  /** How many calls of a trace have not answered yet. */
+  open: Map<string, number>;
   /** Told when a call is identified or over. */
   listeners: Set<(traceId: string) => void>;
 }
@@ -34,7 +34,7 @@ function registry(): Registry {
   const holder = globalThis as { [KEY]?: Registry };
   holder[KEY] ??= {
     identities: new Map(),
-    open: new Set(),
+    open: new Map(),
     listeners: new Set(),
   };
   return holder[KEY];
@@ -54,8 +54,11 @@ function tell(traceId: string): void {
 export function beginCall(traceId: string): void {
   try {
     const { identities, open } = registry();
-    open.add(traceId);
-    identities.set(traceId, {});
+    // The calls of one page view share a trace: a call that starts while
+    // another of the trace is still going keeps what that one learned.
+    const going = open.get(traceId) ?? 0;
+    open.set(traceId, going + 1);
+    if (going === 0 || !identities.has(traceId)) identities.set(traceId, {});
     while (identities.size > MAX_CALLS) {
       const oldest = identities.keys().next().value;
       if (oldest === undefined) break;
@@ -83,7 +86,10 @@ export function identifyCall(traceId: string, who: CallIdentity): void {
 /** The call has answered: its spans may all go. The identity stays a while. */
 export function endCall(traceId: string): void {
   try {
-    registry().open.delete(traceId);
+    const { open } = registry();
+    const going = (open.get(traceId) ?? 0) - 1;
+    if (going > 0) open.set(traceId, going);
+    else open.delete(traceId);
     tell(traceId);
   } catch {
     // Never a reason to fail.
@@ -103,7 +109,7 @@ export function identityOf(traceId: string): CallIdentity | undefined {
 export function awaitsIdentity(traceId: string): boolean {
   try {
     const { identities, open } = registry();
-    if (!open.has(traceId)) return false;
+    if ((open.get(traceId) ?? 0) === 0) return false;
     const known = identities.get(traceId);
     return known?.member === undefined && known?.device === undefined;
   } catch {

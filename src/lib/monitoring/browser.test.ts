@@ -17,10 +17,6 @@ const sentry = vi.hoisted(() => ({
     name: "BrowserTracing",
     options,
   })),
-  consoleLoggingIntegration: vi.fn((options: object) => ({
-    name: "ConsoleLogs",
-    options,
-  })),
   makeFetchTransport: vi.fn(),
   makeBrowserOfflineTransport: vi.fn(() =>
     vi.fn((options: Record<string, unknown>) => {
@@ -198,9 +194,6 @@ describe("startBrowserMonitoring", () => {
         linkPreviousTrace: "off",
       }),
     );
-    expect(sentry.consoleLoggingIntegration).toHaveBeenCalledWith({
-      levels: ["log", "info", "warn", "error"],
-    });
     // The console has no option here: it is the `Console` integration, left
     // out above (a test of the names). A click is described by its classes.
     expect(sentry.breadcrumbsIntegration).toHaveBeenCalledWith(

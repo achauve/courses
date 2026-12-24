@@ -35,7 +35,12 @@ import { OTLPHttpProtoTraceExporter } from "@vercel/otel";
 import { methodOf, scrubUrl } from "@/lib/monitoring/scrub";
 import { shortName, spanName } from "@/lib/monitoring/scrub-telemetry";
 
-import { awaitsIdentity, identityOf, onCallChange } from "./call-registry";
+import {
+  awaitsIdentity,
+  identityOf,
+  onCallChange,
+  type CallIdentity,
+} from "./call-registry";
 
 /** The longest text of a query kept on a span: the one `traced-pool` writes. */
 const MAX_QUERY_ATTRIBUTE = 501;
@@ -155,9 +160,19 @@ export function cleanAttributes(
   return clean;
 }
 
-/** The two things a trace says of the person, from the registry of the calls. */
-function identityAttributes(traceId: string): Record<string, Value> {
-  const identity = identityOf(traceId);
+/**
+ * Who a span was made by, read when it ended (`IdentifyingProcessor`): the
+ * registry is by trace, and a trace is shared by the calls of a page view, so
+ * what it says at export time may be about a later call.
+ */
+const identityAtEnd = new WeakMap<object, CallIdentity>();
+
+/** The two things a span says of the person: from when it ended, or the registry. */
+function identityAttributes(
+  span: ReadableSpan,
+  traceId: string,
+): Record<string, Value> {
+  const identity = identityAtEnd.get(span) ?? identityOf(traceId);
   const clean: Record<string, Value> = {};
   if (identity?.member !== undefined) {
     clean["user.name"] = shortName(identity.member);
@@ -184,7 +199,7 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
   const name = spanName(span.name);
   const attributes = {
     ...cleanAttributes(span.attributes, name),
-    ...identityAttributes(context.traceId),
+    ...identityAttributes(span, context.traceId),
   };
   const scope = span.instrumentationScope;
   const parent = span.parentSpanContext;
@@ -259,9 +274,15 @@ export class CleaningExporter implements SpanExporter {
   ): void {
     let clean: ReadableSpan[];
     try {
-      clean = spans
-        .filter((span) => !this.isOwnRequest(span))
-        .map((span) => cleanSpan(span));
+      clean = [];
+      for (const span of spans) {
+        // One span that cannot be cleaned is lost alone, not with its batch.
+        try {
+          if (!this.isOwnRequest(span)) clean.push(cleanSpan(span));
+        } catch {
+          // Skipped.
+        }
+      }
     } catch {
       done({ code: FAILED });
       return;
@@ -330,12 +351,12 @@ export class IdentifyingProcessor implements SpanProcessor {
     try {
       const traceId = span.spanContext().traceId;
       if (!awaitsIdentity(traceId)) {
-        this.next.onEnd(span);
+        this.pass(span);
         return;
       }
       const waiting = this.pending.get(traceId) ?? [];
       if (waiting.length >= MAX_PENDING) {
-        this.next.onEnd(span);
+        this.pass(span);
         return;
       }
       waiting.push(span);
@@ -357,12 +378,17 @@ export class IdentifyingProcessor implements SpanProcessor {
     this.timers.delete(traceId);
     const waiting = this.pending.get(traceId);
     this.pending.delete(traceId);
-    for (const span of waiting ?? []) {
-      try {
-        this.next.onEnd(span);
-      } catch {
-        // A span lost is not worth a failed call.
-      }
+    for (const span of waiting ?? []) this.pass(span);
+  }
+
+  /** Hands a span on, with the name of the person as it is now. */
+  private pass(span: ReadableSpan): void {
+    try {
+      const identity = identityOf(span.spanContext().traceId);
+      if (identity !== undefined) identityAtEnd.set(span, { ...identity });
+      this.next.onEnd(span);
+    } catch {
+      // A span lost is not worth a failed call.
     }
   }
 

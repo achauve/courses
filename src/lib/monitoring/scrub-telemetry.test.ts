@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   GENERATION_ATTRIBUTE,
   MAX_LOG_MESSAGE,
+  consoleLogMessage,
   dropOutdatedTelemetry,
   holdsAnError,
   scrubBrowserLog,
@@ -49,6 +50,15 @@ describe("spanName", () => {
     expect(
       spanName(`fetch POST https://api.example.test/emails?to=${EMAIL}`),
     ).toBe("fetch POST /emails");
+  });
+
+  it("cleans a name before cutting it, so that nothing straddles the cut", () => {
+    const address = `${"x".repeat(60)} jean.dupont@example.test`;
+
+    expect(spanName(address)).not.toContain("jean");
+    const token = `${"a".repeat(50)}${TOKEN}`;
+    expect(spanName(`render ${token}`)).not.toContain("aaaaaaaaaa");
+    expect(spanName("x".repeat(500)).length).toBeLessThanOrEqual(80);
   });
 
   it("cleans any other name like the message of an error", () => {
@@ -190,6 +200,87 @@ describe("scrubBrowserSpan", () => {
     expect(clean.name).toBe("GET /api/sync/pull");
   });
 
+  it("names the call of a route by its method and its path, not by its host", () => {
+    const call = scrubBrowserSpan(
+      streamed(
+        {
+          "sentry.op": "http.client",
+          "http.request.method": "POST",
+          "url.full": `http://localhost:3100/api/sync/pull?c=${TOKEN}`,
+          "sentry.segment.name": "POST localhost",
+        },
+        "POST localhost",
+      ),
+      { generation: 0 },
+    );
+
+    expect(call.name).toBe("POST /api/sync/pull");
+    expect(call.attributes["url.path"]).toBe("/api/sync/pull");
+  });
+
+  it("withholds the span of the sign-in page and of the calls to sign in", () => {
+    const on = (attributes: Record<string, unknown>, onSignInScreen = false) =>
+      scrubBrowserSpan(streamed(attributes), {
+        generation: 3,
+        onSignInScreen,
+      }).attributes;
+
+    expect(on({ "sentry.op": "pageload" }, true)).not.toHaveProperty(
+      GENERATION_ATTRIBUTE,
+    );
+    // A span that ends after the redirect, started on the sign-in page.
+    expect(
+      on({ "url.full": "https://app.example.test/connexion" }),
+    ).not.toHaveProperty(GENERATION_ATTRIBUTE);
+    expect(
+      on({ "url.full": "https://app.example.test/api/auth/verify" }),
+    ).not.toHaveProperty(GENERATION_ATTRIBUTE);
+    expect(on({ "url.full": "https://app.example.test/plats" })).toHaveProperty(
+      GENERATION_ATTRIBUTE,
+      3,
+    );
+  });
+
+  it("withholds a span that started before the last sign-out, though it ends after the next sign-in", () => {
+    const signedOutAt = 1_700_000_000.5 * 1000;
+    const before = scrubBrowserSpan(streamed({}), {
+      generation: 2,
+      signedOutAt,
+    });
+    const after = scrubBrowserSpan(
+      { ...streamed({}), start_timestamp: 1_700_000_001 },
+      { generation: 2, signedOutAt },
+    );
+
+    expect(before.attributes).not.toHaveProperty(GENERATION_ATTRIBUTE);
+    expect(after.attributes).toHaveProperty(GENERATION_ATTRIBUTE, 2);
+  });
+
+  it("is not fooled by the name of an attribute of Object.prototype, and never throws", () => {
+    const hostile = streamed({
+      constructor: "x",
+      valueOf: "x",
+      toString: "x",
+      ["__proto__"]: "x",
+      "sentry.op": "pageload",
+    });
+    const clean = scrubBrowserSpan(hostile, { generation: 0 });
+
+    expect(Object.keys(clean.attributes)).not.toContain("constructor");
+    expect(Object.keys(clean.attributes)).not.toContain("valueOf");
+    // A span that cannot be read at all is sent bare, with no mark.
+    const broken = scrubBrowserSpan(
+      {
+        ...streamed({}),
+        get attributes(): never {
+          throw new Error("boom");
+        },
+      },
+      { generation: 0 },
+    );
+    expect(broken.attributes).toEqual({});
+  });
+
   it("marks a span with no generation when nobody is signed in", () => {
     const clean = scrubBrowserSpan(streamed({ "sentry.op": "pageload" }), {
       generation: undefined,
@@ -275,6 +366,17 @@ describe("scrubBrowserLog", () => {
     expect(
       scrubBrowserLog(log, { generation: 0, onSignInScreen: true }),
     ).toBeNull();
+  });
+
+  it("reads no more than a bounded part of a very long message", () => {
+    const started = Date.now();
+    const clean = scrubBrowserLog(
+      { level: "error", message: "/".repeat(80_000), attributes: {} },
+      { generation: 0, onSignInScreen: false },
+    );
+
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(clean?.message.length).toBeLessThanOrEqual(MAX_LOG_MESSAGE);
   });
 
   it("cuts a long message", () => {
@@ -487,6 +589,44 @@ describe("dropOutdatedTelemetry", () => {
     expect(dropOutdatedTelemetry(errors, 4)).toEqual(errors);
   });
 
+  it("lets through the errors and the reports of the SDK, and nothing of any other kind", () => {
+    const mixed = [
+      {},
+      [
+        [{ type: "event" }, { message: "x" }],
+        [{ type: "client_report" }, { discarded_events: [] }],
+        [{ type: "transaction" }, { transaction: "/plats" }],
+        [{ type: "trace_metric" }, { items: [] }],
+      ],
+    ] as [Record<string, unknown>, [unknown, unknown][]];
+
+    const out = dropOutdatedTelemetry(mixed, undefined);
+
+    expect(
+      out?.[1].map(([header]) => (header as { type: string }).type),
+    ).toEqual(["event", "client_report"]);
+  });
+
+  it("cleans the name of the segment again, which the SDK may have written back", () => {
+    const item = spanItem(2, {
+      "sentry.segment.name": {
+        type: "string",
+        value: `GET https://app.example.test/api/sync/pull?c=${TOKEN}`,
+      },
+    });
+
+    const out = dropOutdatedTelemetry(envelope([item]), 2);
+    const kept = (
+      out?.[1][0]?.[1] as {
+        items: { attributes: Record<string, { value: string }> }[];
+      }
+    ).items[0]!;
+
+    expect(kept.attributes["sentry.segment.name"]?.value).toBe(
+      "GET /api/sync/pull",
+    );
+  });
+
   it("cuts the header of the trace to a few fields and a path", () => {
     const result = dropOutdatedTelemetry(
       envelope([spanItem(0)], "span", {
@@ -524,5 +664,65 @@ describe("holdsAnError", () => {
     expect(holdsAnError([{}, [[{ type: "span" }, {}]]])).toBe(false);
     expect(holdsAnError([{}, [[{ type: "log" }, {}]]])).toBe(false);
     expect(holdsAnError([{}, [[{ type: "client_report" }, {}]]])).toBe(false);
+  });
+});
+
+describe("consoleLogMessage", () => {
+  it("keeps the sentence the code wrote, cleaned like the message of an error", () => {
+    expect(consoleLogMessage(["Sync failed"])).toBe("Sync failed");
+    const message = consoleLogMessage([`Saved ${EMAIL} jeton=${TOKEN}`]);
+
+    expect(message).not.toContain(EMAIL);
+    expect(message).not.toContain(TOKEN);
+  });
+
+  it("tells every other argument by its kind, never by its content", () => {
+    class QuotaExceededError extends Error {
+      constructor(message: string) {
+        super(message);
+        this.name = "QuotaExceededError";
+      }
+    }
+    const message = consoleLogMessage([
+      "Could not save",
+      { name: "Tarte aux pommes" },
+      ["Lait", "Pain"],
+      "Tarte aux pommes",
+      new QuotaExceededError("Lait"),
+      { message: "x", name: "not a name!" },
+      42,
+      true,
+      undefined,
+      null,
+    ]);
+
+    expect(message).toBe(
+      "Could not save [object] [array] [text] QuotaExceededError Error 42 true undefined null",
+    );
+    for (const household of ["Tarte", "Lait", "Pain"]) {
+      expect(message).not.toContain(household);
+    }
+  });
+
+  it("says an error that is alone by the name of its class", () => {
+    const failure = new TypeError('"Tarte aux pommes" is not valid JSON');
+
+    expect(consoleLogMessage([failure])).toBe("TypeError");
+  });
+
+  it("does not read the JSON of an object, whose quotes defeat a pattern", () => {
+    const message = consoleLogMessage([
+      "state",
+      { token: "abc123shorttoken", code: "123456" },
+    ]);
+
+    expect(message).toBe("state [object]");
+  });
+
+  it("is bounded, in what it reads and in what it gives", () => {
+    const long = consoleLogMessage(["/".repeat(80_000), ...Array(30).fill(1)]);
+
+    expect(long.length).toBeLessThanOrEqual(MAX_LOG_MESSAGE);
+    expect(consoleLogMessage([])).toBe("");
   });
 });

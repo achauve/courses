@@ -34,10 +34,20 @@ let monitor: Monitor | undefined;
 let identity: MonitoringIdentity | undefined;
 /** Goes up at every sign-out: what was made before it is not kept after it. */
 let generation = 0;
+/** When the page last forgot somebody (milliseconds since the epoch). */
+let forgottenAt: number | undefined;
 
 /** The number of sign-outs this page has seen. */
 export function monitoringGeneration(): number {
   return generation;
+}
+
+/**
+ * When this page last forgot somebody, if it did: a span that started
+ * before was made for the person who left.
+ */
+export function lastForgetAt(): number | undefined {
+  return forgottenAt;
 }
 
 /** Who is signed in on this device, or nobody. */
@@ -73,6 +83,15 @@ export function attachMonitor(next: Monitor): void {
 
 /** A person is signed in on this device. */
 export function identifyMonitoring(next: MonitoringIdentity): void {
+  // Somebody else, with no sign-out seen in between (a tab that was frozen
+  // while another person signed in): what was made for the first one is
+  // forgotten as if they had signed out.
+  if (
+    identity !== undefined &&
+    (identity.member !== next.member || identity.device !== next.device)
+  ) {
+    forgetIdentity();
+  }
   identity = next;
   try {
     monitor?.identify(next);
@@ -144,6 +163,7 @@ function clearOfflineQueue(): Promise<void> {
 export function forgetIdentity(): void {
   identity = undefined;
   generation += 1;
+  forgottenAt = Date.now();
   try {
     monitor?.forget();
   } catch {
