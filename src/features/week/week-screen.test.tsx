@@ -424,7 +424,9 @@ describe("WeekScreen", () => {
 
     async function openMenu(user: ReturnType<typeof userEvent.setup>) {
       await user.click(
-        screen.getByRole("button", { name: "Dîner de samedi : note" }),
+        screen.getByRole("button", {
+          name: "Dîner de samedi : note, déplacer",
+        }),
       );
       return screen.findByRole("menu", { name: "Dîner de samedi 19 décembre" });
     }
@@ -433,14 +435,15 @@ describe("WeekScreen", () => {
       const user = await renderScreen(demo());
       const dinner = slot(/^Samedi/, "Dîner");
 
-      // Nothing of the move of a meal, which comes with #180.
       const menu = await openMenu(user);
       expect(
         within(menu)
           .getAllByRole("menuitem")
           .map((item) => item.textContent),
-      ).toEqual(["Ajouter une note"]);
-      await user.click(within(menu).getByRole("menuitem"));
+      ).toEqual(["Ajouter une note", "Déplacer le repas"]);
+      await user.click(
+        within(menu).getByRole("menuitem", { name: "Ajouter une note" }),
+      );
 
       let panel = await screen.findByRole("dialog", { name: "Note du dîner" });
       expect(within(panel).getByText("Samedi 19 décembre")).toBeVisible();
@@ -470,7 +473,9 @@ describe("WeekScreen", () => {
       );
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: "Dîner de samedi : note" }),
+          screen.getByRole("button", {
+            name: "Dîner de samedi : note, déplacer",
+          }),
         ).toHaveFocus(),
       );
       // After the dishes of the meal.
@@ -535,7 +540,9 @@ describe("WeekScreen", () => {
 
       // Nothing typed in a new one: nothing to write, nor to announce.
       await user.click(
-        screen.getByRole("button", { name: "Déjeuner de samedi : note" }),
+        screen.getByRole("button", {
+          name: "Déjeuner de samedi : note, déplacer",
+        }),
       );
       await user.click(
         await screen.findByRole("menuitem", { name: "Ajouter une note" }),
@@ -641,6 +648,274 @@ describe("WeekScreen", () => {
       );
       await screen.findByText("Note retirée du dîner de samedi.");
       expect(await liveNotes()).toEqual(["6 personnes"]);
+    });
+  });
+
+  describe("moving a meal (ticket #180)", () => {
+    const slot = (name: RegExp, meal: "Déjeuner" | "Dîner") =>
+      within(day(name)).getByRole("region", { name: meal });
+    type Place = [day: RegExp, meal: "Déjeuner" | "Dîner"];
+    const inSlot = ([name, meal]: Place, text: RegExp) =>
+      within(slot(name, meal)).queryByRole("button", { name: text });
+    const more = (name: string) => screen.getByRole("button", { name });
+
+    async function openPanel(
+      user: ReturnType<typeof userEvent.setup>,
+      from: string,
+      action = "Déplacer le repas",
+    ) {
+      await user.click(more(from));
+      await user.click(await screen.findByRole("menuitem", { name: action }));
+      return screen.findByRole("dialog", { name: /^Déplacer / });
+    }
+
+    /** Saturday dinner, with a text and a note; Sunday lunch; a note alone. */
+    const week = (): Dataset => ({
+      ...withNote(
+        withMeals([
+          [0, "dinner", "Gratin dauphinois"],
+          [1, "lunch", "Ratatouille"],
+          [1, "lunch", "Curry de lentilles"],
+        ]),
+        0,
+        "dinner",
+        "Pain de campagne",
+      ),
+      mealRemarks: [
+        remarkOf(0, "dinner", "6 personnes"),
+        remarkOf(2, "dinner", "Menu à décider"),
+      ],
+    });
+
+    it("shows what each slot of the period would do, and leaves all in place by Escape", async () => {
+      const user = await renderScreen(week());
+      const before = await readDataset(db);
+      const panel = await openPanel(user, "Dîner de samedi : note, déplacer");
+
+      expect(panel).toHaveAccessibleName("Déplacer le dîner de samedi");
+      expect(panel).toHaveAccessibleDescription(
+        "Touchez un créneau, le repas y va tout de suite avec sa note. S’il est pris, les deux repas s’échangent.",
+      );
+      const cells = within(
+        within(panel).getByRole("list", { name: "Créneaux de la période" }),
+      ).getAllByRole("button");
+      expect(cells).toHaveLength(14);
+      expect(
+        cells.slice(0, 6).map((cell) => cell.getAttribute("aria-label")),
+      ).toEqual([
+        "Déjeuner de samedi 19, libre : déplacer ici",
+        "Dîner de samedi 19 : le repas est ici",
+        expect.stringMatching(
+          /^Déjeuner de dimanche 20 : échanger avec (Ratatouille, Curry de lentilles|Curry de lentilles, Ratatouille)$/,
+        ),
+        "Dîner de dimanche 20, libre : déplacer ici",
+        "Déjeuner de lundi 21, libre : déplacer ici",
+        "Dîner de lundi 21 : échanger avec Note : Menu à décider",
+      ]);
+      expect(cells[1]).toBeDisabled();
+      expect(cells[1]).toHaveTextContent("Le repas est ici");
+      expect(cells[3]).toHaveTextContent("Libre");
+      await waitFor(() => expect(cells[0]).toHaveFocus());
+
+      await user.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      await waitFor(() =>
+        expect(more("Dîner de samedi : note, déplacer")).toHaveFocus(),
+      );
+      expect(await readDataset(db)).toEqual(before);
+    });
+
+    it("moves the whole meal to a free slot at once, says it, and « Annuler » brings it back", async () => {
+      const user = await renderScreen(week());
+      const panel = await openPanel(user, "Dîner de samedi : note, déplacer");
+      await user.click(
+        within(panel).getByRole("button", {
+          name: /^Dîner de mardi 22, libre/,
+        }),
+      );
+
+      const message = await screen.findByText(
+        "Repas déplacé au dîner de mardi.",
+      );
+      expect(message.closest('[role="status"]')).not.toBeNull();
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      const tuesday = slot(/^Mardi/, "Dîner");
+      expect(
+        await within(tuesday).findByRole("button", {
+          name: /^Gratin dauphinois/,
+        }),
+      ).toBeVisible();
+      expect(within(tuesday).getByText("Pain de campagne")).toBeVisible();
+      expect(within(tuesday).getByText(/6 personnes/)).toBeVisible();
+      const saturday = slot(/^Samedi/, "Dîner");
+      expect(within(saturday).getByText("Rien de prévu")).toBeVisible();
+      // The « … » of the first slot is still there, with nothing to move.
+      await waitFor(() => expect(more("Dîner de samedi : note")).toHaveFocus());
+
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      expect(
+        await within(saturday).findByRole("button", {
+          name: /^Gratin dauphinois/,
+        }),
+      ).toBeVisible();
+      expect(within(saturday).getByText("Pain de campagne")).toBeVisible();
+      expect(within(saturday).getByText(/6 personnes/)).toBeVisible();
+      expect(within(tuesday).getByText("Rien de prévu")).toBeVisible();
+    });
+
+    it("swaps two meals, and « Annuler » puts both back", async () => {
+      const user = await renderScreen(week());
+      const panel = await openPanel(user, "Dîner de samedi : note, déplacer");
+      await user.click(
+        within(panel).getByRole("button", { name: /^Déjeuner de dimanche 20/ }),
+      );
+
+      expect(
+        await screen.findByText(
+          "Dîner de samedi échangé avec le déjeuner de dimanche.",
+        ),
+      ).toBeVisible();
+      const isSwapped = (swapped: boolean) => {
+        const saturday: Place = [/^Samedi/, "Dîner"];
+        const sunday: Place = [/^Dimanche/, "Déjeuner"];
+        const gratin = swapped ? sunday : saturday;
+        const other = swapped ? saturday : sunday;
+        expect(inSlot(gratin, /^Gratin/)).toBeInTheDocument();
+        expect(inSlot(other, /^Gratin/)).not.toBeInTheDocument();
+        expect(inSlot(other, /^Ratatouille/)).toBeInTheDocument();
+        expect(inSlot(other, /^Curry/)).toBeInTheDocument();
+      };
+      await waitFor(() => isSwapped(true));
+      await user.click(screen.getByRole("button", { name: "Annuler" }));
+      await waitFor(() => isSwapped(false));
+    });
+
+    it("moves a note alone, and offers nothing to move in an empty slot", async () => {
+      const user = await renderScreen(week());
+      await user.click(more("Déjeuner de lundi : note"));
+      const menu = await screen.findByRole("menu");
+      expect(
+        within(menu)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent),
+      ).toEqual(["Ajouter une note"]);
+      await user.keyboard("{Escape}");
+
+      const panel = await openPanel(
+        user,
+        "Dîner de lundi : note, déplacer",
+        "Déplacer la note",
+      );
+      expect(panel).toHaveAccessibleName("Déplacer la note du dîner de lundi");
+      expect(
+        within(panel).getByRole("button", {
+          name: "Dîner de lundi 21 : la note est ici",
+        }),
+      ).toBeDisabled();
+      expect(within(panel).queryByText(/déjà coché/)).not.toBeInTheDocument();
+      await user.click(
+        within(panel).getByRole("button", { name: /^Dîner de vendredi 25/ }),
+      );
+      expect(
+        await screen.findByText("Note déplacée au dîner de vendredi."),
+      ).toBeVisible();
+      expect(
+        await within(slot(/^Vendredi/, "Dîner")).findByText(/Menu à décider/),
+      ).toBeVisible();
+    });
+
+    it("moves a meal with only a free text as a meal", async () => {
+      const user = await renderScreen(
+        withNote(withMeals([]), 0, "lunch", "Restaurant"),
+      );
+      const panel = await openPanel(
+        user,
+        "Déjeuner de samedi : note, déplacer",
+      );
+      expect(panel).toHaveAccessibleDescription(
+        "Touchez un créneau, le repas y va tout de suite. S’il est pris, les deux repas s’échangent.",
+      );
+      // The first slot is that of the meal: the focus goes to the next one.
+      await waitFor(() =>
+        expect(
+          within(panel).getByRole("button", { name: /^Dîner de samedi 19/ }),
+        ).toHaveFocus(),
+      );
+      await user.keyboard("{Enter}");
+      expect(
+        await screen.findByText("Repas déplacé au dîner de samedi."),
+      ).toBeVisible();
+    });
+
+    it("offers the whole of a longer period, and tells its two Saturdays apart", async () => {
+      const data = withMeals([[0, "dinner", "Gratin dauphinois"]]);
+      const settings = {
+        ...newRowDefaults(),
+        id: householdSettingsId(),
+        defaultStoreId: null,
+        defaultStoreChosenAt: null,
+        planLength: 14,
+        planLengthChosenAt: "2026-12-18T09:00:00.000Z",
+      };
+      const user = await renderScreen({
+        ...data,
+        householdSettings: [settings],
+      });
+      const panel = await openPanel(user, "Dîner de samedi : note, déplacer");
+      expect(
+        within(
+          within(panel).getByRole("list", { name: "Créneaux de la période" }),
+        ).getAllByRole("listitem"),
+      ).toHaveLength(14);
+      await user.click(
+        within(panel).getByRole("button", { name: /^Dîner de samedi 26/ }),
+      );
+      expect(
+        await screen.findByText("Repas déplacé au dîner de samedi 26."),
+      ).toBeVisible();
+    });
+
+    it("says what was done, not what the panel showed", async () => {
+      const user = await renderScreen(week());
+      const panel = await openPanel(user, "Dîner de samedi : note, déplacer");
+      const free = within(panel).getByRole("button", {
+        name: /^Dîner de mardi 22, libre/,
+      });
+      // Pressed twice, before the first is done: it goes there only once.
+      await act(async () => {
+        free.click();
+        free.click();
+      });
+      expect(
+        await screen.findByText("Repas déplacé au dîner de mardi."),
+      ).toBeVisible();
+    });
+
+    it("keeps the panel open when the move fails", async () => {
+      const user = await renderScreen(week());
+      const panel = await openPanel(user, "Dîner de samedi : note, déplacer");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const transaction = vi
+        .spyOn(db, "transaction")
+        .mockImplementation((() => Promise.reject(new Error("full"))) as never);
+      await user.click(
+        within(panel).getByRole("button", { name: /^Dîner de mardi 22/ }),
+      );
+      expect(await within(panel).findByRole("alert")).toHaveTextContent(
+        "Le repas n’a pas pu être déplacé. Réessayez.",
+      );
+      transaction.mockRestore();
+      log.mockRestore();
+      await user.click(
+        within(panel).getByRole("button", { name: /^Dîner de mardi 22/ }),
+      );
+      expect(
+        await screen.findByText("Repas déplacé au dîner de mardi."),
+      ).toBeVisible();
     });
   });
 

@@ -88,7 +88,7 @@ Un repas peut contenir, à côté de ses plats, des lignes de texte libre (« Re
 
 ### Déplacer un repas, ou en échanger deux
 
-`store.meals.move(from, to)` (#180, `src/lib/local-db/meals.ts`) porte tout ce que contient un repas dans un autre créneau ; si celui-ci est pris, son contenu fait le chemin inverse. Une seule transaction, qui relit les deux créneaux : ce qui est fait dépend de ce qu'ils contiennent à ce moment, pas de ce que l'écran montrait.
+`store.meals.move(from, to)` (#180, `src/lib/local-db/meals.ts`), appelé par « Déplacer le repas » dans le menu « … » d'un repas de Menus (`src/features/week/move-sheet.tsx`), porte tout ce que contient un repas dans un autre créneau ; si celui-ci est pris, son contenu fait le chemin inverse. Une seule transaction, qui relit les deux créneaux : ce qui est fait dépend de ce qu'ils contiennent à ce moment, pas de ce que l'écran montrait.
 
 - **Un plat ne change pas de repas** : son identifiant en dérive. Sa ligne est créée dans l'autre créneau (ou rétablie, s'il y a déjà été), puis supprimée du premier. Un déplacement n'est jamais coupé entre deux envois (`nextBatch`, dans `src/lib/sync/engine.ts`) : l'autre téléphone ne voit pas le plat dans les deux repas entre-temps. Seul un déplacement de plus de 200 mutations à lui seul le serait ; la création passe alors d'abord, et l'autre voit un instant le plat deux fois. S'il le retire à ce moment du repas d'arrivée, le plat peut n'être plus dans aucun.
 - **L'état des courses suit le plat** : chaque ligne d'état est recopiée pour l'arrivée, **avec l'heure de ses gestes**, dont l'ordre dit si « pas urgent » et le retrait comptent encore. Celles du départ ne sont pas touchées. Un article sans état n'écrit rien.
