@@ -23,6 +23,11 @@
  * (`gesturesAtArrival`).
  *
  * A version set aside on the first row follows too (`moveStateCopies`).
+ *
+ * The first meal keeps the state rows of the dish. Planned there again, the
+ * dish is another one, and what was bought left with the first: its articles
+ * are to buy again (`marksToTakeOff`, ticket #198).
+ *
  * Without `movedTo`, nothing here applies.
  */
 import {
@@ -44,6 +49,7 @@ import {
   concurrentWrites,
   findDeparture,
   isPlacedByMove,
+  isToBuyAgainSince,
   lastPlacedBy,
   movesInto,
   type Departure,
@@ -419,6 +425,98 @@ export async function carriedWrite(
     knownVersion: cause.knownVersion,
     actedAt: cause.actedAt,
   };
+}
+
+/** A write of the server on the state of an article. */
+export interface StateWrite {
+  table: StateTable;
+  state: ServerRow;
+  fields: Fields;
+}
+
+/**
+ * For a dish planned again in a meal it had left by a move (ticket #198):
+ * the marks of its articles, bought, « pas urgent » or taken out of the
+ * list, to take off. No time is made up: as if nobody had made them, so that
+ * any gesture counts after. What another device did that the one that plans
+ * the dish had not received stays, as when it arrives after. The store
+ * chosen stays too.
+ */
+export async function marksToTakeOff(
+  db: Db,
+  mealDishId: string,
+  knownVersion: number,
+  deviceId: string,
+): Promise<StateWrite[]> {
+  const found: StateWrite[] = [];
+  for (const table of STATE_TABLES) {
+    for (const state of await stateRowsOf(db, table, mealDishId)) {
+      const writes = await concurrentWrites(db, state.id, 0, null);
+      const fields: Fields = {};
+      for (const time of gestureTimeColumns(table)) {
+        const untouched = untouchedGroup(table, time);
+        const group = Object.keys(untouched);
+        if (!group.some((name) => state[name] === true)) continue;
+        let left = untouched;
+        // The journal keeps what changed: the rest is in the writes before.
+        const row: Fields = {};
+        for (const entry of writes) {
+          Object.assign(row, entry.fields);
+          if (entry.deviceId === deviceId) continue;
+          if (entry.serverVersion <= knownVersion) continue;
+          if (!group.some((name) => Object.hasOwn(entry.fields, name))) {
+            continue;
+          }
+          left = Object.fromEntries(
+            group.map((name) => [name, row[name] ?? untouched[name]]),
+          );
+        }
+        Object.assign(fields, left);
+      }
+      if (Object.keys(fields).length > 0) found.push({ table, state, fields });
+    }
+  }
+  return found;
+}
+
+/**
+ * For a dish that a move brings to a meal where it had been planned again
+ * without the device seeing its articles to buy (« Annuler » of the move):
+ * the device wrote nothing for a mark it saw there already. The gestures of
+ * the dish that comes, where the meal has none or an older one: the latest
+ * of each article, as on the device (`mergeState`).
+ */
+export async function marksToPutBack(
+  db: Db,
+  { rowId, knownVersion }: PushedMutation,
+  movedTo: string,
+): Promise<StateWrite[]> {
+  const found: StateWrite[] = [];
+  for (const table of STATE_TABLES) {
+    for (const source of await stateRowsOf(db, table, rowId)) {
+      const id = stateIdIn(table, source, movedTo);
+      const state = await lockRow(db, table, id);
+      if (state === undefined) continue;
+      if (!(await isToBuyAgainSince(db, id, knownVersion))) continue;
+      const fields: Fields = {};
+      for (const time of gestureTimeColumns(table)) {
+        const theirs = source[time];
+        const latest = state[time];
+        if (typeof theirs !== "string") continue;
+        if (
+          typeof latest === "string" &&
+          Date.parse(latest) >= Date.parse(theirs)
+        ) {
+          continue;
+        }
+        for (const name of Object.keys(untouchedGroup(table, time))) {
+          fields[name] = source[name];
+        }
+      }
+      if (Object.keys(fields).length > 0) found.push({ table, state, fields });
+    }
+  }
+  return found;
 }
 
 export interface LateWrite {

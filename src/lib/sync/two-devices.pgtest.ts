@@ -2535,23 +2535,6 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
-    it("known limit, until ticket #198: the meal moved and the dish planned again in its place, its article is still bought there", async () => {
-      const { gratin } = await planned();
-      a.time = at("10:01");
-      await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
-      a.time = at("10:10");
-      await a.store.meals.move(THURSDAY, FRIDAY);
-      a.time = at("10:11");
-      await a.store.meals.addDishes(THURSDAY, [gratin]);
-      await meet(order);
-      await onBoth(async (device) => {
-        expect(await saltByDay(device)).toMatchObject({
-          [THURSDAY.date]: { checked: true },
-          [FRIDAY.date]: { checked: true },
-        });
-      });
-    });
-
     it("known limit: the meal moved and the dish planned again in its place, a purchase made meanwhile counts for both", async () => {
       const { gratin } = await planned();
       await a.store.shopping.setNotUrgent(await lineOf(a, "Sel"), true);
@@ -2877,11 +2860,15 @@ describe("a meal moved to another slot (ticket #180)", () => {
     const TO_BUY = { checked: false, notUrgent: false, removed: false };
     /** What « Sel » is for one meal, taken out of the list included. */
     async function stateOn(device: Device, { date, slot }: MealRef) {
-      const [dish] = (await device.db.mealDishes.toArray()).filter(
-        (row) => row.date === date && row.slot === slot && !row.deletedAt,
-      );
       const [salt] = (await device.db.dishIngredients.toArray()).filter(
         (row) => row.label === "Sel",
+      );
+      const [dish] = (await device.db.mealDishes.toArray()).filter(
+        (row) =>
+          row.date === date &&
+          row.slot === slot &&
+          row.dishId === salt!.dishId &&
+          !row.deletedAt,
       );
       const row = await device.db.shoppingItems.get(
         plannedShoppingItemId(dish!.id, salt!.id),
@@ -3259,6 +3246,329 @@ describe("a meal moved to another slot (ticket #180)", () => {
             [THURSDAY.date]: { checked: false },
           });
         });
+      });
+    });
+
+    describe("the dish planned again in the place of the meal that moved: to buy there (ticket #198)", () => {
+      /** What « Sel » is for one meal of both phones. */
+      const saltIs = async (meal: MealRef, state: typeof TO_BUY) =>
+        onBoth(async (device) => {
+          expect(await stateOn(device, meal)).toEqual(state);
+          expect(await countConflicts(device.db)).toBe(0);
+        });
+      const BOUGHT = { ...TO_BUY, checked: true };
+
+      describe.each([
+        ["offline", "by the one that moved it"],
+        ["the move received", "by the one that moved it"],
+        ["the move received", "by the other"],
+      ] as const)("%s, %s", (how, who) => {
+        /** The meal moved, then its dish planned again on Thursday. */
+        async function plannedAgain(before: () => Promise<void>) {
+          const { gratin } = await planned();
+          await before();
+          a.time = at("10:10");
+          await a.store.meals.move(THURSDAY, FRIDAY);
+          if (how !== "offline") await converge();
+          const device = who === "by the other" ? b : a;
+          device.time = at("10:11");
+          await device.store.meals.addDishes(THURSDAY, [gratin]);
+          return { device, gratin };
+        }
+
+        it.each(GESTURES)(
+          "%s before the move stays with the meal",
+          async (_, act, shownAs) => {
+            await plannedAgain(() => act(a, THURSDAY));
+            await meet(order);
+            await saltIs(THURSDAY, TO_BUY);
+            await saltIs(FRIDAY, shownAs);
+          },
+        );
+
+        it.each(GESTURES)(
+          "%s after, for the dish planned again, is for it alone",
+          async (_, act, shownAs) => {
+            const { device } = await plannedAgain(async () => {});
+            await converge();
+            device.time = at("10:20");
+            await act(device, THURSDAY);
+            await meet(order);
+            await saltIs(THURSDAY, shownAs);
+            await saltIs(FRIDAY, TO_BUY);
+          },
+        );
+
+        it("the store chosen stays", async () => {
+          const market = await a.store.stores.create({ label: "Marché" });
+          await plannedAgain(async () => {
+            await a.store.shopping.moveToStore(await lineOf(a, "Sel"), market);
+            await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+          });
+          await meet(order);
+          await onBoth(async (device) => {
+            expect(await saltByDay(device)).toMatchObject({
+              [THURSDAY.date]: { storeId: market, checked: false },
+              [FRIDAY.date]: { storeId: market, checked: true },
+            });
+          });
+        });
+
+        it("an answer lost: done once, what is bought next stays", async () => {
+          const { device } = await plannedAgain(() =>
+            setCheckedOn(a, THURSDAY, "Sel", true),
+          );
+          await device.syncAndLoseAnswer();
+          await device.sync();
+          device.time = at("10:20");
+          await setCheckedOn(device, THURSDAY, "Sel", true);
+          await meet(order);
+          await saltIs(THURSDAY, BOUGHT);
+        });
+
+        it("taken out, then planned again: it keeps what was bought since", async () => {
+          const { device, gratin } = await plannedAgain(async () => {});
+          await converge();
+          device.time = at("10:20");
+          await setCheckedOn(device, THURSDAY, "Sel", true);
+          device.time = at("10:21");
+          await device.store.meals.removeDish(THURSDAY, gratin);
+          device.time = at("10:22");
+          await device.store.meals.addDishes(THURSDAY, [gratin]);
+          await meet(order);
+          await saltIs(THURSDAY, BOUGHT);
+        });
+      });
+
+      it("a dish without ingredient: to buy again too", async () => {
+        const { soup } = await planned();
+        a.time = at("10:01");
+        await a.store.shopping.setChecked(await lineOf(a, "Soupe"), true);
+        await converge();
+        a.time = at("10:10");
+        await a.store.meals.move(FRIDAY, SATURDAY);
+        a.time = at("10:11");
+        await a.store.meals.addDishes(FRIDAY, [soup]);
+        await meet(order);
+        await onBoth(async (device) => {
+          const { sources } = await lineOf(device, "Soupe");
+          expect(
+            sources.map((source) => [
+              source.kind !== "manual" && source.date,
+              source.checked,
+            ]),
+          ).toEqual(
+            expect.arrayContaining([
+              [FRIDAY.date, false],
+              [SATURDAY.date, true],
+            ]),
+          );
+          expect(sources).toHaveLength(2);
+        });
+      });
+
+      it("known limit: bought by the other before, then by the one that moves the meal: for both, whichever sends first", async () => {
+        const { gratin } = await planned();
+        b.time = at("10:01");
+        await setCheckedOn(b, THURSDAY, "Sel", true);
+        a.time = at("10:05");
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:11");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await saltIs(THURSDAY, BOUGHT);
+        await saltIs(FRIDAY, BOUGHT);
+      });
+
+      it("known limit: by a phone that had not received the move: it keeps its state", async () => {
+        const { gratin } = await planned();
+        a.time = at("10:01");
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        await converge();
+        b.time = at("10:05");
+        await b.store.meals.removeDish(THURSDAY, gratin);
+        b.time = at("10:06");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await stateOn(device, THURSDAY)).toEqual(BOUGHT);
+          expect(await stateOn(device, FRIDAY)).toEqual(BOUGHT);
+        });
+      });
+
+      describe("known limits: until it has synchronised, the phone still shows the articles of the dish planned again as they were", () => {
+        /** « Sel » bought, the meal moved, its dish planned again, offline. */
+        async function notSentYet() {
+          const { gratin } = await planned();
+          await a.store.meals.addDishes(SATURDAY, [gratin]);
+          a.time = at("10:01");
+          await setCheckedOn(a, THURSDAY, "Sel", true);
+          a.time = at("10:10");
+          await a.store.meals.move(THURSDAY, FRIDAY);
+          a.time = at("10:11");
+          await a.store.meals.addDishes(THURSDAY, [gratin]);
+          expect(await stateOn(a, THURSDAY)).toEqual(BOUGHT);
+          a.time = at("10:20");
+          return gratin;
+        }
+
+        it("the article bought for every meal at once: to buy again for this one", async () => {
+          await notSentYet();
+          await a.store.shopping.setChecked(await lineOf(a, "Sel"), true);
+          await meet(order);
+          await saltIs(THURSDAY, TO_BUY);
+          await saltIs(FRIDAY, BOUGHT);
+          await saltIs(SATURDAY, BOUGHT);
+        });
+
+        it("the articles taken cleared from the list: out of it for this meal too", async () => {
+          const gratin = await notSentYet();
+          // Bought for every meal that is left: only such a line is cleared.
+          await a.store.meals.removeDish(SATURDAY, gratin);
+          const list = selectShoppingList(await readSnapshot(a.db), WEEK);
+          await a.store.shopping.clearTaken(list.lines);
+          await meet(order);
+          await saltIs(THURSDAY, { ...TO_BUY, removed: true });
+        });
+
+        it("the dish moved in its turn: bought where it goes", async () => {
+          await notSentYet();
+          await a.store.meals.move(THURSDAY, {
+            date: SATURDAY.date,
+            slot: "dinner",
+          });
+          await meet(order);
+          await saltIs({ date: SATURDAY.date, slot: "dinner" }, BOUGHT);
+        });
+      });
+
+      it("the same dish comes there with another meal: with its own purchases", async () => {
+        const { gratin } = await planned();
+        await a.store.meals.addDishes(SATURDAY, [gratin]);
+        a.time = at("10:01");
+        await setCheckedOn(a, SATURDAY, "Sel", true);
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        await converge();
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:11");
+        await a.store.meals.move(SATURDAY, THURSDAY);
+        await meet(order);
+        await saltIs(THURSDAY, BOUGHT);
+        await saltIs(FRIDAY, BOUGHT);
+      });
+
+      describe.each(["offline", "the dish planned again received"])(
+        "then the move undone, %s",
+        (how) => {
+          it.each(GESTURES)("%s before it is kept", async (_, act, shownAs) => {
+            const { gratin } = await planned();
+            await act(a, THURSDAY);
+            a.time = at("10:10");
+            const move = await a.store.meals.move(THURSDAY, FRIDAY);
+            a.time = at("10:11");
+            await a.store.meals.addDishes(THURSDAY, [gratin]);
+            if (how !== "offline") await converge();
+            a.time = at("10:12");
+            await a.store.meals.undoMove(move!);
+            await meet(order);
+            await saltIs(THURSDAY, shownAs);
+          });
+        },
+      );
+
+      it.each(GESTURES)(
+        "by the other, then the move undone without knowing: %s before it is kept",
+        async (_, act, shownAs) => {
+          const { gratin } = await planned();
+          await act(a, THURSDAY);
+          a.time = at("10:10");
+          const move = await a.store.meals.move(THURSDAY, FRIDAY);
+          await converge();
+          b.time = at("10:11");
+          await b.store.meals.addDishes(THURSDAY, [gratin]);
+          a.time = at("10:12");
+          await a.store.meals.undoMove(move!);
+          await meet(order);
+          await saltIs(THURSDAY, shownAs);
+        },
+      );
+
+      it.each(["nothing sent yet", "an answer lost"])(
+        "then the move undone, %s, after an older uncheck of the other: the later check is kept",
+        async (how) => {
+          const { gratin } = await planned();
+          a.time = at("10:00");
+          await setCheckedOn(a, THURSDAY, "Sel", true);
+          await converge();
+          b.time = at("10:01");
+          await setCheckedOn(b, THURSDAY, "Sel", false);
+          a.time = at("10:04");
+          await setCheckedOn(a, THURSDAY, "Sel", false);
+          a.time = at("10:05");
+          await setCheckedOn(a, THURSDAY, "Sel", true);
+          a.time = at("10:10");
+          const move = await a.store.meals.move(THURSDAY, FRIDAY);
+          a.time = at("10:11");
+          await a.store.meals.addDishes(THURSDAY, [gratin]);
+          if (how === "an answer lost") {
+            await a.syncAndLoseAnswer();
+            await b.sync();
+          }
+          a.time = at("10:12");
+          await a.store.meals.undoMove(move!);
+          await meet(order);
+          await saltIs(THURSDAY, BOUGHT);
+        },
+      );
+
+      it("known limit: taken out of the list by the other before, then bought by the one that moves the meal: out of it for this meal", async () => {
+        const { gratin } = await planned();
+        b.time = at("10:01");
+        await b.store.shopping.removeLine(await lineFor(b, THURSDAY, "Sel"));
+        a.time = at("10:04");
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        a.time = at("10:11");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await saltIs(THURSDAY, { ...TO_BUY, removed: true });
+        await saltIs(FRIDAY, BOUGHT);
+      });
+
+      it("known limit: taken out by the other while the meal moved, then planned again by it: it keeps its state", async () => {
+        const { gratin } = await planned();
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        await converge();
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        b.time = at("10:05");
+        await b.store.meals.removeDish(THURSDAY, gratin);
+        await meet(order);
+        b.time = at("10:20");
+        await b.store.meals.addDishes(THURSDAY, [gratin]);
+        await converge();
+        expect(await stateOn(a, THURSDAY)).toEqual(BOUGHT);
+        expect(await stateOn(a, FRIDAY)).toEqual(BOUGHT);
+      });
+
+      it("taken out of the meal where it went, then planned again by hand: to buy", async () => {
+        const { gratin } = await planned();
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        a.time = at("10:10");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await converge();
+        a.time = at("10:11");
+        await a.store.meals.removeDish(FRIDAY, gratin);
+        a.time = at("10:12");
+        await a.store.meals.addDishes(THURSDAY, [gratin]);
+        await meet(order);
+        await saltIs(THURSDAY, TO_BUY);
       });
     });
 
@@ -3790,6 +4100,35 @@ describe("a meal moved to another slot (ticket #180)", () => {
     });
   });
 
+  it("« Annuler » of a move, larger than a push: what was bought before the move and since stays bought (ticket #198)", async () => {
+    const labels = Array.from({ length: 210 }, (_, index) => `Épice ${index}`);
+    const dish = await a.store.dishes.save({
+      name: "Curry",
+      categoryIds: [],
+      ingredients: labels.map((label) => ({ label, defaultStoreId: null })),
+    });
+    await a.store.meals.addDishes(THURSDAY, [dish]);
+    a.time = at("09:00");
+    await a.store.shopping.setChecked(await lineOf(a, labels[0]!), true);
+    a.time = at("10:10");
+    const move = await a.store.meals.move(THURSDAY, FRIDAY);
+    await converge();
+    a.time = at("10:11");
+    const { lines } = selectShoppingList(await readSnapshot(a.db), WEEK);
+    for (const line of lines) await a.store.shopping.setChecked(line, true);
+    await converge();
+    a.time = at("10:12");
+    await a.store.meals.undoMove(move!);
+    // The dish comes back in one push, and leaves the other meal in the next.
+    expect(await listPendingMutations(a.db)).toHaveLength(211);
+    await converge();
+    await onBoth(async (device) => {
+      const list = selectShoppingList(await readSnapshot(device.db), WEEK);
+      expect(list.lines).toHaveLength(210);
+      expect(list.lines.filter(({ checked }) => !checked)).toEqual([]);
+    });
+  });
+
   it("never sends a move in two pushes: the network cannot leave a dish in both meals", async () => {
     const { gratin } = await planned();
     for (let index = 0; index < 199; index += 1) {
@@ -4229,6 +4568,9 @@ describe("a meal moved to another slot (ticket #180)", () => {
           }[] = [];
           let count = 0;
           const lastPlace = new Map<Planned, string>();
+          /** The rows a dish left by a move, not taken out of it since. */
+          const leftByMove = new Set<string>();
+          let isPlannedAgain = false;
 
           const stateRows = async (device: Device): Promise<StateRow[]> => [
             ...(await device.db.shoppingItems.toArray()),
@@ -4270,6 +4612,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
           };
           const place = async (slot: MealRef, dishId: string) => {
             const id = rowIn(slot, dishId);
+            if (leftByMove.has(id)) isPlannedAgain = true;
             const before = owners.get(id);
             if (before !== undefined && !isMixed) {
               meals.set(id, [...before][0]!);
@@ -4282,9 +4625,10 @@ describe("a meal moved to another slot (ticket #180)", () => {
               gestures: new Map(),
               store: new Map(),
             };
-            // It finds what the slot held, as the phone that plans it sees it.
+            // It finds what the slot held, as the phone that plans it sees it;
+            // to buy again if the one before left by a move (ticket #198).
             for (const row of await stateRows(a)) {
-              if (row.mealDishId !== id) continue;
+              if (row.mealDishId !== id || leftByMove.has(id)) continue;
               remember(planned, articleOf(row), { ...row });
             }
             own(id, planned);
@@ -4417,7 +4761,9 @@ describe("a meal moved to another slot (ticket #180)", () => {
             undoLine.delete(a);
             for (const { dishId, from } of changes) {
               const id = rowIn(from, dishId);
-              if (!live.has(id)) meals.delete(id);
+              if (live.has(id)) continue;
+              meals.delete(id);
+              leftByMove.add(id);
             }
             for (const { dishId, from, to } of changes) {
               const planned = before.get(rowIn(from, dishId));
@@ -4586,6 +4932,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
                 say(`${when} A take out ${planned.name} ${nameOf(slot)}`);
                 await a.store.meals.removeDish(slot, planned.dishId);
                 lastPlace.set(planned, id);
+                leftByMove.delete(id);
                 meals.delete(id);
                 break;
               }
@@ -4641,6 +4988,14 @@ describe("a meal moved to another slot (ticket #180)", () => {
           if (outcomes.rejected) problems.push({ outcomes });
           if ((await countConflicts(a.db)) > 0) {
             problems.push({ conflicts: await countConflicts(a.db) });
+          }
+          // No dish planned again after a move: the server wrote nothing of its
+          // own on their articles (ticket #198).
+          const { rows: written } = await database.client.query(
+            "select 1 from sync_journal where reason is not null",
+          );
+          if (!isPlannedAgain && written.length > 0) {
+            problems.push({ written: written.length });
           }
           const live = (await liveRows(a)).map(({ id }) => id).sort();
           if (
