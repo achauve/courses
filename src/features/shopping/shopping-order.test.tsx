@@ -1,5 +1,13 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
@@ -10,6 +18,7 @@ import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { buildDemoData } from "@/lib/model/demo-data";
 
+import { OrderingList } from "./ordering-list";
 import { ShoppingScreen } from "./shopping-screen";
 
 // Saturday 19 December 2026, in the morning. The demo data is fictitious.
@@ -388,5 +397,306 @@ describe("the mode « Ordonner » (ticket #138)", () => {
 
     await user.click(screen.getByRole("button", { name: "Annuler" }));
     await waitFor(() => expect(order("Supermarché").at(-1)).toBe(before[0]));
+  });
+
+  describe("while the database answers (ticket #195)", () => {
+    const SHOP = "Supermarché";
+    const listOf = async (store: string) =>
+      selectShoppingList(await readSnapshot(db), TODAY).sections.find(
+        (one) => one.store?.label === store,
+      )!;
+    /** The order written, to buy then « Pas urgent », without the taken. */
+    const written = async () => {
+      const { lines } = await listOf(SHOP);
+      return [
+        ...lines.filter((line) => !line.checked && !line.notUrgent),
+        ...lines.filter((line) => !line.checked && line.notUrgent),
+      ].map((line) => line.labelKey);
+    };
+    /** The other phone takes an article of another store: nothing here. */
+    const elsewhere = async () => {
+      const [line] = (await listOf("Marché")).lines.filter(
+        ({ checked }) => !checked,
+      );
+      await act(async () => {
+        await createLocalStore(db).shopping.setChecked(line!, true);
+        await settled();
+      });
+    };
+    /** The other phone puts an article of the store first. */
+    const putFirst = async (key: string) => {
+      const { store, lines } = await listOf(SHOP);
+      const keys = lines.map((line) => line.labelKey);
+      await act(async () => {
+        await createLocalStore(db).shopping.placeLines(store!.id, [
+          key,
+          ...keys.filter((one) => one !== key),
+        ]);
+        await settled();
+      });
+    };
+    /** The other phone takes an article of the store, or moves it away. */
+    const takeAway = async (key: string, how: "taken" | "moved") => {
+      const line = (await listOf(SHOP)).lines.find(
+        ({ labelKey }) => labelKey === key,
+      )!;
+      await act(async () => {
+        const { shopping } = createLocalStore(db);
+        if (how === "taken") await shopping.setChecked(line, true);
+        else await shopping.moveToStore(line, null);
+        await settled();
+      });
+    };
+    /** Time for the screen to follow the database. */
+    const settled = () => new Promise((done) => setTimeout(done, 50));
+    const settle = () => act(settled);
+    /** `order` with `key` put at `index`. */
+    const placed = (
+      order: (string | undefined)[],
+      key: string,
+      index: number,
+    ) => order.filter((one) => one !== key).toSpliced(index, 0, key);
+
+    /** jsdom has no layout: each row of a list is 56 px high. */
+    const layOut = () =>
+      vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          const row = this.closest("li");
+          const index = row ? [...row.parentElement!.children].indexOf(row) : 0;
+          return new DOMRect(0, index * 56, 300, 56);
+        });
+    const pointer = (type: string, target: EventTarget, y: number) =>
+      act(async () => {
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            isPrimary: true,
+            button: 0,
+            clientX: 280,
+            clientY: y,
+          }),
+        );
+        await settled();
+      });
+    const middle = (index: number) => index * 56 + 28;
+    const drag = async (from: number, to: number) => {
+      layOut();
+      const key = order(SHOP)[from]!;
+      await pointer("pointerdown", grip(SHOP, key), middle(from));
+      await pointer("pointermove", document, middle(from) + 10);
+      await pointer("pointermove", document, middle(to));
+      return key;
+    };
+    const drop = (index: number) =>
+      pointer("pointerup", document, middle(index));
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const MOVES = [
+      {
+        by: "the keyboard",
+        // The third line, put last.
+        take: async (user: UserEvent) => {
+          const key = order(SHOP)[2]!;
+          grip(SHOP, key).focus();
+          await user.keyboard(" {End}");
+          return key;
+        },
+        drop: (user: UserEvent) => user.keyboard(" "),
+      },
+      {
+        by: "a drag",
+        take: () => drag(2, 12),
+        drop: () => drop(12),
+      },
+    ];
+
+    describe.each(MOVES)("a move by $by", ({ take: start, drop: end }) => {
+      it("goes on when the database answers something else", async () => {
+        const { user } = await renderScreen();
+        await enter(user, SHOP);
+        const before = order(SHOP);
+
+        const key = await start(user);
+        await elsewhere();
+        await end(user);
+        await settle();
+
+        const after = placed(before, key, 12);
+        expect(order(SHOP)).toEqual(after);
+        expect(await written()).toEqual(after);
+      });
+
+      it("keeps the move the other phone makes meanwhile", async () => {
+        const { user } = await renderScreen();
+        await enter(user, SHOP);
+        const before = order(SHOP);
+
+        const key = await start(user);
+        await putFirst(before[5]!);
+        await end(user);
+        await settle();
+
+        const after = placed(placed(before, before[5]!, 0), key, 12);
+        expect(order(SHOP)).toEqual(after);
+        expect(await written()).toEqual(after);
+      });
+
+      it.each([
+        { what: "took the article", how: "taken" as const },
+        { what: "moved it to another store", how: "moved" as const },
+      ])("moves nothing once the other phone $what", async ({ how }) => {
+        const { user } = await renderScreen();
+        await enter(user, SHOP);
+        const before = order(SHOP);
+
+        const key = await start(user);
+        await takeAway(key, how);
+        await end(user);
+        await settle();
+        expect(screen.queryByText(/ posé, /)).toBeNull();
+
+        const after = before.filter((one) => one !== key);
+        expect(order(SHOP)).toEqual(after);
+        expect(await written()).toEqual(after);
+        expect(await db.shoppingPlaces.count()).toBe(0);
+
+        // Nothing is held any more: another line moves.
+        grip(SHOP, after[1]!).focus();
+        await user.keyboard(" {Home} ");
+        expect(order(SHOP)).toEqual(placed(after, after[1]!, 0));
+      });
+    });
+
+    it("drops a line under the one it was dragged to, though the list changed", async () => {
+      const { user } = await renderScreen();
+      await enter(user, SHOP);
+      const before = order(SHOP);
+
+      const key = await drag(1, 4);
+      await putFirst(before[7]!);
+      await drop(4);
+      await settle();
+
+      const after = placed(placed(before, key, 4), before[7]!, 0);
+      expect(order(SHOP)).toEqual(after);
+      expect(await written()).toEqual(after);
+    });
+
+    it("shows the order of addition, asked while a line is held", async () => {
+      const { user } = await renderScreen();
+      await enter(user, SHOP);
+      const before = order(SHOP);
+      await putFirst(before[5]!);
+      vi.setSystemTime(new Date(2026, 11, 19, 10, 5));
+      grip(SHOP, before[2]!).focus();
+      await user.keyboard(" {End}");
+      await user.click(
+        screen.getByRole("button", { name: "Revenir à l’ordre d’ajout" }),
+      );
+
+      await waitFor(() => expect(order(SHOP)).toEqual(before));
+    });
+
+    it("keeps two moves made before the database answers", async () => {
+      const { user } = await renderScreen();
+      await enter(user, "Sans magasin");
+      const [first, last] = order("Sans magasin");
+      const handle = grip("Sans magasin", last!);
+      handle.focus();
+
+      // « Pas urgent », then back to buy, at once.
+      act(() => {
+        for (const key of [
+          " ",
+          "ArrowDown",
+          " ",
+          " ",
+          "ArrowUp",
+          "ArrowUp",
+          " ",
+        ]) {
+          flushSync(() => {
+            fireEvent.keyDown(handle, { key });
+          });
+        }
+      });
+      expect(order("Sans magasin")).toEqual([last, first]);
+      await settle();
+
+      expect(order("Sans magasin")).toEqual([last, first]);
+      await user.click(screen.getByRole("button", { name: "Terminé" }));
+      await waitFor(() =>
+        expect(labels(toBuy("Sans magasin"))).toEqual([last, first]),
+      );
+      expect(later("Sans magasin")).toBeNull();
+    });
+
+    it("shows a move until the database answers after it was written", async () => {
+      await seedLocalDb(db, buildDemoData(TODAY));
+      const { lines } = await listOf(SHOP);
+      let end: (done: boolean) => void = () => {};
+      const list = (answer: typeof lines) => (
+        <OrderingList
+          lines={answer}
+          name={SHOP}
+          onArrange={() => new Promise((done) => (end = done))}
+          onReset={() => {}}
+        />
+      );
+      const user = userEvent.setup();
+      const { rerender } = render(list(lines));
+      const before = order(SHOP);
+      grip(SHOP, before[2]!).focus();
+      await user.keyboard(" {End} ");
+      const after = placed(before, before[2]!, 12);
+      expect(order(SHOP)).toEqual(after);
+
+      // An answer that comes before the write, then the end of the write.
+      rerender(list([...lines]));
+      expect(order(SHOP)).toEqual(after);
+      await act(async () => end(true));
+      expect(order(SHOP)).toEqual(after);
+
+      // From then on, the database is right.
+      rerender(list([...lines]));
+      expect(order(SHOP)).toEqual(before);
+    });
+
+    it("leaves the focus where it was put since the last move", async () => {
+      const { user } = await renderScreen();
+      await enter(user, SHOP);
+      const [, second, third] = order(SHOP);
+      await user.click(grip(SHOP, second!));
+      await user.click(await screen.findByRole("menuitem", { name: "Monter" }));
+      await settle();
+      expect(grip(SHOP, second!)).toHaveFocus();
+
+      act(() => grip(SHOP, third!).focus());
+      await elsewhere();
+
+      expect(grip(SHOP, third!)).toHaveFocus();
+    });
+
+    it("shows a move that could not be written back at its place", async () => {
+      const { user } = await renderScreen();
+      await enter(user, SHOP);
+      const before = order(SHOP);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(db, "transaction").mockRejectedValueOnce(new Error("Refused"));
+      grip(SHOP, before[2]!).focus();
+      await user.keyboard(" {End} ");
+
+      expect(
+        await screen.findByText(
+          "L’ordre n’a pas pu être enregistré. Réessayez.",
+        ),
+      ).toBeVisible();
+      expect(order(SHOP)).toEqual(before);
+    });
   });
 });

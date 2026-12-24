@@ -25,7 +25,14 @@ import {
   GripVertical,
   RotateCcw,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 
 import {
   DropdownMenu,
@@ -39,7 +46,9 @@ import {
   arrangementOf,
   moveTo,
   placeIn,
+  sameArrangement,
   step,
+  withMove,
   type Arrangement,
   type Step,
 } from "./order-moves";
@@ -69,13 +78,35 @@ const KEYS: Record<string, Step> = {
   End: "last",
 };
 
+/** A move made here, until the database shows it. */
+interface PendingMove {
+  key: string;
+  /** The arrangement where it was made: the place of `key` in it counts. */
+  made: Arrangement;
+  /** Once written: the lines of that time, which do not have it yet. */
+  written: readonly ShoppingLineView[] | null;
+}
+
+/** The line taken, and the list as it was then. */
+interface Held {
+  by: "keyboard" | "drag";
+  key: string;
+  lines: ShoppingLineView[];
+  start: Arrangement;
+  /** With the steps of the keyboard. */
+  made: Arrangement;
+}
+
 type OrderingListProps = {
   /** Every line of the store, in its order. */
   lines: ShoppingLineView[];
   /** The name of the store, for the texts. */
   name: string;
-  /** A move made: the new arrangement, to write. */
-  onArrange: (after: Arrangement) => void;
+  /**
+   * A move made, to write: the arrangement before and after it. Resolves once
+   * it is written, with false if it could not be.
+   */
+  onArrange: (before: Arrangement, after: Arrangement) => Promise<boolean>;
   /** « Revenir à l'ordre d'ajout ». */
   onReset: () => void;
 };
@@ -94,31 +125,23 @@ export function OrderingList({
   onReset,
 }: OrderingListProps) {
   const hintId = useId();
-  const fromProps = arrangementOf(lines);
-  // The arrangement made here is shown until the database answers anything
-  // new: the move itself, or another gesture (a return to the order of addition, the other
-  // phone) that came first.
-  // Each answer of the database is a new list of lines.
-  const [draft, setDraftState] = useState<{
-    shown: Arrangement;
-    answer: readonly ShoppingLineView[];
-  } | null>(null);
-  if (draft !== null && draft.answer !== lines) setDraftState(null);
-  const setDraft = (next: Arrangement | null) =>
-    setDraftState(
-      next === null || same(next, fromProps)
-        ? null
-        : { shown: next, answer: lines },
-    );
-  const shown = draft?.shown ?? fromProps;
-  const [grabbed, setGrabbed] = useState<{
-    key: string;
-    start: Arrangement;
-  } | null>(null);
-  const [dragging, setDragging] = useState<{
-    key: string;
-    over: Arrangement;
-  } | null>(null);
+  // The moves made here and not read back from the database yet, over what it
+  // answers meanwhile: another gesture, or the other phone (ticket #195).
+  const [pending, setPending] = useState<readonly PendingMove[]>([]);
+  const landed = pending.filter(
+    ({ written }) => written !== null && written !== lines,
+  );
+  if (landed.length > 0) {
+    setPending(pending.filter((move) => !landed.includes(move)));
+  }
+  const live = pending.reduce(withMove, arrangementOf(lines));
+  // A line taken, by the keyboard or by a drag: the list stays as it was then,
+  // and only this line moves in it, until it is dropped.
+  const [held, setHeld] = useState<Held | null>(null);
+  const shown = held?.made ?? live;
+  const shownLines = held?.lines ?? lines;
+  const grabbed = held?.by === "keyboard" ? held : null;
+  const [over, setOver] = useState<Arrangement | null>(null);
   const [menu, setMenu] = useState<{
     key: string;
     anchor: HTMLElement;
@@ -129,16 +152,35 @@ export function OrderingList({
 
   useEffect(() => {
     if (refocus) grips.current.get(refocus.key)?.focus();
-  }, [refocus, shown]);
+    // Once per move: the person may have gone to another line since.
+  }, [refocus]);
 
-  const byKey = new Map(lines.map((line) => [line.key, line]));
+  const byKey = new Map(shownLines.map((line) => [line.key, line]));
   const labelOf = (key: string) => byKey.get(key)?.label ?? "";
-  const taken = lines.filter((line) => line.checked).length;
+  const taken = shownLines.filter((line) => line.checked).length;
   const ids = [...shown.toBuy, LATER_ZONE, ...shown.later];
 
-  const commit = (after: Arrangement) => {
-    setDraft(after);
-    if (!same(after, fromProps)) onArrange(after);
+  // Read when a write ends: the lines shown then do not have it yet.
+  const latest = useRef(lines);
+  useLayoutEffect(() => {
+    latest.current = lines;
+  });
+
+  /** Writes the move of one line, made in the arrangement `made`. */
+  const commit = (key: string, made: Arrangement) => {
+    const after = withMove(live, { key, made });
+    if (sameArrangement(after, live)) return;
+    const move: PendingMove = { key, made, written: null };
+    setPending((current) => [...current, move]);
+    void onArrange(live, after).then((done) =>
+      setPending((current) =>
+        current.flatMap((one) => {
+          if (one !== move) return [one];
+          // Not written: the line goes back where the database has it.
+          return done ? [{ ...move, written: latest.current }] : [];
+        }),
+      ),
+    );
   };
 
   /** What a step of the keyboard or of the menu says. */
@@ -156,9 +198,9 @@ export function OrderingList({
   const onGripKey = (key: string, event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.code === "Space" || event.key === " ") {
       event.preventDefault();
-      if (grabbed === null) {
+      if (held === null) {
         const place = placeIn(shown, key)!;
-        setGrabbed({ key, start: shown });
+        setHeld({ by: "keyboard", key, lines, start: shown, made: shown });
         setAnnouncement(
           announce.grabbed(
             labelOf(key),
@@ -166,26 +208,31 @@ export function OrderingList({
             shown[place.zone].length,
           ),
         );
-      } else {
-        const place = placeIn(shown, grabbed.key)!;
+      } else if (grabbed !== null) {
+        const { key, start, made } = grabbed;
+        const moved = !sameArrangement(start, made);
+        const after = moved ? withMove(live, { key, made }) : live;
+        const place = placeIn(after, key);
+        setHeld(null);
+        // No place: taken by the other phone, say. Nothing to drop any more.
         setAnnouncement(
-          announce.dropped(
-            labelOf(grabbed.key),
-            place.index + 1,
-            shown[place.zone].length,
-          ),
+          place === null
+            ? ""
+            : announce.dropped(
+                labelOf(key),
+                place.index + 1,
+                after[place.zone].length,
+              ),
         );
-        setGrabbed(null);
-        commit(shown);
+        if (moved) commit(key, made);
       }
       return;
     }
     if (grabbed === null) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      setDraft(grabbed.start);
       setAnnouncement(announce.cancelled(labelOf(grabbed.key)));
-      setGrabbed(null);
+      setHeld(null);
       return;
     }
     const move = KEYS[event.key];
@@ -194,7 +241,7 @@ export function OrderingList({
     const after = step(shown, grabbed.key, move);
     if (after === null) return;
     setAnnouncement(said(shown, after, grabbed.key));
-    setDraft(after);
+    setHeld({ ...grabbed, made: after });
     setRefocus({ key: grabbed.key });
   };
 
@@ -211,7 +258,7 @@ export function OrderingList({
         : step(shown, menu.key, move);
     if (after === null) return;
     setAnnouncement(said(shown, after, menu.key));
-    commit(after);
+    commit(menu.key, after);
     // The grip keeps the focus, to move the line again.
     setRefocus({ key: menu.key });
   };
@@ -229,25 +276,35 @@ export function OrderingList({
     return split(arrayMove(ids, ids.indexOf(active), ids.indexOf(over)));
   };
   const onDragStart = ({ active }: DragStartEvent) => {
-    setGrabbed(null);
-    setDragging({ key: String(active.id), over: shown });
-  };
-  const onDragOver = ({ active, over }: DragOverEvent) => {
-    setDragging({
+    // Dropping what the keyboard held: where it was.
+    setHeld({
+      by: "drag",
       key: String(active.id),
-      over: projected(String(active.id), over ? String(over.id) : null),
+      lines,
+      start: live,
+      made: live,
     });
+    setOver(live);
   };
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    setDragging(null);
-    if (!over || active.id === over.id) return;
-    commit(projected(String(active.id), String(over.id)));
+  const onDragOver = ({ active, over: target }: DragOverEvent) => {
+    setOver(projected(String(active.id), target ? String(target.id) : null));
+  };
+  const onDragEnd = ({ active, over: target }: DragEndEvent) => {
+    setHeld(null);
+    setOver(null);
+    if (!target || active.id === target.id) return;
+    commit(String(active.id), projected(String(active.id), String(target.id)));
+  };
+  const onDragCancel = () => {
+    setHeld(null);
+    setOver(null);
   };
 
   const goingLater =
-    dragging !== null &&
-    shown.toBuy.includes(dragging.key) &&
-    dragging.over.later.includes(dragging.key);
+    held !== null &&
+    over !== null &&
+    shown.toBuy.includes(held.key) &&
+    over.later.includes(held.key);
   const menuPlace = menu ? placeIn(shown, menu.key) : null;
   const menuUp = menu && step(shown, menu.key, "up") !== null;
   const menuDown = menu && step(shown, menu.key, "down") !== null;
@@ -273,7 +330,7 @@ export function OrderingList({
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
-        onDragCancel={() => setDragging(null)}
+        onDragCancel={onDragCancel}
         accessibility={{
           // The keyboard is our own: dnd-kit only follows the pointer.
           announcements: {
@@ -291,7 +348,7 @@ export function OrderingList({
                 <LaterZone
                   key={key}
                   count={shown.later.length}
-                  over={goingLater ? labelOf(dragging!.key) : null}
+                  over={goingLater ? labelOf(held!.key) : null}
                 />
               ) : (
                 <OrderingRow
@@ -305,7 +362,7 @@ export function OrderingList({
                   }}
                   onKeyDown={(event) => onGripKey(key, event)}
                   onOpenMenu={(anchor) => {
-                    if (grabbed === null) setMenu({ key, anchor });
+                    if (held === null) setMenu({ key, anchor });
                   }}
                 />
               ),
@@ -321,7 +378,11 @@ export function OrderingList({
       ) : null}
       <button
         type="button"
-        onClick={onReset}
+        onClick={() => {
+          // A line still held would hide the new order.
+          setHeld(null);
+          onReset();
+        }}
         className="mt-1 -ml-1 inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <RotateCcw aria-hidden="true" className="size-4" />
@@ -514,12 +575,4 @@ function OrderingRow({
       </button>
     </li>
   );
-}
-
-function same(a: Arrangement, b: Arrangement): boolean {
-  return sameOrder(a.toBuy, b.toBuy) && sameOrder(a.later, b.later);
-}
-
-function sameOrder(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((key, index) => key === b[index]);
 }
