@@ -231,6 +231,22 @@ describe("dishes", () => {
       ingredients: [],
     });
   });
+
+  it("puts the copy of a copy right after it (ticket #185)", async () => {
+    const gratin = dishNamed("Gratin dauphinois");
+    const copy = conflictCopyOf(gratin, "Tian de pommes de terre");
+    await db.dishes.bulkAdd([copy, conflictCopyOf(copy, "Tian de courge")]);
+
+    const dishes = names(selectDishes(await readSnapshot(db)));
+
+    expect(dishes).toHaveLength(13);
+    const index = dishes.indexOf("Gratin dauphinois");
+    expect(dishes.slice(index, index + 3)).toEqual([
+      "Gratin dauphinois",
+      "Tian de pommes de terre",
+      "Tian de courge",
+    ]);
+  });
 });
 
 describe("categories and stores", () => {

@@ -280,17 +280,19 @@ Cette définition confirme l'interprétation du chef de projet, avec deux préci
 | Plat retiré d'un repas par A pendant que B modifie ce lien (par exemple un nombre de portions) | Oui, conditions 2 et 3 | Le plat reste dans le repas avec la modification de B, marqué « conflit (suppression par A, date) ». |
 | Plat retiré d'un repas par A pendant que B modifie la fiche du plat | Non : deux lignes différentes | Le plat est retiré du repas ; sa fiche porte la modification de B. |
 | Même créneau de repas rempli hors ligne des deux côtés | Non : ce sont des créations | Le créneau contient les plats de A et ceux de B. Un plat choisi des deux côtés n'apparaît qu'une fois. Aucune mention. |
+| Article coché par l'un et par l'autre | Non : même valeur | Article coché. |
+| Article coché par A hors ligne, pendant que B l'a coché puis décoché plus tard | Non : exception de l'état coché | Un seul article, dans l'état du geste le plus récent : décoché, puisque B a décoché après que A a coché. Aucun doublon. |
+| Élément supprimé d'un côté et modifié de l'autre | Oui, conditions 2 et 3 | L'élément est conservé avec la modification, marqué « conflit (suppression par A, date) ». Pas de doublon. |
+| Plat supprimé par A pendant que B lui ajoute un ingrédient | Oui, conditions 2 et 3 | Le plat est conservé avec le nouvel ingrédient, marqué « conflit (suppression par A, date) ». |
+| Élément sans libellé (lien repas–plat) | Selon les lignes ci-dessus | La mention s'affiche à côté du nom du plat, dans le repas. Sans champ modifiable, un lien ne peut connaître qu'un conflit de suppression. |
+| Version de B mise de côté, triée par A, puis B modifie encore la même ligne sans avoir reçu ni la mise de côté ni le tri (#185) | Oui, condition 2, sur la copie | La copie revient avec le dernier geste de B, à trier. La version gardée par A ne change pas. |
+| Version de B mise de côté, renommée par A, puis B la renomme encore sans l'avoir su (#185) | Oui, condition 1, sur la copie | Le nom donné par A reste ; celui de B va dans une nouvelle copie à trier. |
 | Repas déplacé par A pendant que B coche, passe en pas urgent, retire de la liste ou change de magasin un de ses articles (#180) | Non | Le geste de B suit le repas dans son nouveau créneau, quel que soit l'ordre d'arrivée. |
 | Même repas déplacé par A et par B vers deux créneaux (#180) | Plats : non. Texte libre et note : oui, condition 1 | Les plats sont dans les deux créneaux, sans mention. Le texte reste où A l'a mis ; la version de B, avec son créneau, va dans une copie. |
 | Même repas déplacé des deux côtés vers le même créneau, ou même échange (#180) | Non : même valeur | Le repas y est une seule fois. |
 | Repas déplacé par A pendant que B en retire un plat (#180) | Non : deux lignes différentes | Le plat reste, dans le nouveau créneau, sans mention. |
 | Repas déplacé par A vers un créneau où le même plat était déjà, pendant que B l'en retire (#180) | Oui, conditions 2 et 3 | Le plat y reste, marqué « conflit (suppression par B, date) ». |
 | Texte libre ou note déplacé par A et corrigé par B (#180) | Non | Déplacé et corrigé. La date et le créneau comptent comme un seul champ. |
-| Article coché par l'un et par l'autre | Non : même valeur | Article coché. |
-| Article coché par A hors ligne, pendant que B l'a coché puis décoché plus tard | Non : exception de l'état coché | Un seul article, dans l'état du geste le plus récent : décoché, puisque B a décoché après que A a coché. Aucun doublon. |
-| Élément supprimé d'un côté et modifié de l'autre | Oui, conditions 2 et 3 | L'élément est conservé avec la modification, marqué « conflit (suppression par A, date) ». Pas de doublon. |
-| Plat supprimé par A pendant que B lui ajoute un ingrédient | Oui, conditions 2 et 3 | Le plat est conservé avec le nouvel ingrédient, marqué « conflit (suppression par A, date) ». |
-| Élément sans libellé (lien repas–plat) | Selon les lignes ci-dessus | La mention s'affiche à côté du nom du plat, dans le repas. Sans champ modifiable, un lien ne peut connaître qu'un conflit de suppression. |
 
 Deux personnes qui partent du même état d'une case ne peuvent faire que le même geste ; des gestes contraires supposent donc que la case ait changé deux fois d'un côté, comme dans la ligne ci-dessus.
 
