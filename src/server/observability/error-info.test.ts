@@ -45,7 +45,7 @@ describe("describeError", () => {
     expect(info).not.toHaveProperty("where");
   });
 
-  it("gives the files and lines of the stack, not its message", () => {
+  it("gives the files, lines and columns of the stack, not its message", () => {
     const error = new Error("first line\n    at fake (secret-value:1:1)");
     error.stack = [
       "Error: first line",
@@ -58,9 +58,9 @@ describe("describeError", () => {
     const info = describeError(error);
 
     expect(info.at).toEqual([
-      "src/server/sync/rows.ts:101",
-      "src/server/sync/push.ts:870",
-      "node:internal/process/task_queues:95",
+      "src/server/sync/rows.ts:101:11",
+      "src/server/sync/push.ts:870:7",
+      "node:internal/process/task_queues:95:5",
     ]);
     expect(JSON.stringify(info)).not.toContain("secret-value");
     expect(JSON.stringify(info)).not.toContain("first line");

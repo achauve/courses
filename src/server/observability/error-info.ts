@@ -16,7 +16,7 @@ export interface ErrorInfo {
   constraint?: string;
   /** Function of the database server that raised the error. */
   routine?: string;
-  /** The stack of calls, files and lines only: "src/server/sync/push.ts:812". */
+  /** The stack of calls, files, lines and columns only: "src/server/sync/push.ts:812:9". */
   at?: string[];
 }
 
@@ -24,7 +24,7 @@ const MAX_FRAMES = 8;
 const IDENTIFIER = /^[A-Za-z0-9_$.-]{1,64}$/;
 const CODE = /^[A-Za-z0-9_]{1,40}$/;
 /** A frame of a stack: "    at name (file:line:column)" or "    at file:line:column". */
-const FRAME = /^\s+at (?:.*? )?\(?([^\s()]+):(\d+):\d+\)?$/;
+const FRAME = /^\s+at (?:.*? )?\(?([^\s()]+):(\d+):(\d+)\)?$/;
 
 function readText(source: object, key: string): string | undefined {
   const value = (source as Record<string, unknown>)[key];
@@ -59,7 +59,9 @@ function framesOf(error: Error): string[] {
     const match = FRAME.exec(line);
     if (match === null) continue;
     const file = shortFile(match[1] ?? "");
-    if (file !== "") frames.push(`${file}:${match[2]}`);
+    // The column too: a built file holds long lines, and the line alone then
+    // places nothing.
+    if (file !== "") frames.push(`${file}:${match[2]}:${match[3]}`);
     if (frames.length === MAX_FRAMES) break;
   }
   return frames;
