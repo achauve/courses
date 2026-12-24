@@ -27,6 +27,7 @@ import type { PlanLength } from "@/lib/model/plan-length";
 import { useKeptRows } from "@/lib/use-kept-rows";
 
 import { MealPicker } from "./meal-picker";
+import { MoveSheet } from "./move-sheet";
 import { PlanLengthControl } from "./plan-length";
 import { RemarkSheet } from "./remark-sheet";
 import { useToday } from "./use-today";
@@ -35,6 +36,7 @@ import { WeekStrip } from "./week-strip";
 import {
   mealMenuId,
   mealTitle,
+  movedMessage,
   noteRemovedMessage,
   periodLabel,
   plannedMealsLabel,
@@ -82,7 +84,11 @@ function Week({ today }: { today: CivilDate }) {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [picker, setPicker] = useState<MealRef | null>(null);
   const [remarkPanel, setRemarkPanel] = useState<RemarkPanel | null>(null);
-  const [notice, setNotice] = useState<UndoNotice | null>(null);
+  /** The meal whose new slot is being chosen. */
+  const [moving, setMoving] = useState<MealRef | null>(null);
+  const [notice, setNotice] = useState<
+    (UndoNotice & { keepFocus?: boolean }) | null
+  >(null);
   const noticeCount = useRef(0);
 
   // The free texts being changed: their day stays, even out of the period
@@ -96,9 +102,13 @@ function Week({ today }: { today: CivilDate }) {
 
   const closePanel = () => setPanel(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
-  const notify = (message: string, onUndo?: () => void) => {
+  const notify = (
+    message: string,
+    onUndo?: () => void,
+    keepFocus?: boolean,
+  ) => {
     noticeCount.current += 1;
-    setNotice({ id: noticeCount.current, message, onUndo });
+    setNotice({ id: noticeCount.current, message, onUndo, keepFocus });
   };
 
   const removeDish = async (meal: MealRef, entry: MealEntry) => {
@@ -161,6 +171,33 @@ function Week({ today }: { today: CivilDate }) {
       });
     }
     closeRemark(panel);
+  };
+
+  const moveMeal = async (from: MealRef, to: MealRef) => {
+    // What it did, rather than what the panel showed: the other phone may
+    // have filled or emptied either slot meanwhile.
+    const move = await store.meals.move(from, to);
+    setMoving(null);
+    if (move === null) {
+      notify(
+        "Rien à déplacer : ce créneau vient d’être vidé.",
+        undefined,
+        true,
+      );
+      return;
+    }
+    const noteOnly = move.dishes.length + move.notes.length === 0;
+    const longPeriod = (days?.length ?? 0) > 7;
+    // The focus goes back to the « … » of the first slot.
+    notify(
+      movedMessage(move, noteOnly, longPeriod),
+      () => {
+        store.meals.undoMove(move).catch(() => {
+          notify("Le déplacement n’a pas pu être annulé.");
+        });
+      },
+      true,
+    );
   };
 
   const choosePlanLength = (length: PlanLength, kept: string | null) => {
@@ -248,6 +285,7 @@ function Week({ today }: { today: CivilDate }) {
                 onOpenRemark={(meal, remark, openedFrom) =>
                   setRemarkPanel({ meal, remark, openedFrom })
                 }
+                onMoveMeal={setMoving}
               />
             ))}
           </div>
@@ -316,7 +354,25 @@ function Week({ today }: { today: CivilDate }) {
         />
       ) : null}
 
-      <UndoToast notice={notice} onDismiss={dismissNotice} />
+      {/* Not for a day gone by, at midnight: it belongs to the history. */}
+      {moving && days?.some(({ date }) => date === moving.date) ? (
+        <MoveSheet
+          meal={moving}
+          days={days}
+          today={today}
+          onClose={() => setMoving(null)}
+          onMove={(to) => moveMeal(moving, to)}
+          finalFocus={() =>
+            document.getElementById(mealMenuId(moving.date, moving.slot))
+          }
+        />
+      ) : null}
+
+      <UndoToast
+        notice={notice}
+        onDismiss={dismissNotice}
+        keepFocus={notice?.keepFocus}
+      />
     </>
   );
 }
