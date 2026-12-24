@@ -100,12 +100,7 @@ Neon ajoute alors plusieurs variables au projet, dont les deux que l'application
 
 Les autres (`PGHOST`, `POSTGRES_URL`, `NEON_PROJECT_ID`…) sont ignorées par l'application.
 
-**Un réglage à corriger : `sslmode`.** Neon écrit `sslmode=require` à la fin des deux adresses. Mettez `sslmode=verify-full` à la place, dans `DATABASE_URL` **et** dans `DATABASE_URL_UNPOOLED`. Avec `pg` 8, c'est exactement le même comportement qu'aujourd'hui (le certificat du serveur est vérifié) ; en revanche le journal de Vercel n'affiche plus l'avertissement « The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full' », et le jour où Dependabot proposera `pg` 9, où le sens de `require` change, la connexion ne s'affaiblit pas sans que personne ne le voie. Le code n'y change rien : tout vient de l'adresse.
-
-1. Dans Neon, ouvrez le projet, puis **Connect** : copiez l'adresse **avec pooler** (« Connection pooling » activé), et collez-la **dans un champ de texte** de Vercel (étape suivante), jamais dans un message ni un fichier.
-2. Dans Vercel, projet, **Settings → Environment Variables**, modifiez `DATABASE_URL` : remplacez `sslmode=require` par `sslmode=verify-full`, puis enregistrez. Faites de même avec l'adresse **directe** (sans `-pooler`) pour `DATABASE_URL_UNPOOLED`.
-3. Ces variables ont été ajoutées par l'intégration Neon et sont « Sensitive » : Vercel ne vous montre pas leur valeur. Si Vercel refuse de les modifier, ou si vous ne savez pas comment faire dans votre compte, **ne faites rien de plus** et dites-le : c'est un réglage de votre compte que personne d'autre ne touche, et l'avertissement est sans conséquence en attendant.
-4. Le réglage prend effet au **prochain déploiement**. Dans **Logs**, l'avertissement ne revient plus après lui.
+**Le mode de chiffrement de la base (`sslmode`) : rien à faire.** Neon écrit `sslmode=require` à la fin des deux adresses, et Vercel ne laisse pas modifier ces variables. Le code s'en charge : à chaque ouverture d'une connexion (l'application, les migrations, les données de démonstration, l'import des menus), `sslmode=require` (ou `prefer`, `verify-ca`) est remplacé par `sslmode=verify-full` avant d'ouvrir la connexion (`withStrictSsl`, `src/db/connection.ts`). Le comportement est celui d'aujourd'hui avec `pg` 8 : connexion chiffrée, certificat et nom d'hôte vérifiés. Ce qui change : l'avertissement « The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full' » disparaît du journal de Vercel, et la connexion ne s'affaiblit pas le jour où Dependabot proposera `pg` 9, où le sens de `require` change. Une adresse sans `sslmode` (le Postgres local) ou avec `sslmode=disable` n'est pas modifiée, ni le reste de l'adresse. L'adresse elle-même n'est jamais écrite dans un journal ni dans un message d'erreur. Une adresse qui demande `uselibpqcompat=true` est laissée telle quelle : avec ce paramètre, `require` ne vérifie pas le certificat, et le code n'y touche pas (les adresses de Neon ne l'ont pas).
 
 ## Étape 3 : brancher le sous-domaine de l'application
 
@@ -132,8 +127,8 @@ Projet Vercel : **Settings → Environment Variables**. Pour **chaque** variable
 
 | Variable                      | D'où vient la valeur                                                                                  | Exemple fictif                                     | À savoir                                                                                                                                                      |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                | Ajoutée par Neon (étape 2). **Rien à saisir**, sauf `sslmode=verify-full` à la fin (étape 2).        | `postgres://…-pooler….example.test/…`             |                                                                                                                                                               |
-| `DATABASE_URL_UNPOOLED`       | Ajoutée par Neon (étape 2). **Rien à saisir**, sauf `sslmode=verify-full` à la fin (étape 2).        | `postgres://….example.test/…`                     | Obligatoire : sans elle, le déploiement échoue avant le build.                                                                                                |
+| `DATABASE_URL`                | Ajoutée par Neon (étape 2). **Rien à saisir** (le code impose `sslmode=verify-full`, étape 2). | `postgres://…-pooler….example.test/…`             |                                                                                                                                                               |
+| `DATABASE_URL_UNPOOLED`       | Ajoutée par Neon (étape 2). **Rien à saisir** (le code impose `sslmode=verify-full`, étape 2). | `postgres://….example.test/…`                     | Obligatoire : sans elle, le déploiement échoue avant le build.                                                                                                |
 | `AUTH_MEMBERS` | **La liste des personnes du foyer** : une table adresse → prénom, en JSON sur une ligne. Collez-la telle quelle, sans guillemets autour. | `{"camille@example.test":"Camille","alex@example.test":"Alex"}` | Les seules adresses qui peuvent se connecter. Pour ajouter ou retirer quelqu'un : voir « Ajouter un membre de la famille ». |
 | `AUTH_SECRET`                 | **Vous le fabriquez** : dans un terminal, `openssl rand -base64 32`. Copiez le résultat dans Vercel **et** dans votre gestionnaire de mots de passe. | `(32 caractères au moins, au hasard)` | Type **Secret**. Ne le changez pas sans raison : il sert aussi à calculer le compte de chaque personne. Le changer invalide les codes en cours et donne un nouveau compte à tout le monde : chaque appareil demande **une fois** un code, sans rien perdre (voir « Ajouter un membre de la famille »).       |
 | `AUTH_MAIL_FROM`              | L'expéditeur : un nom, puis une adresse **du domaine vérifié** à l'étape 4.                           | `Menus & courses <connexion@mail.example.test>`   | L'adresse doit être sur `mail.example.test`, sinon Resend refuse l'envoi.                                                                                      |
@@ -182,7 +177,7 @@ Si une variable manque ou est mal formée, le journal de build la nomme (jamais 
    - Les trois lignes `Service worker:` doivent y être. La dernière dit que le service worker de ce build a été copié dans la sortie du déploiement (voir « Le service worker sur Vercel »). Si elle dit `no Vercel Build Output`, c'est que Vercel n'a pas utilisé son adaptateur : le service worker part alors par `public/`, mais prévenez l'équipe, ce n'est pas le chemin prévu.
    - La ligne `pnpm 12.30.1` doit dire **12.30.1**. Une autre version signifie que `ENABLE_EXPERIMENTAL_COREPACK` n'a pas agi (voir « Quand un déploiement échoue »).
    - Aux déploiements suivants : `Database is up to date.`
-   - Un message de pg sur « SSL modes » apparaît dans les journaux d'exécution : c'est un avertissement sans conséquence, la connexion est bien chiffrée et le certificat vérifié.
+   - Le message de pg sur « SSL modes » ne doit **pas** apparaître dans les journaux d'exécution : le code impose `sslmode=verify-full` (étape 2). S'il apparaît, la version déployée n'a pas ce réglage ; la connexion reste chiffrée et le certificat vérifié.
 
 3. Quand le déploiement est « Ready », vérifiez, dans cet ordre :
 
@@ -211,7 +206,7 @@ Prérequis : le dépôt cloné, Node 26 et pnpm (`fnm use` puis `pnpm install`),
 2. Dans la console de Neon : le bouton **Connect**. **Désactivez** « Connection pooling » (vous voulez l'adresse **directe**, sans `-pooler` dans le nom d'hôte).
 3. Cliquez **Copy snippet** ou copiez la chaîne de connexion : elle est maintenant dans le presse-papiers. **Ne la collez nulle part.** (Vercel ne peut pas la montrer : ses variables sont en lecture seule.)
 
-L'adresse copiée pour l'import doit porter `sslmode=verify-full` à la place de `sslmode=require`, comme à l'étape 2 : remplacez-le dans le presse-papiers (ou dans l'adresse affichée par Neon) avant de lancer la commande.
+L'adresse copiée pour l'import peut garder son `sslmode=require` : le code la passe en `sslmode=verify-full` à l'ouverture de la connexion (étape 2).
 
 **Passe à blanc.** Dans le terminal (bash, zsh, ou fish 3.4 et plus), à la racine du projet ; l'adresse est lue dans le presse-papiers, elle n'est ni tapée ni gardée dans l'historique du terminal.
 
@@ -477,6 +472,7 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
    Côté dépôt, le script qui écrit les statuts est testé avec un `gh` factice (succès, échec, annulation, saut, résultat vide ou inconnu).
 8. Que le **modèle de l'offre gratuite** de Neon et de Vercel (limites, mise en veille) convient à l'usage du foyer : à regarder dans les pages de tarifs et de limites.
 9. Que les **journaux et les traces** de l'étape 10 s'affichent comme décrit : une ligne avec votre prénom pour une synchronisation, et une requête à la base dans une trace (après avoir ajouté la règle d'échantillonnage). Le contenu des lignes et des spans est vérifié par les tests du dépôt ; leur affichage dans Vercel ne se constate que dans votre compte.
+10. Que l'avertissement `pg` sur `sslmode` **a disparu** du journal de Vercel après le déploiement qui contient le mode strict imposé par le code (étape 2), et qu'une synchronisation passe. Le code et ses tests le montrent avec de fausses adresses ; seule la base de production le constate.
 
 ## Pour l'équipe : ce qui change dans le travail courant
 
