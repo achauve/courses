@@ -1,6 +1,13 @@
+import type { Locator } from "@playwright/test";
+
 import { expect, test, type Page } from "./fixtures";
 
-import { dayDate, dayName, periodLabel } from "../src/features/week/week-text";
+import {
+  dayDate,
+  dayName,
+  dayNumber,
+  periodLabel,
+} from "../src/features/week/week-text";
 import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
@@ -117,7 +124,7 @@ test("the note of a meal is written, changed, taken out and put back, without ne
   const note = tonight.getByRole("button", { name: /^Note du dîner de/ });
   const panel = page.getByRole("dialog", { name: "Note du dîner" });
   const field = panel.getByRole("textbox", { name: "Note du dîner" });
-  const more = tonight.getByRole("button", { name: /^Dîner de .* : note$/ });
+  const more = tonight.getByRole("button", { name: /^Dîner de .* : note/ });
 
   await press(more);
   await press(page.getByRole("menuitem", { name: "Ajouter une note" }));
@@ -154,6 +161,106 @@ test("the note of a meal is written, changed, taken out and put back, without ne
   await press(page.getByRole("button", { name: "Annuler" }));
   await expect(note).toBeVisible();
   await expect(page.getByText("9 repas prévus")).toBeVisible();
+});
+
+test("a meal moves to a free slot, two meals swap, and « Annuler » puts them back, without network (ticket #180)", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.reload();
+
+  const slot = (offset: number, name: "Déjeuner" | "Dîner") =>
+    page
+      .getByRole("region", { name: dayTitle(offset) })
+      .getByRole("region", { name });
+  /** The dishes of a slot, as its rows show them. */
+  const dishes = async (meal: Locator) =>
+    (await meal.locator("ul").getByRole("button").allInnerTexts()).map((text) =>
+      // A dish that moved waits to be sent: said on its row, not compared.
+      text
+        .replace("Modification en attente d’envoi", "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
+  const tonight = slot(0, "Dîner");
+  const free = slot(4, "Dîner");
+  const tomorrow = slot(1, "Dîner");
+  const more = tonight.getByRole("button", { name: /^Dîner de .* : note/ });
+  const panel = page.getByRole("dialog", { name: /^Déplacer le dîner de/ });
+  const undo = page.getByRole("button", { name: "Annuler" });
+  const cell = (offset: number, rest: string) => {
+    const date = addDays(today, offset);
+    const name = `${dayName(date).toLowerCase()} ${dayNumber(date)}`;
+    return panel.getByRole("button", { name: new RegExp(`${name}${rest}`) });
+  };
+  const openPanel = async () => {
+    await press(more);
+    await press(page.getByRole("menuitem", { name: "Déplacer le repas" }));
+    // The menu that closes does not take the focus back.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(
+      panel.getByRole("button", { name: /^Déjeuner de/ }).first(),
+    ).toBeFocused();
+  };
+
+  await expect(tonight.locator("ul").getByRole("button")).not.toHaveCount(0);
+  const evening = await dishes(tonight);
+  const next = await dishes(tomorrow);
+
+  await openPanel();
+  for (const button of await panel.getByRole("button").all()) {
+    // A tolerance for the rounding of the browser (ticket #202).
+    expect((await button.boundingBox())!.height).toBeGreaterThan(43.9);
+  }
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(more).toBeFocused();
+  expect(await dishes(tonight)).toEqual(evening);
+
+  await openPanel();
+  const scrolled = await page.evaluate(() => window.scrollY);
+  await press(cell(4, ", libre : déplacer ici").last());
+  await expect(page.getByText(/^Repas déplacé au dîner de/)).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect(tonight.getByText("Rien de prévu")).toBeVisible();
+  expect((await dishes(free)).sort()).toEqual([...evening].sort());
+  await expect(more).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  // It is on the device already.
+  await page.reload();
+  await expect(tonight.getByText("Rien de prévu")).toBeVisible();
+  await expect(free.locator("ul").getByRole("button")).toHaveCount(
+    evening.length,
+  );
+
+  // Back by the same way, then swapped with the dinner of the day after.
+  await press(free.getByRole("button", { name: /^Dîner de .* : note/ }));
+  await press(page.getByRole("menuitem", { name: "Déplacer le repas" }));
+  await press(cell(0, ", libre : déplacer ici").last());
+  await expect(free.getByText("Rien de prévu")).toBeVisible();
+  await openPanel();
+  await press(cell(1, " : échanger avec").first());
+  await expect(
+    page.getByText(/^Dîner de .* échangé avec le dîner de/),
+  ).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect
+    .poll(async () => (await dishes(tomorrow)).sort())
+    .toEqual([...evening].sort());
+  expect((await dishes(tonight)).sort()).toEqual([...next].sort());
+  await press(undo);
+  await expect
+    .poll(async () => (await dishes(tonight)).sort())
+    .toEqual([...evening].sort());
+  expect((await dishes(tomorrow)).sort()).toEqual([...next].sort());
 });
 
 test("a longer period is chosen without network, and a shorter one keeps the meals (ticket #127)", async ({

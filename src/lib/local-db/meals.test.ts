@@ -426,14 +426,48 @@ describe("« Annuler » of a move", () => {
     expect(await db.mealNotes.get(elsewhere)).toMatchObject(SATURDAY);
   });
 
-  it("does not touch a dish planned again in its first meal since", async () => {
+  it("leaves a dish planned again in its first meal since, with the latest gesture on each article", async () => {
+    const { gratin, salad } = await thursday();
+    const move = await store.meals.move(THURSDAY, FRIDAY);
+    clock = at("10:01");
+    await store.shopping.setChecked((await lineOf("Sel"))!, true);
+    await store.shopping.setChecked((await lineOf("Salade"))!, false);
+    clock = at("10:02");
+    await store.meals.addDishes(THURSDAY, [gratin, salad]);
+    const queued = await count();
+    await store.meals.undoMove(move!);
+    expect(await shown(FRIDAY)).toEqual([]);
+    expect(await mealsOf("Sel")).toEqual([THURSDAY]);
+    expect(await lineOf("Crème")).toMatchObject({ checked: true });
+    expect(await lineOf("Sel")).toMatchObject({ checked: true });
+    expect(await lineOf("Salade")).toMatchObject({ checked: false });
+    // Only what was done since, and where the dish went for the server.
+    const written = await since(queued);
+    expect(
+      written.filter(({ table }) => table === "shoppingItems"),
+    ).toHaveLength(1);
+    expect(
+      written.flatMap(({ type, movedTo }) =>
+        type === "delete" ? [movedTo] : [],
+      ),
+    ).toEqual([
+      mealDishId(THURSDAY.date, THURSDAY.slot, gratin),
+      mealDishId(THURSDAY.date, THURSDAY.slot, salad),
+    ]);
+  });
+
+  it("keeps the later gesture made for the dish planned again", async () => {
     const { gratin } = await thursday();
     const move = await store.meals.move(THURSDAY, FRIDAY);
     clock = at("10:01");
+    await store.shopping.setChecked((await lineOf("Sel"))!, true);
+    clock = at("10:02");
     await store.meals.addDishes(THURSDAY, [gratin]);
+    clock = at("10:03");
+    // Both meals: unchecked for each.
+    await store.shopping.setChecked((await lineOf("Sel"))!, false);
     await store.meals.undoMove(move!);
-    expect(await shown(FRIDAY)).toEqual([]);
-    expect(await lineOf("Crème")).toMatchObject({ checked: true });
+    expect(await lineOf("Sel")).toMatchObject({ checked: false });
   });
 });
 
