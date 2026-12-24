@@ -501,7 +501,23 @@ const SERVER_LOG_KEYS: Record<string, Rule> = {
   "sentry.trace.parent_span_id": matching(HEX_16),
   "user.id": matching(DEVICE),
   "user.name": text,
+  // The names the spans use for the same two facts (see `log-report.ts`).
+  "http.route": matching(/^\/api\/[a-z]+\/[a-z]+$/),
+  "http.response.status_code": finite,
 };
+
+/**
+ * What the message of a log of the server may be: the words of a sentence of
+ * the code, a route and numbers (`sync/pull 200 58 ms`, `Sync: the request
+ * failed (sync/pull)`). Anything else (a quote, a bracket, an `@`, a `=`, a
+ * `?`) is not a message of ours and is replaced by the plain sentence.
+ */
+const SERVER_MESSAGE = /^[A-Za-z0-9 :,.'()/_-]{1,200}$/;
+
+function serverLogMessage(message: unknown): string {
+  const text = String(message);
+  return SERVER_MESSAGE.test(text) ? logMessage(text) : "API call";
+}
 
 /**
  * A log of the server, rebuilt from the closed list of the line of a route
@@ -517,7 +533,7 @@ export function scrubServerLog(log: Log): Log {
   }
   return {
     level: log.level,
-    message: logMessage(log.message),
+    message: serverLogMessage(log.message),
     attributes,
   };
 }

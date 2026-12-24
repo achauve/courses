@@ -302,11 +302,16 @@ describe("the logs of the server", () => {
     await deferred.tasks[0]!();
 
     const [log] = logsReceived();
-    expect(log?.body).toBe("API call");
+    // What the list of Sentry shows: the route, the status and the duration.
+    expect(log?.body).toMatch(/^sync\/pull 200 \d+ ms$/);
+    expect(log?.body).not.toContain("Camille");
+    expect(log?.body).not.toContain("3fa9c1d2");
     expect(log?.level).toBe("info");
     expect(log?.attributes).toMatchObject({
       route: { value: "sync/pull" },
       status: { value: 200 },
+      "http.route": { value: "/api/sync/pull" },
+      "http.response.status_code": { value: 200 },
       member: { value: "Camille" },
       device: { value: "3fa9c1d2" },
       rows: { value: 3 },
@@ -343,7 +348,7 @@ describe("the logs of the server", () => {
     expect(sent).toContain(`"trace_id":"${traceId}"`);
     const [log] = logsReceived();
     expect(log?.level).toBe("error");
-    expect(log?.body).toBe("Sync: the request failed");
+    expect(log?.body).toBe("Sync: the request failed (sync/push)");
     expect(log?.trace_id).toBe(traceId);
     expect(log?.attributes).toMatchObject({
       error: { value: "error" },

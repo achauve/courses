@@ -230,10 +230,12 @@ describe("the logs and the spans of a call, for Sentry", () => {
     expect(reports).toHaveLength(1);
     expect(reports[0]).toEqual({
       level: "error",
-      message: "Sync: the request failed",
+      message: "Sync: the request failed (sync/push)",
       attributes: {
         route: "sync/push",
         status: 503,
+        "http.route": "/api/sync/push",
+        "http.response.status_code": 503,
         ms: expect.any(Number),
         member: "Camille",
         device: "3fa9c1d2",
