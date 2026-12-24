@@ -186,13 +186,50 @@ function identityAttributes(
 }
 
 /** The name of the resource: the service, and nothing of the machine. */
-const RESOURCE = resourceFromAttributes({ "service.name": "courses" });
+/** The environment the SDK names (`environment` of `Sentry.init`). */
+export const SENTRY_ENVIRONMENT = "production";
+
+/** A commit: the name of the release, as `VERCEL_GIT_COMMIT_SHA` gives it. */
+const RELEASE = /^[0-9a-f]{7,64}$/;
+
+/**
+ * The release and the environment of the spans, with the same values as the
+ * SDK: the commit of the deployment (`next.config.ts`, `release.name`) and
+ * `production`. Read from the environment, and left out when the commit is not
+ * one: no value is made up.
+ *
+ * The documentation of Sentry does not say which attribute of an OTLP span
+ * sets them, so they are written in the two places an OTLP source can use: as
+ * the resource attributes of OpenTelemetry (`deployment.environment.name`,
+ * `service.version`), and as the attributes `sentry.release` and
+ * `sentry.environment` that the SDK itself writes on its logs and spans.
+ */
+export function releaseAttributes(
+  env: Record<string, string | undefined> = process.env,
+): { release?: string; environment: string } {
+  const release = matching(env.VERCEL_GIT_COMMIT_SHA, RELEASE);
+  return release === undefined
+    ? { environment: SENTRY_ENVIRONMENT }
+    : { release, environment: SENTRY_ENVIRONMENT };
+}
+
+/** The resource of the spans: the service, its version and its environment. */
+export function resourceOf(
+  env: Record<string, string | undefined> = process.env,
+) {
+  const { release, environment } = releaseAttributes(env);
+  return resourceFromAttributes({
+    "service.name": "courses",
+    "deployment.environment.name": environment,
+    ...(release === undefined ? {} : { "service.version": release }),
+  });
+}
 
 /**
  * A copy of a span for Sentry, rebuilt from a closed list: ids, name, kind,
  * times, status without its message, and the attributes of `cleanAttributes`
- * with the identity of the call. No event, no link, no resource but the name
- * of the service.
+ * with the identity of the call, the release and the environment. No event,
+ * no link, no resource but the service, its version and its environment.
  */
 export function cleanSpan(span: ReadableSpan): ReadableSpan {
   const context = span.spanContext();
@@ -201,6 +238,9 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
     ...cleanAttributes(span.attributes, name),
     ...identityAttributes(span, context.traceId),
   };
+  const { release, environment } = releaseAttributes();
+  attributes["sentry.environment"] = environment;
+  if (release !== undefined) attributes["sentry.release"] = release;
   const scope = span.instrumentationScope;
   const parent = span.parentSpanContext;
   return {
@@ -227,7 +267,7 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
     links: [],
     events: [],
     ended: true,
-    resource: RESOURCE,
+    resource: resourceOf(),
     instrumentationScope: {
       name: matching(scope?.name, /^[\w@./-]{1,60}$/) ?? "courses",
     },

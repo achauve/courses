@@ -26,6 +26,7 @@ import {
 import { newRowDefaults, type Dish } from "@/lib/model/schema";
 import { compareLines } from "@/lib/model/shopping-list";
 
+import { attachMonitor } from "@/lib/monitoring/identity";
 import { createSyncEngine, type SyncEngine, type SyncStatus } from "./engine";
 import {
   PUSH_BATCH_SIZE,
@@ -506,6 +507,77 @@ describe("a sync", () => {
     await engine.sync();
 
     expect(await db.dishes.get(dishId)).toMatchObject({ name: "Récent" });
+  });
+});
+
+describe("the traces of a sync, for Sentry", () => {
+  afterEach(() => {
+    attachMonitor({ identify: vi.fn(), forget: vi.fn() });
+  });
+
+  it("runs every cycle in a trace of its own, and the calls of the cycle inside it", async () => {
+    let open = 0;
+    let traces = 0;
+    const calls: number[] = [];
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: async (work) => {
+        traces += 1;
+        open += 1;
+        try {
+          return await work();
+        } finally {
+          open -= 1;
+        }
+      },
+    });
+    server.fetch.mockImplementation(async (_input, init) => {
+      calls.push(open);
+      return Response.json(
+        JSON.parse(String(init?.body)).cursor === undefined
+          ? { results: [], rows: {}, missing: [] }
+          : { rows: {}, cursor: 0, hasMore: false },
+      );
+    });
+
+    await engine.sync();
+    await engine.sync();
+    await engine.sync();
+
+    expect(traces).toBe(3);
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    // Every call of the server was made while a trace was open.
+    expect(calls.every((count) => count === 1)).toBe(true);
+  });
+
+  it("changes nothing of what the sync does when Sentry fails before it runs", async () => {
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: () => {
+        throw new Error("boom");
+      },
+    });
+
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("synced");
+    expect(server.pulls).toBe(1);
+  });
+
+  it("stays offline as before: nothing is asked of the server", async () => {
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: (work) => work(),
+    });
+    online = false;
+
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("offline");
+    expect(server.requests).toEqual([]);
   });
 });
 

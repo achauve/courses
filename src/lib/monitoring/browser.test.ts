@@ -28,6 +28,8 @@ const sentry = vi.hoisted(() => ({
   setUser: vi.fn(),
   getCurrentScope: vi.fn(() => ({ clearBreadcrumbs: vi.fn() })),
   getIsolationScope: vi.fn(() => ({ clearBreadcrumbs: vi.fn() })),
+  startNewTrace: vi.fn(<T>(work: () => T) => work()),
+  captureRouterTransitionStart: vi.fn(),
 }));
 vi.mock("@sentry/nextjs", () => sentry);
 
@@ -482,6 +484,31 @@ describe("startBrowserMonitoring", () => {
 
     await identity.forgetMonitoring();
     expect(sentry.setUser).toHaveBeenLastCalledWith(null);
+  });
+
+  it("gives every call of the synchronisation a trace of its own", async () => {
+    await start();
+    const { inNewTrace } = await import("./identity");
+
+    const result = await inNewTrace(async () => "synced");
+
+    expect(result).toBe("synced");
+    expect(sentry.startNewTrace).toHaveBeenCalledOnce();
+  });
+
+  it("tells Sentry about a navigation of the App Router, and never fails because of it", async () => {
+    const { captureNavigation } = await import("./browser");
+
+    captureNavigation("/plats", "push");
+    expect(sentry.captureRouterTransitionStart).toHaveBeenCalledWith(
+      "/plats",
+      "push",
+    );
+
+    sentry.captureRouterTransitionStart.mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    expect(() => captureNavigation("/courses", "traverse")).not.toThrow();
   });
 
   it("never throws when Sentry cannot start", async () => {

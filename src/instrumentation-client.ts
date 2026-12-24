@@ -8,13 +8,32 @@
  *
  * Whatever goes wrong here stays here: the application starts all the same.
  */
+let monitoring: typeof import("@/lib/monitoring/browser") | undefined;
+
 if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
   import("@/lib/monitoring/browser")
-    .then((monitoring) => monitoring.startBrowserMonitoring())
+    .then((loaded) => {
+      monitoring = loaded;
+      loaded.startBrowserMonitoring();
+    })
     .catch(() => {
       // Blocked, unreachable or broken: the application goes on without it.
     });
 }
 
-// A module, so that it can be imported by its test.
-export {};
+/**
+ * Called by the App Router when a navigation starts. It hands it to Sentry
+ * once its chunk is loaded, and does nothing before that, or without a
+ * project address: this file never imports Sentry itself, so that the
+ * first load carries none of it.
+ */
+export function onRouterTransitionStart(
+  url: string,
+  navigationType: string,
+): void {
+  try {
+    monitoring?.captureNavigation(url, navigationType);
+  } catch {
+    // A navigation is never held back by what observes it.
+  }
+}

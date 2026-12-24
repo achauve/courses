@@ -113,6 +113,20 @@ export function withPage<T extends { request?: { url?: string } }>(
   }
 }
 
+/**
+ * Tells Sentry that the App Router starts a navigation (`onRouterTransitionStart`
+ * of `src/instrumentation-client.ts`). Next.js 16 does not go through the
+ * methods of the router that the SDK would patch: without this call no
+ * navigation is ever seen, and the trace of the page load never ends.
+ */
+export function captureNavigation(url: string, navigationType: string): void {
+  try {
+    Sentry.captureRouterTransitionStart(url, navigationType);
+  } catch {
+    // Sentry never gets in the way of a navigation.
+  }
+}
+
 /** Starts Sentry. Does nothing without a project address. */
 export function startBrowserMonitoring(): void {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
@@ -212,6 +226,7 @@ export function startBrowserMonitoring(): void {
         Sentry.getCurrentScope().clearBreadcrumbs();
         Sentry.getIsolationScope().clearBreadcrumbs();
       },
+      newTrace: (work) => Sentry.startNewTrace(work),
     });
   } catch {
     // Sentry that cannot start leaves the application as it is.

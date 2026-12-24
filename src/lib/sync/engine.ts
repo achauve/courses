@@ -24,6 +24,8 @@ import {
 import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
 import { withoutUnsetLateColumns } from "@/lib/model/tables";
 
+import { inNewTrace } from "@/lib/monitoring/identity";
+
 import { applyPullResponse, applyPushResponse } from "./apply";
 import {
   PUSH_BATCH_SIZE,
@@ -350,7 +352,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       try {
         do {
           requestedAgain = false;
-          await runOnce();
+          // Every cycle is a trace of its own for Sentry (it only runs
+          // `runOnce` when Sentry is not there).
+          await inNewTrace(runOnce);
         } while (requestedAgain && state.status === "synced");
       } finally {
         running = null;

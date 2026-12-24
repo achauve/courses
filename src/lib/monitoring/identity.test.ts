@@ -4,6 +4,7 @@ import {
   OFFLINE_QUEUE_DB,
   OFFLINE_QUEUE_STORE,
   attachMonitor,
+  inNewTrace,
   forgetMonitoring,
   identifyMonitoring,
   lastForgetAt,
@@ -194,6 +195,78 @@ describe("the identity", () => {
     expect(() =>
       identifyMonitoring({ member: "Camille", device: "3fa9c1d2" }),
     ).not.toThrow();
+  });
+});
+
+describe("inNewTrace", () => {
+  afterEach(() => {
+    attachMonitor({ identify: vi.fn(), forget: vi.fn() });
+  });
+
+  it("only runs the work, once, and returns what it returns, without Sentry", async () => {
+    attachMonitor({ identify: vi.fn(), forget: vi.fn() });
+    const work = vi.fn(async () => "done");
+
+    await expect(inNewTrace(work)).resolves.toBe("done");
+    expect(work).toHaveBeenCalledOnce();
+    await expect(
+      inNewTrace(async () => {
+        throw new Error("sync failed");
+      }),
+    ).rejects.toThrow("sync failed");
+  });
+
+  it("hands the work to Sentry, which runs it in a trace of its own", async () => {
+    const inside: boolean[] = [];
+    let open = false;
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: async (work) => {
+        open = true;
+        try {
+          return await work();
+        } finally {
+          open = false;
+        }
+      },
+    });
+
+    const result = await inNewTrace(async () => {
+      inside.push(open);
+      return 42;
+    });
+
+    expect(result).toBe(42);
+    expect(inside).toEqual([true]);
+  });
+
+  it("runs the work once, without a trace, when Sentry fails before running it", async () => {
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: () => {
+        throw new Error("boom");
+      },
+    });
+    const work = vi.fn(async () => "done");
+
+    await expect(inNewTrace(work)).resolves.toBe("done");
+    expect(work).toHaveBeenCalledOnce();
+  });
+
+  it("does not run the work twice when it is the work that throws", async () => {
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: (work) => work(),
+    });
+    const work = vi.fn(() => {
+      throw new Error("sync failed");
+    });
+
+    expect(() => inNewTrace(work)).toThrow("sync failed");
+    expect(work).toHaveBeenCalledOnce();
   });
 });
 

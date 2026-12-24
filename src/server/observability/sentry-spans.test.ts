@@ -223,6 +223,46 @@ describe("cleanAttributes", () => {
 });
 
 describe("cleanSpan", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("gives the spans the release and the environment of the SDK, from the environment", () => {
+    vi.stubEnv(
+      "VERCEL_GIT_COMMIT_SHA",
+      "3f9a1c0d7b2e4a5f8c6d1e0b9a8f7e6d5c4b3a29",
+    );
+
+    const clean = cleanSpan(makeSpan("api sync/pull", {}));
+
+    expect(clean.resource.attributes).toEqual({
+      "service.name": "courses",
+      "deployment.environment.name": "production",
+      "service.version": "3f9a1c0d7b2e4a5f8c6d1e0b9a8f7e6d5c4b3a29",
+    });
+    expect(clean.attributes["sentry.release"]).toBe(
+      "3f9a1c0d7b2e4a5f8c6d1e0b9a8f7e6d5c4b3a29",
+    );
+    expect(clean.attributes["sentry.environment"]).toBe("production");
+  });
+
+  it("makes no release up: none, or a value that is not a commit, leaves it out", () => {
+    for (const value of [
+      undefined,
+      "",
+      "main",
+      `v1 ${EMAIL}`,
+      "g".repeat(40),
+    ]) {
+      vi.stubEnv("VERCEL_GIT_COMMIT_SHA", value as string);
+      const clean = cleanSpan(makeSpan("api sync/pull", {}));
+
+      expect(clean.attributes).not.toHaveProperty("sentry.release");
+      expect(clean.resource.attributes).not.toHaveProperty("service.version");
+      expect(clean.attributes["sentry.environment"]).toBe("production");
+    }
+  });
+
   it("rebuilds the span: no event, no link, no message, only the name of the service", () => {
     const span = makeSpan(
       "api auth/verify",
@@ -237,7 +277,10 @@ describe("cleanSpan", () => {
     expect(clean.events).toEqual([]);
     expect(clean.links).toEqual([]);
     expect(clean.status).toEqual({ code: SpanStatusCode.ERROR });
-    expect(clean.resource.attributes).toEqual({ "service.name": "courses" });
+    expect(clean.resource.attributes).toEqual({
+      "service.name": "courses",
+      "deployment.environment.name": "production",
+    });
     expect(clean.spanContext().traceId).toBe(span.spanContext().traceId);
     expect(clean.spanContext().spanId).toBe(span.spanContext().spanId);
     expect(clean.startTime).toEqual(span.startTime);
@@ -278,7 +321,8 @@ describe("cleanSpan", () => {
   it("names nobody for a span that belongs to no call", () => {
     const clean = cleanSpan(makeSpan("render route (app) /courses"));
 
-    expect(clean.attributes).toEqual({});
+    // Neither the first name nor the device: only the environment.
+    expect(clean.attributes).toEqual({ "sentry.environment": "production" });
   });
 });
 
