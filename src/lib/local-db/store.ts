@@ -38,6 +38,7 @@ import type {
   Fields,
   RegularItem,
 } from "@/lib/model/schema";
+import type { TableName } from "@/lib/model/tables";
 
 import {
   addCategory,
@@ -57,6 +58,8 @@ import { NO_MENTION } from "./resolve";
 import {
   RowNotFoundError,
   write,
+  type Changes,
+  type Seen,
   type WriteContext,
   type WriteOptions,
 } from "./write";
@@ -150,6 +153,13 @@ export interface ClearedLines extends RemovedLine {
  */
 export type PlacesBefore = ReadonlyMap<string, number | null>;
 
+/**
+ * A row as the form that changes it showed it (ticket #190). The change is
+ * sent as that of someone who knew nothing later: made on both sides, it
+ * gives a conflict to sort. A row deleted meanwhile comes back with it.
+ */
+export type Opened = { seen: Seen };
+
 export interface LocalStore {
   categories: {
     /**
@@ -159,18 +169,28 @@ export interface LocalStore {
     create(input: CategoryInput): Promise<string>;
     rename(id: string, label: string): Promise<void>;
     /** Changes the name, the hue or the pictogram (null: none). */
-    update(id: string, changes: CategoryChanges): Promise<void>;
-    /** The dishes keep their other categories; no dish is deleted. */
-    remove(id: string): Promise<void>;
+    update(
+      id: string,
+      changes: CategoryChanges,
+      opened?: Opened,
+    ): Promise<void>;
+    /**
+     * The dishes keep their other categories; no dish is deleted. `opened`:
+     * the category as the question asked before showed it.
+     */
+    remove(id: string, opened?: Opened): Promise<void>;
   };
   stores: {
     /** Added after the last store. */
     create(input: { label: string }): Promise<string>;
-    rename(id: string, label: string): Promise<void>;
+    rename(id: string, label: string, opened?: Opened): Promise<void>;
     /** Moves a store to `index` in the list returned by `useStores`. */
     move(id: string, index: number): Promise<void>;
-    /** Its ingredients and articles show as "without store". */
-    remove(id: string): Promise<void>;
+    /**
+     * Its ingredients and articles show as "without store". `opened`: the
+     * store as the question asked before showed it.
+     */
+    remove(id: string, opened?: Opened): Promise<void>;
     /**
      * Chooses where the planned dishes without ingredient go in the shopping
      * list (ticket #101); null: no default store. The list stays computed:
@@ -198,6 +218,7 @@ export interface LocalStore {
     update(
       id: string,
       changes: { label?: string; storeId?: string | null },
+      opened?: Opened,
     ): Promise<boolean>;
     /** Moves one to `index` in the list returned by `useRegularItems`. */
     move(id: string, index: number): Promise<void>;
@@ -230,9 +251,14 @@ export interface LocalStore {
      * Changes only the fields given, with the same writes as `save`: what
      * is left out is not written, a value equal to the one stored writes
      * nothing and queues no mutation. Returns whether anything changed.
-     * Refused (`RowNotFoundError`) for a dish deleted meanwhile.
+     * Refused (`RowNotFoundError`) for a dish deleted meanwhile, unless
+     * `opened`, the dish as the cell showed it, is given: it comes back.
      */
-    change(id: string, changes: DishChanges): Promise<boolean>;
+    change(
+      id: string,
+      changes: DishChanges,
+      opened?: DishView,
+    ): Promise<boolean>;
     /**
      * Deletes a dish and takes it out of the meals from `today` on. Past
      * meals keep it. `opened`: the dish as the form showed it; changed by the
@@ -271,7 +297,7 @@ export interface LocalStore {
     /** Adds a free text entry to a meal ("Restaurant"). Returns its id. */
     addNote(meal: MealRef, label: string): Promise<string>;
     /** Corrects the text of a free text entry. */
-    renameNote(id: string, label: string): Promise<void>;
+    renameNote(id: string, label: string, opened?: Opened): Promise<void>;
     /** Takes a free text entry out of its meal. */
     removeNote(id: string): Promise<void>;
     /** Puts back an entry taken out: the "Annuler" of a removal. */
@@ -312,6 +338,7 @@ export interface LocalStore {
     updateItem(
       id: string,
       changes: { label?: string; storeId?: string | null },
+      opened?: Opened,
     ): Promise<void>;
     /** Deletes an article typed by hand. */
     removeItem(id: string): Promise<void>;
@@ -747,12 +774,37 @@ async function writeRemark(
   });
 }
 
+/** A row the form of a dish did not show arrived after it was opened. */
+const openedDish = ({ seen }: DishView): Opened => ({
+  seen: {
+    cursor: seen.cursor,
+    versionOf: (rowId, fields) => seen.versionOf(rowId, fields) ?? seen.cursor,
+  },
+});
+
 export function createLocalStore(
   db: LocalDb,
   options: WriteOptions = {},
 ): LocalStore {
-  const run = <Result>(gesture: (tx: WriteContext) => Promise<Result>) =>
-    write(db, gesture, options);
+  const run = <Result>(
+    gesture: (tx: WriteContext) => Promise<Result>,
+    opened?: Opened,
+  ) => write(db, gesture, opened ? { ...options, seen: opened.seen } : options);
+  /**
+   * Changes one row. From a form (`opened`), what was changed there is kept,
+   * in a row deleted meanwhile too: it comes back.
+   */
+  const correct = <Table extends TableName>(
+    tx: WriteContext,
+    table: Table,
+    id: string,
+    changes: Partial<Fields[Table]>,
+    opened: Opened | undefined,
+  ) =>
+    tx.update(table, id, {
+      ...changes,
+      ...(opened ? { deletedAt: null } : {}),
+    } as Changes<Table>);
 
   return {
     categories: {
@@ -773,14 +825,14 @@ export function createLocalStore(
         run(async (tx) => {
           await tx.update("categories", id, { label });
         }),
-      update: (id, changes) =>
+      update: (id, changes, opened) =>
         run(async (tx) => {
-          await tx.update("categories", id, changes);
-        }),
-      remove: (id) =>
+          await correct(tx, "categories", id, changes, opened);
+        }, opened),
+      remove: (id, opened) =>
         run(async (tx) => {
           await tx.remove("categories", id);
-        }),
+        }, opened),
     },
 
     stores: {
@@ -793,10 +845,10 @@ export function createLocalStore(
           await tx.create("stores", id, { label, position: last + 1 });
           return id;
         }),
-      rename: (id, label) =>
+      rename: (id, label, opened) =>
         run(async (tx) => {
-          await tx.update("stores", id, { label });
-        }),
+          await correct(tx, "stores", id, { label }, opened);
+        }, opened),
       move: (id, index) =>
         run(async (tx) => {
           const others = (await tx.all("stores"))
@@ -811,10 +863,10 @@ export function createLocalStore(
           const position = assignPositions(order).get(id)!;
           await tx.update("stores", id, { position });
         }),
-      remove: (id) =>
+      remove: (id, opened) =>
         run(async (tx) => {
           await tx.remove("stores", id);
-        }),
+        }, opened),
       setDefault: (storeId) =>
         run(async (tx) => {
           const id = householdSettingsId();
@@ -870,7 +922,7 @@ export function createLocalStore(
           await tx.create("regularItems", freeId, fields);
           return freeId;
         }),
-      update: (id, changes) =>
+      update: (id, changes, opened) =>
         run(async (tx) => {
           if (changes.label !== undefined) {
             const items = await tx.all("regularItems");
@@ -884,9 +936,9 @@ export function createLocalStore(
               return false;
             }
           }
-          await tx.update("regularItems", id, changes);
+          await correct(tx, "regularItems", id, changes, opened);
           return true;
-        }),
+        }, opened),
       move: (id, index) =>
         run(async (tx) => {
           const items = regularItemRoots(await tx.all("regularItems"));
@@ -956,46 +1008,52 @@ export function createLocalStore(
       save: (input, opened) => {
         const { id } = input;
         if (id === undefined) return run((tx) => createDish(tx, input));
-        return write(db, (tx) => changeDish(tx, id, input, opened), {
-          ...options,
-          // A row the form did not show arrived after it was opened.
-          seen: opened && {
-            cursor: opened.seen.cursor,
-            versionOf: (rowId, fields) =>
-              opened.seen.versionOf(rowId, fields) ?? opened.seen.cursor,
-          },
-        });
+        return run(
+          (tx) => changeDish(tx, id, input, opened),
+          opened && openedDish(opened),
+        );
       },
 
-      change: (id, changes) =>
-        run(async (tx) => {
-          const dish = await tx.get("dishes", id);
-          if (dish === undefined || !isLive(dish)) {
-            throw new RowNotFoundError("dishes", id);
-          }
-          const { name, recipeUrl, course } = changes;
-          let changed = await tx.update("dishes", id, {
-            ...(name === undefined ? {} : { name }),
-            ...(recipeUrl === undefined ? {} : { recipeUrl }),
-            ...(course === undefined ? {} : { course }),
-          });
-          const { addCategoryIds = [], removeCategoryIds = [] } = changes;
-          if (addCategoryIds.length + removeCategoryIds.length > 0) {
-            const links = await tx.where("dishCategories", "dishId", id);
-            for (const categoryId of addCategoryIds) {
-              if (await linkCategory(tx, links, id, categoryId)) changed = true;
+      change: (id, changes, opened) =>
+        run(
+          async (tx) => {
+            const dish = await tx.get("dishes", id);
+            if (dish === undefined || (!opened && !isLive(dish))) {
+              throw new RowNotFoundError("dishes", id);
             }
-            for (const categoryId of removeCategoryIds) {
-              const link = links.find(
-                (row) => row.categoryId === categoryId && isLive(row),
-              );
-              if (link && (await tx.remove("dishCategories", link.id))) {
-                changed = true;
+            const { name, recipeUrl, course } = changes;
+            const { addCategoryIds = [], removeCategoryIds = [] } = changes;
+            const fields = {
+              ...(name === undefined ? {} : { name }),
+              ...(recipeUrl === undefined ? {} : { recipeUrl }),
+              ...(course === undefined ? {} : { course }),
+            };
+            // Taking a category off is no reason to bring a dish back.
+            const revives =
+              Object.keys(fields).length + addCategoryIds.length > 0;
+            let changed = await tx.update("dishes", id, {
+              ...fields,
+              ...(revives ? { deletedAt: null } : {}),
+            });
+            if (addCategoryIds.length + removeCategoryIds.length > 0) {
+              const links = await tx.where("dishCategories", "dishId", id);
+              for (const categoryId of addCategoryIds) {
+                if (await linkCategory(tx, links, id, categoryId))
+                  changed = true;
+              }
+              for (const categoryId of removeCategoryIds) {
+                const link = links.find(
+                  (row) => row.categoryId === categoryId && isLive(row),
+                );
+                if (link && (await tx.remove("dishCategories", link.id))) {
+                  changed = true;
+                }
               }
             }
-          }
-          return changed;
-        }),
+            return changed;
+          },
+          opened && openedDish(opened),
+        ),
 
       remove: (id, { today = toCivilDate(new Date()), opened } = {}) =>
         write(
@@ -1047,10 +1105,10 @@ export function createLocalStore(
           await tx.create("mealNotes", id, { date, slot, label });
           return id;
         }),
-      renameNote: (id, label) =>
+      renameNote: (id, label, opened) =>
         run(async (tx) => {
-          await tx.update("mealNotes", id, { label });
-        }),
+          await correct(tx, "mealNotes", id, { label }, opened);
+        }, opened),
       removeNote: (id) =>
         run(async (tx) => {
           await tx.remove("mealNotes", id);
@@ -1108,10 +1166,10 @@ export function createLocalStore(
           await forgetRegularChecks(db);
           return ids;
         }),
-      updateItem: (id, changes) =>
+      updateItem: (id, changes, opened) =>
         run(async (tx) => {
-          await tx.update("shoppingItems", id, changes);
-        }),
+          await correct(tx, "shoppingItems", id, changes, opened);
+        }, opened),
       removeItem: (id) =>
         run(async (tx) => {
           await tx.remove("shoppingItems", id);

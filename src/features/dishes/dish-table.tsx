@@ -21,10 +21,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type Dispatch,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 
 import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
@@ -368,8 +370,13 @@ function readCell(element: Element | null): GridCell | null {
 }
 
 type DishTableProps = {
-  /** The dishes left by the search and the filters, in any order. */
+  /**
+   * The dishes left by the search and the filters, in any order, with the
+   * one being edited.
+   */
   dishes: DishView[];
+  editing: EditingCell | null;
+  onEditingChange: Dispatch<SetStateAction<EditingCell | null>>;
   uses: Map<string, MealUse>;
   today: CivilDate;
   /** Every category of the household, for the cell of the categories. */
@@ -391,7 +398,7 @@ type DishTableProps = {
 };
 
 /** The cell being edited, and the letter that opened it, if any. */
-interface EditingCell {
+export interface EditingCell {
   dishId: string;
   column: number;
   typed?: string;
@@ -418,6 +425,8 @@ const isTyping = (event: KeyboardEvent) =>
  */
 export function DishTable({
   dishes,
+  editing,
+  onEditingChange,
   uses,
   today,
   categories,
@@ -436,7 +445,6 @@ export function DishTable({
   );
   const tableRef = useRef<HTMLTableElement>(null);
   const [active, setActive] = useState<ActiveCell>(START);
-  const [editing, setEditing] = useState<EditingCell | null>(null);
   // The dish changed here, as it was before: it is sorted as such while the
   // focus stays on its row.
   const [held, setHeld] = useState<DishView | null>(null);
@@ -566,27 +574,33 @@ export function DishTable({
   }, []);
   const dismissNotice = useCallback(() => setNotice(null), []);
 
+  // What is typed goes with the table: the cell does not open again by itself.
+  useEffect(() => () => onEditingChange(null), [onEditingChange]);
+
   const startEdit = useCallback(
     (dish: DishView, column: number, typed?: string) => {
       if (latest.current.columns[column]?.edit === undefined) return;
-      setEditing((current) =>
+      onEditingChange((current) =>
         current?.dishId === dish.id && current.column === column
           ? current
           : { dishId: dish.id, column, typed },
       );
     },
+    [onEditingChange],
+  );
+
+  const commit = useCallback(
+    async (dish: DishView, changes: DishChanges, shown: DishView) => {
+      // Keeps its place, as it was, until the focus leaves the row.
+      setHeld((current) => (current?.id === dish.id ? current : dish));
+      await latest.current.store.dishes.change(dish.id, changes, shown);
+    },
     [],
   );
 
-  const commit = useCallback(async (dish: DishView, changes: DishChanges) => {
-    // Keeps its place, as it was, until the focus leaves the row.
-    setHeld((current) => (current?.id === dish.id ? current : dish));
-    await latest.current.store.dishes.change(dish.id, changes);
-  }, []);
-
   const endEdit = useCallback(
     (dishId: string, column: number, end: EditEnd) => {
-      setEditing((current) =>
+      onEditingChange((current) =>
         current?.dishId === dishId && current.column === column
           ? null
           : current,
@@ -609,7 +623,7 @@ export function DishTable({
         ?.querySelector<HTMLElement>(`[data-cell="${cellKey(row, to)}"]`)
         ?.focus();
     },
-    [],
+    [onEditingChange],
   );
 
   // Delete or Backspace on the cell of a link: never a dish, only its link.
@@ -617,10 +631,10 @@ export function DishTable({
     const previous = dish.recipeUrl;
     if (previous === null) return;
     try {
-      await commit(dish, { recipeUrl: null });
+      await commit(dish, { recipeUrl: null }, dish);
       notify(`Lien de la recette retiré de ${quoted(dish.name)}.`, () => {
         void store.dishes
-          .change(dish.id, { recipeUrl: previous })
+          .change(dish.id, { recipeUrl: previous }, dish)
           .catch(console.error);
       });
     } catch (failure) {
@@ -911,7 +925,11 @@ type DishTableRowProps = {
     onCellMouseDown: CellHandler;
     onCellClickCapture: (event: MouseEvent<HTMLElement>) => void;
     onCellClick: CellHandler;
-    onCommit: (dish: DishView, changes: DishChanges) => Promise<void>;
+    onCommit: (
+      dish: DishView,
+      changes: DishChanges,
+      shown: DishView,
+    ) => Promise<void>;
     onEditEnd: (dishId: string, column: number, end: EditEnd) => void;
   };
 };
@@ -1006,7 +1024,9 @@ const DishTableRow = memo(function DishTableRow({
                   dish={dish}
                   categories={categories}
                   typed={typed}
-                  onCommit={(changes) => handlers.onCommit(dish, changes)}
+                  onCommit={(changes, shown) =>
+                    handlers.onCommit(dish, changes, shown)
+                  }
                   onEnd={(end) => handlers.onEditEnd(dish.id, index, end)}
                 >
                   {content}

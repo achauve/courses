@@ -46,8 +46,11 @@ export interface DishCellEditorProps {
   categories: readonly CategoryView[];
   /** A letter typed on the cell at rest: it replaces the content. */
   typed?: string;
-  /** Writes the fields changed alone; fails when nothing could be written. */
-  onCommit: (changes: DishChanges) => Promise<void>;
+  /**
+   * Writes the fields changed alone, from the dish as it was shown when they
+   * were (ticket #190); fails when nothing could be written.
+   */
+  onCommit: (changes: DishChanges, shown: DishView) => Promise<void>;
   onEnd: (end: EditEnd) => void;
   /** What the cell shows under the list of a choice (course, categories). */
   children: ReactNode;
@@ -176,8 +179,12 @@ type TextCellEditorProps = DishCellEditorProps & {
  *
  * What is typed is kept when a sync changes the dish meanwhile: a bubble then
  * shows the new value; Enter keeps what was typed, Escape takes the new one.
+ * Left another way, the bubble is not answered: both values are to be sorted.
+ * Until something is typed, the field shows the value of the dish, and
+ * nothing is written (ticket #190).
  */
 function TextCellEditor({
+  dish,
   label,
   type,
   placeholder,
@@ -188,8 +195,15 @@ function TextCellEditor({
   onCommit,
   onEnd,
 }: TextCellEditorProps) {
-  const [text, setText] = useState(typed ?? stored);
-  const [opened] = useState(stored);
+  // What is typed here, and the dish as it was shown then.
+  const [draft, setDraft] = useState<{
+    text: string;
+    from: DishView;
+    stored: string;
+  } | null>(() =>
+    typed === undefined ? null : { text: typed, from: dish, stored },
+  );
+  const text = draft?.text ?? stored;
   const [error, setError] = useState<string | null>(null);
   const saving = useRef(false);
   const ended = useRef(false);
@@ -209,8 +223,16 @@ function TextCellEditor({
     onEnd(how);
   };
 
+  // Said under the cell: Enter answers it.
+  const changedElsewhere =
+    draft !== null && stored !== draft.stored && error === null;
+
   const submit = async (how: EditEnd) => {
     if (saving.current) return;
+    if (draft === null) return end(how);
+    const answered = changedElsewhere && how === "stay";
+    // Typed, then put back as it was.
+    if (!answered && text.trim() === draft.stored) return end(how);
     const result = read(text);
     if ("error" in result) {
       setError(result.error);
@@ -222,7 +244,7 @@ function TextCellEditor({
     if (result.changes === null) return end(how);
     saving.current = true;
     try {
-      await onCommit(result.changes);
+      await onCommit(result.changes, answered ? dish : draft.from);
       end(how);
     } catch (failure) {
       console.error(failure);
@@ -254,8 +276,6 @@ function TextCellEditor({
     else void submit("away");
   };
 
-  const changedElsewhere = stored !== opened && error === null;
-
   return (
     <>
       <input
@@ -270,7 +290,11 @@ function TextCellEditor({
         aria-invalid={error !== null ? true : undefined}
         aria-describedby={error !== null ? errorId : undefined}
         onChange={(event) => {
-          setText(event.target.value);
+          const { value } = event.target;
+          setDraft((current) => ({
+            ...(current ?? { from: dish, stored }),
+            text: value,
+          }));
           setError(null);
         }}
         onKeyDown={onKeyDown}
@@ -334,7 +358,12 @@ function CourseCellEditor({
   onEnd,
   children,
 }: DishCellEditorProps) {
-  const [focused, setFocused] = useState(() => COURSES.indexOf(dish.course));
+  // The option moved to; until then, the course of the dish as it is now.
+  const [moved, setMoved] = useState<number | null>(null);
+  const stored = COURSES.indexOf(dish.course);
+  const focused = moved ?? stored;
+  // Back on the course of the dish: nothing is chosen.
+  const moveTo = (index: number) => setMoved(index === stored ? null : index);
   const [error, setError] = useState<string | null>(null);
   const saving = useRef(false);
   const ended = useRef(false);
@@ -352,7 +381,7 @@ function CourseCellEditor({
     if (course === dish.course) return end("stay");
     saving.current = true;
     try {
-      await onCommit({ course });
+      await onCommit({ course }, dish);
       end("stay");
     } catch (failure) {
       console.error(failure);
@@ -372,7 +401,7 @@ function CourseCellEditor({
     };
     if (event.key in moves) {
       event.preventDefault();
-      setFocused(moves[event.key]!);
+      moveTo(moves[event.key]!);
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       void choose(COURSES[focused]!);
@@ -415,7 +444,7 @@ function CourseCellEditor({
               id={optionId(course)}
               role="option"
               aria-selected={selected}
-              onPointerEnter={() => setFocused(index)}
+              onPointerEnter={() => moveTo(index)}
               onClick={() => void choose(course)}
               className={cn(
                 "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-sm px-3 text-sm",
@@ -493,7 +522,7 @@ function CategoriesCellEditor({
     }
     saving.current = true;
     try {
-      await onCommit({ addCategoryIds, removeCategoryIds });
+      await onCommit({ addCategoryIds, removeCategoryIds }, dish);
       end(how);
     } catch (failure) {
       console.error(failure);
@@ -563,9 +592,15 @@ function CategoriesCellEditor({
                   ref={index === 0 ? firstRef : undefined}
                   pressed={on}
                   onClick={() =>
-                    setWanted((touched) =>
-                      new Map(touched).set(category.id, !on),
-                    )
+                    setWanted((touched) => {
+                      const next = new Map(touched);
+                      // A second touch takes the first back: nothing is
+                      // wanted any more, whatever the dish has now.
+                      if (!next.delete(category.id)) {
+                        next.set(category.id, !on);
+                      }
+                      return next;
+                    })
                   }
                 >
                   {on ? (

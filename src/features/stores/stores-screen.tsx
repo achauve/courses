@@ -62,10 +62,12 @@ import {
   useLocalStore,
   useStores,
   useStoreUses,
+  type Shown,
   type Store,
   type StoreUses,
 } from "@/lib/local-db/hooks";
 import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
+import { useKeptRows } from "@/lib/use-kept-rows";
 
 import { ConflictFlag } from "@/features/dishes/dish-badges";
 import { quoted } from "@/lib/quote";
@@ -77,6 +79,9 @@ import {
   positionLabel,
   storeLabelError,
 } from "./store-text";
+
+const NO_STORES: Shown<Store>[] = [];
+const idOf = (store: Store) => store.id;
 
 const LIST_LABEL = "Magasins, dans l’ordre de la liste de courses";
 const KEYBOARD_INSTRUCTIONS =
@@ -102,15 +107,21 @@ export function StoresScreen() {
   const uses = useStoreUses();
   const defaultStoreId = useDefaultStoreId();
   const localStore = useLocalStore();
-  const [deleting, setDeleting] = useState<Store | null>(null);
+  const [deleting, setDeleting] = useState<Shown<Store> | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const shown = useKeptRows(
+    stores ?? NO_STORES,
+    editing === null ? [] : [editing],
+    idOf,
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const removing = useRef(false);
 
-  async function remove(store: Store) {
+  async function remove(store: Shown<Store>) {
     if (removing.current) return;
     removing.current = true;
     try {
-      await localStore.stores.remove(store.id);
+      await localStore.stores.remove(store.id, store);
       setFailure(null);
     } catch (error) {
       console.error(error);
@@ -147,9 +158,11 @@ export function StoresScreen() {
             </p>
           ) : null}
 
-          {stores.length > 0 ? (
+          {shown.length > 0 ? (
             <StoreList
-              stores={stores}
+              stores={shown}
+              editing={editing}
+              onEditingChange={setEditing}
               uses={uses}
               defaultStoreId={defaultStoreId}
               onDelete={setDeleting}
@@ -204,10 +217,13 @@ export function StoresScreen() {
 }
 
 type StoreListProps = {
-  stores: Store[];
+  stores: Shown<Store>[];
+  /** The store open for its name, if any. */
+  editing: string | null;
+  onEditingChange: (id: string | null) => void;
   uses: StoreUses;
   defaultStoreId: string | null;
-  onDelete: (store: Store) => void;
+  onDelete: (store: Shown<Store>) => void;
   onFailure: (message: string | null) => void;
 };
 
@@ -218,6 +234,8 @@ type StoreListProps = {
  */
 function StoreList({
   stores,
+  editing,
+  onEditingChange,
   uses,
   defaultStoreId,
   onDelete,
@@ -225,7 +243,6 @@ function StoreList({
 }: StoreListProps) {
   const localStore = useLocalStore();
   const [order, setOrder] = useState<string[] | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{
     id: string;
     anchor: HTMLElement;
@@ -350,10 +367,10 @@ function StoreList({
                 onOpenMenu={(anchor) => setMenu({ id: store.id, anchor })}
                 onEdit={() => {
                   setRefocus(null);
-                  setEditing(store.id);
+                  onEditingChange(store.id);
                 }}
                 onEditDone={() => {
-                  setEditing(null);
+                  onEditingChange(null);
                   setRefocus({ id: store.id, target: "edit" });
                 }}
                 onDelete={() => onDelete(store)}
@@ -409,7 +426,7 @@ function StoreList({
 }
 
 type StoreRowProps = {
-  store: Store;
+  store: Shown<Store>;
   /** Where the dishes without ingredient go (ticket #101). */
   isDefault: boolean;
   count: number;
@@ -546,7 +563,7 @@ function StoreRow({
 }
 
 type StoreEditorProps = {
-  store: Store;
+  store: Shown<Store>;
   stores: Store[];
   /** Saved or cancelled. */
   onDone: () => void;
@@ -554,11 +571,13 @@ type StoreEditorProps = {
 
 /**
  * A store opened in place (`.cateditor`): its name. Nothing is written
- * before « Enregistrer »; Escape cancels.
+ * before « Enregistrer », nor if it is the name it opened with (ticket
+ * #190); Escape cancels.
  */
 function StoreEditor({ store, stores, onDone }: StoreEditorProps) {
   const localStore = useLocalStore();
-  const [label, setLabel] = useState(store.label);
+  const [opened] = useState(store);
+  const [label, setLabel] = useState(opened.label);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const nameId = useId();
@@ -567,18 +586,18 @@ function StoreEditor({ store, stores, onDone }: StoreEditorProps) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    const nameError = storeLabelError(label, stores, store.id);
+    if (label.trim() === opened.label) {
+      onDone();
+      return;
+    }
+    const nameError = storeLabelError(label, stores, opened.id);
     if (nameError) {
       setError(nameError);
       return;
     }
-    if (label.trim() === store.label) {
-      onDone();
-      return;
-    }
     setSaving(true);
     try {
-      await localStore.stores.rename(store.id, label.trim());
+      await localStore.stores.rename(opened.id, label.trim(), opened);
     } catch (failure) {
       console.error(failure);
       setSaving(false);

@@ -84,6 +84,7 @@ import {
   type NoteUse,
   type RegularItemView,
   type ShoppingListView,
+  type Shown,
   type Snapshot,
   type StoreUses,
   type UpcomingMeal,
@@ -161,7 +162,7 @@ export function useCategories(): CategoryView[] | undefined {
 }
 
 /** The stores, in display order. */
-export function useStores(): Store[] | undefined {
+export function useStores(): Shown<Store>[] | undefined {
   return useSnapshotQuery(selectStores);
 }
 
@@ -549,6 +550,7 @@ export type {
   ShoppingLineView,
   ShoppingListView,
   ShoppingSection,
+  Shown,
   StoreUses,
   UpcomingMeal,
 } from "./queries";

@@ -10,7 +10,7 @@ import {
   Store as StoreIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,13 +43,19 @@ import {
   storeName,
 } from "./shopping-text";
 
+/** Typed by hand only: it can be renamed, and has no dish to name. */
+export const isManual = (line: ShoppingLineView) =>
+  line.sources.every((source) => source.kind === "manual");
+
 type ItemSheetProps = {
   line: ShoppingLineView;
   stores: Store[];
   onClose: () => void;
   /** Another store for this list (`null`: no store). */
   onMove: (storeId: string | null) => void;
-  /** Only for an article typed by hand. */
+  /** The name of an article typed by hand; null: the line has none. */
+  article: { label: string; typed: string | null } | null;
+  onType: (name: string) => void;
   onRename: (label: string) => void;
   onDelete: () => void;
   /** « Passer en pas urgent » (true) or « Remettre à acheter » (ticket #138). */
@@ -73,6 +79,8 @@ export function ItemSheet({
   stores,
   onClose,
   onMove,
+  article,
+  onType,
   onRename,
   onDelete,
   onNotUrgent,
@@ -80,9 +88,7 @@ export function ItemSheet({
   onMakeRegular,
 }: ItemSheetProps) {
   const store = stores.find((item) => item.id === line.storeId) ?? null;
-  const manual = line.sources.every((source) => source.kind === "manual")
-    ? line.manualItem
-    : null;
+  const manual = isManual(line);
   // A dish to plan is not an article.
   const canBeRegular = line.sources.some((source) => source.kind !== "dish");
   // Its usual store, not the one chosen for this time only.
@@ -154,12 +160,10 @@ export function ItemSheet({
               </p>
             </div>
           )}
-          {manual ? (
-            <RenameItem
-              label={manual.label ?? line.label}
-              onRename={onRename}
-            />
-          ) : (
+          {article ? (
+            <RenameItem {...article} onType={onType} onRename={onRename} />
+          ) : null}
+          {manual ? null : (
             <>
               <h3 className={SECTION_LABEL}>Pour</h3>
               <ul className="divide-y divide-border">
@@ -300,12 +304,17 @@ export function ItemSheet({
 /** The label of an article typed by hand, changed in place. */
 function RenameItem({
   label,
+  typed,
+  onType,
   onRename,
 }: {
   label: string;
+  /** What was typed; null: nothing, the field shows the label. */
+  typed: string | null;
+  onType: (name: string) => void;
   onRename: (label: string) => void;
 }) {
-  const [value, setValue] = useState(label);
+  const value = typed ?? label;
   const text = value.trim();
   return (
     <form
@@ -322,7 +331,7 @@ function RenameItem({
         <Input
           id="article-nom"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => onType(event.target.value)}
           autoComplete="off"
           enterKeyHint="done"
           maxLength={LABEL_MAX_LENGTH}

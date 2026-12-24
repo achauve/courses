@@ -333,10 +333,9 @@ describe("RegularItemsScreen", () => {
     expect(Object.keys(mutation.fields!)).toEqual(["storeId"]);
   });
 
-  it("says that the article being changed was deleted, and does not open it again if it comes back", async () => {
+  it("says that the article open, nothing typed, was deleted, and does not open it again if it comes back", async () => {
     const user = await renderScreen();
     await user.click(button("Modifier Lait"));
-    await user.keyboard(" bio");
     await received("Lait", { deletedAt: "2026-12-18T18:42:00.000Z" });
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "L’article que vous modifiiez a été supprimé entre-temps.",

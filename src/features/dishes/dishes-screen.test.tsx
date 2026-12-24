@@ -1379,6 +1379,37 @@ describe("a dish changed on the other phone while its form is open (ticket #190)
     ]);
   });
 
+  it("starts again from what it shows when opened again after « Enregistrer »", async () => {
+    const { user, form, id } = await openGratin();
+    await typeLink(user, form);
+    await saveAndClose(user, form);
+    // Sent, in version 20; then the other phone renames it, in version 30.
+    await act(async () => {
+      await db.dishes.update(id, { name: "Gratin", serverVersion: 30 });
+      await db.mutations.clear();
+      await advanceCursor(db, 30);
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText("Gratin dauphinois")).toBeNull(),
+    );
+    const again = await openForm(user, "Gratin");
+    const name = within(again).getByRole("textbox", { name: "Nom" });
+    expect(name).toHaveValue("Gratin");
+    await user.type(name, " à la crème");
+    await saveAndClose(user, again);
+
+    expect(await queued()).toEqual([
+      {
+        type: "update",
+        table: "dishes",
+        fields: { name: "Gratin à la crème" },
+        baseVersion: 30,
+        knownVersion: 30,
+      },
+    ]);
+  });
+
   it("deletes the dish from the version it showed", async () => {
     const { user, form, id } = await openGratin();
     await receive(() =>
