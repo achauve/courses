@@ -66,7 +66,7 @@ const nextConfig: NextConfig = {
  *   chunk, not only the main ones; a failed upload is a warning, never a
  *   failed deployment (`errorHandler`);
  * - `release`: the commit of the deployment, the same name for the browser,
- *   the server and the maps of the sources.
+ *   the server and the source maps.
  * - `tunnelRoute: false`: no tunnel. Left undefined, the SDK would add, on
  *   Vercel, a public route (`/sentry-tunnel`) and a rewrite of every request
  *   with an envelope content type. The browser talks to Sentry directly, and

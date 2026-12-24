@@ -30,6 +30,24 @@ describe("the failure reporter", () => {
     expect(received).toHaveBeenCalledWith(report);
   });
 
+  it("is replaced by a second registration, and cut by one without argument", async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const instrumentation = await import("./failure-report");
+    vi.resetModules();
+    const route = await import("./failure-report");
+
+    instrumentation.setFailureReporter(first);
+    route.setFailureReporter(second);
+    route.reportFailure(report);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+
+    instrumentation.setFailureReporter();
+    route.reportFailure(report);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
   it("reports nowhere by default, and never throws", async () => {
     const { reportFailure, setFailureReporter } =
       await import("./failure-report");

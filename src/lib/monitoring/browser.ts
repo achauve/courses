@@ -13,7 +13,12 @@
 import * as Sentry from "@sentry/nextjs";
 
 import { attachMonitor, monitoringGeneration } from "./identity";
-import { SIGN_IN_PATH, scrubBreadcrumb, scrubBrowserEvent } from "./scrub";
+import {
+  SIGN_IN_PATH,
+  scrubBreadcrumb,
+  scrubBrowserEvent,
+  scrubUrl,
+} from "./scrub";
 
 /** The integrations kept among the defaults: errors and their causes only. */
 const KEPT_INTEGRATIONS = new Set([
@@ -23,7 +28,7 @@ const KEPT_INTEGRATIONS = new Set([
   "GlobalHandlers",
   "LinkedErrors",
   "Dedupe",
-  // Gives the files of the build their names for the maps of the sources.
+  // Names the files of the build as the source maps know them.
   "NextjsClientStackFrameNormalization",
 ]);
 
@@ -71,17 +76,14 @@ function makeTransport(options: TransportOptions) {
 }
 
 /**
- * Names the page the error happened on. The integration that would do it
- * (`HttpContext`) also reads the headers, so it is not kept: the address of
- * the page is taken here, and `scrubBrowserEvent` cuts it to its path.
+ * Names the page the error happened on, by its path alone. The integration
+ * that would do it (`HttpContext`) also reads the headers, so it is not
+ * kept: nothing else of the request is set.
  */
 function withPage<T extends { request?: { url?: string } }>(event: T): T {
   try {
     if (event.request?.url) return event;
-    return {
-      ...event,
-      request: { ...event.request, url: window.location.href },
-    };
+    return { ...event, request: { url: scrubUrl(window.location.pathname) } };
   } catch {
     return event;
   }

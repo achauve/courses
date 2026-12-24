@@ -28,7 +28,7 @@ import { setFailureReporter, type FailureReport } from "./failure-report";
 
 /**
  * The integrations kept among the defaults: they only group and filter the
- * errors, and name the files for the maps of the sources.
+ * errors, and name the files so that source maps find them.
  */
 const KEPT_INTEGRATIONS = new Set([
   "EventFilters",

@@ -48,7 +48,7 @@ export function scrubUrl(url: string): string {
 
 /**
  * A script address without its parameters and fragment: it keeps its origin
- * and path, which the maps of the sources are looked up by.
+ * and path, which source maps are looked up by.
  */
 export function scrubScriptUrl(url: string): string {
   if (typeof url !== "string") return "";

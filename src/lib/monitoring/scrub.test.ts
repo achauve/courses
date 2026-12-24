@@ -62,7 +62,7 @@ describe("an address of a page", () => {
     );
   });
 
-  it("keeps the origin and path of a script, for the maps of the sources", () => {
+  it("keeps the origin and path of a script, for source maps", () => {
     expect(
       scrubScriptUrl("https://app.example.test/_next/static/chunks/a.js?dpl=x"),
     ).toBe("https://app.example.test/_next/static/chunks/a.js");
