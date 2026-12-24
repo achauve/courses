@@ -2,7 +2,7 @@ import { Pool } from "pg";
 
 import { logFailure } from "@/server/observability/api-log";
 
-import { requireDatabaseUrl } from "./connection";
+import { requireDatabaseUrl, withStrictSsl } from "./connection";
 import { tracePool } from "./traced-pool";
 
 // Kept on `globalThis` so that the development server, which reloads modules,
@@ -22,7 +22,7 @@ const holder = globalThis as { coursesDbPool?: Pool };
 export function getPool(): Pool {
   if (holder.coursesDbPool === undefined) {
     const pool = new Pool({
-      connectionString: requireDatabaseUrl(),
+      connectionString: withStrictSsl(requireDatabaseUrl()),
       max: 5,
       // A serverless instance is frozen between requests: idle connections are
       // given back early, and a database that does not answer (a Neon compute
