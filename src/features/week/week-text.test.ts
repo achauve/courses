@@ -12,6 +12,7 @@ import {
   isMonday,
   keptMealsLabel,
   mealTitle,
+  movedMessage,
   oneLine,
   periodLabel,
   planEndLabel,
@@ -136,4 +137,27 @@ describe("the note of a meal (ticket #179)", () => {
       "Ce repas vient de recevoir une note : «\u00a08\u00a0». Enregistrer la remplacera.",
     );
   });
+});
+
+describe("moving a meal", () => {
+  const thursday = { date: "2026-12-24", slot: "dinner" } as const;
+  const friday = { date: "2026-12-25", slot: "dinner" } as const;
+
+  it.each([
+    [false, false, false, "Repas déplacé au dîner de vendredi."],
+    [false, true, false, "Note déplacée au dîner de vendredi."],
+    [true, false, false, "Dîner de jeudi échangé avec le dîner de vendredi."],
+    [
+      true,
+      false,
+      true,
+      "Dîner de jeudi 24 échangé avec le dîner de vendredi 25.",
+    ],
+  ])(
+    "says what it did: swapped %s, a note alone %s, a long period %s",
+    (swapped, noteOnly, longPeriod, message) => {
+      const move = { from: thursday, to: friday, swapped };
+      expect(movedMessage(move, noteOnly, longPeriod)).toBe(message);
+    },
+  );
 });
