@@ -447,8 +447,19 @@ describe("the mode « Ordonner » (ticket #138)", () => {
         await settled();
       });
     };
-    /** Time for the screen to follow the database. */
-    const settled = () => new Promise((done) => setTimeout(done, 50));
+    /**
+     * Until the screen has followed the database. The delay is for the end of
+     * a drag; on a busy machine it is not enough for the queries of the
+     * screen. A read asked after theirs answers after them, whatever the time
+     * they take.
+     */
+    const settled = async () => {
+      await new Promise((done) => setTimeout(done, 50));
+      for (let round = 0; round < 3; round += 1) {
+        await readSnapshot(db);
+        await new Promise((done) => setTimeout(done, 0));
+      }
+    };
     const settle = () => act(settled);
     /** `order` with `key` put at `index`. */
     const placed = (
