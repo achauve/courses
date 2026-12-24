@@ -16,13 +16,16 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {
   SpanStatusCode,
   context,
+  isSpanContextValid,
   trace,
   type Span,
   type Tracer,
 } from "@opentelemetry/api";
 
+import { beginCall, endCall, identifyCall } from "./call-registry";
 import { describeError, type ErrorInfo } from "./error-info";
 import { reportFailure } from "./failure-report";
+import { reportLog } from "./log-report";
 
 export type ApiRoute =
   "sync/push" | "sync/pull" | "auth/request" | "auth/verify" | "auth/logout";
@@ -105,6 +108,18 @@ function write(level: Level, line: string): void {
   }
 }
 
+/** The trace of a span, when there is a real one (a provider is registered). */
+function traceIdOf(span: Span | undefined): string | undefined {
+  try {
+    const spanContext = span?.spanContext();
+    return spanContext !== undefined && isSpanContextValid(spanContext)
+      ? spanContext.traceId
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function tracer(): Tracer {
   return trace.getTracer("courses");
 }
@@ -183,6 +198,18 @@ export function note(facts: ApiFacts): void {
     if (facts.member !== undefined) {
       state.span?.setAttribute("app.member", shortText(facts.member));
     }
+    if (facts.device !== undefined) {
+      state.span?.setAttribute("app.device", shortText(facts.device));
+    }
+    const traceId = traceIdOf(state.span);
+    if (traceId !== undefined) {
+      identifyCall(traceId, {
+        member:
+          facts.member === undefined ? undefined : shortText(facts.member),
+        device:
+          facts.device === undefined ? undefined : shortText(facts.device),
+      });
+    }
   } catch {
     // Never a reason to fail.
   }
@@ -254,17 +281,24 @@ function finish(
     }
     const line = buildLine(state, status, performance.now() - startedAt);
     write(line.level as Level, JSON.stringify(line));
-    if (state.failure !== undefined) {
-      reportFailure({
-        route: state.route,
-        member: state.facts.member,
-        device: state.facts.device,
-        msg: state.failure.msg,
-        info: state.failure.info,
-        error: state.failure.error,
-      });
-    }
     const span = state.span;
+    // What goes to Sentry is made inside the span of the call, so that the
+    // error and the log are on the trace of the spans (see `sentry-server`).
+    const toSentry = () => {
+      if (state.failure !== undefined) {
+        reportFailure({
+          route: state.route,
+          member: state.facts.member,
+          device: state.facts.device,
+          msg: state.failure.msg,
+          info: state.failure.info,
+          error: state.failure.error,
+        });
+      }
+      reportLog(line);
+    };
+    if (span === undefined) toSentry();
+    else context.with(trace.setSpan(context.active(), span), toSentry);
     if (span !== undefined) {
       span.setAttribute("http.response.status_code", status);
       if (state.facts.result !== undefined) {
@@ -295,6 +329,8 @@ export function withApiLog(
     const startedAt = performance.now();
     const state: CallState = { route, facts: {} };
     state.span = startSpan(route);
+    const traceId = traceIdOf(state.span);
+    if (traceId !== undefined) beginCall(traceId);
     const run = () => storage.run(state, () => handler(request));
     let response: Response;
     try {
@@ -307,9 +343,11 @@ export function withApiLog(
             );
     } catch (error) {
       finish(state, 500, startedAt, error);
+      if (traceId !== undefined) endCall(traceId);
       throw error;
     }
     finish(state, response.status, startedAt);
+    if (traceId !== undefined) endCall(traceId);
     return response;
   };
 }

@@ -1,0 +1,488 @@
+import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  type ReadableSpan,
+  type SpanExporter,
+} from "@opentelemetry/sdk-trace-base";
+import * as Sentry from "@sentry/nextjs";
+import { OTLPHttpProtoTraceExporter } from "@vercel/otel";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { beginCall, endCall, identifyCall } from "./call-registry";
+import {
+  CleaningExporter,
+  IDENTITY_WAIT_MS,
+  IdentifyingProcessor,
+  cleanAttributes,
+  cleanSpan,
+  otlpTracesEndpoint,
+} from "./sentry-spans";
+
+// Fictional data only: `example.test` addresses, a made-up token and DSN.
+const TOKEN = "k3J9xQ2mZ7vL1pR8tY5wN4cB6dF0gH2a";
+const EMAIL = "camille@example.test";
+const DSN = "https://publickey@o0.ingest.example.test/42";
+
+function makeSpan(
+  name: string,
+  attributes: Record<string, unknown> = {},
+  options: {
+    kind?: SpanKind;
+    error?: boolean;
+    exception?: boolean;
+  } = {},
+): ReadableSpan {
+  const exporter = new InMemorySpanExporter();
+  const provider = new BasicTracerProvider({
+    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  });
+  const span = provider
+    .getTracer("courses")
+    .startSpan(name, { kind: options.kind ?? SpanKind.SERVER });
+  span.setAttributes(attributes as never);
+  if (options.exception) {
+    span.recordException(new Error(`Key (email)=(${EMAIL}) already exists`));
+  }
+  if (options.error) {
+    span.setStatus({
+      code: SpanStatusCode.ERROR,
+      message: `Key (email)=(${EMAIL}) already exists`,
+    });
+  }
+  span.end();
+  return exporter.getFinishedSpans()[0]!;
+}
+
+describe("otlpTracesEndpoint", () => {
+  it("is the endpoint the SDK itself builds from the same address", () => {
+    for (const dsn of [
+      DSN,
+      "https://publickey@o0.ingest.example.test/42",
+      "https://publickey:secret@o0.ingest.example.test:8443/relay/42",
+      "http://publickey@localhost:9000/1",
+    ]) {
+      expect(otlpTracesEndpoint(dsn)).toEqual(
+        Sentry.getOtlpTracesEndpoint(dsn),
+      );
+    }
+  });
+
+  it("is nothing for an address that is not one", () => {
+    for (const dsn of [
+      "",
+      "not an address",
+      "https://o0.ingest.example.test/1",
+    ]) {
+      expect(otlpTracesEndpoint(dsn)).toBeUndefined();
+    }
+  });
+});
+
+describe("cleanAttributes", () => {
+  it("keeps what Next.js, the routes, their steps and the pool set", () => {
+    const clean = cleanAttributes(
+      {
+        "http.method": "POST",
+        "http.status_code": 200,
+        "http.response.status_code": 200,
+        "http.route": "/api/sync/push",
+        "next.route": "/api/sync/push",
+        "next.span_type": "BaseServer.handleRequest",
+        "next.span_name": "POST /api/sync/push",
+        "app.route": "sync/push",
+        "app.member": "Camille",
+        "app.device": "3fa9c1d2",
+        "app.result": "accepted",
+        "app.received": 4,
+        "app.applied": 3,
+        "app.conflicts": 1,
+        "app.rejected": 0,
+        "app.rows": 2,
+        "app.from": 10,
+        "app.to": 12,
+        "app.schema": 3,
+        "app.more": false,
+        "error.type": "DatabaseError",
+        "db.system.name": "postgresql",
+        "db.response.status_code": "23505",
+        "db.response.returned_rows": 1,
+        "db.query.text": "select id from meal where id = $1",
+      },
+      "pg select",
+    );
+
+    expect(Object.keys(clean).sort()).toEqual(
+      [
+        "http.method",
+        "http.status_code",
+        "http.response.status_code",
+        "http.route",
+        "next.route",
+        "next.span_type",
+        "next.span_name",
+        "app.route",
+        "app.member",
+        "app.device",
+        "app.result",
+        "app.received",
+        "app.applied",
+        "app.conflicts",
+        "app.rejected",
+        "app.rows",
+        "app.from",
+        "app.to",
+        "app.schema",
+        "app.more",
+        "error.type",
+        "db.system.name",
+        "db.response.status_code",
+        "db.response.returned_rows",
+        "db.query.text",
+      ].sort(),
+    );
+    expect(clean["db.query.text"]).toBe("select id from meal where id = $1");
+  });
+
+  it("keeps the text of a query as the code wrote it, and only on a span of the pool", () => {
+    const text = "update meal set note = $1 where id = $2";
+
+    expect(cleanAttributes({ "db.query.text": text }, "pg update")).toEqual({
+      "db.query.text": text,
+    });
+    expect(cleanAttributes({ "db.query.text": text }, "GET /x")).toEqual({});
+    expect(
+      cleanAttributes({ "db.query.text": "x".repeat(502) }, "pg select"),
+    ).toEqual({});
+  });
+
+  it("cuts every address to its path, whichever attribute it came in", () => {
+    for (const key of ["http.url", "url.full", "http.target"]) {
+      const clean = cleanAttributes(
+        {
+          [key]: `https://app.example.test/connexion?code=123456&email=${EMAIL}#jeton=${TOKEN}`,
+        },
+        "GET /connexion",
+      );
+
+      expect(clean).toEqual({ "url.path": "/connexion" });
+    }
+  });
+
+  it("drops the headers, the cookies, the bodies, the host, the agent and the query", () => {
+    const clean = cleanAttributes(
+      {
+        "http.user_agent": "Mozilla/5.0",
+        "user_agent.original": "Mozilla/5.0",
+        "http.host": "app.example.test",
+        "http.request.header.cookie": "session=abc",
+        "http.request.header.authorization": `Bearer ${TOKEN}`,
+        "http.response.header.set-cookie": "session=abc",
+        "http.request.body": '{"dish":"Poulet"}',
+        "url.query": `token=${TOKEN}`,
+        "net.peer.name": "203.0.113.7",
+        "client.address": "203.0.113.7",
+        "server.address": "machine-17",
+        "operation.name": `POST ${EMAIL}`,
+        "resource.name": "POST /api/sync/push?x=1",
+        "db.statement": `select * from t where email = '${EMAIL}'`,
+        "db.query.parameter.1": EMAIL,
+        "process.command_args": "--token abc",
+        "vercel.request_id": "abc",
+        "exception.message": EMAIL,
+        "app.email": EMAIL,
+        "app.dish": "Gratin",
+      },
+      "pg select",
+    );
+
+    expect(clean).toEqual({});
+  });
+
+  it("keeps only values of the right shape", () => {
+    const clean = cleanAttributes(
+      {
+        "http.method": `GET ${EMAIL}`,
+        "http.status_code": "200",
+        "next.span_type": `x ${EMAIL}`,
+        "app.device": EMAIL,
+        "app.result": `accepted ${EMAIL}`,
+        "app.received": "4",
+        "app.more": "no",
+        "error.type": `Error: ${EMAIL}`,
+        "db.system.name": "mysql",
+        "db.response.status_code": `23505 ${TOKEN}`,
+        "app.rows": Number.NaN,
+      },
+      "pg select",
+    );
+
+    expect(clean).toEqual({});
+  });
+});
+
+describe("cleanSpan", () => {
+  it("rebuilds the span: no event, no link, no message, only the name of the service", () => {
+    const span = makeSpan(
+      "api auth/verify",
+      { "app.route": "auth/verify", "app.result": "refused" },
+      { error: true, exception: true },
+    );
+    expect(span.events.length).toBeGreaterThan(0);
+    expect(span.status.message).toContain(EMAIL);
+
+    const clean = cleanSpan(span);
+
+    expect(clean.events).toEqual([]);
+    expect(clean.links).toEqual([]);
+    expect(clean.status).toEqual({ code: SpanStatusCode.ERROR });
+    expect(clean.resource.attributes).toEqual({ "service.name": "courses" });
+    expect(clean.spanContext().traceId).toBe(span.spanContext().traceId);
+    expect(clean.spanContext().spanId).toBe(span.spanContext().spanId);
+    expect(clean.startTime).toEqual(span.startTime);
+    expect(clean.endTime).toEqual(span.endTime);
+    expect(clean.name).toBe("api auth/verify");
+    expect(JSON.stringify(clean)).not.toContain(EMAIL);
+  });
+
+  it("names the span like a step, and the scope by its name only", () => {
+    const span = makeSpan(
+      `GET https://app.example.test/api/sync/pull?c=${TOKEN}`,
+    );
+
+    const clean = cleanSpan(span);
+
+    expect(clean.name).toBe("GET /api/sync/pull");
+    expect(clean.instrumentationScope).toEqual({ name: "courses" });
+  });
+
+  it("names the person, from the registry of the calls, on every span of the call", () => {
+    const span = makeSpan("pg select", { "db.system.name": "postgresql" });
+    const traceId = span.spanContext().traceId;
+    beginCall(traceId);
+    identifyCall(traceId, { member: "Camille", device: "3fa9c1d2" });
+
+    const clean = cleanSpan(span);
+
+    expect(clean.attributes).toMatchObject({
+      "user.id": "3fa9c1d2",
+      "user.name": "Camille",
+      "app.member": "Camille",
+      "app.device": "3fa9c1d2",
+      "db.system.name": "postgresql",
+    });
+    endCall(traceId);
+  });
+
+  it("names nobody for a span that belongs to no call", () => {
+    const clean = cleanSpan(makeSpan("render route (app) /courses"));
+
+    expect(clean.attributes).toEqual({});
+  });
+});
+
+describe("CleaningExporter, on the wire", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function exportThroughTheWire(spans: ReadableSpan[]) {
+    const endpoint = otlpTracesEndpoint(DSN)!;
+    const exporter = new CleaningExporter(
+      new OTLPHttpProtoTraceExporter({
+        url: endpoint.url,
+        headers: endpoint.headers,
+      }),
+    );
+    return new Promise<void>((resolve) => {
+      exporter.export(spans, () => resolve());
+    });
+  }
+
+  it("sends to the OTLP endpoint of the project with the public key, and nothing that was cleaned", async () => {
+    const dirty = makeSpan(
+      "POST /api/auth/verify",
+      {
+        "http.method": "POST",
+        "http.url": `https://app.example.test/api/auth/verify?token=${TOKEN}#jeton=${TOKEN}`,
+        "http.user_agent": "Mozilla/5.0 Camille-phone",
+        "http.request.header.cookie": "session=SESSIONCOOKIE",
+        "http.request.body": "BODYOFTHEREQUEST",
+        "db.statement": `select * from t where email = '${EMAIL}'`,
+        "app.email": EMAIL,
+        "vercel.deployment": "VERCELSECRET",
+      },
+      { error: true, exception: true },
+    );
+
+    await exportThroughTheWire([dirty]);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "https://o0.ingest.example.test/api/42/integration/otlp/v1/traces/",
+    );
+    expect(
+      (init.headers as Record<string, string> | Headers) instanceof Headers
+        ? (init.headers as Headers).get("X-Sentry-Auth")
+        : (init.headers as Record<string, string>)["X-Sentry-Auth"],
+    ).toContain("sentry_key=publickey");
+    const body = Buffer.from(init.body as ArrayBuffer).toString("latin1");
+    expect(body).toContain("POST /api/auth/verify");
+    expect(body).toContain("/api/auth/verify");
+    for (const forbidden of [
+      EMAIL,
+      "example.test",
+      TOKEN,
+      "jeton",
+      "Mozilla",
+      "Camille-phone",
+      "SESSIONCOOKIE",
+      "BODYOFTHEREQUEST",
+      "VERCELSECRET",
+      "already exists",
+      "exception",
+    ]) {
+      expect(body).not.toContain(forbidden);
+    }
+  });
+
+  it("does not send a span of its own request to Sentry", async () => {
+    const own = makeSpan("POST", {
+      "http.url":
+        "https://o0.ingest.example.test/api/42/integration/otlp/v1/traces/",
+    });
+    const endpoint = otlpTracesEndpoint(DSN)!;
+    const inner: SpanExporter = {
+      export: vi.fn(),
+      shutdown: async () => {},
+    };
+    const exporter = new CleaningExporter(inner, new URL(endpoint.url).host);
+    const done = vi.fn();
+
+    exporter.export([own], done);
+
+    expect(inner.export).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith({ code: 0 });
+  });
+
+  it("reports a failure to clean, and sends nothing", () => {
+    const inner: SpanExporter = {
+      export: vi.fn(),
+      shutdown: async () => {},
+    };
+    const exporter = new CleaningExporter(inner);
+    const done = vi.fn();
+
+    exporter.export([null as unknown as ReadableSpan], done);
+
+    expect(inner.export).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith({ code: 1 });
+  });
+});
+
+describe("IdentifyingProcessor", () => {
+  function setup() {
+    const ended: ReadableSpan[] = [];
+    const next = {
+      onStart: vi.fn(),
+      onEnd: (span: ReadableSpan) => {
+        ended.push(span);
+      },
+      forceFlush: vi.fn(async () => {}),
+      shutdown: vi.fn(async () => {}),
+    };
+    const processor = new IdentifyingProcessor(next);
+    return { processor, ended, next };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("passes a span of no call straight on", () => {
+    const { processor, ended } = setup();
+    const span = makeSpan("render route (app) /courses");
+
+    processor.onEnd(span);
+
+    expect(ended).toEqual([span]);
+  });
+
+  it("holds a span that ends before the guard names the person, and lets it go when it does", () => {
+    const { processor, ended } = setup();
+    const span = makeSpan("sync session");
+    const traceId = span.spanContext().traceId;
+    beginCall(traceId);
+
+    processor.onEnd(span);
+    expect(ended).toEqual([]);
+
+    identifyCall(traceId, { member: "Camille" });
+    expect(ended).toEqual([span]);
+    endCall(traceId);
+  });
+
+  it("lets the spans of a call go when it ends without naming anybody", () => {
+    const { processor, ended } = setup();
+    const span = makeSpan("auth connect");
+    const traceId = span.spanContext().traceId;
+    beginCall(traceId);
+
+    processor.onEnd(span);
+    expect(ended).toEqual([]);
+    endCall(traceId);
+
+    expect(ended).toEqual([span]);
+  });
+
+  it("lets a span go after the wait, whatever happens to the call", () => {
+    vi.useFakeTimers();
+    const { processor, ended } = setup();
+    const span = makeSpan("sync session");
+    const traceId = span.spanContext().traceId;
+    beginCall(traceId);
+    processor.onEnd(span);
+
+    vi.advanceTimersByTime(IDENTITY_WAIT_MS + 1);
+
+    expect(ended).toEqual([span]);
+    endCall(traceId);
+  });
+
+  it("lets everything go when flushed, and when shut down", async () => {
+    const { processor, ended, next } = setup();
+    const first = makeSpan("a");
+    const second = makeSpan("b");
+    beginCall(first.spanContext().traceId);
+    beginCall(second.spanContext().traceId);
+    processor.onEnd(first);
+    processor.onEnd(second);
+
+    await processor.forceFlush();
+
+    expect(ended).toEqual([first, second]);
+    expect(next.forceFlush).toHaveBeenCalled();
+    await processor.shutdown();
+    expect(next.shutdown).toHaveBeenCalled();
+    endCall(first.spanContext().traceId);
+    endCall(second.spanContext().traceId);
+  });
+
+  it("never throws, whatever it is given", () => {
+    const { processor } = setup();
+
+    expect(() =>
+      processor.onEnd(null as unknown as ReadableSpan),
+    ).not.toThrow();
+  });
+});
