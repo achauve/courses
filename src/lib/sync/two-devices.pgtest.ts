@@ -3050,6 +3050,38 @@ describe("a meal moved to another slot (ticket #180)", () => {
         },
       );
 
+      describe.each(["to a third slot", "to the first slot"])(
+        "taken out of the slot it was moved to, the dish of another day there, then on %s",
+        (where) => {
+          it.each(GESTURES)("%s changes nothing of it", async (_, act) => {
+            const { gratin } = await planned();
+            await a.store.meals.addDishes(SATURDAY, [gratin]);
+            await setCheckedOn(a, SATURDAY, "Sel", true);
+            await converge();
+            const last: MealRef =
+              where === "to the first slot"
+                ? THURSDAY
+                : { date: "2026-12-27", slot: "lunch" };
+            b.time = at("10:20");
+            await act(b, THURSDAY);
+            a.time = at("10:10");
+            await a.store.meals.move(THURSDAY, FRIDAY);
+            a.time = at("10:11");
+            await a.store.meals.removeDish(FRIDAY, gratin);
+            a.time = at("10:12");
+            await a.store.meals.move(SATURDAY, FRIDAY);
+            a.time = at("10:13");
+            await a.store.meals.move(FRIDAY, last);
+            await meet(order);
+            await onBoth(async (device) => {
+              expect(await stateOn(device, last)).toMatchObject({
+                checked: true,
+              });
+            });
+          });
+        },
+      );
+
       describe("moved several times through the same slots", () => {
         /** To Friday, Saturday, Friday, Saturday, then Friday again. */
         async function hesitate(onSaturday: () => Promise<void>) {

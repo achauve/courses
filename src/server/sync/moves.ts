@@ -267,15 +267,14 @@ export async function gesturesAtArrival(
     if (!(await isPlacedByMove(db, move))) return undefined;
     const until = journey[index + 1]?.serverVersion ?? Infinity;
     const into = await movesInto(db, move.movedTo);
-    if (
-      until === Infinity &&
-      into.some(
-        ({ serverVersion }) =>
-          serverVersion === null || serverVersion > move.serverVersion,
-      )
-    ) {
-      return undefined;
-    }
+    // Another one was brought there before the dish left it, or since: what
+    // follows may be that one, moved in its turn.
+    const isShared = into.some(({ serverVersion }) =>
+      serverVersion === null
+        ? until === Infinity
+        : serverVersion > move.serverVersion && serverVersion < until,
+    );
+    if (isShared) return undefined;
     const rowId = stateIdIn(table, state, move.movedTo);
     // The journal keeps what changed: a gesture that only changed its time, or
     // only its value, has the other from the writes before.
