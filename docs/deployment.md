@@ -100,6 +100,13 @@ Neon ajoute alors plusieurs variables au projet, dont les deux que l'application
 
 Les autres (`PGHOST`, `POSTGRES_URL`, `NEON_PROJECT_ID`…) sont ignorées par l'application.
 
+**Un réglage à corriger : `sslmode`.** Neon écrit `sslmode=require` à la fin des deux adresses. Mettez `sslmode=verify-full` à la place, dans `DATABASE_URL` **et** dans `DATABASE_URL_UNPOOLED`. Avec `pg` 8, c'est exactement le même comportement qu'aujourd'hui (le certificat du serveur est vérifié) ; en revanche le journal de Vercel n'affiche plus l'avertissement « The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full' », et le jour où Dependabot proposera `pg` 9, où le sens de `require` change, la connexion ne s'affaiblit pas sans que personne ne le voie. Le code n'y change rien : tout vient de l'adresse.
+
+1. Dans Neon, ouvrez le projet, puis **Connect** : copiez l'adresse **avec pooler** (« Connection pooling » activé), et collez-la **dans un champ de texte** de Vercel (étape suivante), jamais dans un message ni un fichier.
+2. Dans Vercel, projet, **Settings → Environment Variables**, modifiez `DATABASE_URL` : remplacez `sslmode=require` par `sslmode=verify-full`, puis enregistrez. Faites de même avec l'adresse **directe** (sans `-pooler`) pour `DATABASE_URL_UNPOOLED`.
+3. Ces variables ont été ajoutées par l'intégration Neon et sont « Sensitive » : Vercel ne vous montre pas leur valeur. Si Vercel refuse de les modifier, ou si vous ne savez pas comment faire dans votre compte, **ne faites rien de plus** et dites-le : c'est un réglage de votre compte que personne d'autre ne touche, et l'avertissement est sans conséquence en attendant.
+4. Le réglage prend effet au **prochain déploiement**. Dans **Logs**, l'avertissement ne revient plus après lui.
+
 ## Étape 3 : brancher le sous-domaine de l'application
 
 1. Projet Vercel : ouvrez la page **Domains** depuis le menu latéral du projet, et ajoutez-y un domaine. Selon la version du tableau de bord de Vercel, cette page peut se trouver sous **Settings**.
@@ -125,8 +132,8 @@ Projet Vercel : **Settings → Environment Variables**. Pour **chaque** variable
 
 | Variable                      | D'où vient la valeur                                                                                  | Exemple fictif                                     | À savoir                                                                                                                                                      |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                | Ajoutée par Neon (étape 2). **Rien à saisir.**                                                        | `postgres://…-pooler….example.test/…`             |                                                                                                                                                               |
-| `DATABASE_URL_UNPOOLED`       | Ajoutée par Neon (étape 2). **Rien à saisir.**                                                        | `postgres://….example.test/…`                     | Obligatoire : sans elle, le déploiement échoue avant le build.                                                                                                |
+| `DATABASE_URL`                | Ajoutée par Neon (étape 2). **Rien à saisir**, sauf `sslmode=verify-full` à la fin (étape 2).        | `postgres://…-pooler….example.test/…`             |                                                                                                                                                               |
+| `DATABASE_URL_UNPOOLED`       | Ajoutée par Neon (étape 2). **Rien à saisir**, sauf `sslmode=verify-full` à la fin (étape 2).        | `postgres://….example.test/…`                     | Obligatoire : sans elle, le déploiement échoue avant le build.                                                                                                |
 | `AUTH_MEMBERS` | **La liste des personnes du foyer** : une table adresse → prénom, en JSON sur une ligne. Collez-la telle quelle, sans guillemets autour. | `{"camille@example.test":"Camille","alex@example.test":"Alex"}` | Les seules adresses qui peuvent se connecter. Pour ajouter ou retirer quelqu'un : voir « Ajouter un membre de la famille ». |
 | `AUTH_SECRET`                 | **Vous le fabriquez** : dans un terminal, `openssl rand -base64 32`. Copiez le résultat dans Vercel **et** dans votre gestionnaire de mots de passe. | `(32 caractères au moins, au hasard)` | Type **Secret**. Ne le changez pas sans raison : il sert aussi à calculer le compte de chaque personne. Le changer invalide les codes en cours et donne un nouveau compte à tout le monde : chaque appareil demande **une fois** un code, sans rien perdre (voir « Ajouter un membre de la famille »).       |
 | `AUTH_MAIL_FROM`              | L'expéditeur : un nom, puis une adresse **du domaine vérifié** à l'étape 4.                           | `Menus & courses <connexion@mail.example.test>`   | L'adresse doit être sur `mail.example.test`, sinon Resend refuse l'envoi.                                                                                      |
@@ -203,6 +210,8 @@ Prérequis : le dépôt cloné, Node 26 et pnpm (`fnm use` puis `pnpm install`),
 1. Dans Vercel : **Storage → votre base Neon → Open in Neon**.
 2. Dans la console de Neon : le bouton **Connect**. **Désactivez** « Connection pooling » (vous voulez l'adresse **directe**, sans `-pooler` dans le nom d'hôte).
 3. Cliquez **Copy snippet** ou copiez la chaîne de connexion : elle est maintenant dans le presse-papiers. **Ne la collez nulle part.** (Vercel ne peut pas la montrer : ses variables sont en lecture seule.)
+
+L'adresse copiée pour l'import doit porter `sslmode=verify-full` à la place de `sslmode=require`, comme à l'étape 2 : remplacez-le dans le presse-papiers (ou dans l'adresse affichée par Neon) avant de lancer la commande.
 
 **Passe à blanc.** Dans le terminal (bash, zsh, ou fish 3.4 et plus), à la racine du projet ; l'adresse est lue dans le presse-papiers, elle n'est ni tapée ni gardée dans l'historique du terminal.
 
@@ -335,7 +344,18 @@ Les traces sont **désactivées tant que vous n'avez pas ajouté une règle d'é
 3. Regardez ensuite dans **Traces** (barre latérale), ou dans **Logs** : choisissez une requête, onglet **Trace** à côté de **Logs**.
 4. **Durée de conservation** : 3 jours sur Hobby, 14 jours sur Pro.
 
-Une trace de `sync/push` montre un span `api sync/push` (attributs `app.route`, `app.member`, `http.response.status_code`), et en dessous un span par requête à la base :
+Une trace de `sync/push` montre un span `api sync/push` (attributs `app.route`, `app.member`, `http.response.status_code`), en dessous quelques **étapes**, et sous elles un span par requête à la base. Les étapes expliquent où le temps est passé ou où l'appel a échoué :
+
+| Étape (nom du span)  | Ce qu'elle couvre                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sync session`       | La vérification de la session (`requireSession`). Un appareil refusé (`401`) n'est pas une panne : le span n'est pas en erreur.                                    |
+| `sync connect`       | L'obtention d'une connexion à la base : c'est ici que se voit le réveil de Neon (une à deux secondes) ou une base qui ne répond pas.                                |
+| `sync push`          | Le traitement de l'envoi, transaction comprise. Attributs : `app.received`, `app.applied`, `app.conflicts`, `app.rejected`.                                        |
+| `sync pull`          | La lecture des changements. Attributs : `app.rows`, `app.from`, `app.to`, `app.more`.                                                                              |
+| `auth connect`       | L'obtention d'une connexion à la base, pour la connexion.                                                                                                          |
+| `auth mail send`     | L'envoi de l'e-mail de connexion, après la réponse : sa durée, et en cas d'échec le nom de l'erreur (jamais l'adresse).                                            |
+
+Le temps d'attente du verrou de la synchronisation, l'ouverture de la transaction et sa validation ne sont pas des étapes à part : ce sont des requêtes, donc des spans de la liste suivante (`pg select` du `pg_advisory_xact_lock`, `pg begin`, `pg commit`), et leur durée se lit sur eux. Chaque span de requête :
 
 | Attribut                         | Sens                                                                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

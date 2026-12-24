@@ -28,6 +28,7 @@ import {
 import { answer, clientAddress, isSameOrigin } from "@/server/http";
 import { note, noteFailure, withApiLog } from "@/server/observability/api-log";
 import { deviceOf } from "@/server/observability/session-facts";
+import { traceStep } from "@/server/observability/steps";
 import { recordMember } from "@/server/sync/pull";
 
 import {
@@ -136,7 +137,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
   ): Promise<Response> {
     let connection: AuthConnection;
     try {
-      connection = await connect();
+      connection = await traceStep("auth connect", connect);
     } catch (error) {
       noteFailure("Sign-in: the database cannot be reached", error);
       return unavailable();
@@ -231,7 +232,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         // makes up for it. Its log names the failure, never the address.
         defer(async () => {
           try {
-            await transport(message);
+            await traceStep("auth mail send", () => transport(message));
           } catch (error) {
             console.error(
               error instanceof MailError

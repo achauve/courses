@@ -28,6 +28,7 @@ import {
   type ApiFacts,
 } from "@/server/observability/api-log";
 import { noteSession } from "@/server/observability/session-facts";
+import { traceStep } from "@/server/observability/steps";
 
 import { readChanges, recordMember } from "./pull";
 import { processPush } from "./push";
@@ -77,7 +78,19 @@ function pullFacts(body: { cursor: number }, result: PullResponse): ApiFacts {
   return { rows, from: body.cursor, to: result.cursor, more: result.hasMore };
 }
 
+/** The numbers of the log, as attributes of the span of the step. */
+function describeFacts(facts: ApiFacts): Record<string, number | boolean> {
+  const attributes: Record<string, number | boolean> = {};
+  for (const [key, value] of Object.entries(facts)) {
+    if (typeof value === "number" || typeof value === "boolean") {
+      attributes[`app.${key}`] = value;
+    }
+  }
+  return attributes;
+}
+
 async function handle<Body, Result>(
+  step: "push" | "pull",
   request: Request,
   schema: z.ZodType<Body>,
   connect: Connect,
@@ -91,7 +104,9 @@ async function handle<Body, Result>(
 ): Promise<Response> {
   let session: Session;
   try {
-    session = await guard(request);
+    session = await traceStep("sync session", () => guard(request), {
+      isExpected: (error) => error instanceof UnauthenticatedError,
+    });
   } catch (error) {
     if (error instanceof UnauthenticatedError) {
       return answer(401, { error: SYNC_ERRORS.unauthenticated });
@@ -128,13 +143,17 @@ async function handle<Body, Result>(
 
   let connection: Connection;
   try {
-    connection = await connect();
+    connection = await traceStep("sync connect", connect);
   } catch (error) {
     noteFailure("Sync: the database cannot be reached", error);
     return answer(503, { error: SYNC_ERRORS.unavailable });
   }
   try {
-    const result = await run(connection, session, body.data);
+    const result = await traceStep(
+      `sync ${step}`,
+      () => run(connection, session, body.data),
+      { describe: (done) => describeFacts(facts(body.data, done)) },
+    );
     try {
       note(facts(body.data, result));
     } catch {
@@ -163,6 +182,7 @@ export function createSyncRoutes(
   return {
     push: withApiLog("sync/push", (request) =>
       handle(
+        "push",
         request,
         pushRequestSchema,
         connect,
@@ -178,6 +198,7 @@ export function createSyncRoutes(
     ),
     pull: withApiLog("sync/pull", (request) =>
       handle(
+        "pull",
         request,
         pullRequestSchema,
         connect,
