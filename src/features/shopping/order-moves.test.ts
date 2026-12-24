@@ -4,6 +4,7 @@ import {
   arrangementOf,
   moveTo,
   step,
+  withMove,
   writtenOrder,
   zoneChanges,
 } from "./order-moves";
@@ -102,5 +103,49 @@ describe("the moves of the mode « Ordonner » (ticket #138)", () => {
     expect(zoneChanges(start, back)).toEqual([
       { key: "Dattes", notUrgent: false },
     ]);
+  });
+
+  describe("a move made while the list changes (ticket #195)", () => {
+    const made = (toBuy: string, later = "") => ({
+      toBuy: [...toBuy],
+      later: [...later],
+    });
+    it.each([
+      { what: "nothing", now: made("ABCDK"), then: made("ABKCD") },
+      { what: "the line above went", now: made("ACDK"), then: made("AKCD") },
+      { what: "the line above moved", now: made("BACDK"), then: made("BKACD") },
+      { what: "a line was added", now: made("ABCDKN"), then: made("ABKCDN") },
+      { what: "all above went", now: made("CDK"), then: made("KCD") },
+      { what: "the line itself went", now: made("ABCD"), then: made("ABCD") },
+      {
+        what: "it changed section",
+        now: made("ABCD", "K"),
+        then: made("ABKCD"),
+      },
+    ])("puts the line under the same one: $what", ({ now, then }) => {
+      expect(withMove(now, { key: "K", made: made("ABKCD") })).toEqual(then);
+    });
+
+    it("keeps a first line first, and a last one last", () => {
+      const now = made("NABKCM");
+      expect(withMove(now, { key: "K", made: made("KABC") })).toEqual(
+        made("KNABCM"),
+      );
+      expect(withMove(now, { key: "K", made: made("ABCK") })).toEqual(
+        made("NABCMK"),
+      );
+    });
+
+    it("puts it in a section left empty", () => {
+      expect(withMove(made("AK"), { key: "K", made: made("A", "BK") })).toEqual(
+        made("A", "K"),
+      );
+    });
+
+    it("changes nothing the second time", () => {
+      const move = { key: "K", made: made("ABKCD") };
+      const once = withMove(made("DCBAK"), move);
+      expect(withMove(once, move)).toEqual(once);
+    });
   });
 });
