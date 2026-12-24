@@ -39,7 +39,12 @@ import {
 } from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
-import { mealDishId, mealRemarkId, newId } from "@/lib/model/ids";
+import {
+  mealDishId,
+  mealRemarkId,
+  newId,
+  plannedShoppingItemId,
+} from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { isNotUrgent, isRemoved } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
@@ -1932,6 +1937,12 @@ describe("a meal moved to another slot (ticket #180)", () => {
     label: string,
     checked: boolean,
   ) {
+    const line = await lineFor(device, meal, label);
+    await device.store.shopping.setChecked(line, checked);
+  }
+
+  /** The line of an article, for one meal only. */
+  async function lineFor(device: Device, meal: MealRef, label: string) {
     const line = await lineOf(device, label);
     const sources = line.sources.filter(
       (source) =>
@@ -1940,7 +1951,7 @@ describe("a meal moved to another slot (ticket #180)", () => {
         source.slot === meal.slot,
     );
     expect(sources).toHaveLength(1);
-    await device.store.shopping.setChecked({ ...line, sources }, checked);
+    return { ...line, sources };
   }
 
   /** Both send what they did offline, in this order. */
@@ -2862,6 +2873,61 @@ describe("a meal moved to another slot (ticket #180)", () => {
       });
     });
 
+    const TO_BUY = { checked: false, notUrgent: false, removed: false };
+    /** What « Sel » is for one meal, taken out of the list included. */
+    async function stateOn(device: Device, { date, slot }: MealRef) {
+      const [dish] = (await device.db.mealDishes.toArray()).filter(
+        (row) => row.date === date && row.slot === slot && !row.deletedAt,
+      );
+      const [salt] = (await device.db.dishIngredients.toArray()).filter(
+        (row) => row.label === "Sel",
+      );
+      const row = await device.db.shoppingItems.get(
+        plannedShoppingItemId(dish!.id, salt!.id),
+      );
+      return {
+        checked: row?.checked ?? false,
+        notUrgent: isNotUrgent(row),
+        removed: isRemoved(row),
+      };
+    }
+    /** What the phone in the shop does to « Sel », for one meal. */
+    type Act = (device: Device, meal: MealRef) => Promise<void>;
+    const GESTURES: [string, Act, typeof TO_BUY][] = [
+      [
+        "a check",
+        (device, meal) => setCheckedOn(device, meal, "Sel", true),
+        { ...TO_BUY, checked: true },
+      ],
+      [
+        "a check then taken back, then made again",
+        async (device, meal) => {
+          await setCheckedOn(device, meal, "Sel", true);
+          await setCheckedOn(device, meal, "Sel", false);
+          await setCheckedOn(device, meal, "Sel", true);
+        },
+        { ...TO_BUY, checked: true },
+      ],
+      [
+        "« pas urgent »",
+        async (device, meal) =>
+          device.store.shopping.setNotUrgent(
+            await lineFor(device, meal, "Sel"),
+            true,
+          ),
+        { ...TO_BUY, notUrgent: true },
+      ],
+      [
+        "an article taken out of the list",
+        async (device, meal) => {
+          await device.store.shopping.removeLine(
+            await lineFor(device, meal, "Sel"),
+          );
+        },
+        { ...TO_BUY, removed: true },
+      ],
+    ];
+
     describe("moved where its article had been checked, then unchecked by the move, later than the check of the other", () => {
       /** Thursday and Friday; bought for Friday, then taken out of it. */
       async function boughtOnFriday() {
@@ -2874,17 +2940,40 @@ describe("a meal moved to another slot (ticket #180)", () => {
         await a.store.meals.removeDish(FRIDAY, gratin);
       }
 
-      it("the check follows the meal", async () => {
+      it.each(GESTURES)("%s follows the meal", async (_, act, shownAs) => {
         await boughtOnFriday();
         b.time = at("10:05");
-        await setCheckedOn(b, THURSDAY, "Sel", true);
+        await act(b, THURSDAY);
         a.time = at("10:12");
         await a.store.meals.move(THURSDAY, FRIDAY);
         await meet(order);
         await onBoth(async (device) => {
-          expect(await saltByDay(device)).toEqual({
-            [FRIDAY.date]: { storeId: null, checked: true },
-          });
+          expect(await stateOn(device, FRIDAY)).toEqual(shownAs);
+        });
+      });
+
+      it("a later gesture of the one that moves is there after the move, though the article showed the same", async () => {
+        const { gratin } = await planned();
+        await a.store.meals.addDishes(FRIDAY, [gratin]);
+        await setCheckedOn(a, FRIDAY, "Sel", true);
+        await a.store.meals.removeDish(FRIDAY, gratin);
+        await converge();
+        a.time = at("10:01");
+        const move = await a.store.meals.move(THURSDAY, FRIDAY);
+        await converge();
+        // B, in the shop, on the meal of Friday; A too, at home, then back.
+        b.time = at("10:05");
+        await setCheckedOn(b, FRIDAY, "Sel", true);
+        a.time = at("10:06");
+        await a.store.meals.undoMove(move!);
+        a.time = at("10:07");
+        await setCheckedOn(a, THURSDAY, "Sel", true);
+        await setCheckedOn(a, THURSDAY, "Sel", false);
+        a.time = at("10:08");
+        await a.store.meals.move(THURSDAY, FRIDAY);
+        await meet(order);
+        await onBoth(async (device) => {
+          expect(await stateOn(device, FRIDAY)).toEqual(TO_BUY);
         });
       });
 
@@ -2904,21 +2993,6 @@ describe("a meal moved to another slot (ticket #180)", () => {
         await onBoth(async (device) => {
           expect(await saltByDay(device)).toMatchObject({
             [FRIDAY.date]: { checked: true },
-          });
-        });
-      });
-
-      it("« pas urgent » follows too, and shows", async () => {
-        await boughtOnFriday();
-        b.time = at("10:05");
-        await b.store.shopping.setNotUrgent(await lineOf(b, "Sel"), true);
-        a.time = at("10:12");
-        await a.store.meals.move(THURSDAY, FRIDAY);
-        await meet(order);
-        await onBoth(async (device) => {
-          expect(await lineOf(device, "Sel")).toMatchObject({
-            checked: false,
-            notUrgent: true,
           });
         });
       });
@@ -2984,28 +3058,28 @@ describe("a meal moved to another slot (ticket #180)", () => {
     });
 
     describe("the dish planned again in its first meal, then the move undone", () => {
-      it.each(["offline", "received before « Annuler »"])(
-        "a check made for the meal that comes back is kept, %s",
-        async (how) => {
-          const { gratin } = await planned();
-          const move = await a.store.meals.move(THURSDAY, FRIDAY);
-          await converge();
-          b.time = at("10:05");
-          await setCheckedOn(b, FRIDAY, "Sel", true);
-          if (how !== "offline") await converge();
-          a.time = at("10:06");
-          await a.store.meals.addDishes(THURSDAY, [gratin]);
-          a.time = at("10:07");
-          await a.store.meals.undoMove(move!);
-          await meet(order);
-          await onBoth(async (device) => {
-            expect(await saltByDay(device)).toMatchObject({
-              [THURSDAY.date]: { checked: true },
+      describe.each(["offline", "received before « Annuler »"])("%s", (how) => {
+        it.each(GESTURES)(
+          "%s, for the meal that comes back, is kept",
+          async (_, act, shownAs) => {
+            const { gratin } = await planned();
+            const move = await a.store.meals.move(THURSDAY, FRIDAY);
+            await converge();
+            b.time = at("10:05");
+            await act(b, FRIDAY);
+            if (how !== "offline") await converge();
+            a.time = at("10:06");
+            await a.store.meals.addDishes(THURSDAY, [gratin]);
+            a.time = at("10:07");
+            await a.store.meals.undoMove(move!);
+            await meet(order);
+            await onBoth(async (device) => {
+              expect(await stateOn(device, THURSDAY)).toEqual(shownAs);
+              expect(await countConflicts(device.db)).toBe(0);
             });
-            expect(await countConflicts(device.db)).toBe(0);
-          });
-        },
-      );
+          },
+        );
+      });
 
       it("unchecked for the dish planned again, later than the check: the latest gesture wins", async () => {
         const { gratin } = await planned();
@@ -4141,8 +4215,8 @@ describe("a meal moved to another slot (ticket #180)", () => {
       const rows = await stateRows(a);
       for (const [id, { dishId, isAgain, mates, gestures }] of meals) {
         for (const [article, expected] of gestures) {
-          const others = [...meals.values(), ...mealsOfB.values()].filter(
-            (other) => other.dishId === dishId,
+          const others = [...holders.values()].flatMap((held) =>
+            [...held].filter((other) => other.dishId === dishId),
           );
           const isLatest = GROUPS.every(([, time]) =>
             others.every(

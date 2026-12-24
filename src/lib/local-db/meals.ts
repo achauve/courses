@@ -260,12 +260,20 @@ async function mergeState(
   }
 }
 
-/** Undefined when the target already shows the source: nothing to write. */
+/**
+ * Undefined when there is nothing to write: the target already shows the
+ * source, and holds no older gesture than it. An older one would let a
+ * gesture the other device made in between win over the later one.
+ */
 function stateToWrite(
   source: State,
   target: StateRow | undefined,
 ): State | undefined {
-  if (sameState(source, stateOf(target))) return undefined;
+  const shown = stateOf(target);
+  const isLater = GESTURES.some(
+    ([, at]) => (timeOf(source[at]) ?? 0) > (timeOf(shown[at]) ?? 0),
+  );
+  if (sameState(source, shown) && !isLater) return undefined;
   return target === undefined ? pickState(source) : overwriting(source, target);
 }
 
