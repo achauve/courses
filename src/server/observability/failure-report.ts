@@ -12,7 +12,7 @@
 import type { ErrorInfo } from "./error-info";
 
 export interface FailureReport {
-  /** The route; none for a failure that belongs to no call. */
+  /** The route of the call that failed. */
   route?: string;
   /** First name of the person, as their account gives it. */
   member?: string;

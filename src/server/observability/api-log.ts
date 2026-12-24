@@ -193,6 +193,10 @@ export function note(facts: ApiFacts): void {
  * that fails while idle, a task that runs after the answer. Never put in the
  * state of a call, even when it runs in the context of one that is over (the
  * events of a socket run in the context where the socket was opened).
+ *
+ * It stays in the log and does not go to Sentry (ticket #204 asks for the
+ * errors of the five routes): a database that falls asleep fails its idle
+ * connections again and again, and would eat the quota.
  */
 export function logFailure(msg: string, error: unknown): void {
   try {
@@ -201,7 +205,6 @@ export function logFailure(msg: string, error: unknown): void {
       "error",
       JSON.stringify({ level: "error", event: "error", msg, ...info }),
     );
-    reportFailure({ msg, info, error });
   } catch {
     // Never a reason to fail.
   }

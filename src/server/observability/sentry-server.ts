@@ -19,6 +19,7 @@
  * Whatever fails here is swallowed: Sentry never changes an answer.
  */
 import * as Sentry from "@sentry/nextjs";
+import { after } from "next/server";
 
 import { REPORTED_TAG, scrubServerEvent } from "@/lib/monitoring/scrub";
 
@@ -51,6 +52,35 @@ export function errorFor(report: FailureReport): Error {
   return made;
 }
 
+/** How long a flush waits for the network, at most. */
+export const FLUSH_TIMEOUT_MS = 2000;
+
+/**
+ * Sends what is waiting once the answer has left. On Vercel the function is
+ * frozen when the answer is out, and a send that has not finished would wait
+ * for the next wake-up, or be lost. The SDK flushes by itself only inside the
+ * wrappers of the routes, which are off here (`autoInstrument: false`), so
+ * this does it with `after` of Next.js: the same mechanism the sign-in route
+ * uses for its e-mail, which Next.js hands to `waitUntil` on Vercel. The
+ * answer is never held back and never changed; the wait is short, and a
+ * flush that fails is swallowed. Outside a request (`after` refuses), the
+ * flush simply starts without being awaited.
+ */
+function flushAfterTheAnswer(): void {
+  const flush = async () => {
+    try {
+      await Sentry.flush(FLUSH_TIMEOUT_MS);
+    } catch {
+      // A send that fails is lost, never a reason to fail.
+    }
+  };
+  try {
+    after(flush);
+  } catch {
+    void flush();
+  }
+}
+
 /** Sends the failure of a call to Sentry. */
 export function reportServerFailure(report: FailureReport): void {
   Sentry.withScope((scope) => {
@@ -66,6 +96,7 @@ export function reportServerFailure(report: FailureReport): void {
     scope.setLevel("error");
     Sentry.captureException(errorFor(report));
   });
+  flushAfterTheAnswer();
 }
 
 function start(): void {

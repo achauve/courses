@@ -7,8 +7,22 @@ import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
 import * as Sentry from "@sentry/nextjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { note, noteFailure, withApiLog } from "./api-log";
+import { logFailure, note, noteFailure, withApiLog } from "./api-log";
 import { setFailureReporter } from "./failure-report";
+
+// `after` of Next.js runs a task once the answer has left; here the tasks wait
+// in a list until a test runs them, or `after` refuses as outside a request.
+const deferred = vi.hoisted(() => ({
+  tasks: [] as (() => Promise<void>)[],
+  refuse: false,
+}));
+vi.mock("next/server", () => ({
+  after: (task: () => Promise<void>) => {
+    if (deferred.refuse)
+      throw new Error("`after` was called outside a request");
+    deferred.tasks.push(task);
+  },
+}));
 
 // Fake values only: example.test is reserved and never resolves.
 const EMAIL = "camille@example.test";
@@ -139,5 +153,59 @@ describe("Sentry on the server", () => {
     expect(sent).toContain('"type":"Error"');
     expect(sent).not.toContain(EMAIL);
     expect(sent).not.toContain("Refused");
+  });
+
+  it("flushes after the answer, and holds the answer back for nothing", async () => {
+    received.length = 0;
+    deferred.tasks.length = 0;
+    const routeCall = withApiLog("sync/pull", async () => {
+      noteFailure("Sync: the request failed", databaseError());
+      return Response.json({ error: "unavailable" }, { status: 503 });
+    });
+
+    const response = await routeCall(new Request("http://localhost/api"));
+
+    // The answer is out, the flush is handed to the platform and has not run.
+    expect(response.status).toBe(503);
+    expect(deferred.tasks).toHaveLength(1);
+    const before = received.join("");
+
+    await deferred.tasks[0]!();
+
+    expect(before).toBe("");
+    expect(received.join("\n")).toContain("Sync: the request failed");
+  });
+
+  it("flushes anyway when `after` refuses, without throwing", async () => {
+    received.length = 0;
+    deferred.tasks.length = 0;
+    deferred.refuse = true;
+    try {
+      const routeCall = withApiLog("sync/pull", async () => {
+        noteFailure("Sync: the request failed", databaseError());
+        return Response.json({ error: "unavailable" }, { status: 503 });
+      });
+
+      const response = await routeCall(new Request("http://localhost/api"));
+      await vi.waitFor(() =>
+        expect(received.join("\n")).toContain("Sync: the request failed"),
+      );
+
+      expect(response.status).toBe(503);
+      expect(deferred.tasks).toHaveLength(0);
+    } finally {
+      deferred.refuse = false;
+    }
+  });
+
+  it("keeps the failure of an idle connection of the pool in the log", async () => {
+    received.length = 0;
+    deferred.tasks.length = 0;
+
+    logFailure("Database: an idle connection failed", databaseError());
+    await Sentry.flush(3000);
+
+    expect(deferred.tasks).toHaveLength(0);
+    expect(received).toHaveLength(0);
   });
 });
