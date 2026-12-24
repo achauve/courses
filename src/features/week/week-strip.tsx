@@ -33,8 +33,11 @@ export function WeekStrip({
       className="sticky top-[env(safe-area-inset-top)] z-20 -mx-4 mt-3 bg-background py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-background after:to-transparent lg:hidden"
     >
       <div
+        // `relative`: the texts for screen readers are positioned from here, so
+        // they scroll with the days. Without it they are laid out on the page,
+        // past its right edge, and the whole page scrolls sideways (#186).
         className={cn(
-          "px-4",
+          "relative px-4",
           scrolls
             ? "flex snap-x scroll-px-4 [scrollbar-width:none] gap-1 overflow-x-auto overscroll-x-contain"
             : "grid grid-cols-7 gap-1",

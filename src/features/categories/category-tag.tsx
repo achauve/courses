@@ -15,7 +15,7 @@ type CategoryLook = Pick<Category, "label" | "color" | "icon">;
 /**
  * A category as it appears everywhere (`.tag`): its name on its hue, after
  * its pictogram when it has one. The name is always written, so that the
- * tag reads without the color.
+ * tag reads without the color: in full, unless it is wider than its line.
  */
 export function CategoryTag({ category }: { category: CategoryLook }) {
   // None for a pictogram only a later version knows how to draw.
@@ -25,13 +25,13 @@ export function CategoryTag({ category }: { category: CategoryLook }) {
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1 rounded-full border border-current/22 pr-2 text-xs/none font-semibold whitespace-nowrap",
+        "inline-flex h-6 max-w-full items-center gap-1 rounded-full border border-current/22 pr-2 text-xs/none font-semibold whitespace-nowrap",
         Icon ? "pl-1.5" : "pl-2",
         TAG_COLOR[category.color],
       )}
     >
-      {Icon ? <Icon aria-hidden="true" className="size-3.5" /> : null}
-      {category.label}
+      {Icon ? <Icon aria-hidden="true" className="size-3.5 flex-none" /> : null}
+      <span className="min-w-0 truncate leading-4">{category.label}</span>
     </span>
   );
 }

@@ -88,7 +88,7 @@ export function NoteRow({
             aria-hidden="true"
             className="size-4 flex-none self-center text-muted-foreground"
           />
-          <span>
+          <span className="wrap-anywhere">
             {note.label} <span className="sr-only">{FREE_TEXT_MENTION}</span>
             {pending ? (
               <span className="ml-1 inline-flex align-[-0.1875rem] not-italic">

@@ -385,7 +385,7 @@ function ShoppingRow({
                 "font-normal text-muted-foreground line-through",
             )}
           >
-            <span>
+            <span className="wrap-anywhere">
               {line.label}
               {line.pending ? (
                 <span className="ml-1 inline-flex align-[-0.1875rem] no-underline">
