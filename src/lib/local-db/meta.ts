@@ -84,6 +84,16 @@ export function readDeviceId(db: LocalDb): Promise<string> {
 }
 
 /**
+ * The identifier of this device when it has one, `null` before. Unlike
+ * `readDeviceId` it never creates it and writes nothing: it is read to name
+ * the device in Sentry (ticket #204), not to sync.
+ */
+export async function peekDeviceId(db: LocalDb): Promise<string | null> {
+  const entry = await db.meta.get(DEVICE_ID);
+  return typeof entry?.value === "string" ? entry.value : null;
+}
+
+/**
  * Names of the people who sync, by account: what a conflict mention shows
  * instead of an identifier. Empty until the first pull.
  */

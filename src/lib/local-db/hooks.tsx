@@ -37,6 +37,7 @@ import { selectHistory, type History } from "./history";
 import { getLocalDb } from "./instance";
 import {
   markSessionRevoked,
+  peekDeviceId,
   readAccount,
   readDeviceSetting,
   readMemberNames,
@@ -376,6 +377,17 @@ export function useMemberNames(): Record<string, string> | undefined {
 export function useAccount(): Account | null | undefined {
   const db = useLocalDb();
   const query = useCallback(() => readAccount(db), [db]);
+  return useLiveQuery(query);
+}
+
+/**
+ * The identifier of this device, `null` until it has one (the first sync
+ * gives it), `undefined` until the database has answered. Read only: it names
+ * the device in Sentry, see `peekDeviceId`.
+ */
+export function useDeviceId(): string | null | undefined {
+  const db = useLocalDb();
+  const query = useCallback(() => peekDeviceId(db), [db]);
   return useLiveQuery(query);
 }
 
