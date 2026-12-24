@@ -21,6 +21,7 @@ export interface ErrorInfo {
 }
 
 const MAX_FRAMES = 8;
+const MAX_STACK_LINES = 30;
 const IDENTIFIER = /^[A-Za-z0-9_$.-]{1,64}$/;
 const CODE = /^[A-Za-z0-9_]{1,40}$/;
 /** A frame of a stack: "    at name (file:line:column)" or "    at file:line:column". */
@@ -43,26 +44,45 @@ function shortFile(file: string): string {
 }
 
 /**
- * The frames of the stack, without the lines that come before them: the first
- * lines of a stack are the message, which may hold anything. The message is
- * cut out by its text, and a line is kept only if it has the shape of a frame.
+ * The lines of the stack that have the shape of a frame, without the lines
+ * that come before them: the first lines of a stack are the message, which
+ * may hold anything. The message is cut out by its text, and a line is kept
+ * only if it has the shape of a frame.
  */
-function framesOf(error: Error): string[] {
+function frameMatches(error: Error, limit: number): RegExpExecArray[] {
   const stack = typeof error.stack === "string" ? error.stack : "";
   let body = stack;
   if (typeof error.message === "string" && error.message !== "") {
     const start = stack.indexOf(error.message);
     if (start !== -1) body = stack.slice(start + error.message.length);
   }
-  const frames: string[] = [];
+  const matches: RegExpExecArray[] = [];
   for (const line of body.split("\n")) {
     const match = FRAME.exec(line);
     if (match === null) continue;
+    matches.push(match);
+    if (matches.length === limit) break;
+  }
+  return matches;
+}
+
+/**
+ * The frames of the stack, as lines of a stack, whole: the files with their
+ * full paths. Sentry finds the map of the sources of a frame by the file it
+ * names, so a path cut short would find none. Only a line of the shape of a
+ * frame is returned, never the message.
+ */
+export function stackFrameLines(error: Error): string[] {
+  return frameMatches(error, MAX_STACK_LINES).map((match) => match[0]);
+}
+
+function framesOf(error: Error): string[] {
+  const frames: string[] = [];
+  for (const match of frameMatches(error, MAX_FRAMES)) {
     const file = shortFile(match[1] ?? "");
     // The column too: a built file holds long lines, and the line alone then
     // places nothing.
     if (file !== "") frames.push(`${file}:${match[2]}:${match[3]}`);
-    if (frames.length === MAX_FRAMES) break;
   }
   return frames;
 }

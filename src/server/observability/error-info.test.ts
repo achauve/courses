@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeError } from "./error-info";
+import { describeError, stackFrameLines } from "./error-info";
 
 /** An error of the database, as `pg` builds it: the value is in the text. */
 function databaseError(): Error {
@@ -88,5 +88,49 @@ describe("describeError", () => {
     expect(describeError("camille@example.test")).toEqual({ error: "string" });
     expect(describeError(undefined)).toEqual({ error: "undefined" });
     expect(describeError(null)).toEqual({ error: "object" });
+  });
+});
+
+describe("stackFrameLines", () => {
+  it("gives the frames whole, with their full paths, and never the message", () => {
+    const error = databaseError();
+    error.stack = [
+      `error: ${error.message}`,
+      "    at insertRow (/var/task/.next/server/chunks/a.js:101:11)",
+      "    at async /var/task/.next/server/chunks/b.js:5:9",
+      "    at node:internal/process/task_queues:95:5",
+    ].join("\n");
+
+    const lines = stackFrameLines(error);
+
+    expect(lines).toEqual([
+      "    at insertRow (/var/task/.next/server/chunks/a.js:101:11)",
+      "    at async /var/task/.next/server/chunks/b.js:5:9",
+      "    at node:internal/process/task_queues:95:5",
+    ]);
+    expect(lines.join("\n")).not.toContain("camille@example.test");
+    expect(lines.join("\n")).not.toContain("duplicate key");
+  });
+
+  it("keeps a line only if it has the shape of a frame", () => {
+    const error = new Error(
+      "first line\n    at hidden@example.test (not a frame)",
+    );
+    error.stack = [
+      "Error: first line",
+      "    at hidden@example.test (not a frame)",
+      "    at run (/srv/app/src/x.ts:1:2)",
+    ].join("\n");
+
+    expect(stackFrameLines(error)).toEqual([
+      "    at run (/srv/app/src/x.ts:1:2)",
+    ]);
+  });
+
+  it("gives nothing for an error without a stack", () => {
+    const error = new Error("x");
+    error.stack = undefined;
+
+    expect(stackFrameLines(error)).toEqual([]);
   });
 });
