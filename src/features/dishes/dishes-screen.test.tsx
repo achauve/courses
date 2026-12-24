@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
-import { storeMembers } from "@/lib/local-db/meta";
+import { advanceCursor, storeMembers } from "@/lib/local-db/meta";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
 import { seedLocalDb } from "@/lib/local-db/seed";
 import { createLocalStore } from "@/lib/local-db/store";
@@ -1182,5 +1182,224 @@ describe("the form of a dish", () => {
         name: "Supprimer «\u00a0Taboulé\u00a0» ?",
       }),
     ).toHaveTextContent("Ce plat n’est prévu dans aucun repas à venir.");
+  });
+});
+
+describe("a dish changed on the other phone while its form is open (ticket #190)", () => {
+  const LINK = "https://example.test/gratin";
+
+  async function openGratin() {
+    const data = demo();
+    const id = dishIdOf(data, "Gratin dauphinois");
+    // Everything comes from the server, up to version 10.
+    for (const row of [...data.dishes, ...data.dishIngredients]) {
+      row.serverVersion = 10;
+    }
+    await advanceCursor(db, 10);
+    const user = await renderScreen(data);
+    const form = await openForm(user, "Gratin dauphinois");
+    return { user, form, id };
+  }
+
+  const lines = async (id: string) =>
+    (await db.dishIngredients.where("dishId").equals(id).toArray()).sort(
+      (a, b) => a.position - b.position,
+    );
+  const liveLabels = async (id: string) =>
+    (await lines(id))
+      .filter((line) => line.deletedAt === null)
+      .map((line) => line.label);
+
+  /** A sync brings what the other phone did, in version 20. */
+  const receive = (change: () => Promise<unknown>) =>
+    act(async () => {
+      await change();
+      await advanceCursor(db, 20);
+    });
+  const deleteLine = (id: string, label: string) =>
+    receive(async () => {
+      const line = (await lines(id)).find((row) => row.label === label)!;
+      await db.dishIngredients.update(line.id, {
+        deletedAt: "2026-12-24T10:00:00.000Z",
+        serverVersion: 20,
+      });
+    });
+
+  const typeLink = (
+    user: ReturnType<typeof userEvent.setup>,
+    form: HTMLElement,
+  ) =>
+    user.type(
+      within(form).getByRole("textbox", { name: "Lien de la recette" }),
+      LINK,
+    );
+
+  /** Presses « Enregistrer », which closes the form. */
+  async function saveAndClose(
+    user: ReturnType<typeof userEvent.setup>,
+    form: HTMLElement,
+  ) {
+    await save(user);
+    await waitFor(() => expect(form).not.toBeInTheDocument());
+  }
+
+  const queued = async () =>
+    (await db.mutations.toArray()).map(
+      ({ type, table, fields, baseVersion, knownVersion }) => ({
+        type,
+        table,
+        fields,
+        baseVersion,
+        knownVersion,
+      }),
+    );
+
+  it.each([
+    { when: "before the first key is pressed", early: true },
+    { when: "just before « Enregistrer »", early: false },
+  ])(
+    "writes the link alone, from the version it showed: change received $when",
+    async ({ early }) => {
+      const { user, form, id } = await openGratin();
+      const byOther = () =>
+        receive(async () => {
+          const [line] = await lines(id);
+          await db.dishes.update(id, { name: "Gratin", serverVersion: 20 });
+          await db.dishIngredients.add({
+            ...line!,
+            id: newId(),
+            label: "Sucre",
+            position: 9,
+            serverVersion: 20,
+          });
+        });
+
+      if (early) await byOther();
+      await typeLink(user, form);
+      if (!early) await byOther();
+      await saveAndClose(user, form);
+
+      expect(await db.dishes.get(id)).toMatchObject({
+        name: "Gratin",
+        recipeUrl: LINK,
+      });
+      expect(await liveLabels(id)).toContain("Sucre");
+      expect(await queued()).toEqual([
+        {
+          type: "update",
+          table: "dishes",
+          fields: { recipeUrl: LINK },
+          baseVersion: 10,
+          knownVersion: 10,
+        },
+      ]);
+    },
+  );
+
+  it("sends a name changed on both sides from the version it showed", async () => {
+    const { user, form, id } = await openGratin();
+    await receive(() =>
+      db.dishes.update(id, { name: "Gratin", serverVersion: 20 }),
+    );
+
+    await user.type(
+      within(form).getByRole("textbox", { name: "Nom" }),
+      " à la crème",
+    );
+    await saveAndClose(user, form);
+
+    expect(await queued()).toEqual([
+      {
+        type: "update",
+        table: "dishes",
+        fields: { name: "Gratin dauphinois à la crème" },
+        baseVersion: 10,
+        knownVersion: 10,
+      },
+    ]);
+  });
+
+  it("saves the link when an ingredient was deleted, which stays deleted", async () => {
+    const { user, form, id } = await openGratin();
+    await deleteLine(id, "Ail");
+
+    await typeLink(user, form);
+    await saveAndClose(user, form);
+
+    expect(await db.dishes.get(id)).toMatchObject({ recipeUrl: LINK });
+    expect(await liveLabels(id)).toEqual([
+      "Pommes de terre",
+      "Crème fraîche",
+      "Lait",
+    ]);
+  });
+
+  it("brings back an ingredient deleted meanwhile when it was given a new name", async () => {
+    const { user, form, id } = await openGratin();
+    await deleteLine(id, "Ail");
+
+    await user.type(
+      within(form).getByRole("textbox", { name: "Ingrédient 4" }),
+      " rose",
+    );
+    await saveAndClose(user, form);
+
+    expect(await queued()).toEqual([
+      {
+        type: "update",
+        table: "dishIngredients",
+        fields: { label: "Ail rose", deletedAt: null },
+        baseVersion: 10,
+        knownVersion: 10,
+      },
+    ]);
+  });
+
+  it("saves when the ingredient moved was deleted meanwhile, which stays deleted", async () => {
+    const { user, form, id } = await openGratin();
+    await deleteLine(id, "Ail");
+
+    await typeLink(user, form);
+    // To the first place: one place up would move the line above instead.
+    for (let place = 4; place > 1; place--) {
+      await user.click(
+        within(form).getByRole("button", { name: "Déplacer Ail" }),
+      );
+      await user.click(await screen.findByRole("menuitem", { name: "Monter" }));
+    }
+    await saveAndClose(user, form);
+
+    expect((await queued()).map(({ fields }) => fields)).toEqual([
+      { recipeUrl: LINK },
+    ]);
+    expect(await liveLabels(id)).toEqual([
+      "Pommes de terre",
+      "Crème fraîche",
+      "Lait",
+    ]);
+  });
+
+  it("deletes the dish from the version it showed", async () => {
+    const { user, form, id } = await openGratin();
+    await receive(() =>
+      db.dishes.update(id, { name: "Gratin", serverVersion: 20 }),
+    );
+
+    await user.click(
+      within(form).getByRole("button", { name: "Supprimer ce plat" }),
+    );
+    const question = await screen.findByRole("alertdialog");
+    await user.click(
+      within(question).getByRole("button", { name: "Supprimer" }),
+    );
+    await waitFor(() => expect(form).not.toBeInTheDocument());
+
+    expect((await queued())[0]).toEqual({
+      type: "delete",
+      table: "dishes",
+      fields: {},
+      baseVersion: 10,
+      knownVersion: 10,
+    });
   });
 });

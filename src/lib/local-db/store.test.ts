@@ -43,7 +43,7 @@ import {
 import { seedLocalDb } from "./seed";
 import { createLocalStore, type LocalStore } from "./store";
 import { createTestDb, readDataset, replayMutations } from "./testing";
-import { RowNotFoundError } from "./write";
+import { RowNotFoundError, write } from "./write";
 
 const NOW = "2026-12-20T10:00:00.000Z";
 const TODAY = "2026-12-21";
@@ -104,6 +104,51 @@ describe("atomicity of a write and its mutation", () => {
       (await mutations()).map((mutation) => mutation.knownVersion),
     ).toEqual([0, 42, 42]);
   });
+
+  it.each([
+    { from: "without a form", seen: undefined, versions: [30, 42] },
+    {
+      from: "from a form that showed an older version",
+      seen: { cursor: 20, versionOf: () => 10 },
+      versions: [10, 20],
+    },
+    {
+      from: "from a form that showed the version of now",
+      seen: { cursor: 42, versionOf: () => 30 },
+      versions: [30, 42],
+    },
+    {
+      // The row is what the device has: a form never knows more than it.
+      from: "from a form that says a later version",
+      seen: { cursor: 99, versionOf: () => 99 },
+      versions: [30, 42],
+    },
+  ])(
+    "gives a change and a deletion the versions known, $from",
+    async ({ seen, versions: [baseVersion, knownVersion] }) => {
+      const id = await newDish();
+      await acknowledgeMutations(
+        db,
+        (await mutations()).map((mutation) => mutation.id),
+      );
+      await db.dishes.update(id, { serverVersion: 30 });
+      await advanceCursor(db, 42);
+
+      await write(
+        db,
+        async (tx) => {
+          await tx.update("dishes", id, { name: "Tarte fine" });
+          await tx.remove("dishes", id);
+        },
+        { seen },
+      );
+
+      expect(await mutations()).toMatchObject([
+        { type: "update", baseVersion, knownVersion },
+        { type: "delete", baseVersion, knownVersion },
+      ]);
+    },
+  );
 
   it("stores nothing at all when a gesture fails halfway", async () => {
     const saving = store.dishes.save({

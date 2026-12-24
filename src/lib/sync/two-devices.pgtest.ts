@@ -16,13 +16,19 @@ import { REREAD_FROM } from "@/lib/local-db/meta";
 import { countPendingMutations } from "@/lib/local-db/mutations";
 import {
   readSnapshot,
+  selectDish,
   selectDishes,
   selectMeals,
   selectRegularItems,
   selectShoppingList,
+  type DishView,
 } from "@/lib/local-db/queries";
 import { resolveConflict, type ResolutionChoice } from "@/lib/local-db/resolve";
-import { createLocalStore, type LocalStore } from "@/lib/local-db/store";
+import {
+  createLocalStore,
+  type DishInput,
+  type LocalStore,
+} from "@/lib/local-db/store";
 import { createTestDb, readDataset } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
 import { mealRemarkId, newId } from "@/lib/model/ids";
@@ -2130,5 +2136,496 @@ describe("a version set aside, sorted before its author knows (ticket #185)", ()
     expect(await a.db.dishes.get(dishId)).toMatchObject({
       name: "Gratin de B, enfin",
     });
+  });
+});
+
+describe("the form of a dish left open while the other device changes it (ticket #190)", () => {
+  const LINK = "https://recettes.example.test/gratin";
+  const [cold, oven] = ["Froid", "Four"];
+
+  let dishId: string;
+  let categoryIds: Record<string, string>;
+  let market: string;
+  /** The form of B, for what is done before it is saved. */
+  let before: DishView;
+
+  beforeEach(async () => {
+    categoryIds = {
+      [cold]: await a.store.categories.create({ label: "Très froid" }),
+      [oven]: await a.store.categories.create({ label: "Au four" }),
+    };
+    market = await a.store.stores.create({ label: "Marché" });
+    dishId = await a.store.dishes.save({
+      name: "Gratin",
+      categoryIds: [categoryIds[cold]!],
+      ingredients: ["Lait", "Ail", "Sel"].map((label) => ({
+        label,
+        defaultStoreId: null,
+      })),
+    });
+    await converge();
+  });
+
+  /** The dish as a form opened on this device shows it. */
+  async function open(device: Device): Promise<DishView> {
+    return selectDish(await readSnapshot(device.db), dishId)!;
+  }
+
+  type Line = DishInput["ingredients"][number];
+  type Change = (input: DishInput) => Partial<DishInput>;
+  const line = (label: string): Line => ({ label, defaultStoreId: null });
+  const relabel =
+    (from: string, to: string): Change =>
+    ({ ingredients }) => ({
+      ingredients: ingredients.map((row) =>
+        row.label === from ? { ...row, label: to } : row,
+      ),
+    });
+  const without =
+    (label: string): Change =>
+    ({ ingredients }) => ({
+      ingredients: ingredients.filter((row) => row.label !== label),
+    });
+  const adding =
+    (label: string): Change =>
+    ({ ingredients }) => ({
+      ingredients: [...ingredients, line(label)],
+    });
+  const ordered =
+    (...labels: string[]): Change =>
+    ({ ingredients }) => ({
+      ingredients: labels.map((label) =>
+        ingredients.find((row) => row.label === label)!,
+      ),
+    });
+
+  /** Saves a form: all it shows, with what was changed in it. */
+  async function save(device: Device, opened: DishView, change: Change) {
+    const input: DishInput = {
+      id: opened.id,
+      name: opened.name,
+      course: opened.course,
+      recipeUrl: opened.recipeUrl,
+      categoryIds: opened.categories.map((category) => category.id),
+      ingredients: opened.ingredients.map((row) => ({
+        id: row.id,
+        label: row.label,
+        defaultStoreId: row.defaultStore?.id ?? null,
+      })),
+    };
+    await device.store.dishes.save({ ...input, ...change(input) }, opened);
+  }
+
+  /** What both devices end up with. */
+  async function outcome() {
+    await converge();
+    const view = selectDish(await readSnapshot(b.db), dishId);
+    return {
+      name: view?.name,
+      link: view?.recipeUrl ?? null,
+      categories: view?.categories.map((category) => category.label),
+      lines: view?.ingredients.map((row) => row.label),
+      cards: (await listConflicts(b.db))
+        .map(({ kind, row }) => {
+          if ("name" in row) return `${kind} ${row.name}`;
+          return `${kind} ${"label" in row ? row.label : "link"}`;
+        })
+        .sort(),
+    };
+  }
+
+  const setLink: Change = () => ({ recipeUrl: LINK });
+  const UNTOUCHED = {
+    name: "Gratin",
+    link: null as string | null,
+    categories: ["Très froid"],
+    lines: ["Lait", "Ail", "Sel"],
+    cards: [] as string[],
+  };
+
+  const CASES: {
+    name: string;
+    byA: Change | "delete";
+    byB: Change | "delete";
+    expected: Partial<typeof UNTOUCHED> | { deleted: true };
+  }[] = [
+    {
+      name: "A renames the dish and adds a line, B sets the link: all kept",
+      byA: (input) => ({ ...adding("Sucre")(input), name: "Gratin A" }),
+      byB: setLink,
+      expected: {
+        name: "Gratin A",
+        link: LINK,
+        lines: ["Lait", "Ail", "Sel", "Sucre"],
+      },
+    },
+    {
+      name: "A changes the categories, B sets the link: all kept",
+      byA: () => ({ categoryIds: [categoryIds[oven]!] }),
+      byB: setLink,
+      expected: { link: LINK, categories: ["Au four"] },
+    },
+    {
+      name: "A sets the link, B renames: both kept",
+      byA: setLink,
+      byB: () => ({ name: "Gratin B" }),
+      expected: { name: "Gratin B", link: LINK },
+    },
+    {
+      name: "both rename the dish: a card",
+      byA: () => ({ name: "Gratin A" }),
+      byB: () => ({ name: "Gratin B" }),
+      expected: { name: "Gratin A", cards: ["edit Gratin B"] },
+    },
+    {
+      name: "A renames the dish, B saves without a change: the name of A",
+      byA: () => ({ name: "Gratin A" }),
+      byB: () => ({}),
+      expected: { name: "Gratin A" },
+    },
+    {
+      name: "A renames a line, B sets the link: both kept",
+      byA: relabel("Ail", "Ail A"),
+      byB: setLink,
+      expected: { link: LINK, lines: ["Lait", "Ail A", "Sel"] },
+    },
+    {
+      name: "both rename a line: a card",
+      byA: relabel("Ail", "Ail A"),
+      byB: relabel("Ail", "Ail B"),
+      expected: {
+        lines: ["Lait", "Ail A", "Ail B", "Sel"],
+        cards: ["edit Ail B"],
+      },
+    },
+    {
+      name: "A renames a line, B deletes it: kept, with a card",
+      byA: relabel("Ail", "Ail A"),
+      byB: without("Ail"),
+      expected: { lines: ["Lait", "Ail A", "Sel"], cards: ["delete Ail A"] },
+    },
+    {
+      name: "A deletes a line, B sets the link: saved, the line stays deleted",
+      byA: without("Ail"),
+      byB: setLink,
+      expected: { link: LINK, lines: ["Lait", "Sel"] },
+    },
+    {
+      name: "A deletes a line, B renames it: it comes back, with a card",
+      byA: without("Ail"),
+      byB: relabel("Ail", "Ail B"),
+      expected: { lines: ["Lait", "Ail B", "Sel"], cards: ["delete Ail B"] },
+    },
+    {
+      name: "A deletes the dish, B sets the link: kept, with a card",
+      byA: "delete",
+      byB: setLink,
+      expected: { link: LINK, cards: ["delete Gratin"] },
+    },
+    {
+      name: "A deletes the dish, B adds a line: kept, with a card",
+      byA: "delete",
+      byB: adding("Poivre"),
+      expected: {
+        lines: ["Lait", "Ail", "Sel", "Poivre"],
+        cards: ["delete Gratin"],
+      },
+    },
+    {
+      name: "A deletes the dish, B saves without a change: deleted",
+      byA: "delete",
+      byB: () => ({}),
+      expected: { deleted: true },
+    },
+    {
+      name: "A renames the dish, B deletes it from its form: kept, with a card",
+      byA: () => ({ name: "Gratin A" }),
+      byB: "delete",
+      expected: { name: "Gratin A", cards: ["delete Gratin A"] },
+    },
+    {
+      name: "A adds a line, B deletes the dish from its form: kept, with a card",
+      byA: adding("Sucre"),
+      byB: "delete",
+      expected: {
+        lines: ["Lait", "Ail", "Sel", "Sucre"],
+        cards: ["delete Gratin"],
+      },
+    },
+    {
+      name: "A changes nothing, B deletes the dish from its form: deleted",
+      byA: () => ({}),
+      byB: "delete",
+      expected: { deleted: true },
+    },
+  ];
+
+  async function act(
+    device: Device,
+    opened: DishView,
+    change: Change | "delete",
+  ): Promise<void> {
+    if (change !== "delete") return save(device, opened, change);
+    await device.store.dishes.remove(dishId, { today: WEEK, opened });
+  }
+
+  // Received while the form was open or not, what A did gives the same: B
+  // had not seen it.
+  describe.each([
+    { when: "received while the form was open", received: true },
+    { when: "not received yet", received: false },
+  ])("$when", ({ received }) => {
+    it.each(CASES)("$name", async ({ byA, byB, expected }) => {
+      const opened = await open(b);
+      await act(a, await open(a), byA);
+      await a.sync();
+      if (received) await b.sync();
+
+      await act(b, opened, byB);
+
+      const { cards, ...rest } = await outcome();
+      if ("deleted" in expected) {
+        expect(rest.name).toBeUndefined();
+        expect(cards).toEqual([]);
+      } else {
+        expect({ ...rest, cards }).toEqual({ ...UNTOUCHED, ...expected });
+      }
+    });
+  });
+
+  it("keeps the order of A and that of B when each moves its own lines", async () => {
+    const opened = await open(b);
+    await save(a, await open(a), ordered("Sel", "Lait", "Ail"));
+    await a.sync();
+    await b.sync();
+    await save(b, opened, ordered("Ail", "Lait", "Sel"));
+
+    expect(await outcome()).toEqual({
+      ...UNTOUCHED,
+      lines: ["Sel", "Ail", "Lait"],
+    });
+  });
+
+  it("puts a line B adds after the one A added meanwhile", async () => {
+    const opened = await open(b);
+    await save(a, await open(a), adding("Sucre"));
+    await a.sync();
+    await b.sync();
+    await save(b, opened, adding("Poivre"));
+
+    await converge();
+    const rows = await b.db.dishIngredients.toArray();
+    // Two lines at one place would be in the order of their identifiers.
+    expect(
+      Object.fromEntries(rows.map((row) => [row.label, row.position])),
+    ).toEqual({ Lait: 1, Ail: 2, Sel: 3, Sucre: 4, Poivre: 5 });
+  });
+
+  it("does not bring back a line A deleted because B moved it", async () => {
+    const opened = await open(b);
+    await save(a, await open(a), without("Sel"));
+    await a.sync();
+    await b.sync();
+    await save(b, opened, ordered("Sel", "Lait", "Ail"));
+
+    expect(await outcome()).toEqual({ ...UNTOUCHED, lines: ["Lait", "Ail"] });
+  });
+
+  it("does not take the store of a line away when that store was deleted", async () => {
+    await save(a, await open(a), ({ ingredients }) => ({
+      ingredients: ingredients.map((row) => ({
+        ...row,
+        defaultStoreId: market,
+      })),
+    }));
+    await converge();
+    await a.store.stores.remove(market);
+    await converge();
+    await save(b, await open(b), setLink);
+    await converge();
+
+    const rows = await a.db.dishIngredients.toArray();
+    expect(rows.map((row) => row.defaultStoreId)).toEqual(
+      rows.map(() => market),
+    );
+  });
+
+  it.each([{ received: true }, { received: false }])(
+    "keeps a category B adds, with a card, when A added then removed it (received: $received)",
+    async ({ received }) => {
+      const opened = await open(b);
+      const both = () => ({ categoryIds: Object.values(categoryIds) });
+      await save(a, await open(a), both);
+      await a.sync();
+      await save(a, await open(a), () => ({
+        categoryIds: [categoryIds[cold]!],
+      }));
+      await a.sync();
+      if (received) await b.sync();
+      await save(b, opened, both);
+
+      const { categories, cards } = await outcome();
+      expect(categories).toContain("Au four");
+      expect(cards).toEqual(["delete link"]);
+    },
+  );
+
+  // B renames the dish while the name of A is on its way: the form opens on
+  // the pending name of B, over a version B never saw.
+  it("knows no more than the pending name it showed: the name of A is not overwritten", async () => {
+    await save(a, await open(a), () => ({ name: "Gratin A" }));
+    await a.sync();
+    before = await open(b);
+    b.beforePullAnswer = () => save(b, before, () => ({ name: "Gratin B" }));
+    b.pushesBeforeFailure = 0;
+    await b.engine.sync();
+    b.pushesBeforeFailure = null;
+    const opened = await open(b);
+    expect(opened).toMatchObject({ name: "Gratin B", pending: true });
+    await b.sync();
+
+    await save(b, opened, () => ({ name: "Gratin B, corrigé" }));
+
+    const { name, cards } = await outcome();
+    expect(name).toBe("Gratin A");
+    expect(cards).toContain("edit Gratin B, corrigé");
+  });
+
+  it("knows no more than the pending name of a line either, to delete the dish", async () => {
+    await save(a, await open(a), relabel("Ail", "Ail A"));
+    await a.sync();
+    before = await open(b);
+    b.beforePullAnswer = () => save(b, before, relabel("Ail", "Ail B"));
+    b.pushesBeforeFailure = 0;
+    await b.engine.sync();
+    b.pushesBeforeFailure = null;
+    const opened = await open(b);
+    expect(opened.ingredients[1]).toMatchObject({ label: "Ail B" });
+    await b.sync();
+
+    await b.store.dishes.remove(dishId, { today: WEEK, opened });
+
+    const { lines, cards } = await outcome();
+    expect(lines).toEqual(["Lait", "Ail A", "Ail B", "Sel"]);
+    expect(cards).toEqual(["delete Gratin", "edit Ail B"]);
+  });
+
+  it.each([
+    {
+      what: "a line, renamed in the form",
+      remove: () => save(b, before, without("Ail")),
+      change: relabel("Ail", "Ail B"),
+      expected: { lines: ["Lait", "Ail B", "Sel"] },
+    },
+    {
+      what: "the dish, given a link in the form",
+      remove: () => b.store.dishes.remove(dishId, { today: WEEK }),
+      change: setLink,
+      expected: { link: LINK },
+    },
+    {
+      what: "the dish, given a line in the form",
+      remove: () => b.store.dishes.remove(dishId, { today: WEEK }),
+      change: adding("Poivre"),
+      expected: { lines: ["Lait", "Ail", "Sel", "Poivre"] },
+    },
+  ])(
+    "brings back, without a card, what the same phone deleted in another tab: $what",
+    async ({ remove, change, expected }) => {
+      before = await open(b);
+      await remove();
+      await b.sync();
+
+      await save(b, before, change);
+
+      // At once on this phone, then on both.
+      expect(await open(b)).not.toBeNull();
+      expect(await outcome()).toEqual({ ...UNTOUCHED, ...expected });
+    },
+  );
+
+  describe.each([{ received: true }, { received: false }])(
+    "A made the same change, then deleted (received: $received)",
+    ({ received }) => {
+      it("a line: it comes back, with a card", async () => {
+        const opened = await open(b);
+        await save(a, await open(a), relabel("Ail", "Ail rose"));
+        await save(a, await open(a), without("Ail rose"));
+        await a.sync();
+        if (received) await b.sync();
+        await save(b, opened, relabel("Ail", "Ail rose"));
+
+        expect(await outcome()).toEqual({
+          ...UNTOUCHED,
+          lines: ["Lait", "Ail rose", "Sel"],
+          cards: ["delete Ail rose"],
+        });
+      });
+
+      it("the dish: it is kept, with a card", async () => {
+        const opened = await open(b);
+        await save(a, await open(a), setLink);
+        await a.store.dishes.remove(dishId, { today: WEEK });
+        await a.sync();
+        if (received) await b.sync();
+        await save(b, opened, setLink);
+
+        expect(await outcome()).toEqual({
+          ...UNTOUCHED,
+          link: LINK,
+          cards: ["delete Gratin"],
+        });
+      });
+
+      it("the dish, B only taking a line out: it stays deleted", async () => {
+        const opened = await open(b);
+        await a.store.dishes.remove(dishId, { today: WEEK });
+        await a.sync();
+        if (received) await b.sync();
+        await save(b, opened, without("Ail"));
+
+        const { name, cards } = await outcome();
+        expect(name).toBeUndefined();
+        expect(cards).toEqual([]);
+      });
+    },
+  );
+
+  it("makes no card for a name of A that B saw, over a link of B not sent yet", async () => {
+    await save(a, await open(a), () => ({ name: "Gratin A" }));
+    await a.sync();
+    const opened = await open(b);
+    await b.sync();
+    await save(b, opened, setLink);
+    const reopened = await open(b);
+    expect(reopened).toMatchObject({ name: "Gratin A", pending: true });
+
+    await save(b, reopened, () => ({ name: "Gratin A au four" }));
+
+    expect(await outcome()).toEqual({
+      ...UNTOUCHED,
+      name: "Gratin A au four",
+      link: LINK,
+    });
+  });
+
+  it("makes no card for a line A changed long ago, over a change of B not sent yet", async () => {
+    await save(a, await open(a), relabel("Ail", "Ail A"));
+    await converge();
+    await save(b, await open(b), setLink);
+    b.beforePushAnswer = async () => {
+      await save(b, await open(b), () => ({ course: "dessert" }));
+    };
+    b.pushesBeforeFailure = 1;
+    await b.engine.sync();
+    b.pushesBeforeFailure = null;
+    const opened = await open(b);
+    expect(opened.pending).toBe(true);
+
+    await b.store.dishes.remove(dishId, { today: WEEK, opened });
+
+    const { name, cards } = await outcome();
+    expect(name).toBeUndefined();
+    expect(cards).toEqual([]);
   });
 });
