@@ -134,9 +134,11 @@ export function write<Result>(
   // the gesture is written cannot make it look better informed than it was.
   let cursor: Promise<number> | undefined;
 
-  // An article whose dish has left its meal is only written by « Annuler »,
-  // for a gesture made before the dish left: the server makes it follow the
-  // dish, as any gesture made without knowing of the move (ticket #180).
+  // The list does not show an article whose dish has left its meal: writing it
+  // comes from « Annuler » or from a list opened before. The server makes it
+  // follow the dish if it was moved, as any gesture made without knowing of
+  // the move (ticket #180). This device cannot tell a move from a removal:
+  // for a removal, the server finds nothing to follow.
   const knownVersion = async (row: AnyRow) => {
     const known = await (cursor ??= readCursor(db));
     if (typeof row.mealDishId !== "string") return known;
