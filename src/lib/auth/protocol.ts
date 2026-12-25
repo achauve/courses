@@ -11,6 +11,17 @@ export const AUTH_PATHS = {
   signOut: "/api/auth/logout",
 } as const;
 
+/**
+ * Header by which a device says whether the application is installed: on an
+ * iPhone, the application and Safari each have their own session, and nothing
+ * else tells them apart for sure (ticket #220).
+ */
+export const DISPLAY_HEADER = "X-Courses-Display";
+export const DISPLAY_MODES = {
+  installed: "installed",
+  browser: "browser",
+} as const;
+
 /** The sign-in page: the only one a locked device shows (ticket #116). */
 export const SIGN_IN_PAGE = "/connexion";
 
@@ -37,11 +48,20 @@ export const AUTH_ERRORS = {
   unavailable: "unavailable",
 } as const;
 
+const EMAIL_MAX_LENGTH = 254;
+const UUID_LENGTH = 36;
+const TOKEN_LENGTH = 43;
+
+/**
+ * An address: one « @ », no space, and a dot inside the domain, neither its
+ * first nor its last character. `abort`: a value of the wrong length stops
+ * there, here and below, and no pattern is run on it.
+ */
 export const emailSchema = z
   .string()
   .trim()
-  .max(254)
-  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+  .max(EMAIL_MAX_LENGTH, { abort: true })
+  .regex(/^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/);
 
 export const signInRequestSchema = z.object({ email: z.string() });
 
@@ -55,10 +75,15 @@ export type SignInRequested = z.infer<typeof signInRequestedSchema>;
 
 export const verifyRequestSchema = z.union([
   z.object({
-    challengeId: z.uuid(),
-    code: z.string().regex(new RegExp(`^\\d{${CODE_LENGTH}}$`)),
+    challengeId: z.string().length(UUID_LENGTH, { abort: true }).pipe(z.uuid()),
+    code: z.string().length(CODE_LENGTH, { abort: true }).regex(/^\d+$/),
   }),
-  z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
+  z.object({
+    token: z
+      .string()
+      .length(TOKEN_LENGTH, { abort: true })
+      .regex(/^[A-Za-z0-9_-]+$/),
+  }),
 ]);
 export type VerifyRequest = z.infer<typeof verifyRequestSchema>;
 

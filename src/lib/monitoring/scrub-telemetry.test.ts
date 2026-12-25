@@ -561,6 +561,17 @@ describe("scrubServerLog", () => {
     });
   });
 
+  it("keeps the names of the columns left out, and nothing that is not a name", () => {
+    const leftOutOf = (leftOut: string) =>
+      scrubServerLog({ level: "warn", message: "x", attributes: { leftOut } })
+        .attributes?.leftOut;
+    const names = "shoppingDishes.checkedAt,shoppingItems";
+
+    expect(leftOutOf(names)).toBe(names);
+    expect(leftOutOf("Poulet rôti")).toBeUndefined();
+    expect(leftOutOf("shoppingItems.3fa9c1d2")).toBeUndefined();
+  });
+
   it("drops the stack, the template, the parameters and any other attribute", () => {
     const clean = scrubServerLog({
       level: "error",

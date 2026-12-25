@@ -2,6 +2,8 @@
  * The sign-in routes, as the browser calls them. Each call says what
  * happened in terms the screen can show; none throws.
  */
+import { displayHeader } from "@/lib/pwa/platform";
+
 import {
   AUTH_ERRORS,
   AUTH_PATHS,
@@ -31,7 +33,7 @@ async function post(
   try {
     const response = await fetchImpl(path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...displayHeader() },
       body: JSON.stringify(body),
       credentials: "same-origin",
     });

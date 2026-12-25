@@ -103,6 +103,20 @@ const rowRefSchema = z.object({ table: tableSchema, id: idSchema });
 
 export type RowRef = z.infer<typeof rowRefSchema>;
 
+/**
+ * A row received that this version of the application cannot read (ticket
+ * #219): not stored, only noted (`noteUnreadableRows`, `local-db/meta.ts`).
+ */
+export interface UnreadableRow {
+  table: TableName;
+  /** Empty when even the identifier cannot be read. */
+  id: string;
+  /** Its `serverVersion`; 1, the first one, when it cannot be read. */
+  version: number;
+  /** The first column refused; empty for the row as a whole. */
+  column: string;
+}
+
 /** Rows by table; a table without rows may be left out. */
 const rowsSchema = z.object(
   Object.fromEntries(
@@ -170,6 +184,64 @@ export const pullResponseSchema = z.object({
 });
 
 export type PullResponse = z.infer<typeof pullResponseSchema>;
+
+/** The rows as they come: each one is then read on its own (`readRows`). */
+const receivedRowsSchema = z.object(
+  Object.fromEntries(
+    TABLE_NAMES.map((table) => [table, z.array(z.unknown()).optional()]),
+  ),
+) as unknown as z.ZodType<Partial<Record<TableName, unknown[]>>>;
+
+/** The answers as a device reads them: whole but for their rows. */
+export const receivedPushSchema = z.object({
+  ...pushResponseSchema.shape,
+  rows: receivedRowsSchema,
+});
+export const receivedPullSchema = z.object({
+  ...pullResponseSchema.shape,
+  rows: receivedRowsSchema,
+});
+
+/** The first column of a row that is refused, or the row once read. */
+function readRow(table: TableName, row: unknown) {
+  try {
+    const { data, error } = ROW_SCHEMAS[table].safeParse(row);
+    return error === undefined
+      ? { data }
+      : { column: String(error.issues[0]?.path[0] ?? "") };
+  } catch {
+    // A text no identifier can be derived from.
+    return { column: "" };
+  }
+}
+
+/**
+ * Reads the rows of an answer one by one: one that this version cannot read
+ * does not hold back the others.
+ */
+export function readRows(received: Partial<Record<TableName, unknown[]>>): {
+  rows: Partial<Dataset>;
+  unreadable: UnreadableRow[];
+} {
+  const rows: Partial<Record<TableName, unknown[]>> = {};
+  const unreadable: UnreadableRow[] = [];
+  for (const table of TABLE_NAMES) {
+    for (const row of received[table] ?? []) {
+      const { data, column } = readRow(table, row);
+      if (column === undefined) {
+        (rows[table] ??= []).push(data);
+        continue;
+      }
+      const { id, serverVersion } = (row ?? {}) as Record<string, unknown>;
+      const version = Number.isSafeInteger(serverVersion)
+        ? Math.max(1, serverVersion as number)
+        : 1;
+      const known = typeof id === "string" ? id : "";
+      unreadable.push({ table, id: known, version, column });
+    }
+  }
+  return { rows: rows as Partial<Dataset>, unreadable };
+}
 
 /** Error codes of the sync routes, in the `error` property of the answer. */
 export const SYNC_ERRORS = {
