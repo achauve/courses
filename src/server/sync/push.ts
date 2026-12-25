@@ -93,6 +93,7 @@ import {
   lockRow,
   readRows,
   updateRow,
+  UnreadableRowError,
   type Db,
   type ServerRow,
 } from "./rows";
@@ -203,18 +204,31 @@ function clamp(context: Context, time: string): string {
 }
 
 /**
- * A time held as a value of a last-gesture group, never later than the
- * clock of the server either, like the time of the gesture: the time a
- * store went back to the order of addition (ticket #138).
+ * The mutation with every time it gives as a value brought back to the clock
+ * of the server: the times of the gestures, and those held as a value, like
+ * the return of a store to the order of addition (ticket #138). Done once,
+ * before anything else, so that no way to a row can leave it out (ticket
+ * #219).
+ *
+ * Not `actedAt`: two mutations with the same one are one gesture, and those
+ * of a device ahead of the server would all get the same.
  */
-function clampedValue(
+function withClampedTimes(
   context: Context,
-  column: ColumnDef,
-  value: unknown,
-): unknown {
-  return column.type === "timestamp" && typeof value === "string"
-    ? clamp(context, value)
-    : value;
+  mutation: PushedMutation,
+): PushedMutation {
+  const columns = businessColumns(mutation.table);
+  const fields = Object.fromEntries(
+    Object.entries(mutation.fields).map(([name, value]) => [
+      name,
+      Object.hasOwn(columns, name) &&
+      columns[name]!.type === "timestamp" &&
+      typeof value === "string"
+        ? clamp(context, value)
+        : value,
+    ]),
+  );
+  return { ...mutation, fields };
 }
 
 /** Same value on both sides: texts are compared without surrounding spaces. */
@@ -232,8 +246,20 @@ function sameValue(column: ColumnDef, left: unknown, right: unknown): boolean {
   return Object.is(left, right);
 }
 
+function parseRow(table: TableName, candidate: Fields) {
+  try {
+    return ROW_SCHEMAS[table].safeParse(candidate);
+  } catch (error) {
+    // No identifier can be derived from a text that is not well formed (half
+    // of a surrogate pair): refused alone, instead of failing the push every
+    // time the device sends its queue again.
+    if (error instanceof URIError) throw new Rejection("invalid_row:text");
+    throw error;
+  }
+}
+
 function validate(table: TableName, candidate: Fields): ServerRow {
-  const parsed = ROW_SCHEMAS[table].safeParse(candidate);
+  const parsed = parseRow(table, candidate);
   if (!parsed.success) {
     const path = parsed.error.issues[0]?.path.join(".") ?? "";
     throw new Rejection(`invalid_row:${path}`);
@@ -335,7 +361,7 @@ async function reviveParent(
   if (deletion === undefined) return undefined;
   await updateRow(context.db, parentTable, parentId, {
     deletedAt: null,
-    ...deleteMention(parent, deletion.userId, deletion.actedAt),
+    ...deleteMention(parent, deletion.userId, clamp(context, deletion.actedAt)),
   });
   touch(context, parentTable, parentId);
   return { kind: "delete", table: parentTable, rowId: parentId };
@@ -392,10 +418,7 @@ function resolveChanges(
     // At the same time, the gesture that arrives last wins.
     if (latest !== null && Date.parse(incoming) < Date.parse(latest)) continue;
     for (const name of new Set([...names, timeColumn])) {
-      const value =
-        name === timeColumn
-          ? incoming
-          : clampedValue(context, columns[name]!, wanted[name]);
+      const value = name === timeColumn ? incoming : wanted[name];
       if (!sameValue(columns[name]!, current[name], value)) {
         changes[name] = value;
       }
@@ -406,7 +429,7 @@ function resolveChanges(
 
 /**
  * The time of each gesture group a creation sets: the time the device gave,
- * never later than the clock of the server, or the time of the mutation when
+ * or the time of the mutation, never later than the clock of the server, when
  * the device left it out while setting a column of the group. A time given
  * as null is kept: the state the row starts in, not a gesture (an article
  * not checked yet).
@@ -416,17 +439,8 @@ function gestureTimesOfCreation(
   mutation: PushedMutation,
   fields: Fields,
 ): void {
-  const columns = allColumns(mutation.table);
-  for (const [name, value] of Object.entries(fields)) {
-    if (gestureTimeOf(mutation.table, name) !== undefined) {
-      fields[name] = clampedValue(context, columns[name]!, value);
-    }
-  }
   for (const timeColumn of gestureTimeColumns(mutation.table)) {
-    const time = fields[timeColumn];
-    if (typeof time === "string") {
-      fields[timeColumn] = clamp(context, time);
-    } else if (
+    if (
       !Object.hasOwn(mutation.fields, timeColumn) &&
       Object.keys(mutation.fields).some(
         (name) =>
@@ -739,7 +753,11 @@ async function applyChange(
       ...current,
       ...changes,
       deletedAt: null,
-      ...deleteMention(current, deletion.userId, deletion.actedAt),
+      ...deleteMention(
+        current,
+        deletion.userId,
+        clamp(context, deletion.actedAt),
+      ),
     });
     const written = [
       ...Object.keys(changes),
@@ -1110,7 +1128,6 @@ async function writeStates(
 ): Promise<void> {
   const { db, deviceId, session } = context;
   for (const { table, state, fields } of writes) {
-    validate(table, { ...state, ...fields });
     const serverVersion = await updateRow(db, table, state.id, fields);
     await record(
       db,
@@ -1229,11 +1246,14 @@ async function followMove(
 }
 
 /**
- * Errors of Postgres that are the fault of the data sent (integrity
- * constraint, invalid value): the mutation is rejected. Anything else is a
- * failure of the server, and fails the whole push.
+ * Errors that are the fault of the data sent (integrity constraint, invalid
+ * value, a row no device could read): the mutation is rejected. Anything else
+ * is a failure of the server, and fails the whole push.
  */
 function dataErrorReason(error: unknown): string | undefined {
+  if (error instanceof UnreadableRowError) {
+    return `unreadable_row:${error.path}`;
+  }
   if (typeof error !== "object" || error === null) return undefined;
   const { code, constraint } = error as {
     code?: unknown;
@@ -1252,10 +1272,11 @@ function dataErrorReason(error: unknown): string | undefined {
  */
 async function processMutation(
   context: Context,
-  mutation: PushedMutation,
+  received: PushedMutation,
   carried?: Carried,
 ): Promise<Outcome> {
   const { db } = context;
+  const mutation = withClampedTimes(context, received);
   const author = {
     userId: context.session.userId,
     deviceId: context.deviceId,
