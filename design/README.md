@@ -14,7 +14,9 @@ Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance
 | [`mockups/tableau.html`](mockups/tableau.html) | Le mode Tableau des plats, sur ordinateur : édition dans la cellule, actions en lot, nettoyage (ticket #102). |
 | [`mockups/categories.html`](mockups/categories.html) | La gestion des catégories. |
 | [`mockups/ajout-plat.html`](mockups/ajout-plat.html) | L'ajout d'un plat à un repas depuis la vue semaine, et le retrait. |
-| [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique. |
+| [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique ; message sur un appareil déconnecté à distance (ticket #220). |
+| [`mockups/compte.html`](mockups/compte.html) | La page Compte, ouverte par l'avatar, avec l'entrée « Appareils connectés » (ticket #220). |
+| [`mockups/appareils.html`](mockups/appareils.html) | Les appareils connectés au compte : les voir, les déconnecter (ticket #220). |
 | [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article ; « Pas urgent » et ordre des articles (ticket #137) ; articles réguliers à cocher (ticket #163). |
 | [`mockups/reguliers.html`](mockups/reguliers.html) | La gestion des articles réguliers : ajout, nom, magasin, ordre, suppression (ticket #163). |
 | [`mockups/magasins.html`](mockups/magasins.html) | La gestion des magasins et de leur ordre. |
@@ -47,7 +49,9 @@ semaine.html?etat=hors-ligne
 | `tableau.html` | `repos`, `tri`, `nom`, `erreur-nom`, `type`, `categories`, `recette`, `erreur-lien`, `panneau`, `selection`, `menu`, `annuler`, `nettoyage`, `suppression`, `proches`, `rien` |
 | `categories.html` | `liste`, `edition`, `suppression` |
 | `ajout-plat.html` | `choix`, `recherche`, `aucun`, `libre`, `creation`, `detail`, `retire`, `texte`, `texte-retire`, `derniere` |
-| `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` |
+| `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` ; ticket #220 : `a-distance`, `a-distance-perdues` |
+| `compte.html` | `compte`, `integre` (variante écartée) |
+| `appareils.html` | `liste`, `confirmer`, `confirmer-tous`, `en-cours`, `deconnecte`, `tous-deconnectes`, `echec`, `seul`, `chargement`, `hors-ligne`, `indisponible` |
 | `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` ; ticket #137 : `article-urgent`, `pasurgent`, `pasurgent-ouvert`, `article-pasurgent`, `remis`, `ordre`, `ordre-glisser`, `ordre-menu`, `ordre-clavier`, `ordre-retenu`, `ajoute` ; ticket #163 : `reguliers-entree`, `reguliers`, `reguliers-coches`, `reguliers-magasins`, `reguliers-ajoutes`, `reguliers-vide`, `article-regulier`, `article-rendu`, `article-deja-regulier` |
 | `reguliers.html` | `liste`, `ajout`, `ajoute`, `doublon`, `modifier`, `magasin`, `reordonner`, `deplacer`, `supprime`, `sans-magasin`, `vide` |
 | `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `suppression-reguliers`, `vide` |
@@ -258,6 +262,7 @@ Grille de 4 px : c'est l'échelle par défaut de Tailwind, à utiliser telle que
 | Liste de courses : ordonner, passer en pas urgent, remettre à acheter | `ArrowUpDown`, `ArrowDownToLine`, `ArrowUpToLine` |
 | Articles réguliers, importer une liste | `Repeat`, `ListPlus` |
 | Recevoir le code, reconnexion requise, information | `Mail`, `KeyRound`, `Info` |
+| Appareils connectés, téléphone ou tablette, ordinateur, se déconnecter | `MonitorSmartphone`, `Smartphone`, `Monitor`, `LogOut` |
 | Pictogrammes de catégorie proposés | `Zap`, `Clock`, `Hourglass`, `Snowflake`, `Leaf`, `Flame`, `Star`, `Users`, `Soup` ; `Ban` pour « aucun » |
 
 ## La vue semaine
@@ -936,6 +941,101 @@ Propositions, à valider (voir Questions) :
 - Le champ du code déclare `autocomplete="one-time-code"` et un clavier numérique : iOS propose le code reçu au-dessus du clavier. Coller les six chiffres dans la première case les répartit. La validation part seule au sixième chiffre ; le bouton reste pour qui préfère.
 - Durée de validité (10 minutes) et nombre d'essais (3) sont des valeurs d'exemple, à fixer avec le ticket d'authentification.
 
+## Appareils connectés (ticket #220)
+
+[`appareils.html`](mockups/appareils.html). Voir où son compte est ouvert, et déconnecter un appareil qu'on n'a plus en main. Chaque personne ne voit que ses propres appareils.
+
+Décisions du client déjà prises : un appareil déconnecté à distance est vidé à sa prochaine ouverture en ligne ; une session dure au plus six mois ; un appareil se reconnaît à son navigateur, son système, sa date de connexion et sa dernière activité, sans adresse IP ni localisation.
+
+### Où il se range
+
+- **Une entrée dans la page Compte** ([`compte.html`](mockups/compte.html)), celle qu'ouvre l'avatar et où se trouve « Se déconnecter ». Le bouton « Appareils connectés » s'y place juste au-dessus. Rien ne s'ajoute à la navigation.
+- **Un écran dans la coque**, comme Magasins : retour « Compte », titre, liste. Sur téléphone, une colonne ; à partir de 1024 px, la même colonne de 640 px à côté de la barre latérale, où la ligne du compte est marquée active.
+- « Se déconnecter » ne bouge pas. Sous « Cet appareil », une phrase dit où le trouver.
+
+### Ce que montre l'écran
+
+- **Deux listes** : « Cet appareil », une ligne sans bouton ; « Autres appareils », du plus récemment actif au plus ancien, avec un bouton « Déconnecter » par ligne.
+- **Une ligne** : le dessin d'un téléphone ou d'un ordinateur, « Safari sur iPhone », « Actif le 16 nov. », « Connecté le 14 nov. ». L'activité du jour et de la veille porte l'heure (« aujourd'hui à 8:12 », « hier à 21:40 »). L'activité est celle de la dernière synchronisation.
+- **« Application sur iPhone »** désigne l'application installée sur l'écran d'accueil. Sur iPhone, elle et Safari ont chacun leur connexion : sans cette distinction, le même téléphone apparaîtrait deux fois sous le même nom.
+- **Navigateur ou système non reconnu** : « Appareil inconnu », avec ses deux dates. C'est aussi le cas d'une session ouverte avant cette nouveauté, jusqu'à sa prochaine synchronisation.
+- **« Déconnecter tous les autres appareils »**, sous la liste, à partir de deux autres appareils. Avec un seul, le bouton de sa ligne suffit.
+
+### Déconnecter
+
+1. Le bouton ouvre une confirmation (`ConfirmDialog`). Elle nomme l'appareil, rappelle ses dates (deux iPhone peuvent porter le même nom) et dit les deux conséquences : il sera vidé à sa prochaine ouverture en ligne, et ses modifications pas encore synchronisées seront perdues.
+2. Pendant l'envoi, le bouton est grisé et garde son libellé : la ligne ne bouge pas (`?vue=en-cours`).
+3. L'appareil quitte la liste, et un encadré le confirme en haut de l'écran. Il reste affiché tant qu'on ne quitte pas l'écran. Pas d'« Annuler » : le geste ne se rattrape pas, d'où la confirmation.
+4. Si le serveur ne répond pas, un bandeau rouge le dit et l'appareil reste dans la liste. Le geste n'est jamais mis en attente : on ne doit pas croire déconnecté un appareil qui ne l'est pas.
+
+| Confirmation | Texte |
+| --- | --- |
+| Un appareil | **Déconnecter Chrome sur Windows ?** Connecté le 3 août, actif le 12 octobre. À sa prochaine ouverture en ligne, il sera vidé de ses menus, plats et listes. Ses modifications pas encore synchronisées seront perdues. |
+| Tous les autres | **Déconnecter tous les autres appareils ?** À leur prochaine ouverture en ligne, vos 3 autres appareils seront vidés de leurs menus, plats et listes. Leurs modifications pas encore synchronisées seront perdues. Cet appareil reste connecté. |
+
+### Les autres états
+
+| Cas | Ce que montre l'écran |
+| --- | --- |
+| Un seul appareil (`?vue=seul`) | « Cet appareil », puis « Aucun autre appareil n'est connecté à votre compte. » Aucun bouton. |
+| Chargement (`?vue=chargement`) | « Chargement de vos appareils… » |
+| Ouvert hors ligne (`?vue=hors-ligne&etat=hors-ligne`) | « Liste indisponible hors ligne ». Elle s'affiche seule au retour du réseau. |
+| Réseau coupé quand la liste est déjà affichée (`?etat=hors-ligne`) | La liste reste. Un geste échoue avec le bandeau rouge. |
+| Serveur injoignable (`?vue=indisponible&etat=erreur`) | « Liste indisponible pour le moment », avec « Réessayer ». |
+
+La liste n'est pas gardée sur l'appareil : une copie ancienne pourrait montrer comme connecté un appareil qui ne l'est plus, ou l'inverse.
+
+### Sur l'appareil déconnecté à distance
+
+À sa prochaine ouverture en ligne, il est vidé et affiche l'écran de connexion ([`connexion.html?vue=a-distance`](mockups/connexion.html?vue=a-distance)), avec ce bandeau :
+
+> **Cet appareil a été déconnecté depuis un autre.** Les menus, plats et listes en ont été effacés. Ils reviendront à la prochaine connexion.
+
+- S'il avait des modifications en attente, une phrase de plus les compte : « 2 modifications qui n'avaient pas pu être envoyées sont perdues. » (`?vue=a-distance-perdues`). L'appareil doit les compter avant de se vider.
+- L'adresse n'est pas préremplie : elle est effacée avec le reste.
+- Si l'application est ouverte à ce moment-là, elle passe à cet écran dès la synchronisation suivante.
+- **Une session expirée garde son écran actuel** (« Reconnectez-vous », « Rien n'est perdu ») : elle ne vide rien. Les deux messages ne doivent jamais se confondre.
+
+### Limites à connaître
+
+- **Un appareil jamais rouvert en ligne n'est jamais vidé.** Les confirmations disent « à sa prochaine ouverture en ligne » pour cette raison.
+- **Un appareil dont la session a expiré quitte la liste sans avoir été vidé** : après trois mois sans servir (règle actuelle) ou six mois après sa connexion. On ne peut alors plus le vider à distance. Une phrase sous la liste le dit ; un téléphone perdu se déconnecte donc sans attendre.
+- **Un iPad peut s'annoncer comme un Mac** : Safari sur iPad se présente souvent ainsi. La ligne dirait alors « Safari sur Mac ».
+
+### Clavier et lecteur d'écran
+
+- Chaque bouton nomme sa cible : « Déconnecter Chrome sur Windows, connecté le 3 août ».
+- La confirmation place le focus sur « Annuler ». Annulée, elle le rend au bouton d'origine ; confirmée, elle le place sur l'encadré de résultat, puisque la ligne a disparu.
+- Résultat, chargement et hors-ligne en `role="status"` ; échecs en `role="alert"`.
+
+### Variante écartée
+
+**La liste dans la page Compte** (`compte.html?vue=integre`) : un appui de moins. Mais cette page sert surtout à revenir ou à se déconnecter, et doit marcher sans réseau ; la liste y ajouterait un chargement, un état hors ligne, et plusieurs boutons « Déconnecter » à côté de « Se déconnecter ».
+
+### À valider
+
+| # | Question | Recommandation |
+| --- | --- | --- |
+| 1 | **Où ranger l'écran** : une entrée « Appareils connectés » dans la page Compte, ou la liste directement dans cette page (`compte.html?vue=integre`) ? | Une entrée, au-dessus de « Se déconnecter », qui ouvre un écran à part. |
+| 2 | **L'application installée** se distingue-t-elle du navigateur (« Application sur iPhone » et « Safari sur iPhone ») ? | Oui : sur iPhone, ce sont deux connexions séparées. |
+| 3 | **Hors ligne**, ne pas montrer la liste plutôt que d'en montrer une copie ancienne ? | Oui. |
+| 4 | Un appareil déconnecté **quitte la liste tout de suite**, sans attendre qu'il ait été vidé ? | Oui. L'encadré rappelle qu'il sera vidé à sa prochaine ouverture en ligne. |
+| 5 | **« Déconnecter tous les autres appareils »** seulement à partir de deux autres appareils ? | Oui. |
+| 6 | Sur l'appareil vidé, **dire combien de modifications sont perdues**, s'il y en avait ? | Oui. |
+| 7 | **La phrase sous la liste** (trois mois sans servir, six mois au plus, pas vidé pour autant) : la garder ? | Oui : elle explique pourquoi un appareil disparaît, et qu'il n'est pas vidé. |
+
+### Ajouts au design system
+
+| Classe | Rôle |
+| --- | --- |
+| `.devicerow` | Ligne de liste (`.catrow`) avec un dessin, un nom, deux dates et un bouton |
+| `.deviceall` | « Déconnecter tous les autres appareils » : pleine largeur sur téléphone |
+| `.devicenote` | Résultat du dernier geste, sur l'encadré neutre (`.note`) |
+| `.devicehint`, `.devicenone` | Phrase d'aide et liste vide |
+| `.accountactions` | Boutons de la page Compte |
+
+Tout le reste existe déjà : `.catlist`, `.sectionlabel`, `.dialog`, `.empty`, `.banner`, `.note`, boutons de 44 px.
+
 ## Conflits de synchronisation
 
 Règle du client (ADR 0001, § 6.2) : rien n'est écrasé ni supprimé ; la version arrivée en second est conservée dans un doublon marqué « conflit », et le foyer trie à la main.
@@ -1004,6 +1104,7 @@ Le compteur de conflits est global : il est maquetté sur les écrans Plats, Lis
 | `.dpop` | `Popover` ancré à la cellule, avec une `listbox` (type) ou des `Toggle` (catégories) |
 | `.bulkbar` | Barre propre à l'application (`role="toolbar"`), menus en `DropdownMenu` |
 | `.sheet--side` | `Sheet` `side="right"` |
+| `.devicerow` | Ligne propre à l'application, dessinée comme celles de Magasins |
 | `.tabbar`, `.sidebar`, `.fab` | Composants propres à l'application |
 
 ## États
@@ -1048,6 +1149,8 @@ Autres états des nouveaux écrans :
 | Gestion des articles réguliers | Liste, ajout, ajouté, nom refusé, modification, choix du magasin, glissement, menu de déplacement, supprimé, magasin supprimé, vide |
 | Historique | Rempli (avec un plat supprimé), vide |
 | Conflits à trier | Plusieurs conflits, un conflit réglé, note d'un repas, aucun |
+| Appareils connectés | Liste, confirmation (un, tous), envoi en cours, déconnecté, tous déconnectés, échec, un seul appareil, chargement, hors ligne, serveur injoignable |
+| Écran de connexion après un vidage à distance | Sans perte, avec des modifications perdues |
 | Code de connexion | En cours de saisie (case active), incorrect, expiré (cases désactivées) |
 
 ## Accessibilité
@@ -1262,5 +1365,7 @@ Ticket #137 : les 19 écrans de `courses.html` mesurés de la même façon à 37
 Ticket #163 : les 28 écrans de `courses.html`, les 11 de `reguliers.html` et les 7 de `magasins.html` mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 368 combinaisons, sans écart. Rendu vérifié dans Chromium à 375, 390 et 1280 px. Contrastes de texte des nouveaux écrans au-dessus de 4,5:1 dans les deux thèmes. Le maintien des coches, le focus et les annonces sont décrits, pas simulés.
 
 Ticket #177 : tous les écrans de `semaine.html` (10), `plat.html` (13), `ajout-plat.html` (10), `historique.html` (4) et `conflits.html` (4) mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 328 combinaisons, sans écart. Rendu des nouveaux écrans vérifié dans Chromium, pas dans chaque combinaison. Le clavier du téléphone est dessiné : son maintien ouvert après un appui sur « + » est à vérifier sur un vrai iPhone. Glissement, focus et annonces sont décrits, pas simulés.
+
+Ticket #220 : tous les écrans de `appareils.html` (11), `compte.html` (2) et `connexion.html` (8), et l'écran par défaut de six autres pages, mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 248 combinaisons, sans écart. Rendu des nouveaux écrans vérifié dans Chromium, pas dans chaque combinaison. Contrastes de texte des nouveaux écrans au-dessus de 4,5:1 dans les deux thèmes. Focus et annonces sont décrits, pas simulés.
 
 Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.

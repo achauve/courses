@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-vue="email" data-vues="email:E-mail|refusee:Adresse refusée|code:Code|incorrect:Code incorrect|expire:Code expiré|session:Session expirée">
+<html lang="fr" data-vue="email" data-vues="email:E-mail|refusee:Adresse refusée|code:Code|incorrect:Code incorrect|expire:Code expiré|session:Session expirée|a-distance:Déconnecté à distance|a-distance-perdues:À distance, modifications perdues">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,6 +11,7 @@
       d'inscription, pas de mot de passe.
 
         ?vue=email|refusee|code|incorrect|expire|session
+             |a-distance|a-distance-perdues (ticket #220)
         ?theme=light|dark
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -28,7 +29,9 @@
       html:not([data-vue="code"]) [data-vue-only="code"],
       html:not([data-vue="incorrect"]) [data-vue-only="incorrect"],
       html:not([data-vue="expire"]) [data-vue-only="expire"],
-      html:not([data-vue="session"]) [data-vue-only="session"] {
+      html:not([data-vue="session"]) [data-vue-only="session"],
+      html:not([data-vue="a-distance"]) [data-vue-only="a-distance"],
+      html:not([data-vue="a-distance-perdues"]) [data-vue-only="a-distance-perdues"] {
         display: none !important;
       }
     </style>
@@ -199,6 +202,56 @@
           <a class="btn btn--ghost btn--block" href="semaine.html?etat=reconnexion">Plus tard, continuer sans synchroniser</a>
         </form>
         <p class="auth__note">Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.</p>
+      </section>
+
+      <section class="auth__card" data-vue-only="a-distance" aria-labelledby="a-distance-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="a-distance-titre">Connexion</h1>
+          <p class="auth__text">Saisissez votre adresse e-mail&nbsp;: vous recevrez un lien et un code de connexion.</p>
+        </div>
+        <div class="banner banner--warning" role="status">
+          <span class="icon icon-log-out" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Cet appareil a été déconnecté depuis un autre.</span> Les menus, plats et listes en ont été effacés. Ils reviendront à la prochaine connexion.</p>
+          </div>
+        </div>
+        <form class="form">
+          <div class="field">
+            <label class="label" for="a-distance-email">Adresse e-mail</label>
+            <input class="input" id="a-distance-email" type="email" value="" placeholder="prenom@exemple.fr" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false">
+          </div>
+          <button class="btn btn--primary btn--block" type="submit"><span class="icon icon-mail" aria-hidden="true"></span>Recevoir mon code</button>
+        </form>
+        <p class="auth__note">Application privée. Pas de mot de passe, pas d'inscription.</p>
+      </section>
+
+      <section class="auth__card" data-vue-only="a-distance-perdues" aria-labelledby="a-distance-perdues-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="a-distance-perdues-titre">Connexion</h1>
+          <p class="auth__text">Saisissez votre adresse e-mail&nbsp;: vous recevrez un lien et un code de connexion.</p>
+        </div>
+        <div class="banner banner--warning" role="status">
+          <span class="icon icon-log-out" aria-hidden="true"></span>
+          <div class="banner__body">
+            <p><span class="banner__title">Cet appareil a été déconnecté depuis un autre.</span> Les menus, plats et listes en ont été effacés. Ils reviendront à la prochaine connexion. 2&nbsp;modifications qui n'avaient pas pu être envoyées sont perdues.</p>
+          </div>
+        </div>
+        <form class="form">
+          <div class="field">
+            <label class="label" for="a-distance-perdues-email">Adresse e-mail</label>
+            <input class="input" id="a-distance-perdues-email" type="email" value="" placeholder="prenom@exemple.fr" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false">
+          </div>
+          <button class="btn btn--primary btn--block" type="submit"><span class="icon icon-mail" aria-hidden="true"></span>Recevoir mon code</button>
+        </form>
+        <p class="auth__note">Application privée. Pas de mot de passe, pas d'inscription.</p>
       </section>
     </main>
   </body>
