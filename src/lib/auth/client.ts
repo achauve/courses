@@ -3,13 +3,19 @@
  * happened in terms the screen can show; none throws.
  */
 import { displayHeader } from "@/lib/pwa/platform";
+import { SYNC_ERRORS } from "@/lib/sync/protocol";
 
 import {
   AUTH_ERRORS,
   AUTH_PATHS,
   authErrorSchema,
+  devicesSchema,
+  disconnectedSchema,
   signInRequestedSchema,
   signedInSchema,
+  type Devices,
+  type Disconnected,
+  type DisconnectRequest,
   type SignInRequested,
   type SignedIn,
   type VerifyRequest,
@@ -24,6 +30,12 @@ export type VerifyResult =
   | ({ ok: true } & SignedIn)
   | { ok: false; reason: "invalidCode"; attemptsLeft: number }
   | { ok: false; reason: "expired" | "otherAccount" | "unavailable" };
+
+/**
+ * `refused`: the session of this device is over. The sync alone draws the
+ * consequences, locking the device or emptying it.
+ */
+type DevicesFailure = { ok: false; reason: "refused" | "unavailable" };
 
 async function post(
   path: string,
@@ -110,4 +122,38 @@ export async function signOut(
 ): Promise<boolean> {
   const response = await post(AUTH_PATHS.signOut, {}, fetchImpl);
   return response?.status === 200;
+}
+
+const devicesFailure = (
+  response: { status: number; json: unknown } | null,
+): DevicesFailure => ({
+  ok: false,
+  reason:
+    response?.status === 401 &&
+    errorOf(response.json)?.error === SYNC_ERRORS.unauthenticated
+      ? "refused"
+      : "unavailable",
+});
+
+/** The devices the account of this one is open on. */
+export async function listDevices(
+  fetchImpl: typeof fetch = fetch,
+): Promise<({ ok: true } & Devices) | DevicesFailure> {
+  const response = await post(AUTH_PATHS.devices, {}, fetchImpl);
+  const parsed = devicesSchema.safeParse(response?.json);
+  return response?.status === 200 && parsed.success
+    ? { ok: true, ...parsed.data }
+    : devicesFailure(response);
+}
+
+/** Disconnects one of them, or all the others. */
+export async function disconnectDevices(
+  request: DisconnectRequest,
+  fetchImpl: typeof fetch = fetch,
+): Promise<({ ok: true } & Disconnected) | DevicesFailure> {
+  const response = await post(AUTH_PATHS.disconnect, request, fetchImpl);
+  const parsed = disconnectedSchema.safeParse(response?.json);
+  return response?.status === 200 && parsed.success
+    ? { ok: true, ...parsed.data }
+    : devicesFailure(response);
 }

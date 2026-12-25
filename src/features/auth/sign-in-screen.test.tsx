@@ -12,8 +12,7 @@ import {
   readSignedOut,
   storeAccount,
 } from "@/lib/local-db/meta";
-import { purgeDevice } from "@/lib/local-db/purge";
-import { purgeDisconnectedDevice } from "@/lib/local-db/purge";
+import { purgeDevice, purgeDisconnectedDevice } from "@/lib/local-db/purge";
 import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { SyncEngineProvider } from "@/lib/sync/hooks";
