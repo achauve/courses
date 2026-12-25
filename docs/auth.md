@@ -11,10 +11,11 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/server/auth/session.ts` | `requireSession`, le garde unique des routes de données, et le renouvellement du cookie. |
 | `src/server/auth/tokens.ts` | Tirage et hachage des jetons et des codes. |
 | `src/server/auth/store.ts` | Ce que la connexion garde dans Postgres. |
+| `src/server/auth/devices.ts` | Les deux routes des appareils connectés : la liste, et la déconnexion à distance (#220). |
 | `src/server/auth/device.ts` | Ce que le serveur retient d'un appareil connecté : navigateur et système, chacun dans une liste fermée. |
 | `src/server/auth/cookies.ts` | Le cookie de session : attributs, lecture. |
 | `src/server/auth/mail.ts` | L'e-mail de connexion, et ses deux transports : Resend, ou un dossier local. |
-| `src/app/api/auth/request`, `verify`, `logout` | Les routes, qui ne font qu'appeler `routes.ts`. |
+| `src/app/api/auth/request`, `verify`, `logout`, `devices`, `devices/disconnect` | Les routes, qui ne font qu'appeler `routes.ts` et `devices.ts`. |
 | `src/lib/auth/` | Protocole partagé avec le navigateur, et appels des routes depuis le navigateur. |
 | `src/features/auth/` | Écran de connexion (`/connexion`). |
 | `src/components/app-shell/sign-in-gate.tsx` | Le verrou de l'application : rien de la coque tant que l'appareil n'est pas ouvert (#116). |
@@ -23,6 +24,7 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/db/migrations/0006_auth.sql` | Tables `auth_challenges`, `auth_sessions`, `auth_requests`. |
 | `src/db/migrations/0013_auth_challenge_without_member.sql` | Un défi sans membre, pour une adresse sans compte (#114). |
 | `src/db/migrations/0022_session_device.sql` | L'appareil d'une session (#220). |
+| `src/db/migrations/0023_session_wipe.sql` | La marque « à vider » d'une session déconnectée à distance (#220). |
 
 ## Variables d'environnement
 
@@ -124,9 +126,10 @@ Limite connue : en épuisant le rythme d'une adresse (10 demandes), quelqu'un qu
 | « Se déconnecter » | La session est révoquée, le cookie effacé. |
 | Nouvelle connexion dans le même navigateur (#220) | `verify` révoque la session dont le navigateur envoie encore le cookie. Les autres appareils ne changent pas. |
 | Personne retirée de `AUTH_MEMBERS` (#220) | Sa session est révoquée dès que son appareil se présente. Celles de ses appareils qui ne viennent pas le sont au renouvellement suivant de la session d'un autre membre, au plus une fois par heure et par appareil. Elles ne revivent pas si l'adresse est remise ; une adresse retirée puis remise avant tout passage garde ses sessions. |
+| Déconnectée depuis un autre appareil (#220) | La session est révoquée, et **son appareil se vide** : c'est le seul cas. Voir « Déconnecter un appareil à distance ». |
 | `AUTH_SECRET` changé | Comme une personne retirée, pour tout le monde. Remettre l'ancien secret ne rouvre pas les sessions déjà révoquées. |
 
-Dans tous ces cas, l'appareil se verrouille à sa synchro suivante, sans rien vider (« Se déconnecter » l'a vidé avant).
+Sauf déconnexion à distance, l'appareil se verrouille à sa synchro suivante, sans rien vider (« Se déconnecter » l'a vidé avant).
 
 ### Ce qui décrit un appareil
 
@@ -172,7 +175,7 @@ Décision du foyer (#116) : on ne peut rien faire dans l'application sans être 
 
 Le verrou est **côté appareil** : il empêche d'utiliser l'application, il ne chiffre pas la base locale. Quelqu'un qui a l'appareil en main et les outils du navigateur peut lire IndexedDB. Le serveur, lui, ne répond à rien sans session (`requireSession`).
 
-**L'adresse reste celle du compte.** Après un refus, la page de connexion demande un code pour l'adresse du compte, sans champ ni « Changer d'adresse ». Les modifications en attente sont celles de ce membre : elles ne doivent pas partir sous le nom de l'autre, ce qui arriverait si l'autre se connectait sur l'appareil. Pour changer de compte, on se déconnecte, avec l'avertissement sur les modifications qui seraient perdues. Un code ou un lien de l'autre compte (un e-mail ouvert dans ce navigateur, une saisie commencée avant le refus) est refusé par l'appareil sur tout appareil qui a un compte : rien n'est enregistré, et la session que le serveur vient d'ouvrir pour l'autre est aussitôt fermée (« Ce code est celui d'un autre compte »).
+**L'adresse reste celle du compte.** Après un refus, la page de connexion demande un code pour l'adresse du compte, sans champ ni « Changer d'adresse ». Les modifications en attente sont celles de ce membre : elles ne doivent pas partir sous le nom de l'autre, ce qui arriverait si l'autre se connectait sur l'appareil. Pour changer de compte, on se déconnecte, avec l'avertissement sur les modifications qui seraient perdues. Un code ou un lien de l'autre compte (un e-mail ouvert dans ce navigateur, une saisie commencée avant le refus) est refusé sur tout appareil qui a un compte : `verify` reçoit l'adresse de ce compte (`account`), et répond `409 other_account` sans ouvrir de session ni changer celle de l'appareil (« Ce code est celui d'un autre compte »). L'appareil refait ce contrôle sur la réponse avant d'enregistrer quoi que ce soit.
 
 **Un appareil jamais connecté** ne garde que les catégories de départ, identiques à celles du serveur (migration `0002`) et que la déconnexion laisse aussi. Il ne charge plus de données de démonstration, en développement non plus : elles viennent du serveur (`pnpm db:seed`) par la synchro, après connexion.
 
@@ -200,6 +203,38 @@ La base est vidée plutôt que supprimée : supprimer attend que les autres ongl
 - Un envoi déjà parti quand la purge a lieu arrive au serveur ; seule sa réponse est jetée.
 - Une modification faite dans un autre onglet pendant les quelques secondes de la confirmation est effacée sans être comptée.
 - Le navigateur peut garder l'adresse dans ses suggestions de formulaire : cela ne dépend pas de l'application.
+
+### Déconnecter un appareil à distance
+
+Décision du foyer (#220) : un membre peut déconnecter un de ses appareils depuis un autre, et cet appareil se vide.
+
+**Les routes**, en `POST`, passent par `requireSession` avant de lire quoi que ce soit, puis contrôlent l'origine :
+
+| Route | Réponse |
+|---|---|
+| `/api/auth/devices` | `{ devices }` : les sessions ouvertes du membre, celle de la demande d'abord. Chacune a l'identifiant de sa ligne, son navigateur, son système, si l'application est installée, la date de connexion et la dernière activité. Ni adresse, ni jeton, ni empreinte. |
+| `/api/auth/devices/disconnect` | `{ id }` ou `{ others: true }` → `{ disconnected }` : les identifiants des sessions réellement déconnectées. Jamais celle de la demande, ni celle d'un autre membre : un tel identifiant reçoit la même réponse qu'un identifiant inconnu, une liste vide. |
+
+**Le signal.** `disconnectSessions` révoque la session et pose `wipe_requested`, en une seule requête. C'est le seul endroit qui pose cette marque, et la base la refuse sur une session non révoquée. À sa synchro suivante, l'appareil reçoit `401 { "error": "unauthenticated", "wipe": true }`. Toute autre session refusée reçoit `401` sans `wipe`. Un appareil de la version précédente ne lit pas `wipe` : il se verrouille.
+
+**Sur l'appareil**, seule la synchro vide, avec `purgeDisconnectedDevice`. Une seule transaction, sur toutes les tables :
+
+1. `refuseIfLocked` : un appareil déjà verrouillé garde ce qu'il a ;
+2. `signedInAt` est comparé à celui du début de la synchro : une réponse tardive ne vide pas un appareil reconnecté depuis ;
+3. les modifications en attente sont comptées ;
+4. tout est vidé, et la marque `signedOut` porte leur nombre (`lostChanges`).
+
+Si la page se ferme au milieu, IndexedDB annule tout : l'appareil est intact, et le serveur redonne le signal à la synchro suivante. Si elle se ferme juste après, l'appareil est vide et l'écran de connexion dit pourquoi à la prochaine ouverture. L'écran fait ensuite effacer le cookie par `logout`, comme après « Se déconnecter ».
+
+Ne vident **jamais** : une session inconnue, expirée ou remplacée, un secret changé, une personne retirée, un `503`, un `401` au corps inattendu, un `wipe` qui n'est pas exactement `true`. Chaque cas a son test (`routes.pgtest.ts`, « disconnecting a device from another one » ; `engine.test.ts`, « a device disconnected from another one »).
+
+**Limites connues.**
+
+- Un appareil gardé hors ligne n'est jamais vidé.
+- Le serveur garde la marque jusqu'à l'échéance qu'avait la session (90 jours au plus après sa dernière synchro), plus un jour. Un appareil rouvert plus tard se verrouille, sans se vider.
+- Les modifications en attente d'un appareil vidé sont perdues : c'est voulu.
+- Se reconnecter avec un code avant la première synchro annule le vidage.
+- Quelqu'un qui tient un appareil ouvert peut déconnecter, donc vider, les autres appareils du membre.
 
 ## En développement et en test
 

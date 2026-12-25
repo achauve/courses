@@ -15,12 +15,14 @@ import {
 } from "vitest";
 
 import type { TestDatabase } from "@/db/testing";
+import { devicesSchema } from "@/lib/auth/protocol";
 import { deterministicId, newId } from "@/lib/model/ids";
 import { SYNC_SCHEMA_VERSION, type PushedMutation } from "@/lib/sync/protocol";
 import { createSyncRoutes, type SyncRoutes } from "@/server/sync/http";
 import { fields, openSyncDatabase } from "@/server/sync/testing";
 
 import { memberId, readAuthConfig, type AuthConfig } from "./config";
+import { createDeviceRoutes, type DeviceRoutes } from "./devices";
 import { MailError, type MailMessage, type SendMail } from "./mail";
 import { DEFAULT_LIMITS, createAuthRoutes, type AuthRoutes } from "./routes";
 import { requireSession } from "./session";
@@ -39,6 +41,7 @@ const DAY = 86_400_000;
 let database: TestDatabase;
 let auth: AuthRoutes;
 let sync: SyncRoutes;
+let devices: DeviceRoutes;
 let clock: Date;
 let outbox: MailMessage[];
 let send: SendMail;
@@ -62,13 +65,18 @@ beforeAll(async () => {
       deferred.push(task());
     },
   });
-  sync = createSyncRoutes(connect, (request) =>
+  const guard = (request: Request) =>
     requireSession(request, {
       db: database.client,
       now: clock,
       members: config.members,
-    }),
-  );
+    });
+  sync = createSyncRoutes(connect, guard);
+  devices = createDeviceRoutes({
+    db: () => database.client,
+    guard,
+    now: () => clock,
+  });
 });
 
 afterAll(async () => {
@@ -825,6 +833,297 @@ describe("the sessions of a member (ticket #220)", () => {
     expect(await sessions()).toMatchObject([
       { ...described, last_seen_at: clock },
     ]);
+  });
+});
+
+describe("disconnecting a device from another one (ticket #220)", () => {
+  const WIPE = { error: "unauthenticated", wipe: true };
+  const REFUSED = { error: "unauthenticated" };
+
+  async function list(cookie: string) {
+    const response = await devices.list(
+      post("/api/auth/devices", {}, { cookie }),
+    );
+    expect(response.status).toBe(200);
+    return devicesSchema.parse(await response.json()).devices;
+  }
+
+  async function disconnect(cookie: string, body: unknown) {
+    const response = await devices.disconnect(
+      post("/api/auth/devices/disconnect", body, { cookie }),
+    );
+    return { status: response.status, body: await response.json() };
+  }
+
+  /** What the device of this cookie is told at its next sync. */
+  async function told(cookie: string) {
+    const response = await pull(cookie);
+    return response.status === 200
+      ? "open"
+      : { status: response.status, body: await response.json() };
+  }
+
+  /** The identifier the list gives to the device of a cookie. */
+  const idOfDevice = async (cookie: string) =>
+    (await list(cookie)).find((device) => device.isCurrent)!.id;
+
+  it("lists the devices of the member only, this one first, without address, token nor hash", async () => {
+    const phone = await signInAs(CAMILLE);
+    await signInAs(ALEX);
+    const computer = await signInAs(CAMILLE);
+
+    const response = await devices.list(
+      post("/api/auth/devices", {}, { cookie: phone }),
+    );
+    const text = await response.text();
+    expect(JSON.parse(text)).toEqual({
+      devices: [true, false].map((isCurrent) => ({
+        id: expect.any(String),
+        isCurrent,
+        browser: "unknown",
+        system: "unknown",
+        isInstalled: false,
+        connectedAt: expect.any(String),
+        lastSeenAt: expect.any(String),
+      })),
+    });
+    for (const cookie of [phone, computer]) {
+      const token = cookie.split("=")[1]!;
+      expect(text).not.toContain(token);
+      expect(text).not.toContain(hashToken(token));
+    }
+    expect(text).not.toContain("example.test");
+    expect(text).not.toContain(idOf(CAMILLE));
+  });
+
+  it("tells that device, and it only, to empty itself, each time it comes", async () => {
+    const here = await signInAs(CAMILLE);
+    const lost = await signInAs(CAMILLE);
+    const other = await signInAs(CAMILLE);
+    const id = await idOfDevice(lost);
+
+    expect(await disconnect(here, { id })).toEqual({
+      status: 200,
+      body: { disconnected: [id] },
+    });
+
+    expect((await list(here)).map((device) => device.id)).not.toContain(id);
+    expect(await told(lost)).toEqual({ status: 401, body: WIPE });
+    expect(await told(lost)).toEqual({ status: 401, body: WIPE });
+    const pushed = await sync.push(
+      post("/api/sync/push", {}, { cookie: lost }),
+    );
+    expect(await pushed.json()).toEqual(WIPE);
+    // Emptied, its page has the cookie erased.
+    const signedOut = await auth.signOut(
+      post("/api/auth/logout", {}, { cookie: lost }),
+    );
+    expect(signedOut.status).toBe(200);
+    expect(await told(here)).toBe("open");
+    expect(await told(other)).toBe("open");
+  });
+
+  it("disconnects all the others at once, never this one nor those of someone else", async () => {
+    const here = await signInAs(CAMILLE);
+    const others = [await signInAs(CAMILLE), await signInAs(CAMILLE)];
+    const alex = await signInAs(ALEX);
+
+    const { body } = await disconnect(here, { others: true });
+
+    expect(body.disconnected).toHaveLength(2);
+    for (const cookie of others) {
+      expect(await told(cookie)).toEqual({ status: 401, body: WIPE });
+    }
+    expect(await told(here)).toBe("open");
+    expect(await told(alex)).toBe("open");
+  });
+
+  it("answers the same, and does nothing, for this device, someone else's, an unknown one or one already over", async () => {
+    const here = await signInAs(CAMILLE);
+    const alex = await signInAs(ALEX);
+    const over = await signInAs(CAMILLE);
+    const overId = await idOfDevice(over);
+    await auth.signOut(post("/api/auth/logout", {}, { cookie: over }));
+
+    for (const id of [
+      await idOfDevice(here),
+      await idOfDevice(alex),
+      newId(),
+      overId,
+    ]) {
+      expect(await disconnect(here, { id })).toEqual({
+        status: 200,
+        body: { disconnected: [] },
+      });
+    }
+    expect(await told(here)).toBe("open");
+    expect(await told(alex)).toBe("open");
+    expect(await told(over)).toEqual({ status: 401, body: REFUSED });
+  });
+
+  it("never tells to empty itself a device whose session ended any other way", async () => {
+    const alex = await signInAs(ALEX);
+    const signedOut = await signInAs(CAMILLE);
+    await auth.signOut(post("/api/auth/logout", {}, { cookie: signedOut }));
+    const replaced = await signInAs(CAMILLE);
+    const { body } = await ask(CAMILLE);
+    const current = (
+      await verify(
+        { challengeId: body.challengeId, code: codeOf(outbox.at(-1)!) },
+        { cookie: replaced },
+      )
+    ).cookie!.split(";")[0]!;
+    const unknown = `courses_session=${"a".repeat(43)}`;
+    const refused = { status: 401, body: REFUSED };
+    expect(await told(unknown)).toEqual(refused);
+    expect(await told(signedOut)).toEqual(refused);
+    expect(await told(replaced)).toEqual(refused);
+
+    // Taken out of the environment.
+    const members = config.members;
+    config = { ...config, members: members.slice(0, 1) };
+    expect(await told(alex)).toEqual(refused);
+    config = { ...config, members };
+    expect(await told(alex)).toEqual(refused);
+
+    // Expired; nothing can be asked of it from then on.
+    const here = await signInAs(ALEX);
+    later(89 * DAY);
+    expect(await told(here)).toBe("open");
+    later(2 * DAY);
+    expect(await told(current)).toEqual(refused);
+    expect((await disconnect(here, { others: true })).body).toEqual({
+      disconnected: [],
+    });
+    expect(await told(current)).toEqual(refused);
+
+    // The secret changed.
+    config = readAuthConfig({
+      NODE_ENV: "test",
+      AUTH_SECRET: "another-test-secret-".padEnd(40, "y"),
+      AUTH_MEMBERS: JSON.stringify({ [CAMILLE]: "Camille", [ALEX]: "Alex" }),
+    });
+    expect(await told(here)).toEqual(refused);
+  });
+
+  it("remembers it until the session would have expired, then refuses as any other", async () => {
+    const here = await signInAs(CAMILLE);
+    const lost = await signInAs(CAMILLE);
+    await disconnect(here, { others: true });
+
+    // Each request for a code forgets what no longer counts.
+    later(89 * DAY);
+    await ask(CAMILLE);
+    expect(await told(lost)).toEqual({ status: 401, body: WIPE });
+    later(3 * DAY);
+    await ask(CAMILLE);
+    expect(await told(lost)).toEqual({ status: 401, body: REFUSED });
+  });
+
+  it("cannot be asked in the database for a session still open", async () => {
+    await signInAs(CAMILLE);
+    await expect(
+      database.client.query("update auth_sessions set wipe_requested = true"),
+    ).rejects.toThrow("auth_sessions_wipe_only_revoked");
+  });
+
+  it("is refused without a session, before the body is read, and from another site", async () => {
+    for (const route of [devices.list, devices.disconnect]) {
+      const request = post("/api/auth/devices", { others: true });
+      const response = await route(request);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual(REFUSED);
+      expect(request.bodyUsed).toBe(false);
+    }
+    const here = await signInAs(CAMILLE);
+    const other = await signInAs(CAMILLE);
+    const response = await devices.disconnect(
+      post(
+        "/api/auth/devices/disconnect",
+        { others: true },
+        { cookie: here, origin: "https://evil.example" },
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(await told(other)).toBe("open");
+  });
+
+  it("answers that the service is unavailable, never a refusal, when the database fails", async () => {
+    const cookie = await signInAs(CAMILLE);
+    const broken = createDeviceRoutes({
+      db: () => ({
+        query: () => Promise.reject(new Error("connection refused")),
+      }),
+      guard: async () => ({ userId: idOf(CAMILLE), displayName: "Camille" }),
+    });
+    for (const route of [broken.list, broken.disconnect]) {
+      const response = await route(
+        post("/api/auth/devices", { others: true }, { cookie }),
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "unavailable" });
+    }
+  });
+
+  it("refuses a request that does not say plainly which device", async () => {
+    const here = await signInAs(CAMILLE);
+    const other = await signInAs(CAMILLE);
+    const id = await idOfDevice(other);
+
+    for (const body of [
+      {},
+      { others: false },
+      { others: "true" },
+      { id: "x" },
+      { id, others: true },
+      { id, more: "x".repeat(2000) },
+      null,
+    ]) {
+      expect(await disconnect(here, body)).toEqual({
+        status: 400,
+        body: { error: "invalid_request" },
+      });
+    }
+    expect(await told(other)).toBe("open");
+  });
+});
+
+describe("a code used on a device that holds another account", () => {
+  it("opens no session, and leaves the one of the device as it is", async () => {
+    const camille = await signIn();
+    for (const how of ["code", "link"] as const) {
+      const { body } = await ask(ALEX);
+      const email = outbox.at(-1)!;
+      const answer = await verify(
+        {
+          account: CAMILLE,
+          ...(how === "code"
+            ? { challengeId: body.challengeId, code: codeOf(email) }
+            : { token: tokenOf(email) }),
+        },
+        { cookie: camille },
+      );
+
+      expect(answer).toMatchObject({
+        status: 409,
+        body: { error: "other_account" },
+        cookie: null,
+      });
+      expect(await sessionCount()).toBe(1);
+      expect((await pull(camille)).status).toBe(200);
+      later(2 * MINUTE);
+    }
+  });
+
+  it("opens one for the account the device holds, however it is written", async () => {
+    const { body } = await ask(CAMILLE);
+
+    const answer = await verify({
+      account: " Camille@EXAMPLE.test",
+      challengeId: body.challengeId,
+      code: codeOf(outbox.at(-1)!),
+    });
+    expect(answer.status).toBe(200);
   });
 });
 

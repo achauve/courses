@@ -23,6 +23,7 @@ import {
   rereadUnreadableRows,
 } from "@/lib/local-db/meta";
 import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
+import { purgeDisconnectedDevice } from "@/lib/local-db/purge";
 import { withoutUnsetLateColumns } from "@/lib/model/tables";
 
 import { inNewTrace, reportIncident } from "@/lib/monitoring/identity";
@@ -125,7 +126,8 @@ class SyncStop extends Error {
 
 /** The server of the application refused the session (`requireSession`). */
 class SessionRefused extends Error {
-  constructor() {
+  /** `wipe`: its member disconnected this device from another one. */
+  constructor(readonly wipe: boolean) {
     super("Sync stopped: the session was refused");
     this.name = "SessionRefused";
   }
@@ -229,13 +231,17 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       throw new SyncStop("offline");
     }
     const payload: unknown = await response.json().catch(() => undefined);
-    const code = (payload as { error?: unknown } | undefined)?.error;
+    const { error: code, wipe } = (payload ?? {}) as {
+      error?: unknown;
+      wipe?: unknown;
+    };
     // Only the refusal of our own routes locks the device. A 401 of anything
     // else on the way (a proxy, the portal of a public network, a page of
     // the host) is a failure like any other: a device in a shop without a
     // real connection must stay usable.
     if (response.status === 401 && code === SYNC_ERRORS.unauthenticated) {
-      throw new SessionRefused();
+      // Only this exact value empties the device: anything else locks it.
+      throw new SessionRefused(wipe === true);
     }
     if (!response.ok) {
       throw new SyncStop(
@@ -346,9 +352,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         setState({ status: "locked", failure: null });
         return;
       }
-      // The device locks; the queue and the data stay, nothing is erased.
+      // The device locks; the queue and the data stay, nothing is erased,
+      // unless its member disconnected it from another device (#220).
       if (error instanceof SessionRefused) {
-        const marked = await markSessionRefused(db, signedInAt, now());
+        const marked = error.wipe
+          ? await purgeDisconnectedDevice(db, signedInAt)
+          : await markSessionRefused(db, signedInAt, now());
         // Not marked: locked meanwhile (another tab, signing out), or
         // signed in again, and the next sync uses the new session.
         const locked = marked || (await readDeviceLock(db)) !== "open";
