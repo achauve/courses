@@ -168,6 +168,10 @@ describe("a sync", () => {
       SYNC_PATHS.push,
       SYNC_PATHS.pull,
     ]);
+    // Beside the body, whether the application is installed (ticket #220).
+    for (const [, init] of server.fetch.mock.calls) {
+      expect(init?.headers).toMatchObject({ "X-Courses-Display": "browser" });
+    }
     const [push] = server.pushes;
     expect(push).toEqual({
       schemaVersion: SYNC_SCHEMA_VERSION,

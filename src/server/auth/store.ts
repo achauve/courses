@@ -5,6 +5,8 @@
  */
 import type { ClientBase } from "pg";
 
+import type { DeviceDescription } from "./device";
+
 type Db = Pick<ClientBase, "query">;
 
 /** Lock that serialises the requests for an email, to count them exactly. */
@@ -13,7 +15,10 @@ export const AUTH_REQUEST_LOCK = 4_930_919;
 export interface StoredSession {
   id: string;
   memberId: string;
-  expiresAt: Date;
+  createdAt: Date;
+  lastSeenAt: Date;
+  /** False for a session opened before ticket #220, until it is renewed. */
+  isDescribed: boolean;
 }
 
 export async function findSession(
@@ -24,28 +29,76 @@ export async function findSession(
   const { rows } = await db.query<{
     id: string;
     member_id: string;
-    expires_at: Date;
+    created_at: Date;
+    last_seen_at: Date;
+    device_browser: string | null;
   }>(
-    `select id, member_id, expires_at from auth_sessions
+    `select id, member_id, created_at, last_seen_at, device_browser
+     from auth_sessions
      where token_hash = $1 and revoked_at is null and expires_at > $2`,
     [tokenHash, now],
   );
   const row = rows[0];
   return row === undefined
     ? null
-    : { id: row.id, memberId: row.member_id, expiresAt: row.expires_at };
+    : {
+        id: row.id,
+        memberId: row.member_id,
+        createdAt: row.created_at,
+        lastSeenAt: row.last_seen_at,
+        isDescribed: row.device_browser !== null,
+      };
 }
 
+/**
+ * Notes that a session is in use, until when it holds and on what device, and
+ * ends for good the sessions of the people no longer in the environment: one
+ * statement for both, so that this costs a sync no query of its own. A row
+ * that another request holds is left to the next renewal: two of them at once
+ * never wait for each other.
+ */
 export async function renewSession(
   db: Db,
-  id: string,
-  now: Date,
-  expiresAt: Date,
+  input: {
+    id: string;
+    now: Date;
+    expiresAt: Date;
+    device: DeviceDescription;
+    /** Every account of the environment. */
+    memberIds: string[];
+  },
 ): Promise<void> {
   await db.query(
-    `update auth_sessions set expires_at = $3, last_seen_at = $2
+    `with gone as (
+       select id from auth_sessions
+       where revoked_at is null and id <> $1 and member_id <> all($7::uuid[])
+       for update skip locked
+     ), ended as (
+       update auth_sessions set revoked_at = $2
+       where id in (select id from gone)
+     )
+     update auth_sessions
+     set last_seen_at = $2, expires_at = $3, device_browser = $4,
+         device_system = $5, device_installed = coalesce($6, device_installed)
      where id = $1 and revoked_at is null`,
-    [id, now, expiresAt],
+    [
+      input.id,
+      input.now,
+      input.expiresAt,
+      input.device.browser,
+      input.device.system,
+      input.device.installed,
+      input.memberIds,
+    ],
+  );
+}
+
+/** Ends a session for good, by its identifier. */
+export async function endSession(db: Db, id: string, now: Date): Promise<void> {
+  await db.query(
+    `update auth_sessions set revoked_at = $2
+     where id = $1 and revoked_at is null`,
+    [id, now],
   );
 }
 
@@ -57,13 +110,24 @@ export async function createSession(
     tokenHash: string;
     now: Date;
     expiresAt: Date;
+    device: DeviceDescription;
   },
 ): Promise<void> {
   await db.query(
     `insert into auth_sessions
-       (id, member_id, token_hash, created_at, last_seen_at, expires_at)
-     values ($1, $2, $3, $4, $4, $5)`,
-    [input.id, input.memberId, input.tokenHash, input.now, input.expiresAt],
+       (id, member_id, token_hash, created_at, last_seen_at, expires_at,
+        device_browser, device_system, device_installed)
+     values ($1, $2, $3, $4, $4, $5, $6, $7, $8)`,
+    [
+      input.id,
+      input.memberId,
+      input.tokenHash,
+      input.now,
+      input.expiresAt,
+      input.device.browser,
+      input.device.system,
+      input.device.installed,
+    ],
   );
 }
 
