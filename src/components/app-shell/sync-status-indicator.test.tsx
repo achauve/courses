@@ -120,3 +120,45 @@ describe("when the server refuses this version of the application", () => {
     expect(screen.getByText("Synchronisation impossible")).toBeInTheDocument();
   });
 });
+
+describe("with rows this version cannot read", () => {
+  test.each([
+    [1, "À jour, sauf 1 élément", "devrait l’afficher."],
+    [3, "À jour, sauf 3 éléments", "devrait les afficher."],
+  ])("%i: says that the rest is up to date", (count, label, end) => {
+    render(
+      <SyncStatusIndicator
+        status="synced"
+        unreadableCount={count}
+        variant="row"
+      />,
+    );
+
+    expect(screen.getByText(label, { ignore: ".sr-only" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `Synchronisation : ${label.toLowerCase()}. Une mise à jour de l’application ${end}`,
+    );
+  });
+
+  test("the other states come first", () => {
+    const { rerender } = render(
+      <SyncStatusIndicator
+        status="offline"
+        unreadableCount={1}
+        variant="row"
+      />,
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("élément");
+
+    rerender(
+      <SyncStatusIndicator
+        status="synced"
+        pendingCount={2}
+        unreadableCount={1}
+        variant="row"
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("en attente");
+    expect(screen.getByRole("status")).not.toHaveTextContent("élément");
+  });
+});

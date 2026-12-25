@@ -8,6 +8,7 @@ import {
   readCursor,
   readDeviceId,
   readDeviceLock,
+  readUnreadableRows,
   storeAccount,
 } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
@@ -1069,6 +1070,261 @@ describe("pending mutations replayed on the state of the server", () => {
   });
 });
 
+describe("a row this version of the application cannot read (ticket #219)", () => {
+  /** As the server would send it, with a course added by a later version. */
+  const unknown = (id: string, name: string, version: number) =>
+    ({ ...serverDish(id, name, version), course: "brunch" }) as unknown as Dish;
+
+  const cursors = () =>
+    server.requests
+      .filter((request) => request.path === SYNC_PATHS.pull)
+      .map((request) => (request.body as { cursor: number }).cursor);
+
+  /** The server has these rows, and answers a pull like the real one. */
+  function serve(...dishes: Dish[]): void {
+    server.onPull = ({ cursor }) => {
+      const above = dishes
+        .filter((dish) => dish.serverVersion! > cursor)
+        .sort((left, right) => left.serverVersion! - right.serverVersion!);
+      return {
+        rows: { dishes: above },
+        cursor: above.at(-1)?.serverVersion ?? cursor,
+        hasMore: false,
+      };
+    };
+  }
+
+  const report = vi.fn();
+
+  beforeEach(() => {
+    report.mockReset();
+    attachMonitor({ identify: () => {}, forget: () => {}, report });
+  });
+
+  afterEach(() => {
+    attachMonitor({ identify: () => {}, forget: () => {} });
+  });
+
+  it("does not hold back the others, nor the pulls that follow", async () => {
+    const [first, bad, last] = [newId(), newId(), newId()];
+    serve(
+      serverDish(first, "Soupe", 1),
+      unknown(bad, "Gratin", 2),
+      serverDish(last, "Tarte", 3),
+    );
+
+    await engine.sync();
+    await engine.sync();
+
+    expect(engine.getState()).toMatchObject({
+      status: "synced",
+      failure: null,
+    });
+    expect((await db.dishes.toArray()).map(({ id }) => id).sort()).toEqual(
+      [first, last].sort(),
+    );
+    expect(cursors()).toEqual([0, 3]);
+    expect(await readUnreadableRows(db)).toEqual([
+      { table: "dishes", id: bad, version: 2, column: "course" },
+    ]);
+  });
+
+  it("leaves the last version read in place, and what is written on it says so", async () => {
+    const id = newId();
+    serve(serverDish(id, "Gratin", 1));
+    await engine.sync();
+    serve(unknown(id, "Gratin dauphinois", 5));
+    await engine.sync();
+    expect(await db.dishes.get(id)).toMatchObject({
+      name: "Gratin",
+      serverVersion: 1,
+    });
+
+    await store.dishes.change(id, { name: "Gratin de courge" });
+    await engine.sync();
+
+    // The server sees a change made without knowing version 5.
+    expect(server.pushes.at(-1)!.mutations).toMatchObject([
+      { rowId: id, baseVersion: 1, fields: { name: "Gratin de courge" } },
+    ]);
+  });
+
+  it("in the answer to a push, does not send the queue again", async () => {
+    const id = await store.dishes.save({
+      name: "Gratin",
+      categoryIds: [],
+      ingredients: [],
+    });
+    server.onPush = ({ mutations }) => ({
+      results: mutations.map((mutation) => ({
+        id: mutation.id,
+        status: "applied",
+      })),
+      rows: { dishes: [unknown(id, "Gratin", 4)] },
+      missing: [],
+    });
+
+    await engine.sync();
+    await engine.sync();
+
+    expect(server.pushes).toHaveLength(1);
+    expect(await listPendingMutations(db)).toEqual([]);
+    expect(engine.getState().status).toBe("synced");
+    expect(await db.dishes.get(id)).toMatchObject({ name: "Gratin" });
+    expect(await readUnreadableRows(db)).toMatchObject([{ id, version: 4 }]);
+  });
+
+  it("is stored as soon as the server sends one that can be read", async () => {
+    const id = newId();
+    serve(unknown(id, "Gratin", 2));
+    await engine.sync();
+    serve(serverDish(id, "Gratin", 6));
+    await engine.sync();
+
+    expect(await db.dishes.get(id)).toMatchObject({ serverVersion: 6 });
+    expect(await readUnreadableRows(db)).toEqual([]);
+  });
+
+  it("is forgotten when the server does not have it any more", async () => {
+    const id = newId();
+    serve(unknown(id, "Gratin", 2));
+    await engine.sync();
+    await store.dishes.save({
+      name: "Soupe",
+      categoryIds: [],
+      ingredients: [],
+    });
+    server.onPush = ({ mutations }) => ({
+      results: mutations.map((mutation) => ({
+        id: mutation.id,
+        status: "applied",
+      })),
+      rows: {},
+      missing: [{ table: "dishes", id }],
+    });
+    await engine.sync();
+
+    expect(await readUnreadableRows(db)).toEqual([]);
+  });
+
+  it("is asked for again at the next launch, once, from the oldest", async () => {
+    const [first, second] = [newId(), newId()];
+    serve(
+      serverDish(newId(), "Soupe", 1),
+      unknown(first, "Gratin", 5),
+      unknown(second, "Tarte", 7),
+      serverDish(newId(), "Riz", 9),
+    );
+    await engine.sync();
+
+    // The same version of the application: still not read, and not asked for
+    // again before the next launch.
+    engine = createEngine();
+    await engine.sync();
+    await engine.sync();
+    await engine.sync();
+    expect(cursors()).toEqual([0, 4, 9, 9]);
+    expect(await readUnreadableRows(db)).toHaveLength(2);
+    expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+
+    // A later version reads them, without a change on the server.
+    serve(serverDish(first, "Gratin", 5), serverDish(second, "Tarte", 7));
+    engine = createEngine();
+    await engine.sync();
+    expect(cursors().at(-1)).toBe(4);
+    expect(await db.dishes.count()).toBe(4);
+    expect(await readUnreadableRows(db)).toEqual([]);
+    expect(await readCursor(db)).toBe(9);
+  });
+
+  it("is asked for again even if the first sync of the launch fails", async () => {
+    serve(unknown(newId(), "Gratin", 5), serverDish(newId(), "Riz", 9));
+    await engine.sync();
+    const answer = server.onPull;
+
+    engine = createEngine();
+    server.onPull = () => refusal(503, "unavailable");
+    await engine.sync();
+    server.onPull = answer;
+    await engine.sync();
+    await engine.sync();
+
+    expect(cursors()).toEqual([0, 4, 4, 9]);
+  });
+
+  it("is reported once per version, by its table, its column and its version", async () => {
+    const id = newId();
+    serve(unknown(id, "Gratin", 5));
+    await engine.sync();
+    engine = createEngine();
+    await engine.sync();
+    expect(report.mock.calls).toEqual([
+      [
+        {
+          message: "Sync: unreadable row, dishes.course",
+          tags: { row_version: 5 },
+        },
+      ],
+    ]);
+
+    serve(unknown(id, "Gratin", 8));
+    await engine.sync();
+    expect(report).toHaveBeenCalledTimes(2);
+  });
+
+  it("without an identifier nor a version, does not hold back the others either", async () => {
+    const id = newId();
+    server.onPull = ({ cursor }) => ({
+      rows: { dishes: [null, {}, serverDish(id, "Soupe", 3)] as never },
+      cursor: Math.max(cursor, 3),
+      hasMore: false,
+    });
+
+    await engine.sync();
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("synced");
+    expect(await db.dishes.count()).toBe(1);
+    expect(await readUnreadableRows(db)).toMatchObject([
+      { table: "dishes", id: "", version: 1 },
+    ]);
+
+    // Put right on the server, it is not noted for ever.
+    server.onPull = ({ cursor }) => ({
+      rows: {},
+      cursor: Math.max(cursor, 3),
+      hasMore: false,
+    });
+    engine = createEngine();
+    await engine.sync();
+    expect(cursors().at(-1)).toBe(0);
+    expect(await readUnreadableRows(db)).toEqual([]);
+  });
+
+  it("is neither noted nor reported on a device locked meanwhile, and signing out forgets it", async () => {
+    serve(unknown(newId(), "Gratin", 5));
+    await engine.sync();
+    expect(await readUnreadableRows(db)).toHaveLength(1);
+    await purgeDevice(db, { revocationPending: false });
+    expect(await readUnreadableRows(db)).toEqual([]);
+
+    await storeAccount(db, TEST_ACCOUNT);
+    report.mockReset();
+    server.onPull = async () => {
+      await purgeDevice(db, { revocationPending: false });
+      return {
+        rows: { dishes: [unknown(newId(), "Tarte", 6)] },
+        cursor: 6,
+        hasMore: false,
+      };
+    };
+    await engine.sync();
+    expect(engine.getState().status).toBe("locked");
+    expect(await readUnreadableRows(db)).toEqual([]);
+    expect(report).not.toHaveBeenCalled();
+  });
+});
+
 describe("when a sync cannot be done", () => {
   async function withOnePendingChange(): Promise<void> {
     await store.categories.create({ label: "En attente" });
@@ -1240,8 +1496,8 @@ describe("when a sync cannot be done", () => {
     await withOnePendingChange();
     server.onPull = () =>
       ({
-        rows: { dishes: [{ id: "not-a-uuid", name: "" }] },
-        cursor: 12,
+        rows: { dishes: [serverDish(newId(), "Soupe", 12)] },
+        cursor: "12",
         hasMore: false,
       }) as never;
 

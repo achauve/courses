@@ -12,7 +12,12 @@ import { openTestDatabase, type TestDatabase } from "@/db/testing";
 import { countConflicts, listConflicts } from "@/lib/local-db/conflicts";
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
-import { REREAD_FROM, readCursor, readDeviceId } from "@/lib/local-db/meta";
+import {
+  REREAD_FROM,
+  readCursor,
+  readDeviceId,
+  readUnreadableRows,
+} from "@/lib/local-db/meta";
 import {
   countPendingMutations,
   listPendingMutations,
@@ -256,6 +261,38 @@ describe("two devices of the household", () => {
     expect(selectShoppingList(await readSnapshot(b.db), WEEK).lines).toEqual(
       selectShoppingList(await readSnapshot(a.db), WEEK).lines,
     );
+  });
+
+  it("receive the rest when a row in base cannot be read, then the row once put right (ticket #219)", async () => {
+    const [salt, rice] = await a.store.shopping.addItems(["Sel", "Riz"], null);
+    await a.sync();
+    const setCheckedAt = (time: string | null) =>
+      database.client.query(
+        "update shopping_items set checked_at = $2 where id = $1",
+        [salt, time],
+      );
+    // Written by hand: no push leaves such a row.
+    await setCheckedAt("10000-01-01T00:00:00Z");
+
+    await b.sync();
+    expect(b.engine.getState()).toMatchObject({ status: "synced" });
+    expect(await b.db.shoppingItems.get(rice!)).toMatchObject({ label: "Riz" });
+    expect(await b.db.shoppingItems.get(salt!)).toBe(undefined);
+    expect(await readUnreadableRows(b.db)).toMatchObject([
+      { table: "shoppingItems", id: salt, column: "checkedAt" },
+    ]);
+    // A goes on too: with the row as it was, and its own gestures sent.
+    await a.store.shopping.addItem({ label: "Thym", storeId: null });
+    await a.sync();
+    expect(a.engine.getState()).toMatchObject({ status: "synced" });
+    expect(await countPendingMutations(a.db)).toBe(0);
+    expect(await a.db.shoppingItems.get(salt!)).toMatchObject({ label: "Sel" });
+
+    await setCheckedAt(null);
+    await converge();
+    expect(await b.db.shoppingItems.count()).toBe(3);
+    expect(await readUnreadableRows(a.db)).toEqual([]);
+    expect(await readUnreadableRows(b.db)).toEqual([]);
   });
 
   it("share the link of a recipe, which a rename on the other side keeps", async () => {

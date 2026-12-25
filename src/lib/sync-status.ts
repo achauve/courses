@@ -1,6 +1,10 @@
 import { useEffect } from "react";
 
-import { useConflictKeys, usePendingChangeCount } from "@/lib/local-db/hooks";
+import {
+  useConflictKeys,
+  usePendingChangeCount,
+  useUnreadableRowCount,
+} from "@/lib/local-db/hooks";
 import {
   settleResolutions,
   usePendingResolutions,
@@ -18,6 +22,8 @@ export interface SyncState {
   failure: SyncFailure | null;
   /** Changes made on this device that the server does not have yet. */
   pendingCount: number;
+  /** Rows received that this version of the application cannot read. */
+  unreadableCount: number;
   /** Conflicts left to sort by the household, all screens together. */
   conflictCount: number;
 }
@@ -35,6 +41,7 @@ export function useSyncStatus(): SyncStatus {
 export function useSyncState(): SyncState {
   const { status, failure } = useSyncEngineState();
   const pendingCount = usePendingChangeCount() ?? 0;
+  const unreadableCount = useUnreadableRowCount() ?? 0;
   // A conflict whose choice is made is no longer counted: on screen, it is
   // already sorted, while its write waits for « Annuler » to go and until
   // the database shows it.
@@ -44,5 +51,5 @@ export function useSyncState(): SyncState {
     if (keys !== undefined) settleResolutions(keys);
   }, [keys]);
   const conflictCount = (keys ?? []).filter((key) => !pending.has(key)).length;
-  return { status, failure, pendingCount, conflictCount };
+  return { status, failure, pendingCount, unreadableCount, conflictCount };
 }
