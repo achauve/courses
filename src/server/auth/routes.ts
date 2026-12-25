@@ -309,6 +309,11 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         (candidate) => candidate.id === memberId,
       );
       if (member === undefined) return expired();
+      const { account } = body.data;
+      if (account !== undefined && normalizeEmail(account) !== member.email) {
+        note({ result: "other_account" });
+        return answer(409, { error: AUTH_ERRORS.otherAccount });
+      }
 
       const token = newToken();
       await createSession(db, {

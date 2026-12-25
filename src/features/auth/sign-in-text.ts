@@ -81,3 +81,11 @@ export function pendingChangesSubject(count: number): string {
   if (count === 0) return "Vos modifications";
   return count === 1 ? "Votre modification" : `Vos ${count} modifications`;
 }
+
+/** On a device disconnected from another one: what had not left. */
+export function lostChangesNote(count: number): string {
+  if (count === 0) return "";
+  return count === 1
+    ? "Une modification qui n'avait pas pu être envoyée est perdue."
+    : `${count}\u00a0modifications qui n'avaient pas pu être envoyées sont perdues.`;
+}

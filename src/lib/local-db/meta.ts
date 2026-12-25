@@ -250,15 +250,22 @@ export interface SignedOut {
    * this device may still open it, and the sign-in screen asks again.
    */
   revocationPending: boolean;
+  /**
+   * Only when the device was disconnected from another one (ticket #220):
+   * how many changes had not left, and are lost with the rest.
+   */
+  lostChanges?: number;
 }
 
 /** The mark of a device signed out, or null. */
 export async function readSignedOut(db: LocalDb): Promise<SignedOut | null> {
   const entry = await db.meta.get(SIGNED_OUT);
   const value = entry?.value as Partial<SignedOut> | undefined;
-  return typeof value?.revocationPending === "boolean"
-    ? { revocationPending: value.revocationPending }
-    : null;
+  if (typeof value?.revocationPending !== "boolean") return null;
+  const { revocationPending, lostChanges } = value;
+  return typeof lostChanges === "number"
+    ? { revocationPending, lostChanges }
+    : { revocationPending };
 }
 
 /**
@@ -336,8 +343,9 @@ export async function markSignedOut(
 /** The server revoked the session: nothing is left to ask it. */
 export async function markSessionRevoked(db: LocalDb): Promise<void> {
   await db.transaction("rw", db.meta, async () => {
-    if ((await readSignedOut(db)) !== null) {
-      await markSignedOut(db, { revocationPending: false });
+    const signedOut = await readSignedOut(db);
+    if (signedOut !== null) {
+      await markSignedOut(db, { ...signedOut, revocationPending: false });
     }
   });
 }

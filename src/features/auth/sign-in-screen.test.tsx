@@ -13,6 +13,7 @@ import {
   storeAccount,
 } from "@/lib/local-db/meta";
 import { purgeDevice } from "@/lib/local-db/purge";
+import { purgeDisconnectedDevice } from "@/lib/local-db/purge";
 import { createLocalStore } from "@/lib/local-db/store";
 import { createTestDb } from "@/lib/local-db/testing";
 import { SyncEngineProvider } from "@/lib/sync/hooks";
@@ -399,6 +400,64 @@ describe("signed in", () => {
     expect(await db.mutations.count()).toBe(1);
     expect(engine.sync).toHaveBeenCalled();
   });
+
+  it("says which account the device holds, and opens nothing when the server answers that the code is of another", async () => {
+    await storeAccount(db, { ...CAMILLE, signedIn: true });
+    await createLocalStore(db).stores.create({ label: "Marché" });
+    const token = "t".repeat(43);
+    window.history.replaceState(null, "", `/connexion#jeton=${token}`);
+    answers["/api/auth/verify"] = json(409, { error: "other_account" });
+    renderScreen();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ce code est celui d'un autre compte.",
+    );
+    expect(bodyOf("/api/auth/verify")).toEqual({
+      token,
+      account: CAMILLE.email,
+    });
+    // The session of this device goes on: nothing is to be ended.
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "/api/auth/logout",
+      expect.anything(),
+    );
+    expect(await readDeviceLock(db)).toBe("open");
+    expect(await db.mutations.count()).toBe(1);
+  });
+
+  it.each([
+    [0, "à la prochaine connexion."],
+    [
+      1,
+      "à la prochaine connexion. Une modification qui n'avait pas pu être envoyée est perdue.",
+    ],
+    [
+      2,
+      "à la prochaine connexion. 2 modifications qui n'avaient pas pu être envoyées sont perdues.",
+    ],
+  ])(
+    "says that the device was disconnected from another one, with %i changes lost",
+    async (count, end) => {
+      await storeAccount(db, { ...CAMILLE, signedIn: true });
+      for (let index = 0; index < count; index += 1) {
+        await createLocalStore(db).stores.create({ label: `Magasin ${index}` });
+      }
+      await purgeDisconnectedDevice(db, await readSignedInAt(db));
+      answers["/api/auth/logout"] = json(200, {});
+      renderScreen();
+
+      const text = `Cet appareil a été déconnecté depuis un autre. Les menus, plats et listes en ont été effacés. Ils reviendront ${end}`;
+      expect(await screen.findByRole("status")).toHaveTextContent(text);
+      expect(screen.getByLabelText("Adresse e-mail")).toHaveValue("");
+      // Once the cookie is erased, the page still says it.
+      await waitFor(async () =>
+        expect(await readSignedOut(db)).toMatchObject({
+          revocationPending: false,
+        }),
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(text);
+    },
+  );
 
   it("refuses the link of another account once the session is refused, and ends its session", async () => {
     await storeAccount(db, { ...CAMILLE, signedIn: true });
