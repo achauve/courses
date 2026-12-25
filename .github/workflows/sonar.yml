@@ -39,7 +39,7 @@ jobs:
       - name: Check that the analysis can run
         id: token
         env:
-          SONAR_TOKEN: "" # TRIAL ONLY: no secret
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           if [ -n "$SONAR_TOKEN" ]; then
             echo "present=true" >>"$GITHUB_OUTPUT"
