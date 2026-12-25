@@ -25,7 +25,6 @@ Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package
 - `pnpm test` : tests unitaires Vitest, une seule passe (`pnpm test:watch` pour le mode surveillance).
 - `pnpm test:e2e` : build puis tests Playwright (`pnpm exec playwright install chromium webkit` une première fois).
 - `pnpm test:db` : tests qui ont besoin de Postgres (`*.pgtest.ts`), dans un schéma temporaire ; `DATABASE_URL` requis.
-- `pnpm test:coverage` / `pnpm test:db:coverage` : les mêmes tests avec la coverage (LCOV dans `coverage/unit/` et `coverage/db/`, ignoré par git). Ils ne servent qu'à l'analyse SonarCloud de la CI (`docs/sonarcloud.md`) : `pnpm test` et `pnpm test:db` ne mesurent rien.
 - `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`) ; en production, `DATABASE_URL_UNPOOLED` pour les migrations.
 - `pnpm db:import-menus <fichier> [--dry-run]` : import de repas passés comme historique (`docs/data-model.md`, « Import de menus »).
 
