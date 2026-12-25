@@ -59,7 +59,7 @@ jobs:
         id: check
         env:
           # A boolean: the step never receives the value of the secret.
-          PRESENT: ${{ secrets.SONAR_TOKEN != '' }}
+          PRESENT: ${{ false }} # TRIAL ONLY: as without a secret
         run: |
           echo "present=$PRESENT" >>"$GITHUB_OUTPUT"
           if [ "$PRESENT" != "true" ]; then
