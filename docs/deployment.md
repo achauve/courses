@@ -488,6 +488,10 @@ Si la valeur est mal formée (JSON invalide, adresse invalide, prénom vide ou d
 
 **Changer `AUTH_SECRET`** (étape 5) : le compte de chacun est calculé avec cette clé. Après le changement et le redéploiement, chaque appareil se verrouille une fois sans rien effacer, demande un code pour la même adresse, puis envoie ce qui attendait. Les anciens conflits gardent le prénom de leur auteur.
 
+**En cas d'erreur dans l'une de ces deux variables :** une adresse mal tapée ou retirée, ou un `AUTH_SECRET` changé, ferme pour de bon les sessions concernées, et corriger la variable ne les rouvre pas. Rien n'est perdu sur les appareils : une fois la variable corrigée et l'application redéployée, chacun demande un nouveau code, puis tout réapparaît.
+
+**Après six mois :** une session prend fin six mois après la connexion, même si l'appareil sert tous les jours. Au déploiement de cette règle (ticket #220), un appareil connecté depuis plus de six mois demande donc aussitôt un nouveau code, sans rien perdre.
+
 **Changer l'adresse de quelqu'un :** c'est un **nouveau compte** pour l'application (ses anciens conflits gardent son prénom). Dans l'ordre :
 
 1. Sur chacun de ses appareils, vérifiez qu'elle est **synchronisée** : l'indicateur de synchronisation dit « À jour », sans modification en attente.
