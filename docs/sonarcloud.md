@@ -50,7 +50,7 @@ Après la PR qui met les vraies clés, et le secret en place :
 2. Dans SonarCloud, le projet affiche une analyse de `main` : sa **date**, et une **coverage non nulle**. Une coverage à 0 % ou absente veut dire que les rapports LCOV n'ont pas été lus : dites-le à l'équipe.
 3. Sur une PR, un statut et un commentaire de SonarCloud apparaissent.
 
-À constater à la première analyse (et à dire à l'équipe si ce n'est pas le cas) : la coverage des tests unitaires et celle des tests Postgres sont **fusionnées** pour un même fichier (la documentation ne le précise pas ; sinon l'équipe passera aux tests unitaires seuls) ; aucun fichier n'est signalé « indexé deux fois » (les tests sont reconnus par `sonar.test.inclusions`) ; l'analyse ne manque ni de Java ni de Node sur le runner (la documentation dit que le scanner s'en occupe).
+À constater dans le tableau de bord (le log d'un run ne le montre pas) : la coverage des tests unitaires et celle des tests Postgres sont **fusionnées** pour un même fichier. La documentation ne le précise pas ; si la coverage est fausse, l'équipe passera aux tests unitaires seuls. Le premier run a montré, lui, que le scanner trouve ses propres Java et Node sur `ubuntu-latest` (rien à installer) et qu'aucun fichier n'est signalé « indexé deux fois ».
 
 ## Quand le token expire
 
@@ -65,7 +65,7 @@ Un token de plan gratuit **expire** à la date que vous avez choisie (au plus un
 Tout est dans `sonar-project.properties`, avec la raison de chaque ligne :
 
 - **Analysé :** `src/` et `scripts/` ; les fichiers `*.test.ts`, `*.test.tsx`, `*.test.mjs`, `*.pgtest.ts` et `e2e/` sont reconnus comme **tests** (ils ne comptent ni dans la coverage ni dans les duplications des sources).
-- **Hors de l'analyse :** `src/db/migrations/**` (du SQL déjà fusionné, qu'on ne modifie jamais : ce que l'analyse y dirait ne se corrige pas). Ce qui n'est pas du code à nous est déjà hors du périmètre : `public/sw.js` (généré par le build), `design/` (maquettes), `docs/`, `.github/`, `.next/`, `node_modules/`.
+- **Hors de l'analyse :** `src/db/migrations/**` (du SQL déjà fusionné, qu'on ne modifie jamais : ce que l'analyse y dirait ne se corrige pas) et les images `*.png` (des fichiers binaires, que le scanner lirait comme du texte). Ce qui n'est pas du code à nous est déjà hors du périmètre : `public/sw.js` (généré par le build), `design/` (maquettes), `docs/`, `.github/`, `.next/`, `node_modules/`.
 - **Analysé mais hors de la coverage :** `src/service-worker/sw.ts` (il tourne dans le thread du service worker, et il est testé de bout en bout par `e2e/pwa.spec.ts`), `src/test/**` et les fichiers `testing.ts` (des aides de test).
 - **Hors périmètre de ce ticket :** la coverage des tests e2e Playwright ; corriger ce que SonarCloud remontera à la première analyse (on regarde d'abord, vous décidez ensuite) ; rendre le quality gate obligatoire.
 
