@@ -20,13 +20,7 @@ import { SYNC_SCHEMA_VERSION, type PushedMutation } from "@/lib/sync/protocol";
 import { createSyncRoutes, type SyncRoutes } from "@/server/sync/http";
 import { fields, openSyncDatabase } from "@/server/sync/testing";
 
-import {
-  AuthConfigError,
-  memberId,
-  readAuthConfig,
-  readMembersOnly,
-  type AuthConfig,
-} from "./config";
+import { memberId, readAuthConfig, type AuthConfig } from "./config";
 import { MailError, type MailMessage, type SendMail } from "./mail";
 import { DEFAULT_LIMITS, createAuthRoutes, type AuthRoutes } from "./routes";
 import { requireSession } from "./session";
