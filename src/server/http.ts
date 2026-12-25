@@ -40,3 +40,38 @@ export function isSameOrigin(request: Request): boolean {
 export function clientAddress(request: Request): string {
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
+
+/**
+ * The JSON of a request whose body holds in `maxBytes`; `undefined` when it is
+ * larger, or not JSON. A larger body is not read to its end: refused on the
+ * length it states, or as soon as what arrives goes past the limit.
+ */
+export async function readSmallJson(
+  request: Request,
+  maxBytes: number,
+): Promise<unknown> {
+  if (Number(request.headers.get("content-length")) > maxBytes) {
+    return undefined;
+  }
+  if (request.body === null) return undefined;
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        // Not waited for: the answer does not depend on it.
+        reader.cancel().catch(() => {});
+        return undefined;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } catch {
+    return undefined;
+  }
+}

@@ -4551,3 +4551,81 @@ button.mealnote:hover {
     gap: 0.5rem;
   }
 }
+
+/* =============================================================================
+ * Ticket #220 : page Compte et appareils connectés
+ * ========================================================================== */
+
+.accountactions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* Une ligne de liste (.catrow) : dessin de l'appareil, nom et dates, action */
+.devicerow {
+  gap: 0.625rem;
+  padding: 0.75rem;
+}
+
+.devicerow > .icon {
+  color: var(--muted-foreground);
+}
+
+.devicerow__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.devicerow__meta {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.devicerow .btn {
+  flex: none;
+  padding: 0 0.625rem;
+}
+
+.sectionlabel + .catlist,
+.sectionlabel + .catlist + .catlist {
+  margin-top: 0.5rem;
+}
+
+.devicehint {
+  margin-top: 0.5rem;
+}
+
+.deviceall {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+.devicenone {
+  margin-top: 0.5rem;
+  color: var(--muted-foreground);
+}
+
+.devicenote {
+  margin-top: 0.75rem;
+}
+
+.devicenote strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+@media (min-width: 64rem) {
+  .account[aria-current="page"] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    font-weight: 600;
+  }
+
+  .deviceall {
+    width: auto;
+  }
+}

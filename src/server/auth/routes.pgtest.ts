@@ -494,6 +494,69 @@ describe("an address without account (ticket #114)", () => {
   });
 });
 
+describe("an entry out of bounds (ticket #223)", () => {
+  const LONG = 300_000;
+  const invalid = { status: 400, body: { error: "invalid_request" } };
+
+  it("is refused as an invalid request when the body is too large, whatever it holds, and leaves nothing", async () => {
+    const start = performance.now();
+    for (const email of [CAMILLE, INTRUDER, `a@${".".repeat(LONG)}`]) {
+      const response = await auth.request(
+        post("/api/auth/request", { email, more: "x".repeat(LONG) }),
+      );
+      expect({
+        status: response.status,
+        body: await response.json(),
+      }).toEqual(invalid);
+    }
+    for (const body of [
+      { token: "t".repeat(LONG) },
+      { challengeId: newId(), code: "1".repeat(LONG) },
+      { challengeId: "4".repeat(LONG), code: "123456" },
+    ]) {
+      expect(await verify(body)).toMatchObject({ ...invalid, cookie: null });
+    }
+    expect(performance.now() - start).toBeLessThan(500);
+
+    expect(outbox).toEqual([]);
+    expect(await storedText()).toBe("[[],[],[]]");
+  });
+
+  it("is refused as an invalid address when only the address is too long", async () => {
+    expect(await ask(`${"a".repeat(1000)}@example.test`)).toEqual({
+      status: 400,
+      body: { error: "invalid_email" },
+    });
+  });
+
+  it("does not hold back the longest address, each character escaped", async () => {
+    const address = `${"a".repeat(241)}@example.test`;
+    const escaped = [...address]
+      .map((one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, "0")}`)
+      .join("");
+    const request = post("/api/auth/request", {});
+    const response = await auth.request(
+      new Request(request.url, {
+        method: "POST",
+        headers: request.headers,
+        body: `{"email":"${escaped}"}`,
+      }),
+    );
+    expect(response.status).toBe(200);
+  });
+
+  it("does not matter when signing out: the body is not read", async () => {
+    const request = post(
+      "/api/auth/logout",
+      { more: "x".repeat(LONG) },
+      { cookie: await signIn() },
+    );
+
+    expect((await auth.signOut(request)).status).toBe(200);
+    expect(request.bodyUsed).toBe(false);
+  });
+});
+
 describe("pace of the requests", () => {
   it("is the same with an account or without: one a minute, the same answer", async () => {
     const refusals = [];

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr" data-vue="compte" data-vues="compte:Compte|integre:Variante : liste intégrée">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Compte — maquette</title>
+    <!--
+      Page du compte, ouverte par l'avatar : celle de l'application (/connexion, une
+      fois connecté), avec une entrée de plus, « Appareils connectés » (ticket #220).
+      La vue « integre » est la variante écartée : la liste dans cette page.
+
+        ?vue=compte|integre
+        ?theme=light|dark
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="compte"]) [data-vue-only="compte"],
+      html:not([data-vue="integre"]) [data-vue-only="integre"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="auth">
+      <section class="auth__card" data-vue-only="compte" aria-labelledby="compte-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="compte-titre">Bonjour Camille</h1>
+          <p class="auth__text">Vous êtes connecté avec <strong>camille@example.com</strong>.</p>
+        </div>
+        <div class="accountactions">
+          <a class="btn btn--primary btn--block" href="semaine.html">Retour à l'application</a>
+          <a class="btn btn--outline btn--block" href="appareils.html"><span class="icon icon-monitor-smartphone" aria-hidden="true"></span>Appareils connectés</a>
+          <button class="btn btn--outline btn--block" type="button"><span class="icon icon-log-out" aria-hidden="true"></span>Se déconnecter</button>
+        </div>
+        <p class="auth__note">Se déconnecter efface de cet appareil les menus, plats et listes&nbsp;: ils restent sur le serveur et reviendront à la prochaine connexion. Les modifications en attente sont envoyées avant.</p>
+      </section>
+
+      <section class="auth__card" data-vue-only="integre" aria-labelledby="integre-titre">
+        <div class="brand">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </div>
+        <div>
+          <h1 class="auth__title" id="integre-titre">Bonjour Camille</h1>
+          <p class="auth__text">Vous êtes connecté avec <strong>camille@example.com</strong>.</p>
+        </div>
+        <div class="accountactions">
+          <a class="btn btn--primary btn--block" href="semaine.html">Retour à l'application</a>
+          <button class="btn btn--outline btn--block" type="button"><span class="icon icon-log-out" aria-hidden="true"></span>Se déconnecter</button>
+        </div>
+        <p class="auth__note">Se déconnecter efface de cet appareil les menus, plats et listes&nbsp;: ils restent sur le serveur et reviendront à la prochaine connexion. Les modifications en attente sont envoyées avant.</p>
+        <div>
+          <h2 class="sectionlabel" id="integre-autres">Mes autres appareils</h2>
+          <ul class="catlist" aria-labelledby="integre-autres">
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-monitor" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Chrome sur Mac</span>
+                  <span class="devicerow__meta">Actif aujourd'hui à 11:47</span>
+                  <span class="devicerow__meta">Connecté le 2 nov.</span>
+                </span>
+                <button class="btn btn--outline" type="button" aria-label="Déconnecter Chrome sur Mac, connecté le 2 novembre">Déconnecter</button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-smartphone" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Safari sur iPhone</span>
+                  <span class="devicerow__meta">Actif le 16 nov.</span>
+                  <span class="devicerow__meta">Connecté le 14 nov.</span>
+                </span>
+                <button class="btn btn--outline" type="button" aria-label="Déconnecter Safari sur iPhone, connecté le 14 novembre">Déconnecter</button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-monitor" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Chrome sur Windows</span>
+                  <span class="devicerow__meta">Actif le 12 oct.</span>
+                  <span class="devicerow__meta">Connecté le 3 août</span>
+                </span>
+                <button class="btn btn--outline" type="button" aria-label="Déconnecter Chrome sur Windows, connecté le 3 août">Déconnecter</button>
+              </div>
+            </li>
+          </ul>
+          <button class="btn btn--danger deviceall" type="button"><span class="icon icon-log-out" aria-hidden="true"></span>Déconnecter tous les autres appareils</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
