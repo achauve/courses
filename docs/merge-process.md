@@ -56,7 +56,7 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les r
 Chaque merge sur `main` déclenche un déploiement en production sur Vercel, migrations de la base comprises (`docs/deployment.md`). Rien ne change dans la procédure ci-dessus, mais :
 
 - une PR qui ajoute une migration la fait appliquer à la base de production dès le merge : elle doit rester compatible avec la version précédente de l'application, car un retour arrière ne défait pas la base ;
-- une fois les Deployment Checks de Vercel en place (étape 9 du guide), Vercel retient la version tant que la CI du commit de `main` n'est pas verte. Le job `Report to Vercel`, qui écrit les statuts lus par Vercel, ne tourne que sur `main` : sur une PR il apparaît « skipped », ce qui est normal, et seuls `Quality checks` et `E2E tests` comptent pour le merge ;
+- une fois les Deployment Checks de Vercel en place (étape 9 du guide), Vercel retient la version tant que la CI du commit de `main` n'est pas verte. Le job `Report to Vercel`, qui écrit les statuts lus par Vercel, ne tourne que sur `main` : sur une PR il apparaît « skipped », ce qui est normal, et seuls `Quality checks` et `E2E tests` comptent pour le merge. Le workflow `SonarCloud` (job `SonarCloud analysis`) est **informatif** : il n'est pas requis, il ne devient jamais rouge, et son statut ou son commentaire sur une PR n'est qu'une information (`docs/sonarcloud.md`) ;
 - si `main` est rouge, la version est retenue (non déployée) : voir « Si la CI est rouge » et le déblocage décrit à l'étape 9 du guide, qui reste du ressort du chef de projet et d'Adrien, pas du PR MERGER ;
 - renommer un job de `ci.yml`, ou le statut d'un des jobs ci-dessus, demande de mettre à jour les contrôles dans Vercel (ticket à part).
 

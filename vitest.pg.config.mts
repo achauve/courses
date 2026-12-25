@@ -12,5 +12,25 @@ export default defineConfig({
     include: ["src/**/*.pgtest.ts"],
     // Each file works in its own schema, but migrations take a global lock.
     fileParallelism: false,
+    // Measured only when asked (`pnpm test:db:coverage`, the SonarCloud job of
+    // the CI): `vitest run` alone measures nothing and stays as fast. The
+    // LCOV file is what SonarCloud reads (`sonar-project.properties`). What
+    // is left out cannot be measured by this runner, or is not code to test:
+    // the tests themselves, their helpers, the service worker (it runs in
+    // its own thread and is tested end to end) and the migrations (SQL).
+    coverage: {
+      provider: "v8",
+      reporter: ["lcov", "text-summary"],
+      reportsDirectory: "./coverage/db",
+      include: ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}"],
+      exclude: [
+        "**/*.d.ts",
+        "**/*.test.{ts,tsx,mjs}",
+        "**/*.pgtest.ts",
+        "**/testing.ts",
+        "src/test/**",
+        "src/service-worker/sw.ts",
+      ],
+    },
   },
 });

@@ -1,0 +1,162 @@
+name: SonarCloud
+
+# Analysis of the code by SonarCloud (SonarQube Cloud), with the coverage of the
+# unit tests and of the database tests (ticket #214). Step by step for the
+# owner: docs/sonarcloud.md.
+#
+# THIS WORKFLOW IS INFORMATIVE, AND NEVER RED. It is not a required check and
+# the protection of main does not know it. Whatever goes wrong here (no token,
+# a test that fails, SonarCloud unavailable, an expired token) ends in a green
+# job and a warning that says why. "Quality checks" and "E2E tests", in
+# ci.yml, are the ones that say whether the tests pass: a test that fails here
+# only skips the analysis, so that a red job that is not required never makes
+# anyone doubt a merge. Nothing here delays a deployment either: the job
+# "Report to Vercel" of ci.yml does not wait for it.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The secret is read in two steps only (the check and the scan), never by the
+# steps that run the code of the repository or of its dependencies.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sonar:
+    name: SonarCloud analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Without the secret (a pull request from a fork, or from Dependabot, whose
+      # runs see only their own secrets; a clone of the repository elsewhere), the
+      # job stops here, green, and nothing below runs. Never pull_request_target:
+      # the code of a fork is never given a secret.
+      - name: Check that the analysis can run
+        id: token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "present=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "present=false" >>"$GITHUB_OUTPUT"
+            echo "::notice title=SonarCloud::No SONAR_TOKEN secret for this run (pull request from a fork or from Dependabot, or the secret is not set): no analysis, and nothing to fix."
+          fi
+
+      - name: Checkout
+        if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history: SonarCloud needs it for the blame and for the new
+          # code, and the pull request merge commit is read as in ci.yml.
+          fetch-depth: 0
+
+      # The same rule as the CI: a pull request that only touches docs/ or
+      # design/ has nothing to analyse. Pushes to main are always analysed.
+      - name: Detect what changed
+        id: changes
+        if: steps.token.outputs.present == 'true'
+        run: .github/scripts/detect-changes.sh
+
+      # The pnpm version comes from the "packageManager" field of package.json.
+      - name: Install pnpm
+        if: steps.token.outputs.present == 'true' && steps.changes.outputs.app == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        if: steps.token.outputs.present == 'true' && steps.changes.outputs.app == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        id: install
+        if: steps.token.outputs.present == 'true' && steps.changes.outputs.app == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: pnpm install --frozen-lockfile
+
+      # The tests below are played again here only to measure them. When one
+      # fails, the analysis is skipped (see "Decide"), the job stays green.
+      - name: Unit tests with coverage
+        id: unit
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: pnpm test:coverage
+
+      - name: Start Postgres
+        id: postgres
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: .github/scripts/start-postgres.sh
+
+      - name: Database tests with coverage
+        id: db
+        if: steps.postgres.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: pnpm test:db:coverage
+        env:
+          DATABASE_URL: ${{ steps.postgres.outputs.url }}
+
+      # One place that says why the analysis does not start, as a warning.
+      - name: Decide whether to analyse
+        id: decide
+        if: steps.token.outputs.present == 'true'
+        env:
+          APP: ${{ steps.changes.outputs.app }}
+          INSTALL: ${{ steps.install.outcome }}
+          UNIT: ${{ steps.unit.outcome }}
+          POSTGRES: ${{ steps.postgres.outcome }}
+          DB: ${{ steps.db.outcome }}
+        run: |
+          skip() {
+            echo "analyse=false" >>"$GITHUB_OUTPUT"
+            echo "::warning title=SonarCloud analysis skipped::$1"
+            exit 0
+          }
+          if [ "$APP" != "true" ]; then
+            echo "analyse=false" >>"$GITHUB_OUTPUT"
+            echo "::notice title=SonarCloud::Only docs/ or design/ changed: nothing to analyse."
+            exit 0
+          fi
+          [ "$INSTALL" = "success" ] || skip "The dependencies could not be installed in this job. Quality checks tell whether the code is fine."
+          [ "$UNIT" = "success" ] || skip "The unit tests with coverage failed in this job. Quality checks and E2E tests tell the truth about the tests; the analysis is skipped."
+          [ "$POSTGRES" = "success" ] || skip "The test database did not start in this job. The analysis is skipped."
+          [ "$DB" = "success" ] || skip "The database tests with coverage failed in this job. Quality checks tell the truth about the tests; the analysis is skipped."
+          for report in coverage/unit/lcov.info coverage/db/lcov.info; do
+            [ -s "$report" ] || skip "The coverage report $report is missing or empty. The analysis is skipped."
+          done
+          # Until the owner has given the keys of the organization and of the
+          # project (sonar-project.properties), there is nothing to analyse.
+          if grep -Eq '^sonar\.(organization|projectKey)=replace-with-' sonar-project.properties; then
+            skip "sonar-project.properties still holds the placeholders of the organization and project keys (docs/sonarcloud.md). The analysis is skipped."
+          fi
+          echo "analyse=true" >>"$GITHUB_OUTPUT"
+
+      # The official action of SonarSource, pinned by SHA. The token is read
+      # here and nowhere else in the job. A failure (SonarCloud unavailable, a
+      # quota, an expired or revoked token, the scanner that cannot be
+      # downloaded) is a warning below, never a red job.
+      - name: SonarCloud scan
+        id: scan
+        if: steps.decide.outputs.analyse == 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Say that the scan failed
+        if: steps.scan.outcome == 'failure'
+        run: |
+          echo "::warning title=SonarCloud scan failed::The analysis did not reach SonarCloud (service unavailable, quota, or a SONAR_TOKEN that expired or was revoked: see docs/sonarcloud.md, 'Quand le token expire'). This job stays green on purpose."
