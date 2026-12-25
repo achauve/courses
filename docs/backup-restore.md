@@ -11,7 +11,7 @@ Ce guide est écrit pour Adrien. Il dit comment **revenir en arrière** si la ba
 1. **La base Postgres est la seule copie durable des données.** Les appareils n'en gardent qu'une copie de travail : ils ne sont **pas** une sauvegarde (un appareil qui se resynchronise reprend l'état du serveur, voir « Après une restauration : les appareils »).
 2. **Neon garde de lui-même un historique, mais court sur l'offre gratuite** : d'après sa documentation, la _history window_ (la durée pendant laquelle on peut remonter dans le temps) est de **6 heures au plus** sur l'offre gratuite, 7 jours au plus sur l'offre Launch, 30 jours sur Scale. **Une erreur remarquée le lendemain n'est plus récupérable par Neon sur l'offre gratuite** : c'est pour cela que la copie à la demande (`pg_dump`) existe, et qu'on la fait **avant** une opération risquée, pas après.
 3. **Les migrations s'appliquent pendant le build**, donc dès que la PR qui les contient est mergée (`pnpm build:vercel`, voir `deployment.md`). La copie de précaution se fait **avant le merge**, pas après.
-4. **Une copie contient des données personnelles** (les plats, les listes, les prénoms et adresses des membres de la base). Elle ne va **jamais** dans le dépôt, ni dans un service tiers (messagerie, cloud public, ticket, conversation).
+4. **Une copie contient des données personnelles** (les plats, les menus, les listes de courses, les prénoms des membres ; leurs adresses n'y sont que sous forme de _HMAC_, jamais en clair, mais la copie reste personnelle). Elle ne va **jamais** dans le dépôt, ni dans un service tiers (messagerie, cloud public, ticket, conversation).
 5. **L'adresse de la base ne se tape et ne se colle jamais.** Elle vit dans le presse-papiers, lue par `pbpaste` (macOS), et **seulement dans des commandes de lecture** : `pg_dump` et `psql` avec un `select`. **Jamais** dans `pg_restore`, `pnpm db:migrate`, `pnpm db:import-menus` ni dans aucune commande qui écrit : une faute de frappe y écrirait dans la production.
 6. **La copie `pg_dump` est un filet de sécurité, pas une procédure de restauration de la production.** Neon sait revenir en arrière (chapitre « Restaurer à un instant donné ») ; rejouer une copie dans la production n'est **pas décrit ici** et demande une décision avec l'équipe (voir « Restaurer une copie dans la production »).
 
@@ -160,7 +160,7 @@ Quand l'historique de Neon n'existe plus (offre gratuite : au-delà de 6 heures)
 
 ## Après une restauration : les appareils
 
-> **Cette partie est tirée de la lecture du code** (`docs/sync.md`, `docs/auth.md`, migration `0001`) **et relue par une personne indépendante** ; elle n'a pas été jouée sur de vrais appareils : l'essai du chapitre suivant ne la couvre pas. À constater lors de la première restauration réelle. Elle vaut **autant** après une restauration de Neon qu'après le rejeu d'une copie `pg_dump` (la copie contient aussi la valeur du compteur).
+> **Cette partie est tirée de la lecture du code** (`docs/sync.md`, `docs/auth.md`, migration `0001`) **et relue une seconde fois, indépendamment de son auteur** ; elle n'a pas été jouée sur de vrais appareils : l'essai du chapitre suivant ne la couvre pas. À constater lors de la première restauration réelle. Elle vaut **autant** après une restauration de Neon qu'après le rejeu d'une copie `pg_dump` (la copie contient aussi la valeur du compteur).
 
 Comment la synchronisation fonctionne, ce qui compte ici :
 
