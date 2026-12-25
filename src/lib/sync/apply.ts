@@ -5,11 +5,17 @@
  * mutations replayed on top" (ADR 0001, § 6.2): rows received from the
  * server replace the local ones, then the mutations still waiting for those
  * rows are applied again. Nothing here adds a mutation to the queue.
+ *
+ * A row that this version of the application cannot read is the exception
+ * (ticket #219): it is noted, not stored, and the local one stays as it was,
+ * the last version that could be read. What is written on it meanwhile says
+ * so to the server (`baseVersion`), which overwrites nothing.
  */
 import type { LocalDb } from "@/lib/local-db/db";
 import {
   advanceCursor,
   advanceRereading,
+  noteUnreadableRows,
   refuseIfLocked,
   storeMembers,
 } from "@/lib/local-db/meta";
@@ -25,7 +31,12 @@ import {
   type TableName,
 } from "@/lib/model/tables";
 
-import type { PullResponse, PushResponse, RowRef } from "./protocol";
+import type {
+  PullResponse,
+  PushResponse,
+  RowRef,
+  UnreadableRow,
+} from "./protocol";
 
 type AnyRow = Record<string, unknown> & {
   id: string;
@@ -100,6 +111,14 @@ function withoutEmptyGroups(
   return kept;
 }
 
+/** Every row of an answer that is known for good: read, or not there. */
+function settledRows(rows: Partial<Dataset>, missing: RowRef[] = []): RowRef[] {
+  const read = TABLE_NAMES.flatMap((table) =>
+    (rows[table] ?? []).map(({ id }) => ({ table, id })),
+  );
+  return [...read, ...missing];
+}
+
 /** Applies one pending mutation to the local row it aims at. */
 async function replay(db: LocalDb, mutation: Mutation): Promise<void> {
   const table = rowsOf(db, mutation.table);
@@ -153,13 +172,15 @@ async function replayPending(db: LocalDb, rowIds: Set<string>): Promise<void> {
 /**
  * Takes the answer to a push: the mutations the server processed leave the
  * queue (applied, set aside or rejected alike), and the rows they aimed at
- * take the state of the server. Returns how many mutations left the queue.
+ * take the state of the server. Returns how many mutations left the queue,
+ * and the rows of the answer noted as unreadable for the first time.
  */
 export function applyPushResponse(
   db: LocalDb,
   sent: Mutation[],
   response: PushResponse,
-): Promise<number> {
+  unreadable: UnreadableRow[] = [],
+): Promise<{ processed: number; noted: UnreadableRow[] }> {
   return db.transaction("rw", syncStores(db), async () => {
     // Signed out while the request was on its way: the answer is dropped.
     await refuseIfLocked(db);
@@ -212,15 +233,21 @@ export function applyPushResponse(
 
     const affected = await storeServerRows(db, response.rows, response.missing);
     await replayPending(db, affected);
-    return processed.length;
+    const settled = settledRows(response.rows, response.missing);
+    const noted = await noteUnreadableRows(db, unreadable, settled);
+    return { processed: processed.length, noted };
   });
 }
 
-/** Takes a page of changes, and moves the cursor to its end. */
+/**
+ * Takes a page of changes, and moves the cursor to its end. Returns the rows
+ * of the page noted as unreadable for the first time.
+ */
 export function applyPullResponse(
   db: LocalDb,
   response: PullResponse,
-): Promise<void> {
+  unreadable: UnreadableRow[] = [],
+): Promise<UnreadableRow[]> {
   return db.transaction("rw", syncStores(db), async () => {
     await refuseIfLocked(db);
     const affected = await storeServerRows(db, response.rows);
@@ -228,5 +255,6 @@ export function applyPullResponse(
     await advanceCursor(db, response.cursor);
     await advanceRereading(db, response.cursor, response.hasMore);
     await storeMembers(db, response.members ?? []);
+    return noteUnreadableRows(db, unreadable, settledRows(response.rows));
   });
 }

@@ -9,6 +9,7 @@ import {
   identifyMonitoring,
   lastForgetAt,
   monitoringGeneration,
+  reportIncident,
   telemetryGeneration,
   shortDeviceId,
   type Monitor,
@@ -195,6 +196,56 @@ describe("the identity", () => {
     expect(() =>
       identifyMonitoring({ member: "Camille", device: "3fa9c1d2" }),
     ).not.toThrow();
+  });
+});
+
+describe("reportIncident", () => {
+  const nobody = () => ({ identify: vi.fn(), forget: vi.fn() });
+  const incident = { message: "Sync: something", tags: { row_version: 5 } };
+
+  /** The module as the page finds it, before the code of Sentry is loaded. */
+  async function beforeSentry() {
+    vi.resetModules();
+    return import("./identity");
+  }
+
+  afterEach(() => {
+    attachMonitor(nobody());
+  });
+
+  it("goes to Sentry at once when it is there, and never fails", () => {
+    const report = vi.fn();
+    attachMonitor({ ...nobody(), report });
+    reportIncident(incident.message, incident.tags);
+    expect(report.mock.calls).toEqual([[incident]]);
+
+    report.mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    expect(() => reportIncident("Sync: something")).not.toThrow();
+  });
+
+  it("waits for Sentry to be loaded", async () => {
+    const identity = await beforeSentry();
+    identity.reportIncident(incident.message, incident.tags);
+    const report = vi.fn();
+    identity.attachMonitor({ ...nobody(), report });
+    expect(report.mock.calls).toEqual([[incident]]);
+  });
+
+  it("is forgotten by a sign-out before that, and kept by nobody without Sentry", async () => {
+    const report = vi.fn();
+    const signedOut = await beforeSentry();
+    signedOut.reportIncident(incident.message);
+    signedOut.forgetIdentity();
+    signedOut.attachMonitor({ ...nobody(), report });
+
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+    const without = await beforeSentry();
+    without.reportIncident(incident.message);
+    without.attachMonitor({ ...nobody(), report });
+
+    expect(report).not.toHaveBeenCalled();
   });
 });
 

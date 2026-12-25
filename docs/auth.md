@@ -11,9 +11,11 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/server/auth/session.ts` | `requireSession`, le garde unique des routes de données, et le renouvellement du cookie. |
 | `src/server/auth/tokens.ts` | Tirage et hachage des jetons et des codes. |
 | `src/server/auth/store.ts` | Ce que la connexion garde dans Postgres. |
+| `src/server/auth/devices.ts` | Les deux routes des appareils connectés : la liste, et la déconnexion à distance (#220). |
+| `src/server/auth/device.ts` | Ce que le serveur retient d'un appareil connecté : navigateur et système, chacun dans une liste fermée. |
 | `src/server/auth/cookies.ts` | Le cookie de session : attributs, lecture. |
 | `src/server/auth/mail.ts` | L'e-mail de connexion, et ses deux transports : Resend, ou un dossier local. |
-| `src/app/api/auth/request`, `verify`, `logout` | Les routes, qui ne font qu'appeler `routes.ts`. |
+| `src/app/api/auth/request`, `verify`, `logout`, `devices`, `devices/disconnect` | Les routes, qui ne font qu'appeler `routes.ts` et `devices.ts`. |
 | `src/lib/auth/` | Protocole partagé avec le navigateur, et appels des routes depuis le navigateur. |
 | `src/features/auth/` | Écran de connexion (`/connexion`). |
 | `src/components/app-shell/sign-in-gate.tsx` | Le verrou de l'application : rien de la coque tant que l'appareil n'est pas ouvert (#116). |
@@ -21,6 +23,8 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/lib/local-db/meta.ts` | Ce que l'appareil sait de la connexion : compte, déconnexion, session refusée (`readDeviceLock`, `refuseIfLocked`). |
 | `src/db/migrations/0006_auth.sql` | Tables `auth_challenges`, `auth_sessions`, `auth_requests`. |
 | `src/db/migrations/0013_auth_challenge_without_member.sql` | Un défi sans membre, pour une adresse sans compte (#114). |
+| `src/db/migrations/0022_session_device.sql` | L'appareil d'une session (#220). |
+| `src/db/migrations/0023_session_wipe.sql` | La marque « à vider » d'une session déconnectée à distance (#220). |
 
 ## Variables d'environnement
 
@@ -44,7 +48,7 @@ Aucune adresse, aucune clé, aucun secret dans le dépôt : tout vient de l'envi
 
 Un message désigne une entrée par sa position (« `AUTH_MEMBERS, entry 3: not an email address` »), jamais par son adresse, et ne recopie jamais le message de `JSON.parse`, qui cite un morceau du texte. En production, un refus fait échouer le déploiement, la version en ligne restant en place. Les anciennes variables `AUTH_MEMBER_<n>_EMAIL` et `_NAME` ne sont plus lues ; le build de production les nomme dans un avertissement (sans leur valeur) tant qu'elles existent.
 
-**L'identité d'un compte** se calcule à partir de son adresse normalisée, en un seul endroit : `memberId(adresse, secret)` (`config.ts`), qui appelle `memberIdHash` (`tokens.ts`). C'est une empreinte de l'adresse **avec la clé `AUTH_SECRET`** (décision du client, #135) : HMAC-SHA-256 dans le contexte `member`, distinct du contexte `address` des défis (#114), si bien qu'une même adresse n'a jamais la même valeur aux deux endroits. Les 128 premiers bits forment un UUID de version 8 (RFC 9562), valide pour les colonnes qui portent un compte (`member_id`, `user_id`, `conflict_by`, `members.id`). Sans la clé, elle ne dit rien de l'adresse. C'est elle qui signe les sessions, les écritures et les conflits. Elle ne dépend ni de l'ordre de la table ni du prénom : changer un prénom garde le compte, et le nouveau prénom s'affiche partout à la synchro suivante. Changer l'adresse d'une personne lui donne un nouveau compte ; ses anciens conflits gardent son prénom (table `members`). Retirer une adresse refuse ses sessions à la requête suivante : son appareil se verrouille sans rien vider (#116), et son adresse est traitée comme une adresse sans compte. La remettre redonne le même compte, et ses sessions tiennent de nouveau.
+**L'identité d'un compte** se calcule à partir de son adresse normalisée, en un seul endroit : `memberId(adresse, secret)` (`config.ts`), qui appelle `memberIdHash` (`tokens.ts`). C'est une empreinte de l'adresse **avec la clé `AUTH_SECRET`** (décision du client, #135) : HMAC-SHA-256 dans le contexte `member`, distinct du contexte `address` des défis (#114), si bien qu'une même adresse n'a jamais la même valeur aux deux endroits. Les 128 premiers bits forment un UUID de version 8 (RFC 9562), valide pour les colonnes qui portent un compte (`member_id`, `user_id`, `conflict_by`, `members.id`). Sans la clé, elle ne dit rien de l'adresse. C'est elle qui signe les sessions, les écritures et les conflits. Elle ne dépend ni de l'ordre de la table ni du prénom : changer un prénom garde le compte, et le nouveau prénom s'affiche partout à la synchro suivante. Changer l'adresse d'une personne lui donne un nouveau compte ; ses anciens conflits gardent son prénom (table `members`). Retirer une adresse refuse ses sessions à la requête suivante : son appareil se verrouille sans rien vider (#116), et son adresse est traitée comme une adresse sans compte. La remettre redonne le même compte, mais pas ses sessions : il faut un nouveau code (voir « Quand une session prend fin »).
 
 Le garde lit les membres et la clé, sans le reste de la configuration (`readMembersOnly`). Une clé absente ou trop courte, ou une variable qui ne donne aucun membre (absente, illisible, aucune entrée valide), n'ouvre rien et ne refuse pas non plus les sessions une à une : le garde lève `AuthConfigError`, et la synchro répond `503`, qui ne verrouille aucun appareil. Une entrée fausse parmi d'autres ne retire que cette personne.
 
@@ -63,7 +67,7 @@ Une configuration incomplète ne plante pas le serveur. Les routes de connexion 
    - une adresse sans compte a un défi sans membre (`member_id` nul), dont le code et le lien sont tirés au hasard et jamais envoyés ; aucun e-mail ne part. Voir « Une réponse identique pour toute adresse » ci-dessous.
 2. **Code** (`POST /api/auth/verify`, `{ challengeId, code }`) : un code juste ouvre une session. Un code faux répond `400 invalid_code` avec les essais restants. Un code expiré, déjà utilisé, à court d'essais, ou dont le membre a été retiré de l'environnement depuis l'e-mail répond `410 expired`. Un défi sans membre suit le même chemin : son code tiré au hasard n'est jamais le bon, et `consumeChallenge` ne donne jamais de membre pour lui.
 3. **Lien** (`/connexion#jeton=…`) : la page lit le jeton dans le fragment, l'efface de l'adresse et l'envoie à `verify` (`{ token }`). Le fragment n'atteint jamais un serveur : le jeton n'apparaît dans aucun journal d'accès ni dans un `Referer`. Ouvrir le lien n'a d'effet qu'après exécution de la page, ce qui évite qu'un logiciel qui suit les liens d'un e-mail le consomme.
-4. **Session** : cookie `courses_session`, valable 90 jours. Chaque synchro réussie repousse l'échéance à 90 jours, en base et dans le navigateur (au plus une écriture par heure en base).
+4. **Session** : cookie `courses_session`, valable 90 jours. Chaque synchro réussie repousse l'échéance à 90 jours, en base et dans le navigateur (au plus une écriture par heure en base), sans jamais dépasser 6 mois après la connexion (#220).
 5. **Déconnexion** (`POST /api/auth/logout`) : la session est révoquée sur le serveur, et le cookie effacé.
 
 Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qui a ses propres cookies : le code est le chemin normal. Son champ déclare `autocomplete="one-time-code"`, et iOS propose le code reçu.
@@ -76,6 +80,7 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Adresse sans compte | Un défi sans membre, à code et lien aléatoires jamais envoyés ; mêmes essais, même expiration, même nettoyage ; jamais de session | `createChallenge`, `consumeChallenge` |
 | Validité du code et du lien | 10 minutes. Un nouvel e-mail n'annule pas le précédent : sans quoi quiconque connaît l'adresse pourrait annuler, chaque minute, le code que son titulaire est en train de saisir | `CODE_VALIDITY_MINUTES`, `createChallenge` |
 | Essais d'un code | 3, le bon compris ; l'essai est décompté avant la comparaison, en une seule requête | `CODE_ATTEMPTS`, `spendCodeAttempt` |
+| Durée d'une session | 90 jours après la dernière synchro, et 6 mois calendaires au plus après la connexion, quelle que soit l'activité | `sessionEnd` |
 | Usage unique | Le code et le lien d'un même e-mail se consomment ensemble, en une seule requête : deux vérifications simultanées n'ouvrent qu'une session | `consumeChallenge` |
 | Rythme des demandes, par adresse | 1 par minute, 5 par heure, 10 par jour | `DEFAULT_LIMITS` |
 | Rythme des demandes, par origine | 20 par heure, toutes adresses confondues | `DEFAULT_LIMITS` |
@@ -113,6 +118,29 @@ Un code a six chiffres. Avec 3 essais par e-mail et 10 e-mails par jour et par a
 
 Limite connue : en épuisant le rythme d'une adresse (10 demandes), quelqu'un qui la connaît peut empêcher son titulaire de recevoir un code pendant un jour, sans pouvoir se connecter à sa place. Les sessions ouvertes, de 90 jours, ne sont pas touchées.
 
+### Quand une session prend fin
+
+| Cas | Ce qui se passe |
+|---|---|
+| 90 jours sans synchro, ou 6 mois après la connexion (#220) | La session est refusée. Le garde calcule les 6 mois à partir de la date de connexion, même si la ligne porte une échéance plus lointaine. |
+| « Se déconnecter » | La session est révoquée, le cookie effacé. |
+| Nouvelle connexion dans le même navigateur (#220) | `verify` révoque la session dont le navigateur envoie encore le cookie. Les autres appareils ne changent pas. |
+| Personne retirée de `AUTH_MEMBERS` (#220) | Sa session est révoquée dès que son appareil se présente. Celles de ses appareils qui ne viennent pas le sont au renouvellement suivant de la session d'un autre membre, au plus une fois par heure et par appareil. Elles ne revivent pas si l'adresse est remise ; une adresse retirée puis remise avant tout passage garde ses sessions. |
+| Déconnectée depuis un autre appareil (#220) | La session est révoquée, et **son appareil se vide** : c'est le seul cas. Voir « Déconnecter un appareil à distance ». |
+| `AUTH_SECRET` changé | Comme une personne retirée, pour tout le monde. Remettre l'ancien secret ne rouvre pas les sessions déjà révoquées. |
+
+Sauf déconnexion à distance, l'appareil se verrouille à sa synchro suivante, sans rien vider (« Se déconnecter » l'a vidé avant).
+
+### Ce qui décrit un appareil
+
+`auth_sessions` garde, pour qu'un membre reconnaisse ses appareils (#220) :
+
+- le **navigateur** et le **système**, tirés de l'en-tête `User-Agent` par `describeDevice` et pris dans une liste fermée (`safari`, `chrome`… ; `iphone`, `windows`…). Tout le reste donne `unknown` ;
+- si l'**application est installée** : l'appareil le dit par l'en-tête `X-Courses-Display`, à la connexion et à chaque synchro ;
+- la **date de connexion** et la **dernière activité**, à une heure près.
+
+Ni le texte du `User-Agent`, ni l'adresse IP ne sont gardés, en base ou dans un log. Ces valeurs sont écrites à la connexion, puis dans la requête qui renouvelle déjà la session : une synchro ordinaire ne fait aucune requête de plus. Une session ouverte avant #220 reçoit sa description à la synchro suivante. Sur iPad, Safari s'annonce souvent comme un Mac.
+
 ## Le garde
 
 `requireSession(request)` lit le cookie, cherche le hachage du jeton parmi les sessions ni expirées ni révoquées, vérifie que le membre est toujours dans `AUTH_MEMBERS`, et renvoie `{ userId, displayName }`. Sinon il lève `UnauthenticatedError` (la route répond `401`). Une base injoignable n'est pas un refus : la route répond `503`.
@@ -147,7 +175,7 @@ Décision du foyer (#116) : on ne peut rien faire dans l'application sans être 
 
 Le verrou est **côté appareil** : il empêche d'utiliser l'application, il ne chiffre pas la base locale. Quelqu'un qui a l'appareil en main et les outils du navigateur peut lire IndexedDB. Le serveur, lui, ne répond à rien sans session (`requireSession`).
 
-**L'adresse reste celle du compte.** Après un refus, la page de connexion demande un code pour l'adresse du compte, sans champ ni « Changer d'adresse ». Les modifications en attente sont celles de ce membre : elles ne doivent pas partir sous le nom de l'autre, ce qui arriverait si l'autre se connectait sur l'appareil. Pour changer de compte, on se déconnecte, avec l'avertissement sur les modifications qui seraient perdues. Un code ou un lien de l'autre compte (un e-mail ouvert dans ce navigateur, une saisie commencée avant le refus) est refusé par l'appareil sur tout appareil qui a un compte : rien n'est enregistré, et la session que le serveur vient d'ouvrir pour l'autre est aussitôt fermée (« Ce code est celui d'un autre compte »).
+**L'adresse reste celle du compte.** Après un refus, la page de connexion demande un code pour l'adresse du compte, sans champ ni « Changer d'adresse ». Les modifications en attente sont celles de ce membre : elles ne doivent pas partir sous le nom de l'autre, ce qui arriverait si l'autre se connectait sur l'appareil. Pour changer de compte, on se déconnecte, avec l'avertissement sur les modifications qui seraient perdues. Un code ou un lien de l'autre compte (un e-mail ouvert dans ce navigateur, une saisie commencée avant le refus) est refusé sur tout appareil qui a un compte : `verify` reçoit l'adresse de ce compte (`account`), et répond `409 other_account` sans ouvrir de session ni changer celle de l'appareil (« Ce code est celui d'un autre compte »). L'appareil refait ce contrôle sur la réponse avant d'enregistrer quoi que ce soit.
 
 **Un appareil jamais connecté** ne garde que les catégories de départ, identiques à celles du serveur (migration `0002`) et que la déconnexion laisse aussi. Il ne charge plus de données de démonstration, en développement non plus : elles viennent du serveur (`pnpm db:seed`) par la synchro, après connexion.
 
@@ -175,6 +203,39 @@ La base est vidée plutôt que supprimée : supprimer attend que les autres ongl
 - Un envoi déjà parti quand la purge a lieu arrive au serveur ; seule sa réponse est jetée.
 - Une modification faite dans un autre onglet pendant les quelques secondes de la confirmation est effacée sans être comptée.
 - Le navigateur peut garder l'adresse dans ses suggestions de formulaire : cela ne dépend pas de l'application.
+
+### Déconnecter un appareil à distance
+
+Décision du foyer (#220) : un membre peut déconnecter un de ses appareils depuis un autre, et cet appareil se vide.
+
+**Les routes**, en `POST`, passent par `requireSession` avant de lire quoi que ce soit, puis contrôlent l'origine :
+
+| Route | Réponse |
+|---|---|
+| `/api/auth/devices` | `{ devices }` : les sessions ouvertes du membre, celle de la demande d'abord. Chacune a l'identifiant de sa ligne, son navigateur, son système, si l'application est installée, la date de connexion et la dernière activité. Ni adresse, ni jeton, ni empreinte. |
+| `/api/auth/devices/disconnect` | `{ id }` ou `{ others: true }` → `{ disconnected }` : les identifiants des sessions réellement déconnectées. Jamais celle de la demande, ni celle d'un autre membre : un tel identifiant reçoit la même réponse qu'un identifiant inconnu, une liste vide. |
+
+**Le signal.** `disconnectSessions` révoque la session et pose `wipe_requested`, en une seule requête. C'est le seul endroit qui pose cette marque, et la base la refuse sur une session non révoquée. À sa synchro suivante, l'appareil reçoit `401 { "error": "unauthenticated", "wipe": true }`. Toute autre session refusée reçoit `401` sans `wipe`. Un appareil de la version précédente ne lit pas `wipe` : il se verrouille.
+
+**Sur l'appareil**, seule la synchro vide, avec `purgeDisconnectedDevice`. Une seule transaction, sur toutes les tables :
+
+1. `refuseIfLocked` : un appareil déjà verrouillé garde ce qu'il a ;
+2. `signedInAt` est comparé à celui du début de la synchro : une réponse tardive ne vide pas un appareil reconnecté depuis ;
+3. les modifications en attente sont comptées ;
+4. tout est vidé, et la marque `signedOut` porte leur nombre (`lostChanges`).
+
+Si la page se ferme au milieu, IndexedDB annule tout : l'appareil est intact, et le serveur redonne le signal à la synchro suivante. Si elle se ferme juste après, l'appareil est vide et l'écran de connexion dit pourquoi à la prochaine ouverture. L'écran fait ensuite effacer le cookie par `logout`, comme après « Se déconnecter ».
+
+Ne vident **jamais** : une session inconnue, expirée ou remplacée, un secret changé, une personne retirée, un `503`, un `401` au corps inattendu, un `wipe` qui n'est pas exactement `true`. Chaque cas a son test (`routes.pgtest.ts`, « disconnecting a device from another one » ; `engine.test.ts`, « a device disconnected from another one »).
+
+**Limites connues.**
+
+- Un appareil gardé hors ligne n'est jamais vidé.
+- Le serveur garde la marque jusqu'à l'échéance qu'avait la session, plus un jour, puis l'oublie quand quelqu'un demande un code. Le cookie, lui, expire 90 jours après la dernière synchro. Passé l'un ou l'autre, l'appareil se verrouille sans se vider.
+- Un appareil qui tourne encore sur une version de l'application antérieure à cette règle quand il reçoit le signal se verrouille sans se vider, car il ne lit pas `wipe`. Verrouillé, il ne synchronise plus : il ne se videra pas non plus une fois l'application à jour.
+- Les modifications en attente d'un appareil vidé sont perdues : c'est voulu.
+- Se reconnecter avec un code avant la première synchro annule le vidage.
+- Quelqu'un qui tient un appareil ouvert peut déconnecter, donc vider, les autres appareils du membre.
 
 ## En développement et en test
 

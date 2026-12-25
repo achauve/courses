@@ -53,6 +53,7 @@ import {
   type RowRef,
 } from "@/lib/sync/protocol";
 import type { Session } from "@/server/auth/session";
+import { note } from "@/server/observability/api-log";
 
 import {
   concurrentWrites,
@@ -145,6 +146,8 @@ interface Context {
    * nothing to follow (`followMove`).
    */
   lastMove?: number;
+  /** What `putMarksBack` gave up, `table.column`: told in the log. */
+  leftOut: Set<string>;
 }
 
 /** Where the version of a device was set aside, and what it knew by then. */
@@ -1327,6 +1330,35 @@ async function processMutation(
 }
 
 /**
+ * After a dish came back to a meal: the marks of its articles that the move
+ * brings with it (`marksToPutBack`). Each in a savepoint of its own: one that
+ * cannot be written is left out, its article stays to buy, and neither the
+ * move nor the rest of the push is undone. The log says which column.
+ */
+async function putMarksBack(
+  context: Context,
+  mutation: PushedMutation,
+  movedTo: string,
+): Promise<void> {
+  const { db } = context;
+  for (const mark of await marksToPutBack(db, mutation, movedTo)) {
+    await db.query("savepoint mark");
+    try {
+      await writeStates(context, [mark], mutation, "still_bought");
+    } catch (error) {
+      if (dataErrorReason(error) === undefined) throw error;
+      await db.query("rollback to savepoint mark");
+      context.leftOut.add(
+        error instanceof UnreadableRowError
+          ? `${mark.table}.${error.path}`
+          : mark.table,
+      );
+    }
+    await db.query("release savepoint mark");
+  }
+}
+
+/**
  * The dish was already in the meal it is moved to: the move wrote nothing
  * there. It counts as a write all the same: whoever takes the dish out of
  * that meal without knowing of the move would leave it in none.
@@ -1455,6 +1487,7 @@ export async function processPush(
     now: input.now ?? new Date(),
     copies: new Map(),
     touched: new Map(),
+    leftOut: new Set(),
   };
   const results: MutationResult[] = [];
   const aimed: RowRef[] = [];
@@ -1509,12 +1542,7 @@ export async function processPush(
             outcome.movedTo,
             outcome.serverVersion,
           );
-          await writeStates(
-            context,
-            await marksToPutBack(client, mutation, outcome.movedTo),
-            mutation,
-            "still_bought",
-          );
+          await putMarksBack(context, mutation, outcome.movedTo);
         }
       }
       results.push(toResult(mutation.id, outcome));
@@ -1541,6 +1569,9 @@ export async function processPush(
     );
 
     await client.query("commit");
+    if (context.leftOut.size > 0) {
+      note({ leftOut: [...context.leftOut].sort().join(",") });
+    }
     return { results, rows: rows as Partial<Dataset>, missing };
   } catch (error) {
     await client.query("rollback");

@@ -30,10 +30,22 @@ export interface Monitor {
   forget(): void;
   /** Runs `work` in a trace of its own, until the promise it returns settles. */
   newTrace?<T>(work: () => Promise<T>): Promise<T>;
+  /** Sends an incident that is no error of the code. */
+  report?(incident: Incident): void;
 }
+
+/** What the application says of an incident: see `reportIncident`. */
+export interface Incident {
+  message: string;
+  tags: Record<string, number>;
+}
+
+/** Incidents kept until the code of Sentry is loaded, at most. */
+const MAX_WAITING = 20;
 
 let monitor: Monitor | undefined;
 let identity: MonitoringIdentity | undefined;
+let waiting: Incident[] = [];
 /** Goes up at every sign-out: what was made before it is not kept after it. */
 let generation = 0;
 /** When the page last forgot somebody (milliseconds since the epoch). */
@@ -80,6 +92,33 @@ export function attachMonitor(next: Monitor): void {
     } catch {
       // Sentry never gets in the way of the application.
     }
+  }
+  const incidents = waiting;
+  waiting = [];
+  for (const incident of incidents) send(incident);
+}
+
+function send(incident: Incident): void {
+  try {
+    monitor?.report?.(incident);
+  } catch {
+    // Sentry never gets in the way of the application.
+  }
+}
+
+/**
+ * Tells Sentry of an incident the application goes on with. The message is a
+ * sentence of the code, the same for the same cause: never a value the
+ * household wrote, nor the identifier of a row. Kept until the code of Sentry
+ * is loaded, and forgotten with the person who leaves.
+ */
+export function reportIncident(
+  message: string,
+  tags: Record<string, number> = {},
+): void {
+  if (monitor !== undefined) send({ message, tags });
+  else if (monitoringEnabled() && waiting.length < MAX_WAITING) {
+    waiting.push({ message, tags });
   }
 }
 
@@ -187,6 +226,7 @@ function clearOfflineQueue(): Promise<void> {
  */
 export function forgetIdentity(): void {
   identity = undefined;
+  waiting = [];
   generation += 1;
   forgottenAt = Date.now();
   try {

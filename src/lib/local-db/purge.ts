@@ -15,7 +15,14 @@ import { forgetMonitoring } from "@/lib/monitoring/identity";
 
 import type { LocalDb } from "./db";
 import { addInitialCategories } from "./init";
-import { markSignedOut } from "./meta";
+import {
+  DeviceLockedError,
+  markSignedOut,
+  readSignedInAt,
+  refuseIfLocked,
+  type SignedOut,
+} from "./meta";
+import { countPendingChanges } from "./mutations";
 
 /**
  * Empties the device. `revocationPending` says whether the server is still
@@ -30,13 +37,54 @@ export async function purgeDevice(
   db: LocalDb,
   { revocationPending }: { revocationPending: boolean },
 ): Promise<void> {
-  await db.transaction("rw", db.tables, async () => {
-    for (const table of db.tables) await table.clear();
-    // The starting state of a new device, which needs no account.
-    await addInitialCategories(db);
-    await markSignedOut(db, { revocationPending });
-  });
+  await db.transaction("rw", db.tables, () =>
+    emptyDevice(db, { revocationPending }),
+  );
   // Sentry's identity and its queue of errors kept offline (ticket #204),
   // apart from the local database: not waited for, and never a failure.
   void forgetMonitoring();
+}
+
+/**
+ * Empties the device because its member disconnected it from another one
+ * (ticket #220): the server said so, in the answer to a sync that spoke for
+ * the sign-in of `signedInAt`. False, and nothing touched, when that no longer
+ * holds: the device is locked already, or signed in again since.
+ *
+ * One transaction checks, counts what is lost, empties and leaves the mark:
+ * no change can slip in between, and a page closed in the middle leaves the
+ * device as it was. The server says it again at the next sync.
+ */
+export async function purgeDisconnectedDevice(
+  db: LocalDb,
+  signedInAt: string | null,
+): Promise<boolean> {
+  try {
+    await db.transaction("rw", db.tables, async () => {
+      await refuseIfLocked(db);
+      if ((await readSignedInAt(db)) !== signedInAt) throw new SignedInAgain();
+      await emptyDevice(db, {
+        // The cookie is still there: the sign-in page has it erased.
+        revocationPending: true,
+        lostChanges: await countPendingChanges(db),
+      });
+    });
+  } catch (error) {
+    if (error instanceof DeviceLockedError || error instanceof SignedInAgain) {
+      return false;
+    }
+    throw error;
+  }
+  void forgetMonitoring();
+  return true;
+}
+
+class SignedInAgain extends Error {}
+
+/** Runs inside a transaction over every table. */
+async function emptyDevice(db: LocalDb, signedOut: SignedOut): Promise<void> {
+  for (const table of db.tables) await table.clear();
+  // The starting state of a new device, which needs no account.
+  await addInitialCategories(db);
+  await markSignedOut(db, signedOut);
 }

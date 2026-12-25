@@ -5,6 +5,10 @@
  */
 import type { ClientBase } from "pg";
 
+import type { Device, DeviceBrowser, DeviceSystem } from "@/lib/auth/protocol";
+
+import type { DeviceDescription } from "./device";
+
 type Db = Pick<ClientBase, "query">;
 
 /** Lock that serialises the requests for an email, to count them exactly. */
@@ -13,9 +17,15 @@ export const AUTH_REQUEST_LOCK = 4_930_919;
 export interface StoredSession {
   id: string;
   memberId: string;
-  expiresAt: Date;
+  createdAt: Date;
+  lastSeenAt: Date;
+  /** False for a session opened before ticket #220, until it is renewed. */
+  isDescribed: boolean;
+  /** Its member disconnected the device: it is over, and empties itself. */
+  wipeRequested: boolean;
 }
 
+/** An open session, or one whose device is still to be told to empty itself. */
 export async function findSession(
   db: Db,
   tokenHash: string,
@@ -24,28 +34,134 @@ export async function findSession(
   const { rows } = await db.query<{
     id: string;
     member_id: string;
-    expires_at: Date;
+    created_at: Date;
+    last_seen_at: Date;
+    device_browser: string | null;
+    wipe_requested: boolean;
   }>(
-    `select id, member_id, expires_at from auth_sessions
-     where token_hash = $1 and revoked_at is null and expires_at > $2`,
+    `select id, member_id, created_at, last_seen_at, device_browser, wipe_requested
+     from auth_sessions
+     where token_hash = $1
+       and (wipe_requested or (revoked_at is null and expires_at > $2))`,
     [tokenHash, now],
   );
   const row = rows[0];
   return row === undefined
     ? null
-    : { id: row.id, memberId: row.member_id, expiresAt: row.expires_at };
+    : {
+        id: row.id,
+        memberId: row.member_id,
+        createdAt: row.created_at,
+        lastSeenAt: row.last_seen_at,
+        isDescribed: row.device_browser !== null,
+        wipeRequested: row.wipe_requested,
+      };
 }
 
+/**
+ * Notes that a session is in use, until when it holds and on what device, and
+ * ends for good the sessions of the people no longer in the environment: one
+ * statement for both, so that this costs a sync no query of its own. A row
+ * that another request holds is left to the next renewal: two of them at once
+ * never wait for each other.
+ */
 export async function renewSession(
   db: Db,
-  id: string,
-  now: Date,
-  expiresAt: Date,
+  input: {
+    id: string;
+    now: Date;
+    expiresAt: Date;
+    device: DeviceDescription;
+    /** Every account of the environment. */
+    memberIds: string[];
+  },
 ): Promise<void> {
   await db.query(
-    `update auth_sessions set expires_at = $3, last_seen_at = $2
+    `with gone as (
+       select id from auth_sessions
+       where revoked_at is null and id <> $1 and member_id <> all($7::uuid[])
+       for update skip locked
+     ), ended as (
+       update auth_sessions set revoked_at = $2
+       where id in (select id from gone)
+     )
+     update auth_sessions
+     set last_seen_at = $2, expires_at = $3, device_browser = $4,
+         device_system = $5, device_installed = coalesce($6, device_installed)
      where id = $1 and revoked_at is null`,
-    [id, now, expiresAt],
+    [
+      input.id,
+      input.now,
+      input.expiresAt,
+      input.device.browser,
+      input.device.system,
+      input.device.installed,
+      input.memberIds,
+    ],
+  );
+}
+
+/** The open sessions of a member: the one of the request, then the latest. */
+export async function listSessions(
+  db: Db,
+  owner: { memberId: string; tokenHash: string },
+  now: Date,
+): Promise<Device[]> {
+  const { rows } = await db.query<{
+    id: string;
+    is_current: boolean;
+    device_browser: DeviceBrowser | null;
+    device_system: DeviceSystem | null;
+    device_installed: boolean | null;
+    created_at: Date;
+    last_seen_at: Date;
+  }>(
+    `select id, token_hash = $2 as is_current, device_browser, device_system,
+            device_installed, created_at, last_seen_at
+     from auth_sessions
+     where member_id = $1 and revoked_at is null and expires_at > $3
+     order by is_current desc, last_seen_at desc, id`,
+    [owner.memberId, owner.tokenHash, now],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    isCurrent: row.is_current,
+    browser: row.device_browser ?? "unknown",
+    system: row.device_system ?? "unknown",
+    isInstalled: row.device_installed ?? false,
+    connectedAt: row.created_at.toISOString(),
+    lastSeenAt: row.last_seen_at.toISOString(),
+  }));
+}
+
+/**
+ * Disconnects one device of a member, or all of them without `id`; never the
+ * one of the request. Gives the identifiers of those that were. The only
+ * place that asks a device to empty itself.
+ */
+export async function disconnectSessions(
+  db: Db,
+  owner: { memberId: string; tokenHash: string },
+  id: string | null,
+  now: Date,
+): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `update auth_sessions set revoked_at = $3, wipe_requested = true
+     where member_id = $1 and token_hash <> $2
+       and revoked_at is null and expires_at > $3
+       and ($4::uuid is null or id = $4)
+     returning id`,
+    [owner.memberId, owner.tokenHash, now, id],
+  );
+  return rows.map((row) => row.id);
+}
+
+/** Ends a session for good, by its identifier. */
+export async function endSession(db: Db, id: string, now: Date): Promise<void> {
+  await db.query(
+    `update auth_sessions set revoked_at = $2
+     where id = $1 and revoked_at is null`,
+    [id, now],
   );
 }
 
@@ -57,13 +173,24 @@ export async function createSession(
     tokenHash: string;
     now: Date;
     expiresAt: Date;
+    device: DeviceDescription;
   },
 ): Promise<void> {
   await db.query(
     `insert into auth_sessions
-       (id, member_id, token_hash, created_at, last_seen_at, expires_at)
-     values ($1, $2, $3, $4, $4, $5)`,
-    [input.id, input.memberId, input.tokenHash, input.now, input.expiresAt],
+       (id, member_id, token_hash, created_at, last_seen_at, expires_at,
+        device_browser, device_system, device_installed)
+     values ($1, $2, $3, $4, $4, $5, $6, $7, $8)`,
+    [
+      input.id,
+      input.memberId,
+      input.tokenHash,
+      input.now,
+      input.expiresAt,
+      input.device.browser,
+      input.device.system,
+      input.device.installed,
+    ],
   );
 }
 
@@ -162,14 +289,18 @@ export async function takeRequestTurn(
   return 0;
 }
 
-/** Forgets what no longer counts: requests, challenges, ended sessions. */
+/**
+ * Forgets what no longer counts: requests, challenges, ended sessions. One
+ * whose device is still to empty itself is kept until it would have expired:
+ * it is all that tells the device.
+ */
 export async function forgetOldRecords(db: Db, now: Date): Promise<void> {
   const dayAgo = new Date(now.getTime() - 86_400_000);
   await db.query(`delete from auth_requests where requested_at < $1`, [dayAgo]);
   await db.query(`delete from auth_challenges where expires_at < $1`, [dayAgo]);
   await db.query(
     `delete from auth_sessions
-     where expires_at < $1 or (revoked_at is not null and revoked_at < $1)`,
+     where expires_at < $1 or (revoked_at < $1 and not wipe_requested)`,
     [dayAgo],
   );
 }

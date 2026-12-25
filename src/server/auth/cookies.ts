@@ -5,6 +5,23 @@ export const SESSION_COOKIE = "courses_session";
 /** 90 days, renewed at every sync. */
 export const SESSION_LIFETIME_SECONDS = 90 * 24 * 60 * 60;
 
+/** However much it is used, a session ends this long after the sign-in. */
+export const SESSION_MAX_MONTHS = 6;
+
+/**
+ * When a session ends if it is not used any more: 90 days from `now`, and
+ * never past six calendar months after the sign-in (the last day of the month
+ * when it is too short: 31 August gives 28 February).
+ */
+export function sessionEnd(signedInAt: Date, now: Date): Date {
+  const last = new Date(signedInAt);
+  last.setUTCMonth(last.getUTCMonth() + SESSION_MAX_MONTHS);
+  // Too short a month spills over into the next one.
+  if (last.getUTCDate() !== signedInAt.getUTCDate()) last.setUTCDate(0);
+  const idle = now.getTime() + SESSION_LIFETIME_SECONDS * 1000;
+  return new Date(Math.min(idle, last.getTime()));
+}
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
