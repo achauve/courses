@@ -44,7 +44,7 @@
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163 et #177. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177 et #220. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -65,6 +65,7 @@
       <a href="#historique">Historique</a>
       <a href="#conflits">Conflits à trier</a>
       <a href="#connexion">Connexion</a>
+      <a href="#appareils">Appareils connectés</a>
       <a href="fondations.html">Fondations : couleurs, typographie, composants</a>
     </div>
 
@@ -988,6 +989,85 @@
       <figure class="desktop">
         <figcaption>Reconnexion requise dans l'application — desktop, sombre <a href="semaine.html?theme=dark&amp;etat=reconnexion">Ouvrir</a></figcaption>
         <iframe src="semaine.html?theme=dark&amp;etat=reconnexion" title="Vue semaine, desktop, reconnexion requise, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="appareils">Appareils connectés (ticket #220)</h2>
+    <p>Depuis la page Compte (l'avatar), une entrée mène à la liste des appareils où le compte est ouvert. On déconnecte un appareil qu'on n'a plus en main, ou tous les autres : chacun est vidé à sa prochaine ouverture en ligne, et l'écran de connexion y dit pourquoi.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Compte, avec la nouvelle entrée <a href="compte.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="compte.html?theme=light" title="Page Compte, entrée Appareils connectés" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Liste <a href="appareils.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light" title="Appareils connectés, mobile, thème clair" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Liste (sombre) <a href="appareils.html?theme=dark">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=dark" title="Appareils connectés, mobile, thème sombre" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Un seul appareil <a href="appareils.html?theme=light&amp;vue=seul">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=seul" title="Appareils connectés, un seul appareil" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Déconnecter un appareil <a href="appareils.html?theme=light&amp;vue=confirmer">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=confirmer" title="Appareils connectés, confirmation pour un appareil" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Déconnecter tous les autres <a href="appareils.html?theme=light&amp;vue=confirmer-tous">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=confirmer-tous" title="Appareils connectés, confirmation pour tous les autres" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Déconnecté <a href="appareils.html?theme=light&amp;vue=deconnecte">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=deconnecte" title="Appareils connectés, un appareil vient d'être déconnecté" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Tous les autres déconnectés <a href="appareils.html?theme=light&amp;vue=tous-deconnectes">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=tous-deconnectes" title="Appareils connectés, tous les autres viennent d'être déconnectés" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Échec <a href="appareils.html?theme=light&amp;vue=echec">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=echec" title="Appareils connectés, déconnexion impossible" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Hors ligne <a href="appareils.html?theme=light&amp;vue=hors-ligne&amp;etat=hors-ligne">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=hors-ligne&amp;etat=hors-ligne" title="Appareils connectés, hors ligne" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Serveur injoignable <a href="appareils.html?theme=light&amp;vue=indisponible&amp;etat=erreur">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light&amp;vue=indisponible&amp;etat=erreur" title="Appareils connectés, serveur injoignable" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Sur l'appareil vidé <a href="connexion.html?theme=light&amp;vue=a-distance">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=light&amp;vue=a-distance" title="Connexion, appareil déconnecté à distance" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Sur l'appareil vidé, avec des pertes (sombre) <a href="connexion.html?theme=dark&amp;vue=a-distance-perdues">Ouvrir</a></figcaption>
+        <iframe src="connexion.html?theme=dark&amp;vue=a-distance-perdues" title="Connexion, appareil déconnecté à distance, modifications perdues, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Liste — desktop <a href="appareils.html?theme=light">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=light" title="Appareils connectés, desktop, thème clair" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Déconnecter un appareil — desktop, sombre <a href="appareils.html?theme=dark&amp;vue=confirmer">Ouvrir</a></figcaption>
+        <iframe src="appareils.html?theme=dark&amp;vue=confirmer" title="Appareils connectés, desktop, confirmation, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Variante écartée : la liste dans la page Compte <a href="compte.html?theme=light&amp;vue=integre">Ouvrir</a></figcaption>
+        <iframe src="compte.html?theme=light&amp;vue=integre" title="Page Compte, liste des appareils intégrée" loading="lazy"></iframe>
       </figure>
     </div>
   </body>

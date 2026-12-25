@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|confirmer:Déconnecter un appareil|confirmer-tous:Déconnecter les autres|en-cours:En cours|deconnecte:Déconnecté|tous-deconnectes:Tous déconnectés|echec:Échec|seul:Un seul appareil|chargement:Chargement|hors-ligne:Hors ligne|indisponible:Serveur injoignable">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Appareils connectés — maquette</title>
+    <!--
+      Appareils connectés au compte (ticket #220), ouverts depuis la page Compte :
+      cet appareil, les autres, et de quoi déconnecter ces derniers. La liste vient du
+      serveur : elle n'est pas disponible sans réseau. Ni adresse IP ni localisation.
+
+        ?vue=liste|confirmer|confirmer-tous|en-cours|deconnecte|tous-deconnectes
+             |echec|seul|chargement|hors-ligne|indisponible
+        ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
+
+      Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
+      maquette.js n'est qu'un outil de revue (thème, état, écran) ; il ne fait
+      pas partie de l'interface. Variantes par URL, voir index.html.
+    -->
+    <script src="maquette.js"></script>
+    <link rel="stylesheet" href="tokens.css">
+    <link rel="stylesheet" href="icons.css">
+    <link rel="stylesheet" href="mockup.css">
+    <style>
+      /* Écrans de la maquette : un élément marqué data-vue-only ne s'affiche que dans ses vues. */
+      html:not([data-vue="deconnecte"]) [data-vue-only="deconnecte"],
+      html:not([data-vue="tous-deconnectes"]) [data-vue-only="tous-deconnectes"],
+      html:not([data-vue="echec"]) [data-vue-only="echec"],
+      html:not([data-vue="liste"]):not([data-vue="confirmer"]):not([data-vue="confirmer-tous"]):not([data-vue="en-cours"]):not([data-vue="echec"]):not([data-vue="deconnecte"]):not([data-vue="tous-deconnectes"]):not([data-vue="seul"]) [data-vue-only="liste confirmer confirmer-tous en-cours echec deconnecte tous-deconnectes seul"],
+      html:not([data-vue="liste"]):not([data-vue="confirmer"]):not([data-vue="confirmer-tous"]):not([data-vue="en-cours"]):not([data-vue="echec"]):not([data-vue="deconnecte"]) [data-vue-only="liste confirmer confirmer-tous en-cours echec deconnecte"],
+      html:not([data-vue="liste"]):not([data-vue="confirmer"]):not([data-vue="confirmer-tous"]):not([data-vue="en-cours"]):not([data-vue="echec"]) [data-vue-only="liste confirmer confirmer-tous en-cours echec"],
+      html:not([data-vue="liste"]):not([data-vue="confirmer"]):not([data-vue="confirmer-tous"]):not([data-vue="echec"]) [data-vue-only="liste confirmer confirmer-tous echec"],
+      html:not([data-vue="en-cours"]) [data-vue-only="en-cours"],
+      html:not([data-vue="tous-deconnectes"]):not([data-vue="seul"]) [data-vue-only="tous-deconnectes seul"],
+      html:not([data-vue="chargement"]) [data-vue-only="chargement"],
+      html:not([data-vue="hors-ligne"]) [data-vue-only="hors-ligne"],
+      html:not([data-vue="indisponible"]) [data-vue-only="indisponible"],
+      html:not([data-vue="confirmer"]) [data-vue-only="confirmer"],
+      html:not([data-vue="confirmer-tous"]) [data-vue-only="confirmer-tous"] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app" data-inert-vues="confirmer confirmer-tous">
+      <!-- Navigation principale — desktop -->
+      <aside class="sidebar">
+        <a class="brand" href="semaine.html">
+          <span class="brand__mark"><span class="icon icon-soup" aria-hidden="true"></span></span>
+          <span class="brand__name">Menus &amp; courses</span>
+        </a>
+        <nav class="sidenav" aria-label="Navigation principale">
+          <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Menus</a>
+          <a class="sidenav__item" href="plats.html"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
+          <a class="sidenav__item" href="courses.html"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter">23</span></a>
+          <a class="sidenav__item" href="historique.html"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
+        </nav>
+        <div class="sidebar__foot">
+          <button class="syncrow" type="button" data-show="a-jour"><span class="icon icon-cloud-check" aria-hidden="true"></span><span><strong>À jour</strong>Synchronisé à 12:04</span></button>
+          <button class="syncrow" type="button" data-show="synchro"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span><span><strong>Synchronisation…</strong>2 modifications</span></button>
+          <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne"><span class="icon icon-cloud-off" aria-hidden="true"></span><span><strong>Hors ligne</strong>2 modifications en attente</span></button>
+          <button class="syncrow syncrow--error" type="button" data-show="erreur"><span class="icon icon-triangle-alert" aria-hidden="true"></span><span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
+          <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion"><span class="icon icon-key-round" aria-hidden="true"></span><span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
+          <a class="account" href="compte.html" aria-current="page"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div>
+            <a class="backlink" href="compte.html"><span class="icon icon-arrow-left" aria-hidden="true"></span>Compte</a>
+            <h1 class="page-title">Appareils connectés</h1>
+            <p class="page-sub">
+              <span>Là où votre compte est ouvert.</span>
+            </p>
+          </div>
+          <!-- Mobile : état de synchronisation + compte -->
+          <div class="topbar__tools">
+            <button class="iconbtn" type="button" data-show="a-jour" aria-label="Synchronisation : à jour"><span class="icon icon-cloud-check" aria-hidden="true"></span></button>
+            <button class="iconbtn" type="button" data-show="synchro" aria-label="Synchronisation en cours"><span class="icon icon-refresh-cw spin" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente"><span class="icon icon-cloud-off" aria-hidden="true"></span></button>
+            <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible"><span class="icon icon-triangle-alert" aria-hidden="true"></span></button>
+            <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente"><span class="icon icon-key-round" aria-hidden="true"></span></a>
+            <a class="iconbtn" href="compte.html" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+          </div>
+          <!-- Desktop : aucune action d'en-tête -->
+          <div class="topbar__actions">
+
+          </div>
+        </header>
+
+        <main class="content narrow">
+          <!-- Résultat du dernier geste : reste affiché tant qu'on ne quitte pas l'écran -->
+          <div class="note devicenote" role="status" data-vue-only="deconnecte">
+            <span class="icon icon-check" aria-hidden="true"></span>
+            <p><strong>Chrome sur Windows est déconnecté.</strong> Il sera vidé à sa prochaine ouverture en ligne.</p>
+          </div>
+          <div class="note devicenote" role="status" data-vue-only="tous-deconnectes">
+            <span class="icon icon-check" aria-hidden="true"></span>
+            <p><strong>Vos autres appareils sont déconnectés.</strong> Chacun sera vidé à sa prochaine ouverture en ligne.</p>
+          </div>
+          <div class="banner banner--error" role="alert" data-vue-only="echec">
+            <span class="icon icon-triangle-alert" aria-hidden="true"></span>
+            <div class="banner__body">
+              <p><span class="banner__title">Déconnexion impossible pour le moment.</span> Chrome sur Windows reste dans la liste. Vérifiez votre réseau, puis réessayez.</p>
+            </div>
+          </div>
+
+          <section data-vue-only="liste confirmer confirmer-tous en-cours echec deconnecte tous-deconnectes seul" aria-labelledby="ici-titre">
+            <h2 class="sectionlabel" id="ici-titre">Cet appareil</h2>
+          <ul class="catlist sm-only" aria-labelledby="ici-titre">
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-smartphone" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Application sur iPhone</span>
+                  <span class="devicerow__meta">Actif en ce moment</span>
+                  <span class="devicerow__meta">Connecté le 14 sept.</span>
+                </span>
+              </div>
+            </li>
+          </ul>
+          <ul class="catlist lg-only" aria-labelledby="ici-titre">
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-monitor" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Chrome sur Mac</span>
+                  <span class="devicerow__meta">Actif en ce moment</span>
+                  <span class="devicerow__meta">Connecté le 2 nov.</span>
+                </span>
+              </div>
+            </li>
+          </ul>
+            <p class="hint devicehint">Pour le déconnecter, revenez à Compte, puis «&nbsp;Se déconnecter&nbsp;».</p>
+          </section>
+
+          <section data-vue-only="liste confirmer confirmer-tous en-cours echec deconnecte tous-deconnectes seul" aria-labelledby="autres-titre">
+            <h2 class="sectionlabel" id="autres-titre">Autres appareils</h2>
+          <ul class="catlist sm-only" aria-labelledby="autres-titre" data-vue-only="liste confirmer confirmer-tous en-cours echec deconnecte">
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-monitor" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Chrome sur Mac</span>
+                  <span class="devicerow__meta">Actif aujourd'hui à 11:47</span>
+                  <span class="devicerow__meta">Connecté le 2 nov.</span>
+                </span>
+                <button class="btn btn--outline" type="button" aria-label="Déconnecter Chrome sur Mac, connecté le 2 novembre">Déconnecter</button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-smartphone" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Safari sur iPhone</span>
+                  <span class="devicerow__meta">Actif le 16 nov.</span>
+                  <span class="devicerow__meta">Connecté le 14 nov.</span>
+                </span>
+                <button class="btn btn--outline" type="button" aria-label="Déconnecter Safari sur iPhone, connecté le 14 novembre">Déconnecter</button>
+              </div>
+            </li>
+            <li data-vue-only="liste confirmer confirmer-tous en-cours echec">
+              <div class="catrow devicerow">
+                <span class="icon icon-monitor" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Chrome sur Windows</span>
+                  <span class="devicerow__meta">Actif le 12 oct.</span>
+                  <span class="devicerow__meta">Connecté le 3 août</span>
+                </span>
+                <button class="btn btn--outline" type="button" data-vue-only="liste confirmer confirmer-tous echec" aria-label="Déconnecter Chrome sur Windows, connecté le 3 août">Déconnecter</button>
+                <button class="btn btn--outline" type="button" aria-disabled="true" data-vue-only="en-cours" aria-label="Déconnexion en cours de Chrome sur Windows, connecté le 3 août">Déconnecter</button>
+              </div>
+            </li>
+          </ul>
+          <ul class="catlist lg-only" aria-labelledby="autres-titre" data-vue-only="liste confirmer confirmer-tous en-cours echec deconnecte">
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-smartphone" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Application sur iPhone</span>
+                  <span class="devicerow__meta">Actif aujourd'hui à 8:12</span>
+                  <span class="devicerow__meta">Connecté le 14 sept.</span>
+                </span>
+                <button class="btn btn--outline" type="button" aria-label="Déconnecter Application sur iPhone, connecté le 14 septembre">Déconnecter</button>
+              </div>
+            </li>
+            <li>
+              <div class="catrow devicerow">
+                <span class="icon icon-smartphone" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Safari sur iPhone</span>
+                  <span class="devicerow__meta">Actif le 16 nov.</span>
+                  <span class="devicerow__meta">Connecté le 14 nov.</span>
+                </span>
+                <button class="btn btn--outline" type="button" aria-label="Déconnecter Safari sur iPhone, connecté le 14 novembre">Déconnecter</button>
+              </div>
+            </li>
+            <li data-vue-only="liste confirmer confirmer-tous en-cours echec">
+              <div class="catrow devicerow">
+                <span class="icon icon-monitor" aria-hidden="true"></span>
+                <span class="devicerow__main">
+                  <span class="catrow__label">Chrome sur Windows</span>
+                  <span class="devicerow__meta">Actif le 12 oct.</span>
+                  <span class="devicerow__meta">Connecté le 3 août</span>
+                </span>
+                <button class="btn btn--outline" type="button" data-vue-only="liste confirmer confirmer-tous echec" aria-label="Déconnecter Chrome sur Windows, connecté le 3 août">Déconnecter</button>
+                <button class="btn btn--outline" type="button" aria-disabled="true" data-vue-only="en-cours" aria-label="Déconnexion en cours de Chrome sur Windows, connecté le 3 août">Déconnecter</button>
+              </div>
+            </li>
+          </ul>
+            <!-- Un seul appareil : une phrase, ni liste ni bouton -->
+            <p class="devicenone" data-vue-only="tous-deconnectes seul">Aucun autre appareil n'est connecté à votre compte.</p>
+            <!-- À partir de deux autres appareils -->
+            <button class="btn btn--danger deviceall" type="button" data-vue-only="liste confirmer confirmer-tous en-cours echec deconnecte"><span class="icon icon-log-out" aria-hidden="true"></span>Déconnecter tous les autres appareils</button>
+            <p class="hint devicehint">Un appareil resté trois mois sans servir, ou connecté depuis six mois, redemande un code et quitte cette liste. Il n'est pas vidé pour autant.</p>
+          </section>
+
+          <p class="devicenone" role="status" data-vue-only="chargement">Chargement de vos appareils…</p>
+
+          <!-- Sans réseau : la liste vient du serveur, elle n'est pas gardée sur l'appareil -->
+          <div class="empty" role="status" data-vue-only="hors-ligne">
+            <span class="empty__mark"><span class="icon icon-cloud-off" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Liste indisponible hors ligne</h2>
+            <p class="empty__text">Vos appareils connectés s'afficheront ici dès le retour du réseau.</p>
+          </div>
+          <div class="empty" role="alert" data-vue-only="indisponible">
+            <span class="empty__mark"><span class="icon icon-triangle-alert" aria-hidden="true"></span></span>
+            <h2 class="empty__title">Liste indisponible pour le moment</h2>
+            <p class="empty__text">Le serveur n'a pas répondu. Vérifiez votre réseau, puis réessayez.</p>
+            <button class="btn btn--outline" type="button"><span class="icon icon-refresh-cw" aria-hidden="true"></span>Réessayer</button>
+          </div>
+        </main>
+      </div>
+
+      <!-- Navigation principale — mobile -->
+      <nav class="tabbar" aria-label="Navigation principale">
+        <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Menus</a>
+        <a class="tab" href="plats.html"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
+        <a class="tab" href="courses.html"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter">23</span></span>Courses</a>
+        <a class="tab" href="historique.html"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
+      </nav>
+    </div>
+
+    <div class="scrim scrim--top" data-vue-only="confirmer"></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmer-titre" aria-describedby="confirmer-rappel confirmer-texte" data-vue-only="confirmer">
+      <h2 class="dialog__title" id="confirmer-titre">Déconnecter Chrome sur Windows&nbsp;?</h2>
+      <p class="dialog__text" id="confirmer-rappel">Connecté le 3 août, actif le 12 octobre.</p>
+      <p class="dialog__text" id="confirmer-texte">À sa prochaine ouverture en ligne, il sera vidé de ses menus, plats et listes. Ses modifications pas encore synchronisées seront perdues.</p>
+      <div class="dialog__actions">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--destructive" type="button">Déconnecter</button>
+      </div>
+    </div>
+
+    <div class="scrim scrim--top" data-vue-only="confirmer-tous"></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmer-tous-titre" aria-describedby="confirmer-tous-texte" data-vue-only="confirmer-tous">
+      <h2 class="dialog__title" id="confirmer-tous-titre">Déconnecter tous les autres appareils&nbsp;?</h2>
+      <p class="dialog__text" id="confirmer-tous-texte">À leur prochaine ouverture en ligne, vos 3 autres appareils seront vidés de leurs menus, plats et listes. Leurs modifications pas encore synchronisées seront perdues. Cet appareil reste connecté.</p>
+      <div class="dialog__actions">
+        <button class="btn btn--outline" type="button">Annuler</button>
+        <button class="btn btn--destructive" type="button">Déconnecter</button>
+      </div>
+    </div>
+  </body>
+</html>
