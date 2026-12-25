@@ -26,7 +26,7 @@ Ce que fait le code du ticket #18, d'après l'[ADR 0001](adr/0001-offline-sync.m
 
 Toute requête passe par `requireSession(request)` **avant** que le corps soit lu ou qu'une connexion à la base soit ouverte. Le garde demande une session ouverte par la connexion (#10, décrite dans [auth.md](auth.md)) : sans elle, les deux routes répondent `401`, en développement comme en production. L'identité de développement `DEV_SESSION` n'est plus acceptée que par les tests automatisés qui la demandent.
 
-L'auteur d'une écriture est toujours celui de la session, jamais une valeur envoyée par le client. Chaque synchro réussie renouvelle la session pour 90 jours (en-tête `Set-Cookie` de la réponse).
+L'auteur d'une écriture est toujours celui de la session, jamais une valeur envoyée par le client. Chaque synchro réussie renouvelle la session pour 90 jours (en-tête `Set-Cookie` de la réponse), dans la limite de 6 mois après la connexion ([auth.md](auth.md)).
 
 Quand le serveur refuse la session (`401` et `{ "error": "unauthenticated" }`), l'appareil se verrouille : seule la page de connexion s'affiche, la base locale et la file restent, et la file part après la reconnexion. Un `401` au corps inattendu, un `503` ou une panne réseau ne verrouillent jamais : l'application reste utilisable et les modifications attendent sur l'appareil. Voir [auth.md](auth.md), « L'application est verrouillée tant qu'on n'est pas connecté ».
 

@@ -483,11 +483,15 @@ Les personnes qui peuvent se connecter sont toutes dans **une seule variable**, 
 
 Si la valeur est mal formée (JSON invalide, adresse invalide, prénom vide ou de plus de 60 caractères, deux fois la même adresse, plus de 50 personnes), **le déploiement échoue** : le journal de build dit quoi et à quelle position (« entry 3 »), sans jamais recopier une adresse, et la version en ligne reste en place. Corrigez, puis redéployez.
 
-**Retirer quelqu'un :** enlevez son entrée (et la virgule qui la précède), enregistrez, refaites un déploiement. Ses sessions sont refusées : son appareil se verrouille, **sans rien effacer**, et son adresse ne reçoit plus de code. Si vous la remettez plus tard, elle retrouve le même compte, et son appareil se déverrouille.
+**Retirer quelqu'un :** enlevez son entrée (et la virgule qui la précède), enregistrez, refaites un déploiement. Ses sessions sont refusées : son appareil se verrouille, **sans rien effacer**, et son adresse ne reçoit plus de code. Si vous la remettez plus tard, elle retrouve le même compte ; son appareil demande un nouveau code, puis tout réapparaît.
 
 **Changer le prénom de quelqu'un :** modifiez son prénom dans la table et redéployez. C'est le même compte ; le nouveau prénom s'affiche partout à la synchronisation suivante.
 
 **Changer `AUTH_SECRET`** (étape 5) : le compte de chacun est calculé avec cette clé. Après le changement et le redéploiement, chaque appareil se verrouille une fois sans rien effacer, demande un code pour la même adresse, puis envoie ce qui attendait. Les anciens conflits gardent le prénom de leur auteur.
+
+**En cas d'erreur dans l'une de ces deux variables :** une adresse mal tapée ou retirée, ou un `AUTH_SECRET` changé, ferme pour de bon les sessions concernées, et corriger la variable ne les rouvre pas. Rien n'est perdu sur les appareils : une fois la variable corrigée et l'application redéployée, chacun demande un nouveau code, puis tout réapparaît.
+
+**Après six mois :** une session prend fin six mois après la connexion, même si l'appareil sert tous les jours. Au déploiement de cette règle (ticket #220), un appareil connecté depuis plus de six mois demande donc aussitôt un nouveau code, sans rien perdre.
 
 **Changer l'adresse de quelqu'un :** c'est un **nouveau compte** pour l'application (ses anciens conflits gardent son prénom). Dans l'ordre :
 
