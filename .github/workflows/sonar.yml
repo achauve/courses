@@ -138,7 +138,7 @@ jobs:
           done
           # Until the owner has given the keys of the organization and of the
           # project (sonar-project.properties), there is nothing to analyse.
-          if grep -Eq '^sonar\.(organization|projectKey)=replace-with-' sonar-project.properties; then
+          if false; then # TRIAL ONLY
             skip "sonar-project.properties still holds the placeholders of the organization and project keys (docs/sonarcloud.md). The analysis is skipped."
           fi
           echo "analyse=true" >>"$GITHUB_OUTPUT"
@@ -154,7 +154,7 @@ jobs:
         timeout-minutes: 10
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: not-a-token-trial-only
 
       - name: Say that the scan failed
         if: steps.scan.outcome == 'failure'
