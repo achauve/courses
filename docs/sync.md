@@ -364,9 +364,23 @@ Dans les deux ordres, le geste est d'abord jugé **sur la ligne qu'il vise**, so
 1. **Push** : la file part par lots de 200, dans l'ordre de `seq` ; un lot s'arrête avant le déplacement d'un repas qui n'y tiendrait pas entier (`nextBatch`). À chaque réponse, dans une transaction : les mutations traitées quittent la file, les lignes concernées prennent l'état du serveur, puis les mutations encore en attente sur ces lignes sont **rejouées** par-dessus.
 2. **Pull** : page par page depuis le curseur. Les lignes reçues remplacent les lignes locales, les mutations en attente sont rejouées, le curseur avance. Une ligne reçue ne remplace jamais une version plus récente.
 
-L'état local est donc toujours « l'état du serveur, plus les mutations en attente ». Rien de ce que le serveur envoie ne crée de mutation. Les lignes créées par l'appareil sans le serveur (catégories de départ) sont remplacées par celles du serveur au premier pull : c'est ainsi qu'un appareil resté sur une version qui pose encore Normal et Long les perd, puisque le serveur les a supprimées (migration `0007`).
+L'état local est donc toujours « l'état du serveur, plus les mutations en attente », sauf pour une ligne illisible (voir plus bas). Rien de ce que le serveur envoie ne crée de mutation. Les lignes créées par l'appareil sans le serveur (catégories de départ) sont remplacées par celles du serveur au premier pull : c'est ainsi qu'un appareil resté sur une version qui pose encore Normal et Long les perd, puisque le serveur les a supprimées (migration `0007`).
 
 Un cycle à la fois par appareil, tous onglets confondus (Web Locks). Un échec, quel qu'il soit, laisse la file intacte.
+
+### Ligne illisible
+
+Chaque ligne reçue est lue seule (`readRows`, `protocol.ts`), dans la réponse d'un pull comme dans celle d'un push (#219). Une ligne que cette version de l'application ne sait pas lire ne bloque ni les autres, ni le curseur, ni la file de mutations. Si le reste de la réponse est illisible (curseur, résultats), rien n'est pris et la synchro est en erreur.
+
+- **Mise de côté** : elle n'est pas écrite dans la base locale. Sa table, son identifiant, sa version et la colonne refusée sont notés dans `meta` (`unreadableRows`), dans la transaction qui applique la réponse. L'appareil garde la dernière version qu'il a su lire, ou n'a pas la ligne. Une déconnexion efface cette liste avec le reste.
+- **Modifiée entre-temps** : l'appareil envoie comme `baseVersion` la version qu'il a lue. Le serveur voit donc que le geste a été fait sans connaître la suite, et la règle de conflit s'applique : rien n'est écrasé.
+- **Récupérée** dès que le serveur en envoie une version lisible. En plus, à chaque lancement, une seule fois, le premier pull repart de la plus ancienne ligne mise de côté (`rereadUnreadableRows`) : une mise à jour de l'application suffit alors. Le curseur, lui, ne recule pas.
+- **Visible** : l'indicateur dit « À jour, sauf 1 élément », et Sentry reçoit un événement par ligne et par version, avec la table, la colonne et la version. Jamais une valeur, ni l'identifiant de la ligne.
+
+Limites acceptées :
+
+- Si la ligne illisible est un ingrédient que l'autre personne vient d'ajouter, supprimer son plat ne crée pas de mention de conflit : le curseur dit que l'appareil a reçu cet ingrédient.
+- Un geste que le serveur a refusé sur une telle ligne reste affiché jusqu'à ce qu'elle soit relue.
 
 ### Déclencheurs
 
@@ -374,12 +388,12 @@ Au lancement ; au retour du réseau (`online`) ; au retour au premier plan (`vis
 
 ### État affiché
 
-`useSyncState()` (`src/lib/sync-status.ts`) donne `{ status, failure, pendingCount, conflictCount }`.
+`useSyncState()` (`src/lib/sync-status.ts`) donne `{ status, failure, pendingCount, unreadableCount, conflictCount }`.
 
 | `status` | Quand | Indicateur |
 |---|---|---|
 | `syncing` | Un cycle est en cours ; c'est aussi l'état avant la fin du premier. | « Synchronisation… » |
-| `synced` | Le dernier cycle a réussi. | « À jour », ou « n modifications en attente » si la file n'est pas vide |
+| `synced` | Le dernier cycle a réussi. | « À jour », « n modifications en attente » si la file n'est pas vide, ou « À jour, sauf n éléments » s'il reste des lignes illisibles |
 | `offline` | Pas de réseau, ou serveur injoignable. | « Hors ligne » |
 | `error` | Le serveur a répondu qu'il ne peut pas synchroniser. `failure` vaut `outdated` (application trop ancienne) ou `server`. | « Synchronisation impossible », ou « Mise à jour requise » |
 | `locked` | L'appareil est verrouillé (jamais connecté, déconnecté, ou session refusée) : rien n'est demandé au serveur. | Aucun : la coque se ferme aussitôt |
