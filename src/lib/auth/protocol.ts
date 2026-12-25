@@ -11,6 +11,17 @@ export const AUTH_PATHS = {
   signOut: "/api/auth/logout",
 } as const;
 
+/**
+ * Header by which a device says whether the application is installed: on an
+ * iPhone, the application and Safari each have their own session, and nothing
+ * else tells them apart for sure (ticket #220).
+ */
+export const DISPLAY_HEADER = "X-Courses-Display";
+export const DISPLAY_MODES = {
+  installed: "installed",
+  browser: "browser",
+} as const;
+
 /** The sign-in page: the only one a locked device shows (ticket #116). */
 export const SIGN_IN_PAGE = "/connexion";
 

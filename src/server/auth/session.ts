@@ -4,20 +4,18 @@
  * `requireSession` first.
  *
  * A session is a random token in an HttpOnly cookie; the server keeps its
- * hash (`auth_sessions`). It lasts 90 days from the last sync, ends when the
- * person signs out, and when their address leaves the environment.
+ * hash (`auth_sessions`). It lasts 90 days from the last sync and six months
+ * at most, and ends when the person signs out, when the same browser signs in
+ * again, and when their address leaves the environment.
  */
 import type { ClientBase } from "pg";
 
 import { getPool } from "@/db/pool";
 
 import { readMembersOnly, type Member } from "./config";
-import {
-  SESSION_LIFETIME_SECONDS,
-  readSessionToken,
-  sessionCookie,
-} from "./cookies";
-import { findSession, renewSession } from "./store";
+import { readSessionToken, sessionCookie, sessionEnd } from "./cookies";
+import { describeDevice } from "./device";
+import { endSession, findSession, renewSession } from "./store";
 import { hashToken } from "./tokens";
 
 export interface Session {
@@ -84,16 +82,30 @@ export async function requireSession(
   const session = await findSession(db, hashToken(token), now);
   if (session === null) throw new UnauthenticatedError();
 
-  // An address taken out of the environment loses its sessions at once.
+  // Six months after the sign-in, whatever the end the row states.
+  const expiresAt = sessionEnd(session.createdAt, now);
+  if (expiresAt <= now) throw new UnauthenticatedError();
+
+  // An address taken out of the environment loses its sessions at once, and
+  // for good: they do not come back with it.
   const members = options.members ?? readMembersOnly();
   const member = members.find((candidate) => candidate.id === session.memberId);
-  if (member === undefined) throw new UnauthenticatedError();
+  if (member === undefined) {
+    await endSession(db, session.id, now);
+    throw new UnauthenticatedError();
+  }
 
-  const renewedUntil = new Date(
-    now.getTime() + SESSION_LIFETIME_SECONDS * 1000,
-  );
-  if (renewedUntil.getTime() - session.expiresAt.getTime() > RENEWAL_STEP_MS) {
-    await renewSession(db, session.id, now, renewedUntil);
+  // On the last use, not on the end: near the six months, the end no longer
+  // moves, and the last use still has to be noted.
+  const idle = now.getTime() - session.lastSeenAt.getTime();
+  if (idle >= RENEWAL_STEP_MS || !session.isDescribed) {
+    await renewSession(db, {
+      id: session.id,
+      now,
+      expiresAt,
+      device: describeDevice(request),
+      memberIds: members.map(({ id }) => id),
+    });
   }
   return { userId: member.id, displayName: member.displayName };
 }

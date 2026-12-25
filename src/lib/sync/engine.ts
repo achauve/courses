@@ -26,6 +26,7 @@ import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
 import { withoutUnsetLateColumns } from "@/lib/model/tables";
 
 import { inNewTrace, reportIncident } from "@/lib/monitoring/identity";
+import { displayHeader } from "@/lib/pwa/platform";
 
 import { applyPullResponse, applyPushResponse } from "./apply";
 import {
@@ -218,7 +219,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     try {
       response = await request(path, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...displayHeader() },
         body: JSON.stringify(body),
         cache: "no-store",
         credentials: "same-origin",

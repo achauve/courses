@@ -483,6 +483,8 @@ const SERVER_LOG_KEYS: Record<string, Rule> = {
   applied: finite,
   conflicts: finite,
   rejected: finite,
+  // `table.column`, separated by commas (see `log-report.ts`).
+  leftOut: matching(/^[A-Za-z]+(\.[A-Za-z]+)?(,[A-Za-z]+(\.[A-Za-z]+)?)*$/),
   rows: finite,
   from: finite,
   to: finite,

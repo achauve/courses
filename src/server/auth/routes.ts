@@ -44,11 +44,12 @@ import {
   type AuthConfig,
 } from "./config";
 import {
-  SESSION_LIFETIME_SECONDS,
   clearedSessionCookie,
   readSessionToken,
   sessionCookie,
+  sessionEnd,
 } from "./cookies";
+import { describeDevice } from "./device";
 import { MailError, signInMessage, transportFor, type SendMail } from "./mail";
 import {
   AUTH_REQUEST_LOCK,
@@ -315,8 +316,13 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         memberId: member.id,
         tokenHash: hashToken(token),
         now: at,
-        expiresAt: new Date(at.getTime() + SESSION_LIFETIME_SECONDS * 1000),
+        expiresAt: sessionEnd(at, at),
+        device: describeDevice(request),
       });
+      // The cookie of the new session takes the place of the one before in
+      // this browser: nothing could close that one any more.
+      const previous = readSessionToken(request);
+      if (previous !== null) await revokeSession(db, hashToken(previous), at);
       await recordMember(db, {
         userId: member.id,
         displayName: member.displayName,

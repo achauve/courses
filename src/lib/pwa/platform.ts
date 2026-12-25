@@ -1,3 +1,5 @@
+import { DISPLAY_HEADER, DISPLAY_MODES } from "@/lib/auth/protocol";
+
 export type InstallPlatform =
   /** Running from the home screen or as an installed app. */
   | "installed"
@@ -34,6 +36,16 @@ export function getInstallPlatform(): InstallPlatform {
     return "installed";
   }
   return isIos() ? "ios" : "other";
+}
+
+/** Tells our routes whether the application is installed on this device. */
+export function displayHeader(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  return {
+    [DISPLAY_HEADER]: isStandalone()
+      ? DISPLAY_MODES.installed
+      : DISPLAY_MODES.browser,
+  };
 }
 
 /** Calls `onChange` when the app starts or stops running as installed. */

@@ -20,13 +20,7 @@ import { SYNC_SCHEMA_VERSION, type PushedMutation } from "@/lib/sync/protocol";
 import { createSyncRoutes, type SyncRoutes } from "@/server/sync/http";
 import { fields, openSyncDatabase } from "@/server/sync/testing";
 
-import {
-  AuthConfigError,
-  memberId,
-  readAuthConfig,
-  readMembersOnly,
-  type AuthConfig,
-} from "./config";
+import { memberId, readAuthConfig, type AuthConfig } from "./config";
 import { MailError, type MailMessage, type SendMail } from "./mail";
 import { DEFAULT_LIMITS, createAuthRoutes, type AuthRoutes } from "./routes";
 import { requireSession } from "./session";
@@ -164,8 +158,8 @@ const codeOf = (message: MailMessage) => /^(\d{6}) /.exec(message.subject)![1]!;
 const tokenOf = (message: MailMessage) =>
   /#jeton=([\w-]{43})/.exec(message.text)![1]!;
 
-async function verify(body: unknown) {
-  const response = await auth.verify(post("/api/auth/verify", body));
+async function verify(body: unknown, headers: Record<string, string> = {}) {
+  const response = await auth.verify(post("/api/auth/verify", body, headers));
   return {
     status: response.status,
     headers: [...response.headers.entries()],
@@ -180,22 +174,22 @@ async function sessionCount(): Promise<number> {
 }
 
 /** Signs Camille in; gives the cookie to send back. */
-async function signIn(): Promise<string> {
+async function signIn(headers: Record<string, string> = {}): Promise<string> {
   const { body } = await ask(CAMILLE);
-  const signedIn = await verify({
-    challengeId: body.challengeId,
-    code: codeOf(outbox.at(-1)!),
-  });
+  const signedIn = await verify(
+    { challengeId: body.challengeId, code: codeOf(outbox.at(-1)!) },
+    headers,
+  );
   expect(signedIn.status).toBe(200);
   return signedIn.cookie!.split(";")[0]!;
 }
 
-async function pull(cookie?: string) {
+async function pull(cookie?: string, headers: Record<string, string> = {}) {
   return sync.pull(
     post(
       "/api/sync/pull",
       { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 },
-      cookie ? { cookie } : {},
+      { ...headers, ...(cookie ? { cookie } : {}) },
     ),
   );
 }
@@ -667,6 +661,173 @@ describe("the session", () => {
   });
 });
 
+describe("the sessions of a member (ticket #220)", () => {
+  const IPHONE =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
+  const WINDOWS =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+
+  /** The sessions, the oldest first. */
+  async function sessions() {
+    const { rows } = await database.client.query<{
+      last_seen_at: Date;
+      revoked_at: Date | null;
+      device_browser: string | null;
+      device_system: string | null;
+      device_installed: boolean | null;
+    }>(
+      `select last_seen_at, revoked_at, device_browser, device_system, device_installed
+       from auth_sessions order by created_at`,
+    );
+    return rows;
+  }
+
+  it("end six months after the sign-in, however much they are used", async () => {
+    clock = new Date("2026-01-10T10:00:00.000Z");
+    const cookie = await signIn();
+
+    for (const day of ["2026-03-20", "2026-05-20", "2026-07-10"]) {
+      clock = new Date(`${day}T09:59:59.000Z`);
+      expect((await pull(cookie)).status).toBe(200);
+      // Noted to the end, though the end itself no longer moves.
+      expect((await sessions())[0]!.last_seen_at).toEqual(clock);
+    }
+    clock = new Date("2026-07-10T10:00:00.000Z");
+    expect((await pull(cookie)).status).toBe(401);
+  });
+
+  it("end after six months even when the row states a later end", async () => {
+    clock = new Date("2026-01-10T10:00:00.000Z");
+    const cookie = await signIn();
+    await database.client.query(
+      "update auth_sessions set expires_at = '2027-01-01'",
+    );
+
+    clock = new Date("2026-07-10T10:00:00.000Z");
+    expect((await pull(cookie)).status).toBe(401);
+  });
+
+  it("are replaced when the same browser signs in again, and in this browser only", async () => {
+    const other = await signIn();
+    later(2 * MINUTE);
+    const before = await signIn();
+    later(2 * MINUTE);
+    const after = await signIn({ cookie: before });
+
+    expect((await pull(before)).status).toBe(401);
+    expect((await pull(after)).status).toBe(200);
+    expect((await pull(other)).status).toBe(200);
+  });
+
+  it("stay as they are when the code typed is wrong", async () => {
+    const cookie = await signIn();
+    later(2 * MINUTE);
+    const { body } = await ask(CAMILLE);
+    const right = codeOf(outbox.at(-1)!);
+
+    const refused = await verify(
+      {
+        challengeId: body.challengeId,
+        code: right === "000000" ? "000001" : "000000",
+      },
+      { cookie },
+    );
+    expect(refused.status).toBe(400);
+    expect((await pull(cookie)).status).toBe(200);
+  });
+
+  it("end for good at the next activity of another member once the address is taken out", async () => {
+    const camille = await signIn();
+    const { body } = await ask(ALEX);
+    const alex = (
+      await verify({
+        challengeId: body.challengeId,
+        code: codeOf(outbox.at(-1)!),
+      })
+    ).cookie!.split(";")[0]!;
+    const members = config.members;
+
+    // Alex is taken out, and their device does not come meanwhile.
+    config = { ...config, members: members.slice(0, 1) };
+    later(59 * MINUTE);
+    expect((await pull(camille)).status).toBe(200);
+    expect((await sessions()).map((row) => row.revoked_at)).toEqual([
+      null,
+      null,
+    ]);
+    // Once an hour at most: with the renewal of the session of Camille.
+    later(MINUTE);
+    expect((await pull(camille)).status).toBe(200);
+
+    config = { ...config, members };
+    expect((await pull(alex)).status).toBe(401);
+    expect((await pull(camille)).status).toBe(200);
+  });
+
+  it("say what device they are on, in codes: nothing of the text of the browser, nor a network address", async () => {
+    await signIn({ "user-agent": IPHONE, "x-courses-display": "installed" });
+    later(2 * MINUTE);
+    await signIn({ "user-agent": WINDOWS, "x-courses-display": "browser" });
+    later(2 * MINUTE);
+    await signIn({ "user-agent": "SomethingElse/1.0" });
+
+    expect(await sessions()).toMatchObject([
+      {
+        device_browser: "safari",
+        device_system: "iphone",
+        device_installed: true,
+      },
+      {
+        device_browser: "chrome",
+        device_system: "windows",
+        device_installed: false,
+      },
+      {
+        device_browser: "unknown",
+        device_system: "unknown",
+        device_installed: null,
+      },
+    ]);
+    const stored = await storedText();
+    for (const text of ["Mozilla", "18_7", "SomethingElse", "198.51.100"]) {
+      expect(stored).not.toContain(text);
+    }
+  });
+
+  it("opened by the previous version get their device at the next sync, then once an hour at most", async () => {
+    const cookie = await signIn();
+    // As the previous version writes a session: without the new columns.
+    await database.client.query(
+      `update auth_sessions
+       set device_browser = null, device_system = null, device_installed = null`,
+    );
+    later(MINUTE);
+
+    await pull(cookie, {
+      "user-agent": IPHONE,
+      "x-courses-display": "installed",
+    });
+    const described = {
+      device_browser: "safari",
+      device_system: "iphone",
+      device_installed: true,
+      last_seen_at: clock,
+    };
+    expect(await sessions()).toMatchObject([described]);
+
+    later(MINUTE);
+    await pull(cookie, { "user-agent": WINDOWS });
+    expect(await sessions()).toMatchObject([described]);
+
+    // A device that no longer says whether it is installed changes nothing.
+    later(60 * MINUTE);
+    await pull(cookie, { "user-agent": IPHONE });
+    expect(await sessions()).toMatchObject([
+      { ...described, last_seen_at: clock },
+    ]);
+  });
+});
+
 describe("what a route refuses", () => {
   it("a request made by another site", async () => {
     for (const route of [auth.request, auth.verify, auth.signOut]) {
@@ -898,8 +1059,8 @@ describe("the members of the family, in AUTH_MEMBERS (ticket #135)", () => {
     expect((await pull(before)).status).toBe(401);
     config = { ...config, members };
 
-    // The session was refused, not ended: it holds again.
-    expect((await pull(before)).status).toBe(200);
+    // The session ended for good: only a new code opens another (#220).
+    expect((await pull(before)).status).toBe(401);
     const again = await signInAs(SAM);
     const { rows } = await database.client.query<{ member_id: string }>(
       "select distinct member_id from auth_sessions",
