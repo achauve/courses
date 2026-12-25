@@ -25,7 +25,7 @@ import {
 import { beginCall, endCall, identifyCall } from "./call-registry";
 import { describeError, type ErrorInfo } from "./error-info";
 import { reportFailure } from "./failure-report";
-import { reportLog } from "./log-report";
+import { COLUMN_NAMES, reportLog } from "./log-report";
 
 export type ApiRoute =
   "sync/push" | "sync/pull" | "auth/request" | "auth/verify" | "auth/logout";
@@ -54,6 +54,11 @@ export interface ApiFacts {
   applied?: number;
   conflicts?: number;
   rejected?: number;
+  /**
+   * Push: the columns of the copies of a state the server gave up, as
+   * `table.column` separated by commas. Names of the catalogue only.
+   */
+  leftOut?: string;
   /** Pull: rows sent back, the cursor asked for and the one sent back. */
   rows?: number;
   from?: number;
@@ -135,6 +140,11 @@ function count(value: number | undefined): number | undefined {
     : undefined;
 }
 
+/** Names of columns, `table.column`: anything else is not written. */
+function columnNames(value: string | undefined): string | undefined {
+  return value !== undefined && COLUMN_NAMES.test(value) ? value : undefined;
+}
+
 /** The facts in a fixed order, those that hold a usable value only. */
 function factsEntries(facts: ApiFacts): [string, string | number | boolean][] {
   const entries: [string, string | number | boolean | undefined][] = [
@@ -151,6 +161,7 @@ function factsEntries(facts: ApiFacts): [string, string | number | boolean][] {
     ["applied", count(facts.applied)],
     ["conflicts", count(facts.conflicts)],
     ["rejected", count(facts.rejected)],
+    ["leftOut", columnNames(facts.leftOut)],
     ["rows", count(facts.rows)],
     ["from", count(facts.from)],
     ["to", count(facts.to)],
@@ -174,8 +185,12 @@ export function buildLine(
   status: number,
   milliseconds: number,
 ): Record<string, unknown> {
+  const usual = levelOf(status, state.failure !== undefined);
+  // The call succeeded, but not whole: to be looked at.
+  const level =
+    usual === "info" && state.facts.leftOut !== undefined ? "warn" : usual;
   const line: Record<string, unknown> = {
-    level: levelOf(status, state.failure !== undefined),
+    level,
     event: "api",
     route: state.route,
     status,
