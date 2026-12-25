@@ -231,7 +231,8 @@ Ne vident **jamais** : une session inconnue, expirée ou remplacée, un secret c
 **Limites connues.**
 
 - Un appareil gardé hors ligne n'est jamais vidé.
-- Le serveur garde la marque jusqu'à l'échéance qu'avait la session (90 jours au plus après sa dernière synchro), plus un jour. Un appareil rouvert plus tard se verrouille, sans se vider.
+- Le serveur garde la marque jusqu'à l'échéance qu'avait la session, plus un jour, puis l'oublie quand quelqu'un demande un code. Le cookie, lui, expire 90 jours après la dernière synchro. Passé l'un ou l'autre, l'appareil se verrouille sans se vider.
+- Un appareil qui tourne encore sur une version de l'application antérieure à cette règle quand il reçoit le signal se verrouille sans se vider, car il ne lit pas `wipe`. Verrouillé, il ne synchronise plus : il ne se videra pas non plus une fois l'application à jour.
 - Les modifications en attente d'un appareil vidé sont perdues : c'est voulu.
 - Se reconnecter avec un code avant la première synchro annule le vidage.
 - Quelqu'un qui tient un appareil ouvert peut déconnecter, donc vider, les autres appareils du membre.
