@@ -530,9 +530,33 @@ Quand l'application **est en ligne mais se comporte mal** : **Logs** du projet (
 - L'indicateur affiche « Synchronisation impossible » : regarder dans les journaux si la base répond. Sur l'offre gratuite, d'après la documentation de Neon, la base peut s'endormir après un moment d'inactivité ; la première requête qui la réveille prend alors quelques secondes de plus. Si l'indicateur reste en erreur, rouvrir l'application.
 - L'indicateur affiche « Reconnexion requise » : la session a expiré ou le secret a changé ; se reconnecter.
 
+## En-têtes de sécurité
+
+Chaque réponse de l'application (écrans, routes de l'API, `sw.js`, manifeste) porte des _headers_ de sécurité, posés dans `next.config.ts` (liste `securityHeaders`) :
+
+| Header                                  | Valeur                                                                                         | Ce que cela fait                                                                                                                                                  |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Content-Type-Options`                | `nosniff`                                                                                      | Le navigateur s'en tient au type déclaré de chaque fichier.                                                                                                       |
+| `Referrer-Policy`                       | `same-origin`                                                                                  | L'adresse d'une page n'est transmise à aucun autre site (ni à Sentry, ni aux sites de recettes) ; nos propres routes lisent `Origin`, pas `Referer`.              |
+| `Permissions-Policy`                    | `accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), …`            | Les fonctions du navigateur que l'application n'utilise pas lui sont fermées. Pour en utiliser une un jour, la retirer de la liste.                              |
+| `X-Frame-Options` et `frame-ancestors` | `DENY` et `Content-Security-Policy: frame-ancestors 'none'`                                    | Aucun autre site ne peut afficher une page de l'application dans un cadre. Les deux disent la même chose, pour les navigateurs qui n'en connaissent qu'un.        |
+| `Cross-Origin-Opener-Policy`            | `same-origin`                                                                                  | Une page ouverte depuis un autre site ne partage pas son groupe de fenêtres avec l'application (qui n'ouvre aucune fenêtre elle-même).                            |
+| `X-Powered-By`                          | absent (`poweredByHeader: false`)                                                              | Le serveur n'annonce plus le nom du framework.                                                                                                                    |
+
+Le test `e2e/security-headers.spec.ts` lit ces headers sur un écran, une route de l'API et `sw.js`.
+
+**`Strict-Transport-Security` (HSTS)** : il force le navigateur à n'ouvrir le site qu'en HTTPS. L'hébergeur l'envoie peut-être déjà ; **à constater** avant d'en ajouter un (deux en double seraient inutiles). Dans un terminal :
+
+```bash
+curl -sI https://courses.example.test | grep -i strict-transport-security
+```
+
+(remplacez l'adresse par celle de votre application). Une ligne `strict-transport-security: max-age=…` : rien à ajouter. Aucune ligne : le dire au chef de projet, qui fera ajouter le header.
+
 ## Ce qui protège cette application privée
 
 - **Connexion obligatoire** pour tout ce qui touche aux données : seules deux adresses déclarées en variables d'environnement peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
+- **Headers de sécurité** : voir la section précédente (pas de type deviné, pas d'affichage dans le cadre d'un autre site, fonctions du navigateur non utilisées fermées).
 - **Pas d'indexation** : `robots.txt` interdit tous les robots et chaque réponse porte `X-Robots-Tag: noindex, nofollow, noarchive`. Aucune page n'apparaît dans un moteur de recherche (contrôle à l'étape 7).
 - **Refus de démarrer sans configuration** : la configuration de connexion est contrôlée à chaque requête (les routes de connexion répondent alors une erreur d'indisponibilité, journal à l'appui) **et**, depuis ce guide, **au build** : un déploiement de production auquel il manque une variable échoue avant d'avoir rien construit. `AUTH_SECRET` et `APP_URL` sont obligatoires, le transport `capture` est refusé.
 - **Aucun secret dans le dépôt** : les valeurs vivent dans Vercel (type Secret pour le secret et la clé Resend), jamais dans git.
