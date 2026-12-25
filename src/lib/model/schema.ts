@@ -58,8 +58,19 @@ export const CATEGORY_ICONS = [
 export const idSchema = z.uuid();
 /** Calendar date without time zone, "YYYY-MM-DD". */
 export const civilDateSchema = z.iso.date();
-/** Instant, ISO 8601 with an offset ("2026-12-19T18:42:00.000Z"). */
-export const timestampSchema = z.iso.datetime({ offset: true });
+/**
+ * Instant, ISO 8601 with an offset ("2026-12-19T18:42:00.000Z"). Its year has
+ * four digits, in UTC, as the server gives it back.
+ */
+export const timestampSchema = z.iso
+  .datetime({ offset: true })
+  .refine(hasFourDigitYearInUtc, "The year must be between 1 and 9999");
+
+function hasFourDigitYearInUtc(value: string): boolean {
+  const year = new Date(value).getUTCFullYear();
+  return year >= 1 && year <= 9999;
+}
+
 /** Free text typed by the household: trimmed, never empty. */
 export const labelSchema = z.string().trim().min(1).max(LABEL_MAX_LENGTH);
 export const mealSlotSchema = z.enum(MEAL_SLOTS);
