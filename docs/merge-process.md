@@ -1,6 +1,6 @@
 # Procédure de merge
 
-Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les réglages du repo qui encadrent ces merges : ceux qui sont appliqués, ceux qui ne le sont pas, et la protection de `main` que l'offre GitHub actuelle ne permet pas.
+Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les réglages du repo qui encadrent ces merges : ceux qui sont appliqués, ceux qui ne le sont pas, et la protection de `main`.
 
 ## Procédure du PR MERGER
 
@@ -97,7 +97,7 @@ Une mise à jour majeure durablement incompatible est écartée par une règle `
 
 ## Réglages du repo et protection de `main`
 
-État relu le 19 décembre 2026 par des appels en lecture seule à l'API (`gh api repos/achauve/courses`). Toute modification de ces réglages doit être validée par Adrien avant d'être appliquée.
+État relu le 19 décembre 2026 (réglages de merge) et le 25 décembre 2026 (protection) par des appels en lecture seule à l'API (`gh api repos/achauve/courses`). Toute modification de ces réglages doit être validée par Adrien avant d'être appliquée.
 
 ### Réglages de merge
 
@@ -121,24 +121,32 @@ Pour les appliquer plus tard, après validation :
 gh api -X PATCH repos/achauve/courses -F delete_branch_on_merge=true -F allow_update_branch=true
 ```
 
-### Protection de `main` : indisponible sur l'offre actuelle
+### Protection de `main`
 
-- Le repo est privé et appartient à un compte personnel sans GitHub Pro. Les rulesets et la protection de branche classique y sont refusés : les points d'accès `/rulesets`, `/rules/branches/main` et `/branches/main/protection` répondent `403 Upgrade to GitHub Pro or make this repository public to enable this feature`.
-- `main` n'a donc aucune protection : **PR obligatoire, checks requis et historique linéaire ne sont pas imposés par GitHub**. Un push direct sur `main` et un merge avec des checks rouges restent techniquement possibles ; seule la procédure ci-dessus les empêche.
-
-Le ruleset à appliquer si le repo passe sur GitHub Pro ou devient public est décrit dans [`.github/rulesets/main.json`](../.github/rulesets/main.json). Il s'applique à la branche par défaut et impose :
+Le dépôt est **public** : les rulesets y sont disponibles, et le ruleset « Protect main » est **actif** (relu en lecture seule par `gh api repos/achauve/courses/rulesets`, le 25 décembre 2026). Il est décrit dans [`.github/rulesets/main.json`](../.github/rulesets/main.json) et impose :
 
 - PR obligatoire pour modifier `main`, sans approbation requise (toutes les PR sont ouvertes avec le compte d'Adrien, et GitHub interdit d'approuver sa propre PR) ;
 - squash comme seule méthode de merge ;
-- les checks `Quality checks` et `E2E tests` verts, émis par GitHub Actions, sur une branche à jour avec `main` ;
+- les contrôles `Quality checks` et `E2E tests` verts, émis par GitHub Actions, sur une branche **à jour avec `main`** (_strict status checks_) ;
 - historique linéaire ;
 - interdiction du force-push et de la suppression de `main` ;
-- aucun contournement, y compris pour l'administrateur.
+- **aucun contournement**, y compris pour l'administrateur : il n'y a pas de _bypass actor_.
+
+Un push direct sur `main` et un merge avec des contrôles rouges sont donc refusés par GitHub, pas seulement par la procédure ci-dessus. Le contrôle « SonarCloud Code Analysis » (voir [`sonarcloud.md`](sonarcloud.md)) n'est **pas** requis : il peut être rouge sans bloquer le merge.
+
+Si un job de `.github/workflows/ci.yml` est renommé, mettre à jour `.github/rulesets/main.json` **et** le ruleset du dépôt, sinon les PR restent bloquées en attente d'un contrôle qui n'existe plus. Changer le ruleset est une décision d'Adrien ; pour l'appliquer ou le remplacer :
 
 ```bash
 gh api -X POST repos/achauve/courses/rulesets --input .github/rulesets/main.json
 ```
 
-Pour revenir en arrière : `gh api -X DELETE repos/achauve/courses/rulesets/123456`.
+### Autres protections du dépôt public
 
-Si un job de `.github/workflows/ci.yml` est renommé, mettre à jour ce fichier et le ruleset, sinon les PR restent bloquées en attente d'un check qui n'existe plus.
+Relues en lecture seule par l'API du dépôt le 25 décembre 2026, sauf mention contraire :
+
+- **Secret scanning** et **push protection** : actifs (un push qui contient un secret est refusé ; dans ce cas on s'arrête et on prévient le chef de projet, on ne contourne jamais). Les motifs non fournisseurs et les contrôles de validité sont désactivés.
+- **Dependabot security updates** : actifs ; les **alertes Dependabot** (_vulnerability alerts_) : actives.
+- **Signalement privé d'une vulnérabilité** (_private vulnerability reporting_) : activé ; la marche à suivre est dans [`../SECURITY.md`](../SECURITY.md).
+- **Fusion automatique** (`allow_auto_merge`) : désactivée.
+
+Un dépôt public : tout ce qui est écrit dans un commit, une PR, un ticket ou un commentaire est lisible par tous. Données fictives seulement (adresses en `example.test`, faux mots de passe), aucune donnée du foyer, aucun secret, aucun chemin de machine.
