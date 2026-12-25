@@ -185,7 +185,7 @@ const conflictFlag = (mention) => `<span class="flag">${icon("copy")}Conflit · 
 /* -------------------------------------------------------------------- Coque */
 
 const NAV = [
-  ["semaine", "Semaine", "calendar-days", "semaine.html"],
+  ["semaine", "Menus", "calendar-days", "semaine.html"],
   ["plats", "Plats", "cooking-pot", "plats.html"],
   ["courses", "Courses", "shopping-basket", "courses.html"],
   ["historique", "Historique", "history", "historique.html"],
@@ -213,11 +213,12 @@ ${NAV.map(([key, label, i, href]) => `          <a class="sidenav__item" href="$
           <button class="syncrow syncrow--warning" type="button" data-show="hors-ligne">${icon("cloud-off")}<span><strong>Hors ligne</strong>2 modifications en attente</span></button>
           <button class="syncrow syncrow--error" type="button" data-show="erreur">${icon("triangle-alert")}<span><strong>Synchronisation impossible</strong>Voir le détail</span></button>
           <a class="syncrow syncrow--warning" href="connexion.html?vue=session" data-show="reconnexion">${icon("key-round")}<span><strong>Reconnexion requise</strong>2 modifications en attente</span></a>
-          <a class="account" href="#"><span class="avatar" aria-hidden="true">C</span>Camille</a>
+          <a class="account" href="compte.html"${current("compte", page)}><span class="avatar" aria-hidden="true">C</span>Camille</a>
         </div>
       </aside>`;
 
-const topbar = ({ title, sub, back = "", actions = "", actionsComment, conflicts = [] }) => `        <header class="topbar">
+// banners : false quand l'écran dit lui-même ce qui manque sans réseau (appareils connectés).
+const topbar = ({ title, sub, back = "", actions = "", actionsComment, conflicts = [], banners = true }) => `        <header class="topbar">
           <div>${back}
             <h1 class="page-title">${title}</h1>
             <p class="page-sub">
@@ -232,13 +233,15 @@ ${sub.map((s) => `              ${s}`).join("\n")}
             <button class="iconbtn iconbtn--warning" type="button" data-show="hors-ligne" aria-label="Hors ligne, 2 modifications en attente">${icon("cloud-off")}</button>
             <button class="iconbtn iconbtn--error" type="button" data-show="erreur" aria-label="Synchronisation impossible">${icon("triangle-alert")}</button>
             <a class="iconbtn iconbtn--warning" href="connexion.html?vue=session" data-show="reconnexion" aria-label="Reconnexion requise, 2 modifications en attente">${icon("key-round")}</a>
-            <a class="iconbtn" href="#" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
+            <a class="iconbtn" href="compte.html" aria-label="Compte de Camille"><span class="avatar" aria-hidden="true">C</span></a>
           </div>
           <!-- Desktop : ${actionsComment} -->
           <div class="topbar__actions">
 ${actions}
           </div>
-        </header>
+        </header>${banners ? syncBanners : ""}`;
+
+const syncBanners = `
 
         <!-- États : hors ligne / erreur / reconnexion requise (rien en nominal ni pendant une synchro) -->
         <div class="banner banner--warning" data-show="hors-ligne" role="status">
@@ -544,9 +547,11 @@ ${toast({ vues: "echange", text: "Dîner de jeudi échangé avec le dîner de me
 
 /* -------------------------------------------------- Panneaux et dialogues */
 
-const confirmDialog = ({ vues, id, title, text, confirm }) => `    <div class="scrim scrim--top"${only(vues)}></div>
-    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="${id}-titre" aria-describedby="${id}-texte"${only(vues)}>
-      <h2 class="dialog__title" id="${id}-titre">${title}</h2>
+// lead : ligne qui aide à reconnaître ce dont on parle, avant la conséquence.
+const confirmDialog = ({ vues, id, title, lead = "", text, confirm }) => `    <div class="scrim scrim--top"${only(vues)}></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="${id}-titre" aria-describedby="${lead ? `${id}-rappel ` : ""}${id}-texte"${only(vues)}>
+      <h2 class="dialog__title" id="${id}-titre">${title}</h2>${lead ? `
+      <p class="dialog__text" id="${id}-rappel">${lead}</p>` : ""}
       <p class="dialog__text" id="${id}-texte">${text}</p>
       <div class="dialog__actions">
         <button class="btn btn--outline" type="button">Annuler</button>
@@ -1194,7 +1199,8 @@ const authBrand = `<div class="brand">
           <span class="brand__name">Menus &amp; courses</span>
         </div>`;
 
-const emailStep = ({ vues, id, title, text, value = "", error = "", notice = "", later = false }) => `      <section class="auth__card"${only(vues)} aria-labelledby="${id}-titre">
+const HOUSEHOLD_NOTE = "Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.";
+const emailStep = ({ vues, id, title, text, value = "", error = "", notice = "", later = false, note = HOUSEHOLD_NOTE }) => `      <section class="auth__card"${only(vues)} aria-labelledby="${id}-titre">
         ${authBrand}
         <div>
           <h1 class="auth__title" id="${id}-titre">${title}</h1>
@@ -1209,7 +1215,7 @@ const emailStep = ({ vues, id, title, text, value = "", error = "", notice = "",
           <button class="btn btn--primary btn--block" type="submit">${icon("mail")}Recevoir mon code</button>${later ? `
           <a class="btn btn--ghost btn--block" href="semaine.html?etat=reconnexion">Plus tard, continuer sans synchroniser</a>` : ""}
         </form>
-        <p class="auth__note">Application privée, réservée aux deux adresses du foyer. Pas de mot de passe, pas d'inscription.</p>
+        <p class="auth__note">${note}</p>
       </section>`;
 
 const codeStep = ({ vues, id, digits, state, error = "", expired = false }) => `      <section class="auth__card"${only(vues)} aria-labelledby="${id}-titre">
@@ -1244,6 +1250,16 @@ const sessionNotice = `
           </div>
         </div>`;
 
+// Appareil déconnecté depuis un autre (ticket #220) : vidé, le dire et dire pourquoi.
+const remoteNotice = (lost) => `
+        <div class="banner banner--warning" role="status">
+          ${icon("log-out")}
+          <div class="banner__body">
+            <p><span class="banner__title">Cet appareil a été déconnecté depuis un autre.</span> Les menus, plats et listes en ont été effacés. Ils reviendront à la prochaine connexion.${lost ? ` ${lost}` : ""}</p>
+          </div>
+        </div>`;
+const remoteStep = (vues, lost) => emailStep({ vues, id: vues, title: "Connexion", text: "Saisissez votre adresse e-mail&nbsp;: vous recevrez un lien et un code de connexion.", notice: remoteNotice(lost), note: "Application privée. Pas de mot de passe, pas d'inscription." });
+
 const connexion = () =>
   htmlPage({
     title: "Connexion",
@@ -1255,6 +1271,7 @@ l'application installée sur l'écran d'accueil. Deux adresses autorisées, pas
 d'inscription, pas de mot de passe.
 
   ?vue=email|refusee|code|incorrect|expire|session
+       |a-distance|a-distance-perdues (ticket #220)
   ?theme=light|dark`,
     vues: [
       ["email", "E-mail"],
@@ -1263,6 +1280,8 @@ d'inscription, pas de mot de passe.
       ["incorrect", "Code incorrect"],
       ["expire", "Code expiré"],
       ["session", "Session expirée"],
+      ["a-distance", "Déconnecté à distance"],
+      ["a-distance-perdues", "À distance, modifications perdues"],
     ],
     body: `    <main class="auth">
 ${emailStep({ vues: "email", id: "email", title: "Connexion", text: "Saisissez votre adresse e-mail&nbsp;: vous recevrez un lien et un code de connexion." })}
@@ -1276,6 +1295,188 @@ ${codeStep({ vues: "incorrect", id: "incorrect", digits: "482915", state: "error
 ${codeStep({ vues: "expire", id: "expire", digits: "", state: "off", error: "Ce code a expiré. Demandez-en un nouveau&nbsp;: il arrive en quelques secondes.", expired: true })}
 
 ${emailStep({ vues: "session", id: "session", title: "Reconnectez-vous", text: "Votre session a expiré. Recevez un nouveau code pour reprendre la synchronisation.", value: EMAIL, notice: sessionNotice, later: true })}
+
+${remoteStep("a-distance")}
+
+${remoteStep("a-distance-perdues", "2&nbsp;modifications qui n'avaient pas pu être envoyées sont perdues.")}
+    </main>`,
+  });
+
+/* ------------------------------------------- Compte et appareils connectés (#220) */
+
+// La page Compte existe dans l'application (/connexion, une fois connecté) : seule
+// l'entrée « Appareils connectés » est nouvelle.
+const SIGN_OUT_NOTE = "Se déconnecter efface de cet appareil les menus, plats et listes&nbsp;: ils restent sur le serveur et reviendront à la prochaine connexion. Les modifications en attente sont envoyées avant.";
+
+// Sessions du membre connecté, de la plus récemment active à la plus ancienne.
+const DEVICES = {
+  app: { name: "Application sur iPhone", icon: "smartphone", since: "14 septembre", seen: "aujourd'hui à 8:12" },
+  mac: { name: "Chrome sur Mac", icon: "monitor", since: "2 novembre", seen: "aujourd'hui à 11:47" },
+  safari: { name: "Safari sur iPhone", icon: "smartphone", since: "14 novembre", seen: "le 16 novembre" },
+  windows: { name: "Chrome sur Windows", icon: "monitor", since: "3 août", seen: "le 12 octobre" },
+};
+const shortMonth = (text) => text.replace("septembre", "sept.").replace("octobre", "oct.").replace("novembre", "nov.");
+// pending : le bouton grisé pendant l'envoi garde son libellé, donc sa largeur.
+const deviceRow = (key, { here = false, vues, pending } = {}) => {
+  const d = DEVICES[key];
+  const action = (busy, actionVues) => `
+                <button class="btn btn--outline" type="button"${busy ? ' aria-disabled="true"' : ""}${only(actionVues)} aria-label="${busy ? "Déconnexion en cours de" : "Déconnecter"} ${d.name}, connecté le ${d.since}">Déconnecter</button>`;
+  return `            <li${only(vues)}>
+              <div class="catrow devicerow">
+                ${icon(d.icon)}
+                <span class="devicerow__main">
+                  <span class="catrow__label">${d.name}</span>
+                  <span class="devicerow__meta">${here ? "Actif en ce moment" : `Actif ${shortMonth(d.seen)}`}</span>
+                  <span class="devicerow__meta">Connecté le ${shortMonth(d.since)}</span>
+                </span>${here ? "" : pending ? action(false, pending.idle) + action(true, pending.busy) : action(false)}
+              </div>
+            </li>`;
+};
+
+// La maquette montre l'écran depuis le téléphone (application installée) et depuis
+// l'ordinateur (Chrome sur Mac) : « Cet appareil » change donc avec la largeur.
+const hereList = (cls, key) => `          <ul class="catlist ${cls}" aria-labelledby="ici-titre">
+${deviceRow(key, { here: true })}
+          </ul>`;
+const FULL_DEVICES = "liste confirmer confirmer-tous en-cours echec";
+const DEVICE_LIST_VUES = `${FULL_DEVICES} deconnecte tous-deconnectes seul`;
+const otherList = (cls, first) => `          <ul class="catlist ${cls}" aria-labelledby="autres-titre"${only(`${FULL_DEVICES} deconnecte`)}>
+${deviceRow(first)}
+${deviceRow("safari")}
+${deviceRow("windows", { vues: FULL_DEVICES, pending: { idle: "liste confirmer confirmer-tous echec", busy: "en-cours" } })}
+          </ul>`;
+
+const deviceNote = (vues, text) => `          <div class="note devicenote" role="status"${only(vues)}>
+            ${icon("check")}
+            <p>${text}</p>
+          </div>`;
+
+const appareilsMain = () => `${topbar({
+  title: "Appareils connectés",
+  back: `
+            <a class="backlink" href="compte.html">${icon("arrow-left")}Compte</a>`,
+  sub: ["<span>Là où votre compte est ouvert.</span>"],
+  actionsComment: "aucune action d'en-tête",
+  actions: "",
+  banners: false,
+})}
+
+        <main class="content narrow">
+          <!-- Résultat du dernier geste : reste affiché tant qu'on ne quitte pas l'écran -->
+${deviceNote("deconnecte", "<strong>Chrome sur Windows est déconnecté.</strong> Il sera vidé à sa prochaine ouverture en ligne.")}
+${deviceNote("tous-deconnectes", "<strong>Vos autres appareils sont déconnectés.</strong> Chacun sera vidé à sa prochaine ouverture en ligne.")}
+          <div class="banner banner--error" role="alert"${only("echec")}>
+            ${icon("triangle-alert")}
+            <div class="banner__body">
+              <p><span class="banner__title">Déconnexion impossible pour le moment.</span> Chrome sur Windows reste dans la liste. Vérifiez votre réseau, puis réessayez.</p>
+            </div>
+          </div>
+
+          <section${only(DEVICE_LIST_VUES)} aria-labelledby="ici-titre">
+            <h2 class="sectionlabel" id="ici-titre">Cet appareil</h2>
+${hereList("sm-only", "app")}
+${hereList("lg-only", "mac")}
+            <p class="hint devicehint">Pour le déconnecter, revenez à Compte, puis «&nbsp;Se déconnecter&nbsp;».</p>
+          </section>
+
+          <section${only(DEVICE_LIST_VUES)} aria-labelledby="autres-titre">
+            <h2 class="sectionlabel" id="autres-titre">Autres appareils</h2>
+${otherList("sm-only", "mac")}
+${otherList("lg-only", "app")}
+            <!-- Un seul appareil : une phrase, ni liste ni bouton -->
+            <p class="devicenone"${only("tous-deconnectes seul")}>Aucun autre appareil n'est connecté à votre compte.</p>
+            <!-- À partir de deux autres appareils -->
+            <button class="btn btn--danger deviceall" type="button"${only(`${FULL_DEVICES} deconnecte`)}>${icon("log-out")}Déconnecter tous les autres appareils</button>
+            <p class="hint devicehint">Un appareil resté trois mois sans servir, ou connecté depuis six mois, redemande un code et quitte cette liste. Il n'est pas vidé pour autant.</p>
+          </section>
+
+          <p class="devicenone" role="status"${only("chargement")}>Chargement de vos appareils…</p>
+
+          <!-- Sans réseau : la liste vient du serveur, elle n'est pas gardée sur l'appareil -->
+          <div class="empty" role="status"${only("hors-ligne")}>
+            <span class="empty__mark">${icon("cloud-off")}</span>
+            <h2 class="empty__title">Liste indisponible hors ligne</h2>
+            <p class="empty__text">Vos appareils connectés s'afficheront ici dès le retour du réseau.</p>
+          </div>
+          <div class="empty" role="alert"${only("indisponible")}>
+            <span class="empty__mark">${icon("triangle-alert")}</span>
+            <h2 class="empty__title">Liste indisponible pour le moment</h2>
+            <p class="empty__text">Le serveur n'a pas répondu. Vérifiez votre réseau, puis réessayez.</p>
+            <button class="btn btn--outline" type="button">${icon("refresh-cw")}Réessayer</button>
+          </div>
+        </main>`;
+
+const appareils = () =>
+  htmlPage({
+    title: "Appareils connectés",
+    comment: `
+Appareils connectés au compte (ticket #220), ouverts depuis la page Compte :
+cet appareil, les autres, et de quoi déconnecter ces derniers. La liste vient du
+serveur : elle n'est pas disponible sans réseau. Ni adresse IP ni localisation.
+
+  ?vue=liste|confirmer|confirmer-tous|en-cours|deconnecte|tous-deconnectes
+       |echec|seul|chargement|hors-ligne|indisponible
+  ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
+    vues: [
+      ["liste", "Liste"],
+      ["confirmer", "Déconnecter un appareil"],
+      ["confirmer-tous", "Déconnecter les autres"],
+      ["en-cours", "En cours"],
+      ["deconnecte", "Déconnecté"],
+      ["tous-deconnectes", "Tous déconnectés"],
+      ["echec", "Échec"],
+      ["seul", "Un seul appareil"],
+      ["chargement", "Chargement"],
+      ["hors-ligne", "Hors ligne"],
+      ["indisponible", "Serveur injoignable"],
+    ],
+    body: `${shell({ page: "compte", behind: "confirmer confirmer-tous", main: appareilsMain() })}
+
+${confirmDialog({ vues: "confirmer", id: "confirmer", title: "Déconnecter Chrome sur Windows&nbsp;?", lead: "Connecté le 3 août, actif le 12 octobre.", text: "À sa prochaine ouverture en ligne, il sera vidé de ses menus, plats et listes. Ses modifications pas encore synchronisées seront perdues.", confirm: "Déconnecter" })}
+
+${confirmDialog({ vues: "confirmer-tous", id: "confirmer-tous", title: "Déconnecter tous les autres appareils&nbsp;?", text: "À leur prochaine ouverture en ligne, vos 3 autres appareils seront vidés de leurs menus, plats et listes. Leurs modifications pas encore synchronisées seront perdues. Cet appareil reste connecté.", confirm: "Déconnecter" })}`,
+  });
+
+const compteCard = ({ vues, id, middle, after = "" }) => `      <section class="auth__card"${only(vues)} aria-labelledby="${id}-titre">
+        ${authBrand}
+        <div>
+          <h1 class="auth__title" id="${id}-titre">Bonjour Camille</h1>
+          <p class="auth__text">Vous êtes connecté avec <strong>${EMAIL}</strong>.</p>
+        </div>
+        <div class="accountactions">
+          <a class="btn btn--primary btn--block" href="semaine.html">Retour à l'application</a>${middle}
+          <button class="btn btn--outline btn--block" type="button">${icon("log-out")}Se déconnecter</button>
+        </div>
+        <p class="auth__note">${SIGN_OUT_NOTE}</p>${after}
+      </section>`;
+
+const compte = () =>
+  htmlPage({
+    title: "Compte",
+    etat: false,
+    comment: `
+Page du compte, ouverte par l'avatar : celle de l'application (/connexion, une
+fois connecté), avec une entrée de plus, « Appareils connectés » (ticket #220).
+La vue « integre » est la variante écartée : la liste dans cette page.
+
+  ?vue=compte|integre
+  ?theme=light|dark`,
+    vues: [
+      ["compte", "Compte"],
+      ["integre", "Variante : liste intégrée"],
+    ],
+    body: `    <main class="auth">
+${compteCard({ vues: "compte", id: "compte", middle: `
+          <a class="btn btn--outline btn--block" href="appareils.html">${icon("monitor-smartphone")}Appareils connectés</a>` })}
+
+${compteCard({ vues: "integre", id: "integre", middle: "", after: `
+        <div>
+          <h2 class="sectionlabel" id="integre-autres">Mes autres appareils</h2>
+          <ul class="catlist" aria-labelledby="integre-autres">
+${["mac", "safari", "windows"].map((key) => deviceRow(key)).join("\n")}
+          </ul>
+          <button class="btn btn--danger deviceall" type="button">${icon("log-out")}Déconnecter tous les autres appareils</button>
+        </div>` })}
     </main>`,
   });
 
@@ -3235,6 +3436,35 @@ const BOARD = [
       [desktop("Reconnexion requise dans l'application — desktop, sombre", "semaine.html?theme=dark&etat=reconnexion", "Vue semaine, desktop, reconnexion requise, thème sombre")],
     ],
   },
+  {
+    id: "appareils",
+    title: "Appareils connectés (ticket #220)",
+    text: "Depuis la page Compte (l'avatar), une entrée mène à la liste des appareils où le compte est ouvert. On déconnecte un appareil qu'on n'a plus en main, ou tous les autres : chacun est vidé à sa prochaine ouverture en ligne, et l'écran de connexion y dit pourquoi.",
+    rows: [
+      [
+        phone("Compte, avec la nouvelle entrée", "compte.html?theme=light", "Page Compte, entrée Appareils connectés"),
+        phone("Liste", "appareils.html?theme=light", "Appareils connectés, mobile, thème clair"),
+        phone("Liste (sombre)", "appareils.html?theme=dark", "Appareils connectés, mobile, thème sombre"),
+        phone("Un seul appareil", "appareils.html?theme=light&vue=seul", "Appareils connectés, un seul appareil"),
+      ],
+      [
+        phone("Déconnecter un appareil", "appareils.html?theme=light&vue=confirmer", "Appareils connectés, confirmation pour un appareil"),
+        phone("Déconnecter tous les autres", "appareils.html?theme=light&vue=confirmer-tous", "Appareils connectés, confirmation pour tous les autres"),
+        phone("Déconnecté", "appareils.html?theme=light&vue=deconnecte", "Appareils connectés, un appareil vient d'être déconnecté"),
+        phone("Tous les autres déconnectés", "appareils.html?theme=light&vue=tous-deconnectes", "Appareils connectés, tous les autres viennent d'être déconnectés"),
+        phone("Échec", "appareils.html?theme=light&vue=echec", "Appareils connectés, déconnexion impossible"),
+      ],
+      [
+        phone("Hors ligne", "appareils.html?theme=light&vue=hors-ligne&etat=hors-ligne", "Appareils connectés, hors ligne"),
+        phone("Serveur injoignable", "appareils.html?theme=light&vue=indisponible&etat=erreur", "Appareils connectés, serveur injoignable"),
+        phone("Sur l'appareil vidé", "connexion.html?theme=light&vue=a-distance", "Connexion, appareil déconnecté à distance"),
+        phone("Sur l'appareil vidé, avec des pertes (sombre)", "connexion.html?theme=dark&vue=a-distance-perdues", "Connexion, appareil déconnecté à distance, modifications perdues, thème sombre"),
+      ],
+      [desktop("Liste — desktop", "appareils.html?theme=light", "Appareils connectés, desktop, thème clair")],
+      [desktop("Déconnecter un appareil — desktop, sombre", "appareils.html?theme=dark&vue=confirmer", "Appareils connectés, desktop, confirmation, thème sombre")],
+      [phone("Variante écartée : la liste dans la page Compte", "compte.html?theme=light&vue=integre", "Page Compte, liste des appareils intégrée")],
+    ],
+  },
 ];
 
 const board = () => `<!doctype html>
@@ -3283,7 +3513,7 @@ const board = () => `<!doctype html>
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163 et #177. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177 et #220. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -3304,6 +3534,7 @@ const board = () => `<!doctype html>
       <a href="#historique">Historique</a>
       <a href="#conflits">Conflits à trier</a>
       <a href="#connexion">Connexion</a>
+      <a href="#appareils">Appareils connectés</a>
       <a href="fondations.html">Fondations : couleurs, typographie, composants</a>
     </div>
 ${BOARD.map((s) => `
@@ -3325,6 +3556,8 @@ write("tableau.html", tableau());
 write("categories.html", categories());
 write("ajout-plat.html", ajoutPlat());
 write("connexion.html", connexion());
+write("compte.html", compte());
+write("appareils.html", appareils());
 write("courses.html", courses());
 write("magasins.html", magasins());
 write("reguliers.html", reguliers());

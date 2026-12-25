@@ -23,7 +23,8 @@ type PageHeaderProps = {
  * it.
  */
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
-  const { status, failure, pendingCount, conflictCount } = useSyncState();
+  const { status, failure, pendingCount, unreadableCount, conflictCount } =
+    useSyncState();
 
   return (
     <>
@@ -47,6 +48,7 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
             status={status}
             failure={failure}
             pendingCount={pendingCount}
+            unreadableCount={unreadableCount}
             variant="compact"
           />
           <AccountLink variant="compact" />
