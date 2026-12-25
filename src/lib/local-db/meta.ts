@@ -4,6 +4,7 @@
  */
 import type { CivilDate } from "@/lib/model/dates";
 import { newId } from "@/lib/model/ids";
+import type { RowRef, UnreadableRow } from "@/lib/sync/protocol";
 
 import type { LocalDb } from "./db";
 
@@ -53,6 +54,65 @@ export async function advanceRereading(
   if ((await db.meta.get(REREAD_FROM)) === undefined) return;
   if (hasMore) await db.meta.put({ key: REREAD_FROM, value: cursor });
   else await db.meta.delete(REREAD_FROM);
+}
+
+const UNREADABLE_ROWS = "unreadableRows";
+
+/**
+ * The rows received that this version could not read (ticket #219), at the
+ * last version received. The device keeps the last version it could read of
+ * each, or none.
+ */
+export async function readUnreadableRows(
+  db: LocalDb,
+): Promise<UnreadableRow[]> {
+  const entry = await db.meta.get(UNREADABLE_ROWS);
+  return Array.isArray(entry?.value) ? (entry.value as UnreadableRow[]) : [];
+}
+
+/**
+ * Notes the rows of an answer that could not be read, and forgets those that
+ * were at last, or that the server does not have. Returns those not noted
+ * yet at this version. Call it inside the transaction that stores the answer.
+ */
+export async function noteUnreadableRows(
+  db: LocalDb,
+  unreadable: UnreadableRow[],
+  settled: RowRef[],
+): Promise<UnreadableRow[]> {
+  const noted = await readUnreadableRows(db);
+  if (noted.length === 0 && unreadable.length === 0) return [];
+  const keyOf = ({ table, id }: RowRef) => `${table} ${id}`;
+  const rows = new Map(noted.map((row) => [keyOf(row), row]));
+  for (const row of settled) rows.delete(keyOf(row));
+  const fresh = unreadable.filter(
+    (row) => (rows.get(keyOf(row))?.version ?? 0) < row.version,
+  );
+  for (const row of fresh) rows.set(keyOf(row), row);
+  if (rows.size === 0) await db.meta.delete(UNREADABLE_ROWS);
+  else await db.meta.put({ key: UNREADABLE_ROWS, value: [...rows.values()] });
+  return fresh;
+}
+
+/**
+ * Makes the next pull start again from the oldest row that could not be
+ * read: the application may have been updated since. The cursor does not go
+ * back (`readPullFrom`).
+ *
+ * A row noted without its identifier is forgotten here: nothing could tell
+ * that it was read since. That pull notes it again if it is still there.
+ */
+export async function rereadUnreadableRows(db: LocalDb): Promise<void> {
+  await db.transaction("rw", db.meta, async () => {
+    await refuseIfLocked(db);
+    const rows = await readUnreadableRows(db);
+    if (rows.length === 0) return;
+    const oldest = Math.min(...rows.map(({ version }) => version)) - 1;
+    const value = Math.min(oldest, await readPullFrom(db));
+    await db.meta.put({ key: REREAD_FROM, value });
+    const known = rows.filter(({ id }) => id !== "");
+    await db.meta.put({ key: UNREADABLE_ROWS, value: known });
+  });
 }
 
 /** Moves the cursor forward. It never goes back. */

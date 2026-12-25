@@ -21,7 +21,8 @@ import { SyncStatusIndicator } from "./sync-status-indicator";
 /** Main navigation on desktop: brand, four entries, sync status at the foot. */
 export function Sidebar() {
   const pathname = usePathname();
-  const { status, failure, pendingCount, conflictCount } = useSyncState();
+  const { status, failure, pendingCount, unreadableCount, conflictCount } =
+    useSyncState();
 
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 flex-none flex-col gap-6 border-r border-border bg-card px-3 pt-5 pb-3 lg:flex">
@@ -61,6 +62,7 @@ export function Sidebar() {
           status={status}
           failure={failure}
           pendingCount={pendingCount}
+          unreadableCount={unreadableCount}
           variant="row"
         />
         <AccountLink variant="row" />

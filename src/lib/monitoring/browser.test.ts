@@ -30,6 +30,7 @@ const sentry = vi.hoisted(() => ({
   getIsolationScope: vi.fn(() => ({ clearBreadcrumbs: vi.fn() })),
   startNewTrace: vi.fn(<T>(work: () => T) => work()),
   captureRouterTransitionStart: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 vi.mock("@sentry/nextjs", () => sentry);
 
@@ -494,6 +495,22 @@ describe("startBrowserMonitoring", () => {
 
     expect(result).toBe("synced");
     expect(sentry.startNewTrace).toHaveBeenCalledOnce();
+  });
+
+  it("sends an incident with its sentence and its number, whole once cleaned", async () => {
+    const options = await start();
+    const { reportIncident } = await import("./identity");
+
+    const message = "Sync: unreadable row, regularItems.positionChosenAt";
+    reportIncident(message, { row_version: 1234 });
+
+    expect(sentry.captureMessage).toHaveBeenCalledWith(message, {
+      level: "error",
+      tags: { row_version: 1234 },
+    });
+    expect(
+      options.beforeSend({ message, tags: { row_version: 1234 } }),
+    ).toMatchObject({ message, tags: { row_version: 1234 } });
   });
 
   it("tells Sentry about a navigation of the App Router, and never fails because of it", async () => {

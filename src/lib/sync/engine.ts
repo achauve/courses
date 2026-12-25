@@ -20,11 +20,12 @@ import {
   readDeviceLock,
   readPullFrom,
   readSignedInAt,
+  rereadUnreadableRows,
 } from "@/lib/local-db/meta";
 import { listPendingMutations, type Mutation } from "@/lib/local-db/mutations";
 import { withoutUnsetLateColumns } from "@/lib/model/tables";
 
-import { inNewTrace } from "@/lib/monitoring/identity";
+import { inNewTrace, reportIncident } from "@/lib/monitoring/identity";
 import { displayHeader } from "@/lib/pwa/platform";
 
 import { applyPullResponse, applyPushResponse } from "./apply";
@@ -33,9 +34,11 @@ import {
   SYNC_ERRORS,
   SYNC_PATHS,
   SYNC_SCHEMA_VERSION,
-  pullResponseSchema,
-  pushResponseSchema,
+  readRows,
+  receivedPullSchema,
+  receivedPushSchema,
   type PushedMutation,
+  type UnreadableRow,
 } from "./protocol";
 
 /**
@@ -154,6 +157,14 @@ function toPushed(mutation: Mutation): PushedMutation {
   };
 }
 
+/** Tells Sentry which column could not be read, and nothing of the row. */
+function reportUnreadable(noted: UnreadableRow[]): void {
+  for (const { table, column, version } of noted) {
+    const where = column === "" ? table : `${table}.${column}`;
+    reportIncident(`Sync: unreadable row, ${where}`, { row_version: version });
+  }
+}
+
 /**
  * The next mutations to send, oldest first. The move of a meal (`movedTo`,
  * ticket #180) is not cut between two pushes, which the server applies apart:
@@ -233,8 +244,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       );
     }
     const answer = schema.safeParse(payload);
-    // An answer this version cannot read is not stored: the local database
-    // only ever receives valid rows.
+    // An answer this version cannot read is not stored. Its rows are read
+    // one by one after it (`readRows`): the local database only ever receives
+    // valid ones.
     if (!answer.success) throw new SyncStop("error", "server");
     return answer.data;
   }
@@ -252,24 +264,41 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           deviceId,
           mutations: batch.map(toPushed),
         },
-        pushResponseSchema,
+        receivedPushSchema,
       );
-      const processed = await applyPushResponse(db, batch, response);
+      const { rows, unreadable } = readRows(response.rows);
+      const { processed, noted } = await applyPushResponse(
+        db,
+        batch,
+        { ...response, rows },
+        unreadable,
+      );
+      reportUnreadable(noted);
       // A server that processes nothing would be asked forever.
       if (processed === 0) throw new SyncStop("error", "server");
     }
   }
 
+  // Once per launch, not per sync: a row that stays unreadable would be asked
+  // for again and again.
+  let reread = false;
+
   /** Reads what changed on the server, page by page. */
   async function pull(): Promise<void> {
+    if (!reread) {
+      await rereadUnreadableRows(db);
+      reread = true;
+    }
     for (;;) {
       const cursor = await readPullFrom(db);
       const response = await post(
         SYNC_PATHS.pull,
         { schemaVersion: SYNC_SCHEMA_VERSION, cursor },
-        pullResponseSchema,
+        receivedPullSchema,
       );
-      await applyPullResponse(db, response);
+      const { rows, unreadable } = readRows(response.rows);
+      const page = { ...response, rows };
+      reportUnreadable(await applyPullResponse(db, page, unreadable));
       if (!response.hasMore || response.cursor <= cursor) return;
     }
   }

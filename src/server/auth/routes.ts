@@ -25,7 +25,12 @@ import {
   signInRequestSchema,
   verifyRequestSchema,
 } from "@/lib/auth/protocol";
-import { answer, clientAddress, isSameOrigin } from "@/server/http";
+import {
+  answer,
+  clientAddress,
+  isSameOrigin,
+  readSmallJson,
+} from "@/server/http";
 import { note, noteFailure, withApiLog } from "@/server/observability/api-log";
 import { deviceOf } from "@/server/observability/session-facts";
 import { traceStep } from "@/server/observability/steps";
@@ -92,6 +97,12 @@ export const DEFAULT_LIMITS: PaceLimits = {
   perOriginPerHour: 20,
 };
 
+/**
+ * The largest body read: an address of 254 characters fits in it, even with
+ * each one escaped (six bytes). Signing out reads no body.
+ */
+export const MAX_BODY_BYTES = 4096;
+
 export interface AuthRoutes {
   request: (request: Request) => Promise<Response>;
   verify: (request: Request) => Promise<Response>;
@@ -104,14 +115,6 @@ const connectToPool = async (): Promise<AuthConnection> => {
 };
 
 const unavailable = () => answer(503, { error: AUTH_ERRORS.unavailable });
-
-async function readJson(request: Request): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    return undefined;
-  }
-}
 
 export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
   const connect = options.connect ?? connectToPool;
@@ -157,7 +160,9 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     if (!isSameOrigin(request)) {
       return answer(403, { error: AUTH_ERRORS.forbiddenOrigin });
     }
-    const body = signInRequestSchema.safeParse(await readJson(request));
+    const body = signInRequestSchema.safeParse(
+      await readSmallJson(request, MAX_BODY_BYTES),
+    );
     if (!body.success) {
       note({ result: "invalid" });
       return answer(400, { error: AUTH_ERRORS.invalidRequest });
@@ -255,7 +260,9 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     if (!isSameOrigin(request)) {
       return answer(403, { error: AUTH_ERRORS.forbiddenOrigin });
     }
-    const body = verifyRequestSchema.safeParse(await readJson(request));
+    const body = verifyRequestSchema.safeParse(
+      await readSmallJson(request, MAX_BODY_BYTES),
+    );
     if (!body.success) {
       note({ result: "invalid" });
       return answer(400, { error: AUTH_ERRORS.invalidRequest });

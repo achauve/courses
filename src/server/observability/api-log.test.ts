@@ -206,6 +206,33 @@ describe("withApiLog", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("warns of a column left out, by its name only, and hands it to Sentry", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const reports: LogReport[] = [];
+    setLogSink((_level, line) => lines.push(JSON.parse(line)));
+    setLogReporter((report) => reports.push(report));
+    const call = (leftOut: string) =>
+      withApiLog("sync/push", async () => {
+        note({ leftOut });
+        return Response.json({});
+      })(request());
+
+    await call("shoppingItems.checkedAt");
+    await call("Poulet rôti du dimanche");
+
+    expect(lines[0]).toMatchObject({
+      level: "warn",
+      status: 200,
+      leftOut: "shoppingItems.checkedAt",
+    });
+    expect(reports[0]).toMatchObject({
+      level: "warn",
+      attributes: { leftOut: "shoppingItems.checkedAt" },
+    });
+    expect(lines[1]).not.toHaveProperty("leftOut");
+    expect(JSON.stringify([lines[1], reports[1]])).not.toContain("Poulet");
+  });
+
   it("is a no-op to note outside a call", () => {
     expect(() => note({ member: "Camille" })).not.toThrow();
   });

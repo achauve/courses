@@ -84,6 +84,7 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Rythme des demandes, par origine | 20 par heure, toutes adresses confondues | `DEFAULT_LIMITS` |
 | Stockage | Jeton du lien et jeton de session : SHA-256 (256 bits aléatoires). Code, adresse, adresse réseau et compte d'un membre : HMAC-SHA-256 avec `AUTH_SECRET`, chacun dans son propre contexte. Rien en clair, et aucune empreinte sans clé d'une adresse. | `tokens.ts` |
 | Cookie | `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale, et toujours chez l'hébergeur (`VERCEL_ENV`) | `cookies.ts` |
+| Taille des entrées | 4 096 octets de body au plus pour `request` et `verify` : au-delà, `400 invalid_request` sans lire la suite. `logout` ne lit aucun body. La longueur est vérifiée avant toute regex : adresse, 254 caractères au plus ; code, 6 ; identifiant de défi, 36 ; jeton, 43. La regex d'une adresse s'exécute en temps linéaire | `MAX_BODY_BYTES`, `readSmallJson`, `src/lib/auth/protocol.ts` |
 | Origine | Les trois routes refusent une requête venue d'un autre site (`Origin` contre l'hôte) | `isSameOrigin` |
 | Lien de l'e-mail | Construit sur `APP_URL`, obligatoire en production : jamais sur l'en-tête `Host` de la requête, sauf avec `capture` en développement | `readAppUrl` |
 | Journaux | Ni adresse, ni code, ni jeton : les erreurs nomment des variables, des statuts HTTP ou le nom de l'erreur. Un envoi raté se journalise « Sign-in: … », ce qui ne dit rien d'autre que l'échec d'un envoi | `routes.ts`, `mail.ts` |
