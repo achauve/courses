@@ -17,7 +17,6 @@ Un job rouge qui n'est pas requis ferait douter à chaque fois de l'état d'une 
 | --------- | ------------------ | ----------------------- |
 | Pas de secret `SONAR_TOKEN` (PR d'un fork ou de Dependabot, secret pas encore ajouté, dépôt cloné ailleurs) | S'arrête tout de suite, sans analyser ni rien installer | Annotation « No SONAR_TOKEN secret for this run » (_notice_) |
 | PR qui ne touche que `docs/` ou `design/` | Rien à analyser, comme pour la CI | Annotation _notice_ « nothing to analyse » |
-| Les clés de l'organisation et du projet sont encore celles de remplacement (`replace-with-…` dans `sonar-project.properties`) | Rejoue les tests, saute l'analyse | Avertissement « still holds the placeholders… » |
 | Un test échoue avec la coverage dans ce job | Saute l'analyse. **`Quality checks` et `E2E tests` disent la vérité sur les tests** ; ce job ne la dit pas | Avertissement « … failed in this job … skipped » |
 | SonarCloud ne répond pas, quota dépassé, token expiré ou révoqué, scanner impossible à télécharger | Le pas de scan échoue, le job reste vert | Avertissement « SonarCloud scan failed » et le pas « SonarCloud scan » marqué en échec dans le détail du run |
 
@@ -41,7 +40,7 @@ Nous ne créons, ne modifions ni ne consultons rien dans votre compte SonarCloud
    - plan avec équipe : un token d'organisation (préfixe `sqco_`), qui peut être limité au projet, avec le droit _Execute analysis_ (_à constater_).
    La valeur **ne s'affiche qu'une fois** : copiez-la tout de suite, ne la collez nulle part ailleurs que dans l'étape suivante.
 9. **Ajouter le token comme secret GitHub** : dépôt `courses` → **Settings → Secrets and variables → Actions → New repository secret** ; nom **`SONAR_TOKEN`**, valeur : le token. (Un _repository secret_ de l'onglet **Actions**, pas de l'onglet **Dependabot** : les PR de Dependabot ne sont volontairement pas analysées.)
-10. **Donner à l'équipe** la **clé de l'organisation** et la **clé du projet** (et la région si elle n'est pas celle par défaut). Elles remplacent les valeurs `replace-with-…` de `sonar-project.properties` dans une PR ; **tant que ce n'est pas fait, le job saute l'analyse** avec un avertissement, même si le secret existe déjà.
+10. **Les clés sont dans `sonar-project.properties`** : organisation `achauve`, projet `achauve_courses` (région Europe : l'hôte par défaut). Si vous renommez l'organisation ou le projet dans SonarCloud, dites-le à l'équipe : ces deux lignes doivent suivre.
 
 ### Vérifier que l'analyse part
 

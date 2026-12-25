@@ -136,11 +136,6 @@ jobs:
           for report in coverage/unit/lcov.info coverage/db/lcov.info; do
             [ -s "$report" ] || skip "The coverage report $report is missing or empty. The analysis is skipped."
           done
-          # Until the owner has given the keys of the organization and of the
-          # project (sonar-project.properties), there is nothing to analyse.
-          if grep -Eq '^sonar\.(organization|projectKey)=replace-with-' sonar-project.properties; then
-            skip "sonar-project.properties still holds the placeholders of the organization and project keys (docs/sonarcloud.md). The analysis is skipped."
-          fi
           echo "analyse=true" >>"$GITHUB_OUTPUT"
 
       # The official action of SonarSource, pinned by SHA. The token is read
