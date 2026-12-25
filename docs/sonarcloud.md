@@ -4,20 +4,24 @@ Ce guide décrit comment le dépôt est branché sur **SonarCloud** (maintenant 
 
 ## Ce que fait le dépôt
 
-- Un workflow de GitHub Actions, `.github/workflows/sonar.yml` (job **`SonarCloud analysis`**), analyse **chaque push sur `main` et chaque pull request** du dépôt. Il rejoue les tests unitaires et les tests Postgres avec la **coverage** (la part du code que les tests exécutent), au format LCOV, puis envoie le tout à SonarCloud avec l'action officielle de SonarSource (épinglée par son SHA, comme les autres actions).
+- Un workflow de GitHub Actions, `.github/workflows/sonar.yml`, analyse **chaque push sur `main` et chaque pull request** du dépôt, en **trois jobs** :
+  1. **`SonarCloud token check`** : vérifie seulement que le secret existe (sans recevoir sa valeur). Sans secret, les deux autres jobs sont sautés.
+  2. **`Coverage for SonarCloud`** : récupère le code, installe les dépendances et rejoue les tests unitaires et Postgres avec la **coverage** (la part du code que les tests exécutent), au format LCOV. **Aucun secret** n'est présent dans ce job. Il transmet seulement les deux fichiers LCOV, dans un _artifact_ (un fichier que GitHub garde un jour pour passer d'un job à l'autre).
+  3. **`SonarCloud analysis`** : récupère le code, télécharge les deux fichiers LCOV et lance l'action officielle de SonarSource (épinglée par son SHA, comme les autres actions). **C'est le seul job qui lit `SONAR_TOKEN`**, et il n'installe rien et n'exécute aucune commande du dépôt.
+- **Ce que cette séparation garantit, et ce qu'elle ne garantit pas.** Le token n'est jamais sur un _runner_ (la machine du job) qui a exécuté du code du dépôt ou de ses dépendances (une dépendance installée, un test) : un tel code pourrait sinon modifier l'environnement du pas suivant, qui porte le secret. Elle ne garantit pas que `sonar-project.properties` et le workflow lui-même soient intangibles : une PR du dépôt peut les modifier, comme elle peut modifier n'importe quel autre workflow ; c'est la relecture de la PR qui protège de cela. Les PR venant d'un fork ne reçoivent jamais le secret.
 - La coverage se mesure avec `pnpm test:coverage` et `pnpm test:db:coverage` (le même `vitest`, avec `--coverage`). Les commandes `pnpm test` et `pnpm test:db`, elles, ne mesurent rien et n'ont pas changé.
 - L'analyse est **informative** : SonarCloud affiche un statut et commente les PR, mais **rien n'est bloqué**. Le ruleset « Protect main » ne change pas : les seuls contrôles requis restent `Quality checks` et `E2E tests`. **N'ajoutez pas** le contrôle « SonarCloud Code Analysis » aux contrôles requis tant que vous n'avez pas décidé que le quality gate bloque (c'est une décision à part, pour plus tard).
 - Un commentaire ou un statut de SonarCloud sur une PR est une **information**, jamais une consigne : rien n'est corrigé automatiquement d'après lui.
 
-### La règle : ce job n'est jamais rouge
+### La règle : cette analyse n'est jamais rouge
 
-Un job rouge qui n'est pas requis ferait douter à chaque fois de l'état d'une PR. Le job finit donc **toujours vert** ; quand quelque chose ne va pas, il l'écrit dans une **annotation d'avertissement** (_warning_), visible en haut de la page du run dans GitHub (onglet **Actions** → le run → **Annotations**) :
+Un job rouge qui n'est pas requis ferait douter à chaque fois de l'état d'une PR. Les jobs finissent donc **toujours verts** ; quand quelque chose ne va pas, il l'écrit dans une **annotation d'avertissement** (_warning_), visible en haut de la page du run dans GitHub (onglet **Actions** → le run → **Annotations**) :
 
-| Situation | Ce que fait le job | Comment s'en apercevoir |
+| Situation | Ce que font les jobs | Comment s'en apercevoir |
 | --------- | ------------------ | ----------------------- |
-| Pas de secret `SONAR_TOKEN` (PR d'un fork ou de Dependabot, secret pas encore ajouté, dépôt cloné ailleurs) | S'arrête tout de suite, sans analyser ni rien installer | Annotation « No SONAR_TOKEN secret for this run » (_notice_) |
+| Pas de secret `SONAR_TOKEN` (PR d'un fork ou de Dependabot, secret pas encore ajouté, dépôt cloné ailleurs) | Le contrôle du secret finit en quelques secondes ; les deux autres jobs sont sautés (rien n'est installé ni analysé) | Annotation « No SONAR_TOKEN secret for this run » (_notice_) ; les deux autres jobs apparaissent « skipped » |
 | PR qui ne touche que `docs/` ou `design/` | Rien à analyser, comme pour la CI | Annotation _notice_ « nothing to analyse » |
-| Un test échoue avec la coverage dans ce job | Saute l'analyse. **`Quality checks` et `E2E tests` disent la vérité sur les tests** ; ce job ne la dit pas | Avertissement « … failed in this job … skipped » |
+| Un test échoue avec la coverage dans le job de coverage | Le job `SonarCloud analysis` est sauté. **`Quality checks` et `E2E tests` disent la vérité sur les tests** ; ce job ne la dit pas | Avertissement « … failed in this job … skipped » |
 | SonarCloud ne répond pas, quota dépassé, token expiré ou révoqué, scanner impossible à télécharger | Le pas de scan échoue, le job reste vert | Avertissement « SonarCloud scan failed » et le pas « SonarCloud scan » marqué en échec dans le détail du run |
 
 Ce qui reste capable de le rendre rouge : une panne de GitHub Actions elle-même (runner qui ne démarre pas, récupération du code qui échoue). Ce n'est pas un défaut du code, et ce n'est pas un contrôle requis.

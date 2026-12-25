@@ -7,18 +7,35 @@ name: SonarCloud
 # THIS WORKFLOW IS INFORMATIVE, AND NEVER RED. It is not a required check and
 # the protection of main does not know it. Whatever goes wrong here (no token,
 # a test that fails, SonarCloud unavailable, an expired token) ends in a green
-# job and a warning that says why. "Quality checks" and "E2E tests", in
+# run and a warning that says why. "Quality checks" and "E2E tests", in
 # ci.yml, are the ones that say whether the tests pass: a test that fails here
-# only skips the analysis, so that a red job that is not required never makes
+# only skips the analysis, so that a red check that is not required never makes
 # anyone doubt a merge. Nothing here delays a deployment either: the job
 # "Report to Vercel" of ci.yml does not wait for it.
+#
+# THREE JOBS, so that the token is never on a runner that ran the code of the
+# repository or of its dependencies (an installed dependency or a test can
+# write to GITHUB_ENV or GITHUB_PATH, or change files, and so act on a later
+# step of the same job):
+#   1. "token":    no checkout, no repository code. Only tells whether the
+#                  secret exists (a boolean: the step does not receive the value).
+#   2. "coverage": checkout, install, tests with coverage. NO secret at all.
+#                  Hands over the two LCOV files as an artifact.
+#   3. "sonar":    ("SonarCloud analysis") checkout, download of the artifact,
+#                  scan. The only job that reads SONAR_TOKEN, and only in the
+#                  scan step. It installs nothing and runs no script, no
+#                  command of the repository: only pinned actions and the
+#                  shell lines written below. What it takes from job 2 is two
+#                  text files, read by the scanner.
+# What is guaranteed: no code from node_modules or from the tests ever shares a
+# runner with the token. What is not: sonar-project.properties and the files
+# that the scanner reads come from the same commit as the workflow (a pull
+# request from the repository itself can change them, as it can change this file).
 on:
   pull_request:
   push:
     branches: [main]
 
-# The secret is read in two steps only (the check and the scan), never by the
-# steps that run the code of the repository or of its dependencies.
 permissions:
   contents: read
 
@@ -27,50 +44,57 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  sonar:
-    name: SonarCloud analysis
+  # Without the secret (a pull request from a fork, or from Dependabot, whose
+  # runs see only their own secrets; a clone of the repository elsewhere), the
+  # next jobs are skipped, the run is green, and nothing is installed or tested.
+  # Never pull_request_target: the code of a fork is never given a secret.
+  token:
+    name: SonarCloud token check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      present: ${{ steps.check.outputs.present }}
     steps:
-      # Without the secret (a pull request from a fork, or from Dependabot, whose
-      # runs see only their own secrets; a clone of the repository elsewhere), the
-      # job stops here, green, and nothing below runs. Never pull_request_target:
-      # the code of a fork is never given a secret.
-      - name: Check that the analysis can run
-        id: token
+      - name: Check that the secret exists
+        id: check
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          # A boolean: the step never receives the value of the secret.
+          PRESENT: ${{ secrets.SONAR_TOKEN != '' }}
         run: |
-          if [ -n "$SONAR_TOKEN" ]; then
-            echo "present=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "present=false" >>"$GITHUB_OUTPUT"
+          echo "present=$PRESENT" >>"$GITHUB_OUTPUT"
+          if [ "$PRESENT" != "true" ]; then
             echo "::notice title=SonarCloud::No SONAR_TOKEN secret for this run (pull request from a fork or from Dependabot, or the secret is not set): no analysis, and nothing to fix."
           fi
 
+  coverage:
+    name: Coverage for SonarCloud
+    needs: token
+    if: needs.token.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      analyse: ${{ steps.decide.outputs.analyse }}
+    steps:
       - name: Checkout
-        if: steps.token.outputs.present == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The whole history: SonarCloud needs it for the blame and for the new
-          # code, and the pull request merge commit is read as in ci.yml.
-          fetch-depth: 0
+          # The pull request merge commit and its parents, to list changed files.
+          fetch-depth: 2
 
       # The same rule as the CI: a pull request that only touches docs/ or
       # design/ has nothing to analyse. Pushes to main are always analysed.
       - name: Detect what changed
         id: changes
-        if: steps.token.outputs.present == 'true'
         run: .github/scripts/detect-changes.sh
 
       # The pnpm version comes from the "packageManager" field of package.json.
       - name: Install pnpm
-        if: steps.token.outputs.present == 'true' && steps.changes.outputs.app == 'true'
+        if: steps.changes.outputs.app == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
-        if: steps.token.outputs.present == 'true' && steps.changes.outputs.app == 'true'
+        if: steps.changes.outputs.app == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -78,13 +102,13 @@ jobs:
 
       - name: Install dependencies
         id: install
-        if: steps.token.outputs.present == 'true' && steps.changes.outputs.app == 'true'
+        if: steps.changes.outputs.app == 'true'
         continue-on-error: true
         timeout-minutes: 5
         run: pnpm install --frozen-lockfile
 
       # The tests below are played again here only to measure them. When one
-      # fails, the analysis is skipped (see "Decide"), the job stays green.
+      # fails, the analysis is skipped (see "Decide"), the run stays green.
       - name: Unit tests with coverage
         id: unit
         if: steps.install.outcome == 'success'
@@ -111,7 +135,6 @@ jobs:
       # One place that says why the analysis does not start, as a warning.
       - name: Decide whether to analyse
         id: decide
-        if: steps.token.outputs.present == 'true'
         env:
           APP: ${{ steps.changes.outputs.app }}
           INSTALL: ${{ steps.install.outcome }}
@@ -138,13 +161,63 @@ jobs:
           done
           echo "analyse=true" >>"$GITHUB_OUTPUT"
 
+      # Only the two LCOV files leave this job. Their paths are relative to the
+      # root of the repository, and the artifact keeps them relative to coverage/.
+      - name: Upload the coverage reports
+        if: steps.decide.outputs.analyse == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: |
+            coverage/unit/lcov.info
+            coverage/db/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  sonar:
+    name: SonarCloud analysis
+    needs: [token, coverage]
+    if: needs.coverage.outputs.analyse == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history: SonarCloud needs it for the blame and for the new code.
+          fetch-depth: 0
+
+      - name: Download the coverage reports
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-lcov
+          path: coverage
+
+      - name: Check the coverage reports
+        id: reports
+        env:
+          DOWNLOAD: ${{ steps.download.outcome }}
+        run: |
+          ok=true
+          [ "$DOWNLOAD" = "success" ] || ok=false
+          for report in coverage/unit/lcov.info coverage/db/lcov.info; do
+            [ -s "$report" ] || ok=false
+          done
+          echo "ok=$ok" >>"$GITHUB_OUTPUT"
+          if [ "$ok" != "true" ]; then
+            echo "::warning title=SonarCloud analysis skipped::The coverage reports could not be downloaded from the coverage job. The analysis is skipped."
+          fi
+
       # The official action of SonarSource, pinned by SHA. The token is read
-      # here and nowhere else in the job. A failure (SonarCloud unavailable, a
-      # quota, an expired or revoked token, the scanner that cannot be
-      # downloaded) is a warning below, never a red job.
+      # here and nowhere else. A failure (SonarCloud unavailable, a quota, an
+      # expired or revoked token, the scanner that cannot be downloaded) is a
+      # warning below, never a red run.
       - name: SonarCloud scan
         id: scan
-        if: steps.decide.outputs.analyse == 'true'
+        if: steps.reports.outputs.ok == 'true'
         continue-on-error: true
         timeout-minutes: 10
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
@@ -154,4 +227,4 @@ jobs:
       - name: Say that the scan failed
         if: steps.scan.outcome == 'failure'
         run: |
-          echo "::warning title=SonarCloud scan failed::The analysis did not reach SonarCloud (service unavailable, quota, or a SONAR_TOKEN that expired or was revoked: see docs/sonarcloud.md, 'Quand le token expire'). This job stays green on purpose."
+          echo "::warning title=SonarCloud scan failed::The analysis did not reach SonarCloud (service unavailable, quota, or a SONAR_TOKEN that expired or was revoked: see docs/sonarcloud.md, 'Quand le token expire'). This run stays green on purpose."
