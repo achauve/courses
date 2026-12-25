@@ -5,6 +5,7 @@
  */
 import type { ClientBase } from "pg";
 
+import { ROW_SCHEMAS } from "@/lib/model/schema";
 import {
   TABLES,
   allColumns,
@@ -102,6 +103,35 @@ function writableColumns(table: TableName): string[] {
   );
 }
 
+/** A write that would leave a row no device could read. */
+export class UnreadableRowError extends Error {
+  constructor(readonly path: string) {
+    super(`The row written cannot be read again: ${path}`);
+    this.name = "UnreadableRowError";
+  }
+}
+
+/**
+ * Every write of a push goes through here (ticket #219). A device refuses a
+ * row that the shared schema refuses, so the row is read as Postgres holds
+ * it, and refused if the schema does not read it. The caller undoes the
+ * write.
+ *
+ * `written`: the columns of a modification. It answers for them only: a row
+ * that something else had made unreadable can still be written.
+ */
+function checkReadable(
+  table: TableName,
+  row: ServerRow,
+  written?: string[],
+): void {
+  const { error } = ROW_SCHEMAS[table].safeParse(row);
+  const issue = error?.issues.find(
+    ({ path }) => written === undefined || written.includes(String(path[0])),
+  );
+  if (issue !== undefined) throw new UnreadableRowError(issue.path.join("."));
+}
+
 /** Inserts a row and returns the version it received. */
 export async function insertRow(
   db: Db,
@@ -109,13 +139,15 @@ export async function insertRow(
   row: Record<string, unknown>,
 ): Promise<number> {
   const columns = writableColumns(table);
-  const { rows } = await db.query<{ version: number }>(
+  const { rows } = await db.query<ServerRow>(
     `insert into ${TABLES[table].sqlName} (${columns.map(toSqlName).join(", ")})
      values (${columns.map((_, index) => `$${index + 1}`).join(", ")})
-     returning server_version::float8 as version`,
+     returning ${selectList(table)}`,
     columns.map((column) => row[column]),
   );
-  return rows[0]!.version;
+  const [inserted] = rows;
+  checkReadable(table, inserted!);
+  return inserted!.serverVersion;
 }
 
 /** Updates columns of a row and returns its new version. */
@@ -132,14 +164,16 @@ export async function updateRow(
       throw new Error(`Column ${column} of ${table} cannot be written`);
     }
   }
-  const { rows } = await db.query<{ version: number }>(
+  const { rows } = await db.query<ServerRow>(
     `update ${TABLES[table].sqlName}
      set ${columns.map((column, index) => `${toSqlName(column)} = $${index + 2}`).join(", ")}
      where id = $1
-     returning server_version::float8 as version`,
+     returning ${selectList(table)}`,
     [id, ...columns.map((column) => changes[column])],
   );
-  return rows[0]!.version;
+  const [updated] = rows;
+  checkReadable(table, updated!, columns);
+  return updated!.serverVersion;
 }
 
 /** The state rows of a planned dish, without the versions set aside. */
