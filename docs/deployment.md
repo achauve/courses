@@ -524,6 +524,20 @@ Vercel, **Deployments**, le déploiement en échec, **Build Logs**. Le premier m
 | `Cannot precache N of the 8 screens`, suivi de listes de dossiers et de fichiers    | Le service worker ne trouve pas les écrans que `next build` a préparés.     | Copier **tout** le message, listes comprises, et le transmettre à l'équipe : il dit où les écrans ont été cherchés et ce que le build contenait à la place. Rien n'est en ligne, les migrations n'ont pas tourné. |
 | Un échec de `next build` (erreur de code)                                          | Le code fusionné ne se construit pas.                                       | Prévenir l'équipe : le correctif passe par une PR. En attendant, la version précédente reste en ligne.     |
 
+**Lire l'échec d'une migration.** Le journal du build ne montre **que des faits sûrs**, jamais le message complet de la base (il peut citer une valeur de vos données). Exemple fictif :
+
+```text
+Migration 0042_add_members.sql failed.
+  error: error
+  code: 23505
+  table: members
+  column: email
+  constraint: members_email_key
+  routine: _bt_check_unique
+```
+
+La première ligne dit **quelle migration** (c'est le nom du fichier de `src/db/migrations/`). `error:` est la nature de l'erreur (`error` pour une erreur de la base). `code:` est un **SQLSTATE**, le code d'erreur standard de Postgres sur cinq caractères : `23505` est une valeur en double, `23503` une clé étrangère, `42P01` une table qui n'existe pas ; la liste est dans la documentation de Postgres, annexe « PostgreSQL Error Codes ». `table`, `column`, `constraint` et `routine` disent **où**, par leurs noms seulement. Pour obtenir le **message complet**, rejouez la migration **sur une base locale** (`pnpm db:migrate` avec `DATABASE_URL` pointant sur votre base de test), jamais en le demandant à la production, et ne le collez dans aucun ticket ni conversation avant de l'avoir relu : il peut contenir une de vos données.
+
 Quand l'application **est en ligne mais se comporte mal** : **Logs** du projet (journaux d'exécution).
 
 - La connexion répond une erreur d'indisponibilité, et le journal dit `Sign-in is not configured:` suivi de **noms** de variables : une variable de connexion manque ou est invalide ; corriger puis **Redeploy**.
