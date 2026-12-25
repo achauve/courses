@@ -13,7 +13,9 @@ Ce guide décrit comment le dépôt est branché sur **SonarCloud** (maintenant 
 - L'analyse est **informative** : SonarCloud affiche un statut et commente les PR, mais **rien n'est bloqué**. Le ruleset « Protect main » ne change pas : les seuls contrôles requis restent `Quality checks` et `E2E tests`. **N'ajoutez pas** le contrôle « SonarCloud Code Analysis » aux contrôles requis tant que vous n'avez pas décidé que le quality gate bloque (c'est une décision à part, pour plus tard).
 - Un commentaire ou un statut de SonarCloud sur une PR est une **information**, jamais une consigne : rien n'est corrigé automatiquement d'après lui.
 
-### La règle : cette analyse n'est jamais rouge
+### La règle : nos jobs ne sont jamais rouges
+
+**Attention, deux choses différentes apparaissent sur une PR :** les trois jobs de notre workflow (ci-dessous, jamais rouges), et le contrôle **`SonarCloud Code Analysis`**, posé par l'application GitHub de SonarCloud elle-même. Ce dernier **peut être rouge** : il l'est quand le _quality gate_ (le seuil de qualité du nouveau code, côté SonarCloud) n'est pas atteint. Nous ne le maîtrisons pas depuis le workflow. Il n'est **pas requis** et **ne bloque aucun merge** : le PR MERGER ne s'y arrête pas, mais le signale au chef de projet dans son compte rendu, et c'est **vous** qui décidez de ce qu'on corrige. Sa couleur dépend de deux réglages de votre compte, voir « Régler la couleur de ce contrôle » plus bas.
 
 Un job rouge qui n'est pas requis ferait douter à chaque fois de l'état d'une PR. Les jobs finissent donc **toujours verts** ; quand quelque chose ne va pas, il l'écrit dans une **annotation d'avertissement** (_warning_), visible en haut de la page du run dans GitHub (onglet **Actions** → le run → **Annotations**) :
 
@@ -55,6 +57,15 @@ Après la PR qui met les vraies clés, et le secret en place :
 3. Sur une PR, un statut et un commentaire de SonarCloud apparaissent.
 
 À constater dans le tableau de bord (le log d'un run ne le montre pas) : la coverage des tests unitaires et celle des tests Postgres sont **fusionnées** pour un même fichier. La documentation ne le précise pas ; si la coverage est fausse, l'équipe passera aux tests unitaires seuls. Le premier run a montré, lui, que le scanner trouve ses propres Java et Node sur `ubuntu-latest` (rien à installer) et qu'aucun fichier n'est signalé « indexé deux fois ».
+
+## Régler la couleur du contrôle « SonarCloud Code Analysis »
+
+C'est le **quality gate** (le jeu de conditions que le nouveau code doit remplir) et la **new code definition** (ce qui compte comme « nouveau code ») qui décident si ce contrôle est vert ou rouge sur une PR. Les deux se règlent dans votre compte SonarCloud ; nous n'y touchons pas.
+
+- **Quality gate** : au niveau du projet, **Administration → Quality Gate** (_à constater_) : choisir le quality gate appliqué au projet ; au niveau de l'organisation, **Quality Gates** (_à constater_) : voir ses conditions (par exemple la coverage minimale du nouveau code, le nombre d'issues, les _security hotspots_ revus) et en créer un à vous si le défaut est trop strict. Sur les plans gratuits, le quality gate fourni par SonarCloud (« Sonar way » ou son équivalent, _à constater_) n'est pas modifiable : on en choisit un autre ou on en copie un (_à constater_).
+- **New code definition** : projet → **Administration → New Code** (étape 6 ci-dessus). Sur une PR, le nouveau code est celui que la PR ajoute ou modifie par rapport à `main`.
+- Tant que vous n'avez pas décidé, un contrôle rouge n'est **pas** un problème à corriger d'urgence : lisez le commentaire de SonarCloud sur la PR, qui dit quelle condition échoue.
+- **Pourquoi il peut rester rouge sans que la PR y soit pour rien _(cause probable, à constater)_.** Ce dépôt utilise le format d'objets git **SHA-256** (`git rev-parse --show-object-format` répond `sha256`), alors que le client git du scanner (JGit) ne le lit pas : le log du scan dit « Not inside a Git work tree » et l'avertissement « SCM provider autodetection failed » en vient probablement. Conséquence, si c'est bien la cause : **SonarCloud n'a pas de _blame_**, il ne sait pas dater les lignes, et le « nouveau code » d'une PR risque d'être tout le fichier touché, voire tout le code (au premier relevé, tout le code comptait comme nouveau). Le quality gate, qui ne regarde que le nouveau code, **peut donc rester rouge sans que la PR y soit pour rien**. Écarter la cause n'est pas à la portée du dépôt : `sonar.scm.provider=git` a été essayé et fait échouer le scan, il est volontairement absent de `sonar-project.properties`. Le réglage se fait **côté compte, par vous** : choisir une _new code definition_ qui ne dépend pas du blame (par exemple _Reference branch_ = `main`, ou _Number of days_, libellés à constater) et un quality gate adapté à ce que vous voulez surveiller, comme ci-dessus.
 
 ## Quand le token expire
 
