@@ -1,5 +1,5 @@
 /**
- * One line of log, and one span of trace, for each call of the five routes of
+ * One line of log, and one span of trace, for each call of the routes of
  * the API (ticket #200).
  *
  * What may be written is decided here, not by the routes: a line is built from
@@ -28,7 +28,13 @@ import { reportFailure } from "./failure-report";
 import { COLUMN_NAMES, reportLog } from "./log-report";
 
 export type ApiRoute =
-  "sync/push" | "sync/pull" | "auth/request" | "auth/verify" | "auth/logout";
+  | "sync/push"
+  | "sync/pull"
+  | "auth/request"
+  | "auth/verify"
+  | "auth/logout"
+  | "auth/devices"
+  | "auth/disconnect";
 
 /** How a sign-in call ended, by category: never an address nor a code. */
 export type SignInResult =
@@ -39,6 +45,7 @@ export type SignInResult =
   | "refused"
   | "too_many_attempts"
   | "expired"
+  | "other_account"
   | "invalid";
 
 /** The facts a route may add to its line. Numbers and short names only. */

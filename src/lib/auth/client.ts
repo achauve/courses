@@ -23,7 +23,7 @@ export type RequestResult =
 export type VerifyResult =
   | ({ ok: true } & SignedIn)
   | { ok: false; reason: "invalidCode"; attemptsLeft: number }
-  | { ok: false; reason: "expired" | "unavailable" };
+  | { ok: false; reason: "expired" | "otherAccount" | "unavailable" };
 
 async function post(
   path: string,
@@ -97,6 +97,8 @@ export async function verifySignIn(
     case AUTH_ERRORS.expired:
     case AUTH_ERRORS.notAllowed:
       return { ok: false, reason: "expired" };
+    case AUTH_ERRORS.otherAccount:
+      return { ok: false, reason: "otherAccount" };
     default:
       return { ok: false, reason: "unavailable" };
   }

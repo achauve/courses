@@ -73,7 +73,7 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 
 | Code HTTP | `error` | Effet sur l'appareil |
 |---|---|---|
-| 401 | `unauthenticated` | L'appareil se verrouille (`sessionRefused`). File conservée. Un `401` sans ce code est traité comme une panne. |
+| 401 | `unauthenticated` | L'appareil se verrouille (`sessionRefused`). File conservée. Avec `"wipe": true` en plus, il se vide : son membre l'a déconnecté depuis un autre appareil ([auth.md](auth.md)). Un `401` sans ce code est traité comme une panne. |
 | 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. |
 | 400 | `invalid_request` | État « erreur ». |
 | 403 | `forbidden_origin` | État « erreur ». |

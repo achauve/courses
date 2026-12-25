@@ -4,13 +4,12 @@
  * application is installed. The text of the `User-Agent` is read here and goes
  * no further: neither the database nor a log ever holds it.
  */
-import { DISPLAY_HEADER, DISPLAY_MODES } from "@/lib/auth/protocol";
-
-export type DeviceBrowser =
-  "safari" | "chrome" | "firefox" | "edge" | "opera" | "samsung" | "unknown";
-
-export type DeviceSystem =
-  "iphone" | "ipad" | "mac" | "windows" | "android" | "linux" | "unknown";
+import {
+  DISPLAY_HEADER,
+  DISPLAY_MODES,
+  type DeviceBrowser,
+  type DeviceSystem,
+} from "@/lib/auth/protocol";
 
 export interface DeviceDescription {
   browser: DeviceBrowser;

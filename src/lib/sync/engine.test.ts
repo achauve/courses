@@ -5,9 +5,12 @@ import { addInitialCategories } from "@/lib/local-db/init";
 import {
   REREAD_FROM,
   advanceCursor,
+  markSessionRefused,
+  readAccount,
   readCursor,
   readDeviceId,
   readDeviceLock,
+  readSignedOut,
   readUnreadableRows,
   storeAccount,
 } from "@/lib/local-db/meta";
@@ -1446,6 +1449,97 @@ describe("when a sync cannot be done", () => {
     expect(engine.getState().status).toBe("offline");
     expect(await readDeviceLock(db)).toBe("open");
     expect(await listPendingMutations(db)).toHaveLength(1);
+  });
+
+  describe("a device disconnected from another one (ticket #220)", () => {
+    const wipe = (value: unknown, error = "unauthenticated", status = 401) =>
+      Response.json({ error, wipe: value }, { status });
+
+    it.each(["push", "pull"] as const)(
+      "is emptied when a %s says so, and remembers how many changes are lost",
+      async (step) => {
+        await storeAccount(db, TEST_ACCOUNT, new Date(NOW));
+        if (step === "push") await withOnePendingChange();
+        server[step === "push" ? "onPush" : "onPull"] = () => wipe(true);
+
+        await engine.sync();
+
+        expect(engine.getState().status).toBe("locked");
+        expect(await readDeviceLock(db)).toBe("signedOut");
+        expect(await readSignedOut(db)).toEqual({
+          revocationPending: true,
+          lostChanges: step === "push" ? 1 : 0,
+        });
+        expect(await listPendingMutations(db)).toEqual([]);
+        expect(await readAccount(db)).toBeNull();
+        const asked = server.requests.length;
+        await engine.sync();
+        expect(server.requests).toHaveLength(asked);
+      },
+    );
+
+    it.each([
+      ["true as a text", () => wipe("true"), "sessionRefused"],
+      ["1", () => wipe(1), "sessionRefused"],
+      ["false", () => wipe(false), "sessionRefused"],
+      ["null", () => wipe(null), "sessionRefused"],
+      ["an object", () => wipe({}), "sessionRefused"],
+      ["true with another error", () => wipe(true, "who knows"), "open"],
+      ["true with an empty error", () => wipe(true, ""), "open"],
+      ["true in a 503", () => wipe(true, "unavailable", 503), "open"],
+      ["true in a 403", () => wipe(true, "unauthenticated", 403), "open"],
+      [
+        "true in a page",
+        () =>
+          new Response('<p>{"error":"unauthenticated","wipe":true}</p>', {
+            status: 401,
+          }),
+        "open",
+      ],
+    ])(
+      "is not emptied when the answer says %s",
+      async (_name, answer, lock) => {
+        await withOnePendingChange();
+        const pending = await listPendingMutations(db);
+        server.onPush = answer;
+
+        await engine.sync();
+
+        expect(await readDeviceLock(db)).toBe(lock);
+        expect(await listPendingMutations(db)).toEqual(pending);
+        expect(await readAccount(db)).not.toBeNull();
+      },
+    );
+
+    it("is not emptied by a late answer, once signed in again", async () => {
+      await storeAccount(db, TEST_ACCOUNT, new Date("2026-12-20T09:00:00Z"));
+      await withOnePendingChange();
+      const pending = await listPendingMutations(db);
+      server.onPush = async () => {
+        await storeAccount(db, TEST_ACCOUNT, new Date("2026-12-20T09:30:00Z"));
+        return wipe(true);
+      };
+
+      await engine.sync();
+
+      expect(await readDeviceLock(db)).toBe("open");
+      expect(await listPendingMutations(db)).toEqual(pending);
+    });
+
+    it("is not emptied when it locked meanwhile: what waits is kept", async () => {
+      await storeAccount(db, TEST_ACCOUNT, new Date(NOW));
+      await withOnePendingChange();
+      server.onPush = async () => {
+        await markSessionRefused(db, new Date(NOW).toISOString());
+        return wipe(true);
+      };
+
+      await engine.sync();
+
+      expect(engine.getState().status).toBe("locked");
+      expect(await readDeviceLock(db)).toBe("sessionRefused");
+      expect(await listPendingMutations(db)).toHaveLength(1);
+    });
   });
 
   it("does not lock the device again for a refusal of the previous sign-in", async () => {

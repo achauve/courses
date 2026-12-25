@@ -11,6 +11,8 @@
 import type { ClientBase } from "pg";
 
 import { getPool } from "@/db/pool";
+import { SYNC_ERRORS } from "@/lib/sync/protocol";
+import { answer } from "@/server/http";
 
 import { readMembersOnly, type Member } from "./config";
 import { readSessionToken, sessionCookie, sessionEnd } from "./cookies";
@@ -26,10 +28,25 @@ export interface Session {
 }
 
 export class UnauthenticatedError extends Error {
-  constructor() {
+  /**
+   * True only for a session its member disconnected from another device: the
+   * device empties itself. Any other refusal locks it, and loses nothing.
+   */
+  readonly wipe: boolean;
+
+  constructor({ wipe = false }: { wipe?: boolean } = {}) {
     super("No valid session");
     this.name = "UnauthenticatedError";
+    this.wipe = wipe;
   }
+}
+
+/** The answer of every route to a request the guard refused. */
+export function refusedSession(error: UnauthenticatedError): Response {
+  return answer(401, {
+    error: SYNC_ERRORS.unauthenticated,
+    ...(error.wipe ? { wipe: true } : {}),
+  });
 }
 
 /**
@@ -81,6 +98,7 @@ export async function requireSession(
   const now = options.now ?? new Date();
   const session = await findSession(db, hashToken(token), now);
   if (session === null) throw new UnauthenticatedError();
+  if (session.wipeRequested) throw new UnauthenticatedError({ wipe: true });
 
   // Six months after the sign-in, whatever the end the row states.
   const expiresAt = sessionEnd(session.createdAt, now);

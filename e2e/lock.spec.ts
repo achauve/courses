@@ -208,6 +208,60 @@ test("a session the server refuses locks the device, offline too, and signing in
   await expect(dishLine(page, dishName)).toBeVisible();
 });
 
+test("a device disconnected from another one is emptied when it comes back online, and says what is lost", async ({
+  page,
+  context,
+  browser,
+}, testInfo) => {
+  const member = memberOf(testInfo);
+  await signIn(page, member.email);
+  await visitAndWaitForServiceWorker(page);
+  // A change made offline waits on the device.
+  await page.goto("/plats");
+  await context.setOffline(true);
+  await addDish(page, `Plat perdu ${testInfo.project.name} ${Date.now()}`);
+  await expect(indicator(page)).toHaveAttribute("data-pending-changes", "1");
+
+  // Meanwhile, another device of the same member disconnects it.
+  await resetSignIn(member.id);
+  const elsewhere = await browser.newContext();
+  try {
+    const other = await elsewhere.newPage();
+    await signIn(other, member.email);
+    const answer = await other.request.post("/api/auth/devices/disconnect", {
+      data: { others: true },
+    });
+    expect(answer.status()).toBe(200);
+
+    await context.setOffline(false);
+    await expect(page).toHaveURL("/connexion");
+    await expect(page.getByRole("status")).toContainText(
+      "Cet appareil a été déconnecté depuis un autre.",
+    );
+    await expect(page.getByRole("status")).toContainText(
+      "Une modification qui n'avait pas pu être envoyée est perdue.",
+    );
+    await expect(page.getByLabel("Adresse e-mail")).toHaveValue("");
+    const emptied = await readLocalDb(page);
+    expect(emptied.counts.mutations).toBe(0);
+    expect(emptied.counts.dishes).toBe(0);
+    expect(emptied.meta.map((entry) => entry.key)).toEqual(["signedOut"]);
+    // The cookie goes too.
+    await expect
+      .poll(async () => (await context.cookies()).map(({ name }) => name))
+      .not.toContain("courses_session");
+
+    // The device that asked goes on.
+    await other.goto("/plats");
+    await expect(indicator(other)).toHaveAttribute(
+      "data-sync-status",
+      "synced",
+    );
+  } finally {
+    await elsewhere.close();
+  }
+});
+
 test("a server that cannot answer never locks the device: no network, a 503, a 401 from something else", async ({
   page,
 }, testInfo) => {
