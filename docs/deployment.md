@@ -259,7 +259,7 @@ L'import peut être relancé sans danger : ce qui est déjà là est reconnu («
 
 ## Étape 9 : retenir la mise en ligne tant que la CI n'est pas verte (Deployment Checks)
 
-**À faire après l'étape 8, jamais avant.** Sans cette étape, Vercel met en ligne tout ce qui arrive sur `main`, sans attendre la CI : un commit poussé directement sur `main` serait déployé même avec une CI rouge, car le dépôt n'a pas de protection de branche (voir [`merge-process.md`](merge-process.md)).
+**À faire après l'étape 8, jamais avant.** Sans cette étape, Vercel met en ligne tout ce qui arrive sur `main`, sans attendre la CI : Vercel déploie le commit de `main` dès qu'il existe. Le ruleset « Protect main » impose déjà des contrôles verts avant le merge d'une PR (voir [`merge-process.md`](merge-process.md)) ; cette étape fait en plus attendre à Vercel la CI du commit de `main` lui-même, avant de le mettre en ligne.
 
 **Le principe.** Vercel construit toujours la version. Avec les Deployment Checks, il la **retient** : elle existe, mais n'est pas rattachée à votre domaine tant que les contrôles demandés ne sont pas réussis. Les contrôles sont deux **statuts de commit** que la CI écrit sur le commit de `main`, une fois ses deux jobs terminés (job « Report to Vercel » de `.github/workflows/ci.yml`) :
 
@@ -532,9 +532,10 @@ Quand l'application **est en ligne mais se comporte mal** : **Logs** du projet (
 
 ## Ce qui protège cette application privée
 
-- **Connexion obligatoire** pour tout ce qui touche aux données : seules deux adresses déclarées en variables d'environnement peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
+- **Connexion obligatoire** pour tout ce qui touche aux données : seules les adresses des membres du foyer, déclarées dans la variable d'environnement `AUTH_MEMBERS`, peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
 - **Pas d'indexation** : `robots.txt` interdit tous les robots et chaque réponse porte `X-Robots-Tag: noindex, nofollow, noarchive`. Aucune page n'apparaît dans un moteur de recherche (contrôle à l'étape 7).
 - **Refus de démarrer sans configuration** : la configuration de connexion est contrôlée à chaque requête (les routes de connexion répondent alors une erreur d'indisponibilité, journal à l'appui) **et**, depuis ce guide, **au build** : un déploiement de production auquel il manque une variable échoue avant d'avoir rien construit. `AUTH_SECRET` et `APP_URL` sont obligatoires, le transport `capture` est refusé.
+- **Dépôt public, `main` protégé** : le code est public ; le ruleset « Protect main » impose une PR, le squash seul et les contrôles `Quality checks` et `E2E tests` verts sur une branche à jour, sans exception (voir [`merge-process.md`](merge-process.md)). Un signalement de faille passe par [`SECURITY.md`](../SECURITY.md).
 - **Aucun secret dans le dépôt** : les valeurs vivent dans Vercel (type Secret pour le secret et la clé Resend), jamais dans git.
 - **Base chiffrée** : la connexion à Neon utilise TLS, certificat vérifié.
 - **Un seul environnement, pas de copie de la base** : pas de déploiement de test, donc pas de deuxième base à protéger.

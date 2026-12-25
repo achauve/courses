@@ -99,7 +99,7 @@ pnpm db:seed
 
 ### Connexion
 
-La synchro demande d'être connecté, en développement aussi. Copier [`.env.example`](.env.example) dans `.env.local` et y déclarer les deux membres (des adresses de test suffisent). En développement, aucun e-mail ne part : chaque e-mail de connexion est écrit dans `.mail-outbox/`, et le code est dans son champ `subject`. Le détail est dans [docs/auth.md](docs/auth.md).
+La synchro demande d'être connecté, en développement aussi. Copier [`.env.example`](.env.example) dans `.env.local` et y déclarer les membres (des adresses de test suffisent). En développement, aucun e-mail ne part : chaque e-mail de connexion est écrit dans `.mail-outbox/`, et le code est dans son champ `subject`. Le détail est dans [docs/auth.md](docs/auth.md).
 
 `pnpm test:e2e` a besoin de `DATABASE_URL`, base migrée, pour les tests de connexion. Il fournit lui-même des membres factices.
 

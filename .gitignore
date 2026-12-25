@@ -35,6 +35,9 @@
 /.claude/settings.local.json
 /.claude/launch.json
 
+# local working files that must never enter the repository
+/data
+
 # misc
 .DS_Store
 *.pem
