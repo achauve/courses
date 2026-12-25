@@ -37,6 +37,7 @@ import {
   type PushedMutation,
   type PushResponse,
 } from "@/lib/sync/protocol";
+import { setLogSink, withApiLog } from "@/server/observability/api-log";
 
 import { readChanges } from "./pull";
 import {
@@ -544,6 +545,104 @@ describe("a row that something else made unreadable", () => {
     const { results } = await a.push([a.remove("shoppingItems", id)]);
     expect(results).toMatchObject([{ status: "applied" }]);
     // Put right, for the check that ends each test.
+    await database.client.query(
+      "update shopping_items set checked_at = null where id = $1",
+      [id],
+    );
+  });
+
+  it("does not hold back a push that would copy it: the rest of the push is done", async () => {
+    const { dishId, meal: monday } = await plannedDish();
+    const tuesday = mealDish("2026-12-22", "dinner", dishId);
+    const [rice, salt, extra] = [newId(), newId(), newId()];
+    const lines = [rice, salt].map((ingredient) => ({
+      before: plannedItem(monday.id, ingredient, true, at("09:00")),
+      after: plannedItem(tuesday.id, ingredient, true, at("09:00")),
+    }));
+    const move = (from: string, to: string): PushedMutation => ({
+      ...a.remove("mealDishes", from),
+      movedTo: to,
+    });
+    await a.apply(
+      ...[rice, salt].map((ingredient, index) =>
+        a.create(
+          "dishIngredients",
+          ingredient,
+          fields.ingredient(dishId, `Un ${index}`),
+        ),
+      ),
+      ...lines.map(({ before }) =>
+        a.create("shoppingItems", before.id, before.fields),
+      ),
+    );
+    await a.apply(
+      a.create("mealDishes", tuesday.id, tuesday.fields),
+      ...lines.map(({ after }) =>
+        a.create("shoppingItems", after.id, after.fields),
+      ),
+      move(monday.id, tuesday.id),
+    );
+    await a.apply(
+      ...lines.map(({ after }) =>
+        a.update("shoppingItems", after.id, mark("checked", at("10:00"))),
+      ),
+    );
+    const setTime = (time: string) =>
+      database.client.query(
+        "update shopping_items set checked_at = $2 where id = $1",
+        [lines[0]!.after.id, time],
+      );
+    await setTime("10000-01-01T00:00:00Z");
+    const back = [
+      a.update("mealDishes", monday.id, { deletedAt: null }),
+      move(tuesday.id, monday.id),
+      a.create("shoppingItems", extra, fields.manualItem("Thym")),
+    ];
+
+    // The dish comes back in one push, and leaves the other meal in the next.
+    expect(statuses(await a.push(back.slice(0, 1)))).toEqual(["applied"]);
+    const logged: string[] = [];
+    let last: PushResponse;
+    setLogSink((_level, line) => logged.push(line));
+    try {
+      await withApiLog("sync/push", async () => {
+        last = await a.push(back.slice(1));
+        return Response.json({});
+      })(new Request("http://localhost:3000/api/sync/push"));
+    } finally {
+      setLogSink();
+    }
+    expect(statuses(last!)).toEqual(["applied", "applied"]);
+
+    // Not in silence: the table and the column, and nothing of the row.
+    expect(logged.map((line) => JSON.parse(line))).toEqual([
+      {
+        level: "warn",
+        event: "api",
+        route: "sync/push",
+        status: 200,
+        ms: expect.any(Number),
+        leftOut: "shoppingItems.checkedAt",
+      },
+    ]);
+
+    const read = (row: string) => readRow(database, "shoppingItems", row);
+    expect(await read(extra)).toMatchObject({ label: "Thym" });
+    expect(await readRow(database, "mealDishes", tuesday.id)).toMatchObject({
+      deletedAt: expect.any(String),
+    });
+    // What can be read is copied; the other article is to buy, not lost.
+    expect(await read(lines[1]!.before.id)).toMatchObject({
+      checked: true,
+      checkedAt: at("10:00"),
+    });
+    expect(await read(lines[0]!.before.id)).toMatchObject({
+      checked: false,
+      checkedAt: null,
+    });
+    // The rows that no device can read are the same two as before.
+    expect(await unreadable()).toHaveLength(2);
+    await setTime(at("10:00"));
     await database.client.query(
       "update shopping_items set checked_at = null where id = $1",
       [id],
