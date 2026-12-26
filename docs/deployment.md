@@ -259,7 +259,7 @@ L'import peut être relancé sans danger : ce qui est déjà là est reconnu («
 
 ## Étape 9 : retenir la mise en ligne tant que la CI n'est pas verte (Deployment Checks)
 
-**À faire après l'étape 8, jamais avant.** Sans cette étape, Vercel met en ligne tout ce qui arrive sur `main`, sans attendre la CI : un commit poussé directement sur `main` serait déployé même avec une CI rouge, car le dépôt n'a pas de protection de branche (voir [`merge-process.md`](merge-process.md)).
+**À faire après l'étape 8, jamais avant.** Sans cette étape, Vercel met en ligne tout ce qui arrive sur `main`, sans attendre la CI : Vercel déploie le commit de `main` dès qu'il existe. Le ruleset « Protect main » impose déjà des contrôles verts avant le merge d'une PR (voir [`merge-process.md`](merge-process.md)) ; cette étape fait en plus attendre à Vercel la CI du commit de `main` lui-même, avant de le mettre en ligne.
 
 **Le principe.** Vercel construit toujours la version. Avec les Deployment Checks, il la **retient** : elle existe, mais n'est pas rattachée à votre domaine tant que les contrôles demandés ne sont pas réussis. Les contrôles sont deux **statuts de commit** que la CI écrit sur le commit de `main`, une fois ses deux jobs terminés (job « Report to Vercel » de `.github/workflows/ci.yml`) :
 
@@ -531,17 +531,56 @@ Vercel, **Deployments**, le déploiement en échec, **Build Logs**. Le premier m
 | `Cannot precache N of the 10 screens`, suivi de listes de dossiers et de fichiers    | Le service worker ne trouve pas les écrans que `next build` a préparés.     | Copier **tout** le message, listes comprises, et le transmettre à l'équipe : il dit où les écrans ont été cherchés et ce que le build contenait à la place. Rien n'est en ligne, les migrations n'ont pas tourné. |
 | Un échec de `next build` (erreur de code)                                          | Le code fusionné ne se construit pas.                                       | Prévenir l'équipe : le correctif passe par une PR. En attendant, la version précédente reste en ligne.     |
 
+**Lire l'échec d'une migration.** Le journal du build ne montre **que des faits sûrs**, jamais le message complet de la base (il peut citer une valeur de vos données). Exemple fictif :
+
+```text
+Migration 0042_add_members.sql failed.
+  error: error
+  code: 23505
+  table: members
+  column: email
+  constraint: members_email_key
+  routine: _bt_check_unique
+```
+
+La première ligne dit **quelle migration** (c'est le nom du fichier de `src/db/migrations/`). `error:` est la nature de l'erreur (`error` pour une erreur de la base). `code:` est un **SQLSTATE**, le code d'erreur standard de Postgres sur cinq caractères : `23505` est une valeur en double, `23503` une clé étrangère, `42P01` une table qui n'existe pas ; la liste est dans la documentation de Postgres, annexe « PostgreSQL Error Codes ». `table`, `column`, `constraint` et `routine` disent **où**, par leurs noms seulement. Pour obtenir le **message complet**, rejouez la migration **sur une base locale** (`pnpm db:migrate` avec `DATABASE_URL` pointant sur votre base de test), jamais en le demandant à la production, et ne le collez dans aucun ticket ni conversation avant de l'avoir relu : il peut contenir une de vos données.
+
 Quand l'application **est en ligne mais se comporte mal** : **Logs** du projet (journaux d'exécution).
 
 - La connexion répond une erreur d'indisponibilité, et le journal dit `Sign-in is not configured:` suivi de **noms** de variables : une variable de connexion manque ou est invalide ; corriger puis **Redeploy**.
 - L'indicateur affiche « Synchronisation impossible » : regarder dans les journaux si la base répond. Sur l'offre gratuite, d'après la documentation de Neon, la base peut s'endormir après un moment d'inactivité ; la première requête qui la réveille prend alors quelques secondes de plus. Si l'indicateur reste en erreur, rouvrir l'application.
 - L'indicateur affiche « Reconnexion requise » : la session a expiré ou le secret a changé ; se reconnecter.
 
+## En-têtes de sécurité
+
+Chaque réponse de l'application (écrans, routes de l'API, `sw.js`, manifeste) porte des _headers_ de sécurité, posés dans `next.config.ts` (liste `securityHeaders`) :
+
+| Header                                  | Valeur                                                                                         | Ce que cela fait                                                                                                                                                  |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Content-Type-Options`                | `nosniff`                                                                                      | Le navigateur s'en tient au type déclaré de chaque fichier.                                                                                                       |
+| `Referrer-Policy`                       | `same-origin`                                                                                  | L'adresse d'une page n'est transmise à aucun autre site (ni à Sentry, ni aux sites de recettes) ; nos propres routes lisent `Origin`, pas `Referer`.              |
+| `Permissions-Policy`                    | `accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), …`            | Les fonctions du navigateur que l'application n'utilise pas lui sont fermées. Pour en utiliser une un jour, la retirer de la liste.                              |
+| `X-Frame-Options` et `frame-ancestors` | `DENY` et `Content-Security-Policy: frame-ancestors 'none'`                                    | Aucun autre site ne peut afficher une page de l'application dans un cadre. Les deux disent la même chose, pour les navigateurs qui n'en connaissent qu'un.        |
+| `Cross-Origin-Opener-Policy`            | `same-origin`                                                                                  | Une page ouverte depuis un autre site ne partage pas son groupe de fenêtres avec l'application (qui n'ouvre aucune fenêtre elle-même).                            |
+| `X-Powered-By`                          | absent (`poweredByHeader: false`)                                                              | Le serveur n'annonce plus le nom du framework.                                                                                                                    |
+
+Le test `e2e/security-headers.spec.ts` lit ces headers sur un écran, une route de l'API et `sw.js`.
+
+**`Strict-Transport-Security` (HSTS)** : il force le navigateur à n'ouvrir le site qu'en HTTPS. L'hébergeur l'envoie peut-être déjà ; **à constater** avant d'en ajouter un (deux en double seraient inutiles). Dans un terminal :
+
+```bash
+curl -sI https://courses.example.test | grep -i strict-transport-security
+```
+
+(remplacez l'adresse par celle de votre application). Une ligne `strict-transport-security: max-age=…` : rien à ajouter. Aucune ligne : le dire au chef de projet, qui fera ajouter le header.
+
 ## Ce qui protège cette application privée
 
-- **Connexion obligatoire** pour tout ce qui touche aux données : seules deux adresses déclarées en variables d'environnement peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
+- **Connexion obligatoire** pour tout ce qui touche aux données : seules les adresses des membres du foyer, déclarées dans la variable d'environnement `AUTH_MEMBERS`, peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
+- **Headers de sécurité** : voir la section précédente (pas de type deviné, pas d'affichage dans le cadre d'un autre site, fonctions du navigateur non utilisées fermées).
 - **Pas d'indexation** : `robots.txt` interdit tous les robots et chaque réponse porte `X-Robots-Tag: noindex, nofollow, noarchive`. Aucune page n'apparaît dans un moteur de recherche (contrôle à l'étape 7).
 - **Refus de démarrer sans configuration** : la configuration de connexion est contrôlée à chaque requête (les routes de connexion répondent alors une erreur d'indisponibilité, journal à l'appui) **et**, depuis ce guide, **au build** : un déploiement de production auquel il manque une variable échoue avant d'avoir rien construit. `AUTH_SECRET` et `APP_URL` sont obligatoires, le transport `capture` est refusé.
+- **Dépôt public, `main` protégé** : le code est public ; le ruleset « Protect main » impose une PR, le squash seul et les contrôles `Quality checks` et `E2E tests` verts sur une branche à jour, sans exception (voir [`merge-process.md`](merge-process.md)). Un signalement de faille passe par [`SECURITY.md`](../SECURITY.md).
 - **Aucun secret dans le dépôt** : les valeurs vivent dans Vercel (type Secret pour le secret et la clé Resend), jamais dans git.
 - **Base chiffrée** : la connexion à Neon utilise TLS, certificat vérifié.
 - **Un seul environnement, pas de copie de la base** : pas de déploiement de test, donc pas de deuxième base à protéger.

@@ -6,6 +6,7 @@ import { toCivilDate } from "@/lib/model/dates";
 import { buildDemoData } from "@/lib/model/demo-data";
 
 import { connect } from "../connection";
+import { formatSeedFailure } from "../failure";
 import { seed } from "../seed";
 
 async function main(): Promise<void> {
@@ -21,6 +22,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error);
+  console.error(formatSeedFailure(error));
   process.exitCode = 1;
 });

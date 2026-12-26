@@ -1,11 +1,57 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
+/**
+ * Security headers of every response (ticket #218, first part: the ones that
+ * cannot break a screen). The Content-Security-Policy that would restrict
+ * scripts and requests comes separately, after a trial in report-only mode.
+ * What each one does, and how to change it: `docs/deployment.md`,
+ * « En-têtes de sécurité ».
+ *
+ * - `X-Content-Type-Options`: the browser trusts the declared type of a file.
+ * - `Referrer-Policy`: the address of a page goes to no other site (the calls
+ *   to Sentry, the links to recipes); our own routes read `Origin`, not
+ *   `Referer`.
+ * - `Permissions-Policy`: the browser features the application does not use
+ *   are closed to it, and to anything it might embed.
+ * - `X-Frame-Options` and `frame-ancestors`: no other site may show a page of
+ *   the application in a frame. Both say it, for the browsers that know only
+ *   one. This is the only directive of a Content-Security-Policy sent now.
+ * - `Cross-Origin-Opener-Policy`: a page opened from another site does not
+ *   share its window group with the application; the application opens no
+ *   window of its own.
+ */
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "same-origin" },
+  {
+    key: "Permissions-Policy",
+    value: [
+      "accelerometer",
+      "camera",
+      "display-capture",
+      "geolocation",
+      "gyroscope",
+      "magnetometer",
+      "microphone",
+      "payment",
+      "usb",
+    ]
+      .map((feature) => `${feature}=()`)
+      .join(", "),
+  },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+];
+
 const nextConfig: NextConfig = {
   // Sentry (ticket #204): the project address is written into the build, empty
   // when there is none, so that the build leaves out the code of Sentry (and
   // the service worker does not precache it) rather than carry it unused.
   env: { NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "" },
+  // The framework does not announce itself in a header.
+  poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -26,6 +72,7 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          ...securityHeaders,
         ],
       },
       {

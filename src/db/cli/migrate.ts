@@ -5,6 +5,7 @@
  */
 import { connect, requireDirectDatabaseUrl } from "../connection";
 import { migrate } from "../migrate";
+import { formatMigrationFailure } from "../migration-failure";
 
 async function main(): Promise<void> {
   const client = await connect(requireDirectDatabaseUrl());
@@ -21,6 +22,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error);
+  console.error(formatMigrationFailure(error));
   process.exitCode = 1;
 });

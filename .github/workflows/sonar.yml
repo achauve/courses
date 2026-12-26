@@ -224,7 +224,19 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      - name: Say that the scan failed
-        if: steps.scan.outcome == 'failure'
+      # What the run says about the analysis, in an annotation. A green job does
+      # not mean "analysed": the scanner writes .scannerwork/report-task.txt
+      # only once it has sent the analysis, so its presence is the proof.
+      # (What SonarCloud does with the analysis afterwards is not checked.)
+      - name: Say how the scan ended
+        if: always() && steps.reports.outputs.ok == 'true'
+        env:
+          SCAN: ${{ steps.scan.outcome }}
         run: |
-          echo "::warning title=SonarCloud scan failed::The analysis did not reach SonarCloud (service unavailable, quota, or a SONAR_TOKEN that expired or was revoked: see docs/sonarcloud.md, 'Quand le token expire'). This run stays green on purpose."
+          if [ "$SCAN" = "success" ] && [ -s .scannerwork/report-task.txt ]; then
+            echo "::notice title=SonarCloud analysis sent::The scanner sent the analysis to SonarCloud."
+          elif [ "$SCAN" = "success" ]; then
+            echo "::warning title=SonarCloud analysis not confirmed::The scanner ended without error but wrote no report-task.txt: the analysis may not have been sent. Read the log of the step 'SonarCloud scan'. This run stays green on purpose."
+          else
+            echo "::warning title=SonarCloud scan failed::The scanner stopped before sending the analysis. The cause is in the log of the step 'SonarCloud scan', in the lines before 'EXECUTION FAILURE' (SonarCloud unavailable, a quota, a SONAR_TOKEN that expired or was revoked, or the scanner itself failing on this checkout). Green does not mean analysed. See docs/sonarcloud.md. This run stays green on purpose."
+          fi
