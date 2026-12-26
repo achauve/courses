@@ -1,4 +1,19 @@
-# Install scripts that are deliberately not run.
+# A version published less than 3 days ago is not installed (the unit is the
+# minute). Most compromised releases are found and removed from the registry
+# within hours; this leaves them time to be. It applies to every dependency,
+# transitive ones included, and to the versions already in the lockfile: a
+# lockfile that holds a younger version fails `pnpm install --frozen-lockfile`.
+# The built-in default is 1 day and not strict (when no old enough version
+# exists, pnpm falls back to a younger one); set here, the setting is strict
+# and the install fails instead. Exceptions and the urgent case:
+# docs/dependencies.md.
+# Dependabot waits as long before it proposes a version (`cooldown` in
+# .github/dependabot.yml).
+minimumReleaseAge: 4320
+
+# Install scripts that are deliberately not run: none is allowed (an install
+# fails when a dependency with a script is not listed here). Inventory and
+# reasons: docs/dependencies.md.
 # esbuild is used by tsx (database scripts) and to bundle the service worker
 # (scripts/build-service-worker.mjs): its binary ships as an optional
 # dependency and the install script only double-checks it.
