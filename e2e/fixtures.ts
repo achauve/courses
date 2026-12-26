@@ -68,8 +68,8 @@ export const test = base.extend<{
   ],
 });
 
-/** The part of a saved state that is read here. */
-interface SavedState {
+/** The part of a saved state that is read here and by e2e/device.setup.ts. */
+export interface SavedState {
   origins?: { indexedDB?: SavedDatabase[] }[];
 }
 
