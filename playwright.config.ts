@@ -6,6 +6,7 @@ import {
   signedInDevice,
   type E2EBrowser,
 } from "./e2e/auth-env";
+import { E2E_GLOBAL_TIMEOUT, E2E_MAX_FAILURES } from "./e2e/run-limits";
 
 const port = Number(process.env.PORT ?? 3000);
 const baseURL = `http://localhost:${port}`;
@@ -21,6 +22,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
+  // A run that fails in bulk, or that drags on, ends by itself with its
+  // report (e2e/run-limits.ts). Locally there is no limit.
+  maxFailures: isCI ? E2E_MAX_FAILURES : 0,
+  globalTimeout: isCI ? E2E_GLOBAL_TIMEOUT : 0,
   // On the CI the results are also written as JSON, which the workflow reads to
   // warn about a test that a retry saved (ticket #234).
   reporter: isCI
