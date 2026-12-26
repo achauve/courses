@@ -306,6 +306,34 @@ describe("inNewTrace", () => {
     expect(work).toHaveBeenCalledOnce();
   });
 
+  it("runs the work once, without a trace, when the promise of Sentry fails before running it", async () => {
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: async () => {
+        throw new Error("boom");
+      },
+    });
+    const work = vi.fn(async () => "done");
+
+    await expect(inNewTrace(work)).resolves.toBe("done");
+    expect(work).toHaveBeenCalledOnce();
+  });
+
+  it("does not run the work twice when the promise of the work fails", async () => {
+    attachMonitor({
+      identify: vi.fn(),
+      forget: vi.fn(),
+      newTrace: (work) => work(),
+    });
+    const work = vi.fn(async () => {
+      throw new Error("sync failed");
+    });
+
+    await expect(inNewTrace(work)).rejects.toThrow("sync failed");
+    expect(work).toHaveBeenCalledOnce();
+  });
+
   it("does not run the work twice when it is the work that throws", async () => {
     attachMonitor({
       identify: vi.fn(),
@@ -316,7 +344,7 @@ describe("inNewTrace", () => {
       throw new Error("sync failed");
     });
 
-    expect(() => inNewTrace(work)).toThrow("sync failed");
+    await expect(inNewTrace(work)).rejects.toThrow("sync failed");
     expect(work).toHaveBeenCalledOnce();
   });
 });
