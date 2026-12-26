@@ -212,8 +212,21 @@ export async function readRuntimeAccess(
         and c.relkind in ('r', 'p')
       order by c.relname`,
   );
+  const { rows: sequences } = await client.query<{
+    name: string;
+    usage: boolean;
+  }>(
+    `select c.relname as name,
+            has_sequence_privilege(current_user, c.oid, 'USAGE') as usage
+       from pg_class c
+      where c.relnamespace = to_regnamespace(current_schema())
+        and c.relkind = 'S'`,
+  );
   const deletable = new Set<string>(RUNTIME_DELETABLE_TABLES);
   const missing: string[] = [];
+  for (const sequence of sequences) {
+    if (!sequence.usage) missing.push(`${sequence.name}: USAGE`);
+  }
   const excess: string[] = [];
   const owned: string[] = [];
   for (const table of tables) {

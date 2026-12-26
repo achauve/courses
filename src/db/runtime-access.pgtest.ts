@@ -170,6 +170,23 @@ describe("granting the rights", () => {
     ).toBe(true);
   });
 
+  it("tells when a sequence cannot be used: a write would fail", async () => {
+    await database.client.query(
+      `revoke usage on sequence sync_version_seq from ${runtime.role}`,
+    );
+    try {
+      const report = await readRuntimeAccess(runtime.client);
+
+      expect(report.missing).toContain("sync_version_seq: USAGE");
+      expect(runtimeAccessIsReduced(report)).toBe(false);
+    } finally {
+      await grantRuntimeAccess(database.client, {
+        schema: database.schema,
+        role: runtime.role,
+      });
+    }
+  });
+
   it("tells when the user reaches every table through a built-in role", async () => {
     await database.client.query(`grant pg_read_all_data to ${runtime.role}`);
     try {
