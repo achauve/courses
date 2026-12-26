@@ -460,6 +460,87 @@ Le dépôt n'a besoin d'aucun compte pour être construit ni testé : **créer l
 - Que les **source maps** retrouvent bien la release : la stack trace d'une erreur de test pointe sur un fichier de `src/`, pas sur un fichier compilé.
 - Que **rien d'interdit** n'apparaît dans une erreur, une trace ou un log réels : ouvrez-en un et lisez sa fiche en entier (_JSON_ en haut à droite) ; si vous y trouvez une adresse e-mail, un jeton ou un texte du foyer, **retirez la variable `NEXT_PUBLIC_SENTRY_DSN` dans Vercel**, redéployez, et signalez-le à l'équipe.
 
+## Étape 12 : donner à l'application une identité de base à droits réduits
+
+**À quoi ça sert.** Par défaut, Neon donne à l'application le rôle propriétaire de la base : celui qui peut créer, modifier, vider et supprimer n'importe quelle table. Si une faille de l'application ou une fuite de `DATABASE_URL` arrivait un jour, tout serait à la portée de l'attaquant. Avec un rôle à droits réduits, l'application ne peut que **lire et écrire les données** : pas de `drop table`, de `alter table`, de `truncate`, ni de `create`, pas d'accès à la table `schema_migrations`, et pas de suppression de lignes hors des tables de connexion. Les migrations, elles, gardent le rôle propriétaire (`DATABASE_URL_UNPOOLED`).
+
+**Ce que le rôle peut faire** (c'est le code qui l'accorde, à chaque déploiement : `src/db/runtime-access.ts`) :
+
+| Où                                                              | Droits                                                                                  |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Le schéma                                                       | `USAGE` seulement (pas de `CREATE`)                                                      |
+| Toutes les tables de données                                    | `SELECT`, `INSERT`, `UPDATE`                                                             |
+| `auth_requests`, `auth_challenges`, `auth_sessions`             | en plus, `DELETE` (le ménage des enregistrements de connexion)                           |
+| Les séquences (le compteur de version de la synchronisation)    | `USAGE`                                                                                  |
+| `schema_migrations`                                             | **rien**                                                                                 |
+
+Les autres tables ne supportent jamais de `DELETE` : les suppressions sont logiques (`deletedAt`). La purge du journal de synchronisation n'appartient **pas** à cette identité : elle tournera sous celle des migrations.
+
+**Comment ça marche.** Le build lit l'**utilisateur** de `DATABASE_URL` (jamais le reste de l'adresse) et, s'il diffère de celui de `DATABASE_URL_UNPOOLED`, lui accorde ces droits à la fin de `pnpm db:migrate`. Puis `pnpm db:check-runtime` relit les droits avec la connexion de l'application et les résume dans le journal du build. Une table ajoutée plus tard reçoit ses droits au déploiement qui la crée : il n'y a rien à retenir. Tant que les deux adresses ont le même utilisateur (c'est le cas avant cette étape), rien n'est accordé ni retiré, et le journal du build avertit que l'application tourne encore avec l'identité propriétaire.
+
+**Rien de tout cela n'est fait pour vous** : vous créez le rôle, vous changez `DATABASE_URL` dans Vercel et vous redéployez. Une seule fois.
+
+> **Mot de passe : jamais dans une conversation.** Ni l'adresse de la base ni le mot de passe ne se collent dans un message, une PR, un ticket ou une capture d'écran. Ils vont de Neon à Vercel, point.
+
+### À faire (environ dix minutes)
+
+**Avant** : la version du dépôt qui contient cette étape doit être déployée (elle l'est si vous lisez ceci dans le dépôt de production). Ce déploiement ne change rien tant que `DATABASE_URL` n'a pas été modifiée.
+
+1. **Choisir un mot de passe.** Générez-en un avec votre gestionnaire de mots de passe : **long (au moins 32 caractères), fait de lettres et de chiffres seulement**. Pas de symbole : un `@`, un `/` ou un `%` demanderait un encodage dans l'adresse, et une erreur d'encodage donne des pannes difficiles à comprendre.
+2. **Créer le rôle, dans le SQL Editor de Neon** (console Neon, votre projet, **SQL Editor**, base de l'application), en remplaçant `<mot de passe>` par celui de l'étape 1 :
+
+   ```sql
+   create role courses_runtime login password '<mot de passe>';
+   ```
+
+   `courses_runtime` est le nom conseillé ; le code n'en dépend pas (il lit l'utilisateur de `DATABASE_URL`), vous pouvez en choisir un autre. **Créez-le avec cette commande SQL, et non avec l'écran « Roles » de la console Neon** : les rôles créés dans la console reçoivent, d'après la documentation de Neon, l'appartenance à `neon_superuser`, qui lit et écrit toutes les tables. Les droits réduits ne servent alors à rien, et le journal du build le dit.
+3. **Contrôler le rôle**, dans le même éditeur :
+
+   ```sql
+   select rolname, rolsuper, rolcreaterole, rolcreatedb,
+          pg_has_role(rolname, 'neon_superuser', 'member') as neon_superuser
+     from pg_roles where rolname = 'courses_runtime';
+   ```
+
+   Les quatre dernières colonnes doivent valoir `false`. Sinon, ne continuez pas : dites-le au chef de projet.
+4. **Récupérer l'adresse avec ce rôle.** Console Neon, **Dashboard**, bouton **Connect** : choisissez le **rôle** `courses_runtime`, la base de l'application, et cochez **Connection pooling** (l'adresse doit contenir `-pooler`). Copiez l'adresse.
+5. **La coller dans Vercel**, sans la lire ni la recopier ailleurs : projet Vercel, **Settings**, **Environment Variables**, `DATABASE_URL`, environnement **Production** seul, **Edit** (ou Remove puis Add si Vercel ne permet pas de la modifier), valeur = l'adresse copiée, laissez **Sensitive** activé, **Save**. Ne touchez **pas** à `DATABASE_URL_UNPOOLED` : c'est elle qui garde le rôle propriétaire pour les migrations.
+6. **Redéployer** : onglet **Deployments**, le dernier déploiement de production, **⋯ → Redeploy**. Un seul redéploiement suffit : la migration (et donc l'octroi des droits) tourne pendant le build, avant que la nouvelle version réponde.
+7. **Lire le journal du build** (onglet **Deployments**, le déploiement, **Build Logs**). Vous devez y trouver, vers la fin :
+
+   ```text
+   Rights of the application's database user: up to date.
+   The application's database user can read and write the data, delete only the sign-in records, and cannot change the schema.
+   ```
+
+   Une ligne qui commence par `Warning:` dit ce qui reste trop large ou manque : copiez-la telle quelle au chef de projet (elle ne contient ni adresse, ni nom d'hôte, ni nom de rôle).
+8. **Vérifier l'application** : ouvrez-la sur un téléphone, modifiez un repas, puis ouvrez-la sur le second appareil : la modification arrive. Connectez-vous avec un code sur un appareil de plus. Si tout cela marche, c'est terminé.
+
+### Si quelque chose ne va pas
+
+- **Le build échoue avec « The database user of DATABASE_URL does not exist »** : le rôle n'existe pas encore (ou le nom de l'adresse ne correspond pas). Le déploiement échoue et **la version précédente reste en ligne**, intacte. Créez le rôle (étape 2) ou corrigez `DATABASE_URL`, puis redéployez.
+- **Le build échoue avec « is a superuser or owns the schema »** : l'utilisateur de `DATABASE_URL` est un rôle qui peut déjà tout faire ; on ne peut pas réduire ses droits. Utilisez le rôle créé à l'étape 2.
+- **Le build passe, mais l'application répond des erreurs** (la synchronisation échoue, des `permission denied` dans les journaux de Vercel) : un droit manque. Revenez en arrière (ci-dessous) et prévenez le chef de projet avec la ligne du journal.
+- **Revenir en arrière.** Le plus simple : **Deployments → la version précédente → ⋯ → Instant Rollback**. Une version garde les variables avec lesquelles elle a été construite : elle reprend donc l'ancienne `DATABASE_URL`. Sinon, remettez l'ancienne adresse dans `DATABASE_URL` (celle de Neon : **Connect**, rôle propriétaire, pooler) et redéployez. Les droits accordés au rôle `courses_runtime` ne gênent personne : laissez-le, ou supprimez-le (`drop owned by courses_runtime; drop role courses_runtime;` dans le SQL Editor).
+- **Changer le mot de passe du rôle** : `alter role courses_runtime password '<nouveau mot de passe>';` dans le SQL Editor, puis la même opération que les étapes 4 à 6 (adresse, Vercel, redéploiement). Pendant ce temps, l'application échoue à se connecter : à faire à un moment calme.
+
+### Ce que l'équipe doit savoir
+
+- Les tests des routes (`src/server/auth/routes.pgtest.ts`) tournent avec un rôle qui n'a que ces droits (`openRuntimeDatabase`, `src/db/testing.ts`) : une requête qui demanderait plus échoue en CI. Un test dédié (`src/db/runtime-access.pgtest.ts`) vérifie ce que le rôle ne peut pas faire et qu'une table ajoutée reçoit ses droits.
+- Si l'application doit un jour supprimer des lignes d'une autre table, c'est un choix à justifier : ajouter la table à `RUNTIME_DELETABLE_TABLES` (`src/db/runtime-access.ts`) est la seule modification de droits à faire, et un test la rend visible dans la revue.
+- La purge du journal de synchronisation (ticket #253) tournera avec l'identité des migrations, au déploiement ou par un script de l'équipe : jamais avec celle de l'application.
+- **Postgres avant la version 15** : le schéma `public` donne `CREATE` à tout le monde. L'octroi le retire à `PUBLIC` pour le schéma de l'application. Neon utilise Postgres 18, où ce droit n'est déjà plus donné.
+
+### Ce qui reste à constater dans votre compte
+
+Rien de ceci n'a pu être vérifié sans toucher aux comptes (tout l'octroi et la lecture des droits l'ont été sur un Postgres de test) :
+
+1. **L'écran de Neon.** Les libellés de la console (**SQL Editor**, **Connect**, le choix du rôle, **Connection pooling**) sont donnés de mémoire : s'ils diffèrent, suivez l'esprit (une adresse **avec pooler**, pour le rôle `courses_runtime`).
+2. **L'appartenance à `neon_superuser`** d'un rôle créé en SQL : on attend que le contrôle de l'étape 3 donne `false`. Si c'est `true`, le rôle lit et écrit tout et le journal l'indiquera.
+3. **Que le pooler de Neon accepte ce rôle** (il lit les rôles de la base ; un rôle créé en SQL doit être reconnu sans autre réglage).
+4. **Que Vercel permet de modifier `DATABASE_URL`**, variable ajoutée par l'intégration de Neon (l'étape 2 dit qu'on ne peut pas modifier ces variables). Sinon : retirer cette variable de l'intégration (Storage, la base, la connexion au projet) et la recréer à la main, **avec le même nom**, pour Production seulement.
+5. **Que l'ancienne `DATABASE_URL` revient avec un Instant Rollback**, comme on l'attend d'une version qui garde ses variables.
+
 ## Ajouter un membre de la famille
 
 Les personnes qui peuvent se connecter sont toutes dans **une seule variable**, `AUTH_MEMBERS` : une table qui donne, pour chaque adresse, le prénom affiché. Tout le monde a les mêmes droits : mêmes menus, mêmes plats, même liste ; chacun peut tout modifier et supprimer. Le compte d'une personne est attaché à son **adresse** : l'ordre de la table et le prénom n'y changent rien.
@@ -583,6 +664,7 @@ curl -sI https://courses.example.test | grep -i strict-transport-security
 - **Dépôt public, `main` protégé** : le code est public ; le ruleset « Protect main » impose une PR, le squash seul et les contrôles `Quality checks` et `E2E tests` verts sur une branche à jour, sans exception (voir [`merge-process.md`](merge-process.md)). Un signalement de faille passe par [`SECURITY.md`](../SECURITY.md).
 - **Aucun secret dans le dépôt** : les valeurs vivent dans Vercel (type Secret pour le secret et la clé Resend), jamais dans git.
 - **Base chiffrée** : la connexion à Neon utilise TLS, certificat vérifié.
+- **Application à droits réduits sur la base** (étape 12) : l'application lit et écrit les données, sans pouvoir changer le schéma ni vider une table, et les migrations gardent l'identité propriétaire. Tant que l'étape n'est pas faite, le build avertit.
 - **Un seul environnement, pas de copie de la base** : pas de déploiement de test, donc pas de deuxième base à protéger.
 
 ## Ce qui n'a pas pu être vérifié sans les comptes
@@ -603,11 +685,13 @@ Ce guide et le dépôt ont été vérifiés **sans** créer ni toucher le moindr
 9. Que les **journaux et les traces** de l'étape 10 s'affichent comme décrit : une ligne avec votre prénom pour une synchronisation, et une requête à la base dans une trace (après avoir ajouté la règle d'échantillonnage). Le contenu des lignes et des spans est vérifié par les tests du dépôt ; leur affichage dans Vercel ne se constate que dans votre compte.
 10. Que l'avertissement `pg` sur `sslmode` **a disparu** du journal de Vercel après le déploiement qui contient le mode strict imposé par le code (étape 2), et qu'une synchronisation passe. Le code et ses tests le montrent avec de fausses adresses ; seule la base de production le constate.
 11. Que **Sentry** (étape 11) reçoit les erreurs, les traces et les logs d'un téléphone et du serveur avec le prénom et sans adresse, que les **source maps** s'appliquent, que les volumes de spans et de logs tiennent dans l'offre, et que les libellés de son interface sont ceux du guide. Le dépôt est vérifié sans compte : les tests couvrent chaque règle de nettoyage, et un essai sur le build de production, avec une fausse DSN et un récepteur local, a fait passer de vraies traces et de vrais logs par le SDK.
+12. L'**identité d'exécution de la base** (étape 12) : les cinq points listés à la fin de cette étape (écran de Neon, appartenance à `neon_superuser`, rôle accepté par le pooler, modification de `DATABASE_URL` dans Vercel, Instant Rollback).
 
 ## Pour l'équipe : ce qui change dans le travail courant
 
 - **Deux adresses de base** : `DATABASE_URL` (exécution ; avec pooler en production) et `DATABASE_URL_UNPOOLED` (migrations et import, exigent une session continue). Partout ailleurs (poste de développement, CI), `DATABASE_URL` suffit et sert aux deux. `pnpm db:migrate` et `pnpm db:import-menus` **refusent** une adresse avec pooler.
 - **Ce qui fonctionne derrière le pooler de Neon** (PgBouncer en mode transaction, d'après la documentation de Neon) : le code du serveur n'utilise que des **verrous consultatifs de transaction** (`pg_advisory_xact_lock`, pris dans la synchronisation, l'import et la connexion), des transactions ouvertes et fermées sur **une même connexion** prise au pool, et aucune instruction de session (pas de `set`, pas de requête nommée, pas de `listen`). Ces usages sont ceux que le pooler permet. **Le verrou de session `pg_advisory_lock` des migrations, lui, ne tiendrait pas** : d'où l'adresse directe. À ne pas introduire dans le code serveur : `set`/`reset`, `listen`/`notify`, tables temporaires, `prepare`, verrou de session.
+- **Deux identités de base** (étape 12) : `pnpm db:migrate` accorde les droits de l'application à l'utilisateur de `DATABASE_URL` quand il diffère de celui de `DATABASE_URL_UNPOOLED` (le code ne connaît aucun nom de rôle), puis `pnpm db:check-runtime` les relit dans le journal du build, en avertissement. Une nouvelle table reçoit ses droits au déploiement qui la crée ; un `DELETE` hors des tables de connexion demande de modifier `RUNTIME_DELETABLE_TABLES`.
 - **Le build ne lit pas la base** (et la CI le garantit : le build y tourne sans `DATABASE_URL`). Une route qui interrogerait Postgres à la construction ferait échouer le build. Les routes de synchronisation sont dynamiques.
 - **Un nouvel écran** s'ajoute toujours à `SCREENS` de `scripts/build-service-worker.mjs` (voir `CLAUDE.md`).
 - **Le service worker sur Vercel.** Vercel branche son adaptateur sur `next build` (variable `NEXT_ADAPTER_PATH`, ligne `Running onBuildComplete from Vercel` du journal). Deux conséquences, que `scripts/build-output.mjs` prend en charge :
