@@ -317,8 +317,13 @@ describe.each(FORMS)(
       const field = await fieldOf(form);
 
       await act(async () => {
-        await write(table, id, { [column]: theirs });
+        // In one transaction, as a sync writes it: the screen follows once
+        // it is over.
+        await db.transaction("rw", db.tables, () =>
+          write(table, id, { [column]: theirs }),
+        );
         // Pressed before the screen has shown what was received.
+        expect(document.body).not.toHaveTextContent(theirs);
         if (field.closest("form")) fireEvent.submit(field.closest("form")!);
         else fireEvent.keyDown(field, { key: "Enter" });
       });

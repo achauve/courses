@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces } from "next/font/google";
 
+import { SharedReadsKeeper } from "@/components/app-shell/shared-reads-keeper";
 import { MonitoringIdentity } from "@/features/auth/monitoring-identity";
 import {
   APP_DESCRIPTION,
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         {children}
         <MonitoringIdentity />
+        <SharedReadsKeeper />
       </body>
     </html>
   );

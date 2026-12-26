@@ -159,7 +159,7 @@ describe("live reads", () => {
     );
   });
 
-  it("reads again when the window changes", async () => {
+  it("gives the meals of the new window at once when it changes", async () => {
     const { result, rerender } = renderHook(
       (from: string) => useMeals(from, 1),
       { wrapper, initialProps: START },
@@ -167,9 +167,8 @@ describe("live reads", () => {
     await waitFor(() => expect(result.current?.[0].date).toBe(START));
 
     rerender("2026-12-22");
-    // Never the meals of another day while the new ones load.
-    expect(result.current).toBeUndefined();
-    await waitFor(() => expect(result.current?.[0].date).toBe("2026-12-22"));
+    // Never the meals of another day, nor nothing.
+    expect(result.current?.[0].date).toBe("2026-12-22");
   });
 });
 

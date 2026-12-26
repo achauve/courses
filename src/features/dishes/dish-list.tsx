@@ -71,7 +71,10 @@ function DishRow({ dish, first, showPending, onOpen }: DishRowProps) {
   const pending = showPending && dish.pending;
   const marked = pending || dish.conflictKind !== null;
   return (
-    <li>
+    // A row out of sight is not laid out nor painted until it comes near: with
+    // hundreds of dishes, that is what held the screen back (ticket #238). It
+    // clips what goes past the row: the focus ring is drawn inside.
+    <li className="[contain-intrinsic-size:auto_4.625rem] [content-visibility:auto]">
       <button
         type="button"
         onClick={() => onOpen(dish)}
@@ -84,7 +87,7 @@ function DishRow({ dish, first, showPending, onOpen }: DishRowProps) {
           .filter((id) => id !== null)
           .join(" ")}
         className={cn(
-          "flex min-h-16 w-full items-center gap-3 border-t border-border py-2.5 pr-3 pl-4 text-left transition-colors hover:bg-accent lg:min-h-14",
+          "flex min-h-16 w-full items-center gap-3 border-t border-border py-2.5 pr-3 pl-4 text-left transition-colors hover:bg-accent focus-visible:-outline-offset-2 lg:min-h-14",
           first && "border-t-0 lg:border-t",
           dish.conflictKind !== null && "shadow-[inset_3px_0_0_var(--warning)]",
         )}

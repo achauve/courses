@@ -23,6 +23,7 @@ import {
   type SignedOut,
 } from "./meta";
 import { countPendingChanges } from "./mutations";
+import { forgetHouseholdData } from "./shared-reads";
 
 /**
  * Empties the device. `revocationPending` says whether the server is still
@@ -40,6 +41,7 @@ export async function purgeDevice(
   await db.transaction("rw", db.tables, () =>
     emptyDevice(db, { revocationPending }),
   );
+  forgetHouseholdData(db);
   // Sentry's identity and its queue of errors kept offline (ticket #204),
   // apart from the local database: not waited for, and never a failure.
   void forgetMonitoring();
@@ -75,6 +77,7 @@ export async function purgeDisconnectedDevice(
     }
     throw error;
   }
+  forgetHouseholdData(db);
   void forgetMonitoring();
   return true;
 }
