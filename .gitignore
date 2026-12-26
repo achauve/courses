@@ -35,6 +35,11 @@
 /.claude/settings.local.json
 /.claude/launch.json
 
+# local working files that must never enter the repository
+/data
+# database copies (pg_dump), which hold personal data: docs/backup-restore.md
+*.dump
+
 # misc
 .DS_Store
 *.pem

@@ -8,6 +8,21 @@ export const MIGRATIONS_DIR = fileURLToPath(
   new URL("./migrations", import.meta.url),
 );
 
+/**
+ * A migration that failed. Its message holds only the name of the file (ours);
+ * what the database said is in `cause` and is never printed whole: see
+ * formatMigrationFailure.
+ */
+export class MigrationError extends Error {
+  constructor(
+    readonly migration: string,
+    cause: unknown,
+  ) {
+    super(`Migration ${migration} failed`, { cause });
+    this.name = "MigrationError";
+  }
+}
+
 /** Arbitrary key of the advisory lock that serialises concurrent runs. */
 const MIGRATION_LOCK = 4_930_901;
 
@@ -52,7 +67,7 @@ export async function migrate(
         await client.query("commit");
       } catch (error) {
         await client.query("rollback");
-        throw new Error(`Migration ${name} failed`, { cause: error });
+        throw new MigrationError(name, error);
       }
       newlyApplied.push(name);
     }

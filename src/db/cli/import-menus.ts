@@ -9,6 +9,10 @@ import { readFile } from "node:fs/promises";
 
 import { connect, requireDirectDatabaseUrl } from "../connection";
 import { importMenus, InvalidMenusFileError } from "../import-menus";
+import {
+  formatImportFailure,
+  formatUnreadableFile,
+} from "../import-menus-failure";
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
@@ -23,7 +27,7 @@ async function main(): Promise<void> {
   try {
     input = JSON.parse(await readFile(files[0]!, "utf8"));
   } catch (error) {
-    console.error(`Cannot read ${files[0]} as JSON: ${String(error)}`);
+    console.error(formatUnreadableFile(files[0]!, error));
     process.exitCode = 1;
     return;
   }
@@ -80,6 +84,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error);
+  console.error(formatImportFailure(error));
   process.exitCode = 1;
 });
