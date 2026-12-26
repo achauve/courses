@@ -25,10 +25,11 @@ Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package
 - `pnpm test` : tests unitaires Vitest, une seule passe (`pnpm test:watch` pour le mode surveillance).
 - `pnpm test:e2e` : build puis tests Playwright (`pnpm exec playwright install chromium webkit` une première fois).
 - `pnpm test:db` : tests qui ont besoin de Postgres (`*.pgtest.ts`), dans un schéma temporaire ; `DATABASE_URL` requis.
+- `pnpm test:coverage` / `pnpm test:db:coverage` : les mêmes tests avec la coverage, lue par l'analyse SonarCloud (`docs/sonarcloud.md`).
 - `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`) ; en production, `DATABASE_URL_UNPOOLED` pour les migrations.
 - `pnpm db:import-menus <fichier> [--dry-run]` : import de repas passés comme historique (`docs/data-model.md`, « Import de menus »).
 
-Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `db:migrate`, `db:seed` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
+Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `test:coverage`, `test:db:coverage`, `db:migrate`, `db:seed` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
 
 Avant d'ouvrir une PR, tout ceci doit passer :
 
@@ -44,9 +45,9 @@ e2e/                        Tests de bout en bout Playwright (*.spec.ts) ; fixtu
 public/icons/               Icônes de l'application installée, générées par scripts/generate-icons.mjs
 scripts/                    Scripts Node : build du service worker, génération des icônes, build de Vercel (vercel-build.ts)
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
-src/app/(app)/              Routes rendues dans la coque : / (Menus), /plats, /plats/categories, /courses, /courses/magasins, /courses/reguliers, /historique, /conflits
+src/app/(app)/              Routes rendues dans la coque : / (Menus), /plats, /plats/categories, /courses, /courses/magasins, /courses/reguliers, /historique, /conflits, /appareils
 src/app/api/sync/           Routes de synchronisation `push` et `pull` (POST)
-src/app/api/auth/           Routes de connexion `request`, `verify` et `logout` (POST)
+src/app/api/auth/           Routes de connexion `request`, `verify` et `logout`, et routes des appareils connectés `devices` et `devices/disconnect` (POST)
 src/app/connexion/          Page de connexion, hors de la coque
 src/components/app-shell/   Coque : AppShell, SignInGate (verrou), Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator, ConflictCounter
 src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
@@ -59,12 +60,14 @@ src/lib/model/              Modèle de données partagé client/serveur : catalo
 src/lib/sync/               Synchronisation, côté navigateur : protocole (partagé avec le serveur), moteur, application des réponses
 src/lib/pwa/                Enregistrement et mise à jour du service worker, stockage persistant, détection de l'installation
 src/lib/auth/               Connexion, côté navigateur : protocole (partagé avec le serveur), appels des routes
-src/server/                 Code serveur des routes : connexion, session et garde `requireSession` (`auth/`), push, pull et journal (`sync/`)
+src/lib/monitoring/         Sentry, côté navigateur : identité (prénom et appareil), filtrage de ce qui part
+src/server/                 Code serveur des routes : connexion, session, garde `requireSession` et appareils connectés (`auth/`), push, pull et journal (`sync/`), logs, traces et Sentry des routes (`observability/`)
+src/instrumentation*.ts     Démarrage de l'observabilité par Next.js : OpenTelemetry et Sentry côté serveur (instrumentation.ts), Sentry côté navigateur (instrumentation-client.ts)
 src/service-worker/sw.ts    Source du service worker (Serwist), compilée dans public/sw.js par `pnpm build`
 src/test/                   Initialisation de Vitest (setup.ts) et simulation d'un navigateur pour les tests (browser.ts)
 ```
 
-Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm), `vercel.json` (déploiement).
+Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `vitest.pg.config.mts` (tests Postgres), `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm), `vercel.json` (déploiement), `sonar-project.properties` (SonarCloud).
 
 Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system et maquettes), `docs/adr/` (décisions d'architecture).
 
@@ -114,7 +117,7 @@ Décrite dans `docs/auth.md`.
 - Aucun e-mail réel en développement ni en test : transport `capture` (dossier `.mail-outbox/`). Aucun test n'appelle l'API de Resend.
 - Les jetons, codes et adresses ne sont stockés que hachés (`src/server/auth/tokens.ts`). Toute modification des règles de la connexion passe par `src/server/auth/routes.pgtest.ts`.
 - L'application est verrouillée tant que l'appareil n'est pas connecté (`readDeviceLock`, `SignInGate`) : seule `/connexion` s'affiche. Seul un `401` de nos routes avec `{ "error": "unauthenticated" }` verrouille un appareil connecté ; une panne réseau, un `503` ou un `401` au corps inattendu ne verrouillent jamais. Le verrou ne vide rien et ne chiffre rien.
-- Se déconnecter vide l'appareil (`purgeDevice`) ; une session refusée ne vide rien. Toute nouvelle transaction qui écrit dans la base locale commence par `refuseIfLocked`, sur une portée qui inclut `meta`.
+- Se déconnecter vide l'appareil (`purgeDevice`), sur place ou depuis un autre appareil (`purgeDisconnectedDevice`). À distance, seul un `401` de nos routes avec `{ "error": "unauthenticated", "wipe": true }` vide l'appareil, et le serveur ne l'envoie que pour une session que le membre a lui-même déconnectée ; toute autre session refusée (expirée, remplacée, secret changé, personne retirée) verrouille sans rien vider. Toute nouvelle transaction qui écrit dans la base locale commence par `refuseIfLocked`, sur une portée qui inclut `meta`.
 - `pnpm test:e2e` a besoin de `DATABASE_URL` (base migrée) pour `e2e/auth.spec.ts` et `e2e/lock.spec.ts`, qui se connectent pour de vrai, un test à la fois (projets `-sign-in`). Tout autre fichier `e2e/*.spec.ts` importe `test` et `expect` de `./fixtures` : un appareil connecté dont la synchro est coupée.
 
 ## Déploiement
@@ -127,3 +130,4 @@ Décrit dans `docs/deployment.md` (guide pas à pas pour créer le projet Vercel
 - Un retour arrière ne défait pas les migrations : une migration doit rester compatible avec la version précédente de l'application (ajouter d'abord, supprimer dans une version suivante).
 - Le service worker ignore le paramètre `?dpl=` des ressources (protection contre le décalage de version de Vercel). Les en-têtes `X-Robots-Tag` et `robots.txt` interdisent l'indexation.
 - Une nouvelle variable de production obligatoire s'ajoute à `src/server/production-env.ts` (ou à la configuration de connexion) et à `docs/deployment.md`.
+- Sauvegarde, copie à la demande et restauration de la base : `docs/backup-restore.md`.
