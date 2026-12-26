@@ -121,6 +121,8 @@ Limite connue : en épuisant le rythme d'une adresse (10 demandes), quelqu'un qu
 
 ### Quand une session prend fin
 
+Pas à pas pour le propriétaire (secret remplacé, membre retiré, appareil perdu) : [`incident.md`](incident.md).
+
 | Cas | Ce qui se passe |
 |---|---|
 | 90 jours sans synchro, ou 6 mois après la connexion (#220) | La session est refusée. Le garde calcule les 6 mois à partir de la date de connexion, même si la ligne porte une échéance plus lointaine. |

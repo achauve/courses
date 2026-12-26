@@ -483,7 +483,7 @@ Les personnes qui peuvent se connecter sont toutes dans **une seule variable**, 
 
 Si la valeur est mal formée (JSON invalide, adresse invalide, prénom vide ou de plus de 60 caractères, deux fois la même adresse, plus de 50 personnes), **le déploiement échoue** : le journal de build dit quoi et à quelle position (« entry 3 »), sans jamais recopier une adresse, et la version en ligne reste en place. Corrigez, puis redéployez.
 
-**Retirer quelqu'un :** enlevez son entrée (et la virgule qui la précède), enregistrez, refaites un déploiement. Ses sessions sont refusées : son appareil se verrouille, **sans rien effacer**, et son adresse ne reçoit plus de code. Si vous la remettez plus tard, elle retrouve le même compte ; son appareil demande un nouveau code, puis tout réapparaît.
+**Retirer quelqu'un :** enlevez son entrée (et la virgule qui la précède), enregistrez, refaites un déploiement. (Ce que cela ferme, et ce que cela ne ferme pas : [`incident.md`](incident.md).) Ses sessions sont refusées : son appareil se verrouille, **sans rien effacer**, et son adresse ne reçoit plus de code. Si vous la remettez plus tard, elle retrouve le même compte ; son appareil demande un nouveau code, puis tout réapparaît.
 
 **Changer le prénom de quelqu'un :** modifiez son prénom dans la table et redéployez. C'est le même compte ; le nouveau prénom s'affiche partout à la synchronisation suivante.
 
@@ -609,6 +609,7 @@ Le test `e2e/csp.spec.ts` ouvre chaque écran, en ligne puis hors ligne (documen
 - **Connexion obligatoire** pour tout ce qui touche aux données : seules les adresses des membres du foyer, déclarées dans la variable d'environnement `AUTH_MEMBERS`, peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
 - **Headers de sécurité** : voir la section précédente (pas de type deviné, pas d'affichage dans le cadre d'un autre site, fonctions du navigateur non utilisées fermées).
 - **Pas d'indexation** : `robots.txt` interdit tous les robots et chaque réponse porte `X-Robots-Tag: noindex, nofollow, noarchive`. Aucune page n'apparaît dans un moteur de recherche (contrôle à l'étape 7).
+- **Un secret qui a pu fuir, un membre à retirer, un appareil perdu** : [`incident.md`](incident.md) dit quoi faire, dans quel ordre, et ce qu'on doit voir.
 - **Refus de démarrer sans configuration** : la configuration de connexion est contrôlée à chaque requête (les routes de connexion répondent alors une erreur d'indisponibilité, journal à l'appui) **et**, depuis ce guide, **au build** : un déploiement de production auquel il manque une variable échoue avant d'avoir rien construit. `AUTH_SECRET` et `APP_URL` sont obligatoires, le transport `capture` est refusé.
 - **Dépôt public, `main` protégé** : le code est public ; le ruleset « Protect main » impose une PR, le squash seul et les contrôles `Quality checks` et `E2E tests` verts sur une branche à jour, sans exception (voir [`merge-process.md`](merge-process.md)). Un signalement de faille passe par [`SECURITY.md`](../SECURITY.md).
 - **Aucun secret dans le dépôt** : les valeurs vivent dans Vercel (type Secret pour le secret et la clé Resend), jamais dans git.
