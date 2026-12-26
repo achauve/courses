@@ -220,8 +220,22 @@ jobs:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
 
       # Playwright builds and starts the application, which reads DATABASE_URL.
+      #
+      # A job cut by its limit (20 minutes) is killed where it stands: no report,
+      # and none of the steps below. The run is therefore bounded from the
+      # inside, in this order (ticket #242):
+      #   - Playwright stops by itself after 10 tests that failed on every
+      #     attempt, or after 11 minutes (e2e/run-limits.ts), and writes its
+      #     report;
+      #   - the step is cut at 12 minutes, if Playwright did not end: the job
+      #     goes on, with 8 minutes left for the steps below. The runner asks
+      #     the process to stop first, and Playwright writes what it has.
+      # What stays lost if the job is cut anyway (a step before the tests that
+      # hangs, a runner that dies): the report and the traces, since nothing runs
+      # after the cut. A green run lasts what it lasted: it never reaches a limit.
       - name: E2E tests
         if: steps.changes.outputs.app == 'true'
+        timeout-minutes: 12
         run: pnpm test:e2e
         env:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
@@ -232,6 +246,17 @@ jobs:
       # JSON file of the reporter (playwright.config.ts). Titles are written by
       # us; the line breaks and the % are neutralised anyway, so that a title
       # can never start a workflow command.
+      # Why Playwright stopped before the end, when it did (too many failures, or
+      # the global timeout): its own message, from the JSON file.
+      - name: Say why the e2e run stopped early
+        if: ${{ !cancelled() && steps.changes.outputs.app == 'true' }}
+        run: |
+          if [ -s playwright-results.json ]; then
+            jq -r '.errors[]?.message | gsub("\u001b\\[[0-9;]*m"; "") | select(test("stopped early|Timed out waiting")) | gsub("[\\r\\n]"; " ") | gsub("%"; "percent")' playwright-results.json | sort -u | while IFS= read -r message; do
+              echo "::warning title=E2E run stopped early::$message | The report and the traces of the tests that ran are in the artifact 'playwright-report' of this run."
+            done
+          fi
+
       - name: Warn about tests that a retry saved
         id: retried
         if: ${{ !cancelled() && steps.changes.outputs.app == 'true' }}
@@ -253,6 +278,7 @@ jobs:
           name: playwright-report
           path: |
             playwright-report/
+            playwright-results.json
             test-results/
           if-no-files-found: ignore
           retention-days: 7
