@@ -226,11 +226,45 @@ jobs:
         env:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
 
+      # A test that failed and then passed on a retry leaves the job green, and
+      # the merge rule says it stops the merge all the same: say so in an
+      # annotation, with the name of the test. The results are read from the
+      # JSON file of the reporter (playwright.config.ts). Titles are written by
+      # us; the line breaks and the % are neutralised anyway, so that a title
+      # can never start a workflow command.
+      - name: Warn about tests that a retry saved
+        id: retried
+        if: ${{ !cancelled() && steps.changes.outputs.app == 'true' }}
+        run: |
+          count=0
+          if [ -s playwright-results.json ]; then
+            while IFS= read -r test; do
+              [ -n "$test" ] || continue
+              count=$((count + 1))
+              echo "::warning title=E2E test caught by a retry::$test failed, then passed on a retry. The merge rule stops the merge. Its trace is in the artifact 'playwright-retried' of this run."
+            done < <(jq -r '[.. | objects | select(has("tests") and has("file")) | . as $spec | $spec.tests[] | select(.status == "flaky") | "\($spec.file):\($spec.line) \($spec.title) [\(.projectName)]"] | unique[] | gsub("[\\r\\n]"; " ") | gsub("%"; "percent")' playwright-results.json)
+          fi
+          echo "count=$count" >>"$GITHUB_OUTPUT"
+
       - name: Upload Playwright report
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The same report, under another name, when the job is green but a test
+      # needed a retry: it holds the trace of the attempt that failed. Nothing
+      # is published when no test was saved by a retry.
+      - name: Upload the report of tests that a retry saved
+        if: ${{ success() && steps.retried.outputs.count != '0' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-retried
           path: |
             playwright-report/
             test-results/
