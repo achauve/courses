@@ -44,6 +44,7 @@ import {
   readRegularChecks,
   readDeviceLock,
   readSignedOut,
+  readUnreadableRows,
   storeAccount,
   storeDeviceSetting,
   storeRegularCheck,
@@ -343,9 +344,18 @@ export function usePendingChangeCount(): number | undefined {
 }
 
 /**
- * Number of conflicts left to sort, all screens together. `undefined` until
- * the database has answered.
+ * Number of rows this version of the application could not read (ticket
+ * #219). `undefined` until the database has answered.
  */
+export function useUnreadableRowCount(): number | undefined {
+  const db = useLocalDb();
+  const query = useCallback(
+    async () => (await readUnreadableRows(db)).length,
+    [db],
+  );
+  return useLiveQuery(query);
+}
+
 /** The keys of the conflicts left to sort (`conflictKey`). */
 export function useConflictKeys(): string[] | undefined {
   const db = useLocalDb();

@@ -44,15 +44,27 @@ const withCookie = (cookie: string) =>
     headers: { cookie },
   });
 
-/** A database that knows one session, expiring at `expiresAt`. */
+/**
+ * A database that knows one session, expiring at `expiresAt`: opened and last
+ * used 90 days before, on a device it already describes.
+ */
 function fakeDb(expiresAt: Date | null) {
+  const lastSeenAt = new Date((expiresAt?.getTime() ?? 0) - 90 * DAY);
   const db = {
     query: vi.fn(async (sql: string, values: unknown[]) => {
       if (sql.includes("from auth_sessions")) {
         const known = values[0] === hashToken(TOKEN) && expiresAt !== null;
         return {
           rows: known
-            ? [{ id: "session-1", member_id: MEMBER.id, expires_at: expiresAt }]
+            ? [
+                {
+                  id: "session-1",
+                  member_id: MEMBER.id,
+                  created_at: lastSeenAt,
+                  last_seen_at: lastSeenAt,
+                  device_browser: "safari",
+                },
+              ]
             : [],
         };
       }
@@ -181,7 +193,9 @@ describe("requireSession", () => {
   it("renews the session for 90 days, at most once an hour", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const renewals = (db: ReturnType<typeof fakeDb>) =>
-      db.query.mock.calls.filter(([sql]) => sql.startsWith("update"));
+      db.query.mock.calls.filter(([sql]) =>
+        sql.includes("update auth_sessions"),
+      );
 
     const old = fakeDb(new Date(NOW.getTime() + 30 * DAY));
     await requireSession(withCookie(`courses_session=${TOKEN}`), options(old));
@@ -190,7 +204,13 @@ describe("requireSession", () => {
       "session-1",
       NOW,
       new Date(NOW.getTime() + 90 * DAY),
+      "unknown",
+      "unknown",
+      null,
+      [MEMBER.id],
     ]);
+    // All a sync costs once an hour: finding the session, and this.
+    expect(old.query).toHaveBeenCalledTimes(2);
 
     const fresh = fakeDb(new Date(NOW.getTime() + 90 * DAY - 60_000));
     await requireSession(
@@ -198,6 +218,8 @@ describe("requireSession", () => {
       options(fresh),
     );
     expect(renewals(fresh)).toHaveLength(0);
+    // Any other sync: finding the session, and nothing else.
+    expect(fresh.query).toHaveBeenCalledTimes(1);
   });
 
   it("lets a database failure through: it is not a refusal", async () => {

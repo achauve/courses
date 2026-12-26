@@ -2,6 +2,8 @@
  * The sign-in routes, as the browser calls them. Each call says what
  * happened in terms the screen can show; none throws.
  */
+import { displayHeader } from "@/lib/pwa/platform";
+
 import {
   AUTH_ERRORS,
   AUTH_PATHS,
@@ -21,7 +23,7 @@ export type RequestResult =
 export type VerifyResult =
   | ({ ok: true } & SignedIn)
   | { ok: false; reason: "invalidCode"; attemptsLeft: number }
-  | { ok: false; reason: "expired" | "unavailable" };
+  | { ok: false; reason: "expired" | "otherAccount" | "unavailable" };
 
 async function post(
   path: string,
@@ -31,7 +33,7 @@ async function post(
   try {
     const response = await fetchImpl(path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...displayHeader() },
       body: JSON.stringify(body),
       credentials: "same-origin",
     });
@@ -95,6 +97,8 @@ export async function verifySignIn(
     case AUTH_ERRORS.expired:
     case AUTH_ERRORS.notAllowed:
       return { ok: false, reason: "expired" };
+    case AUTH_ERRORS.otherAccount:
+      return { ok: false, reason: "otherAccount" };
     default:
       return { ok: false, reason: "unavailable" };
   }

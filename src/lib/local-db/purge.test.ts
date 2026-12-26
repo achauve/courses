@@ -27,7 +27,7 @@ import {
   storeMembers,
 } from "./meta";
 import { listPendingMutations } from "./mutations";
-import { purgeDevice } from "./purge";
+import { purgeDevice, purgeDisconnectedDevice } from "./purge";
 import { createLocalStore } from "./store";
 import { createTestDb } from "./testing";
 
@@ -287,5 +287,50 @@ describe("Sentry's identity and queue (ticket #204)", () => {
     expect(await queueSize(queue)).toBe(2);
     expect(monitor.forget).not.toHaveBeenCalled();
     queue.close();
+  });
+});
+
+describe("purgeDisconnectedDevice", () => {
+  it("empties the device and counts the gestures lost", async () => {
+    await useDevice();
+
+    expect(await purgeDisconnectedDevice(db, await readSignedInAt(db))).toBe(
+      true,
+    );
+
+    expect(await listPendingMutations(db)).toEqual([]);
+    expect(await db.meta.toArray()).toEqual([
+      { key: "signedOut", value: { revocationPending: true, lostChanges: 2 } },
+    ]);
+    // Once the cookie is erased, the page still says what happened.
+    await markSessionRevoked(db);
+    expect(await readSignedOut(db)).toEqual({
+      revocationPending: false,
+      lostChanges: 2,
+    });
+  });
+
+  it("leaves the device whole when it is cut before the end", async () => {
+    await useDevice();
+    const before = await countRows(db);
+    const pending = await listPendingMutations(db);
+    // The mark is the last thing written: everything else is done by then.
+    const cut = () => {
+      throw new Error("cut");
+    };
+    db.meta.hook("creating", cut);
+
+    await expect(
+      purgeDisconnectedDevice(db, await readSignedInAt(db)),
+    ).rejects.toThrow("cut");
+    db.meta.hook("creating").unsubscribe(cut);
+
+    expect(await countRows(db)).toEqual(before);
+    expect(await listPendingMutations(db)).toEqual(pending);
+    expect(await readAccount(db)).toEqual(CAMILLE);
+    // The server says it again at the next sync.
+    expect(await purgeDisconnectedDevice(db, await readSignedInAt(db))).toBe(
+      true,
+    );
   });
 });

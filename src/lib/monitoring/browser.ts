@@ -227,6 +227,9 @@ export function startBrowserMonitoring(): void {
         Sentry.getIsolationScope().clearBreadcrumbs();
       },
       newTrace: (work) => Sentry.startNewTrace(work),
+      report: ({ message, tags }) => {
+        Sentry.captureMessage(message, { level: "error", tags });
+      },
     });
   } catch {
     // Sentry that cannot start leaves the application as it is.

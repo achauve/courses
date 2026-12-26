@@ -7,6 +7,7 @@ import {
   Mail,
   Soup,
   TriangleAlert,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -58,6 +59,7 @@ import {
   VERIFY_UNAVAILABLE,
   countdown,
   invalidCodeMessage,
+  lostChangesNote,
   pendingChangesSubject,
   tooManyRequestsMessage,
   unsentChangesWarning,
@@ -162,6 +164,12 @@ export function SignInScreen() {
     }
   }, [lock, router]);
 
+  /** Says which account this device holds: the server opens no other. */
+  async function accountOfDevice(): Promise<{ account?: string }> {
+    const current = await recorder.readAccount();
+    return current === null ? {} : { account: current.email };
+  }
+
   /**
    * Records the account, and opens the application. False, and nothing
    * recorded, for another account than the one of the device: the changes
@@ -205,7 +213,10 @@ export function SignInScreen() {
     );
     void (async () => {
       setCheckingLink(true);
-      const result = await verifySignIn({ token: hashToken });
+      const result = await verifySignIn({
+        token: hashToken,
+        ...(await accountOfDevice()),
+      });
       setCheckingLink(false);
       if (result.ok) {
         if (!(await signedIn(result))) {
@@ -215,7 +226,11 @@ export function SignInScreen() {
         setStep({
           kind: "link",
           error:
-            result.reason === "unavailable" ? VERIFY_UNAVAILABLE : LINK_EXPIRED,
+            result.reason === "unavailable"
+              ? VERIFY_UNAVAILABLE
+              : result.reason === "otherAccount"
+                ? OTHER_ACCOUNT
+                : LINK_EXPIRED,
         });
       }
     })();
@@ -256,6 +271,7 @@ export function SignInScreen() {
     const request: VerifyRequest = {
       challengeId: step.challengeId,
       code: digits,
+      ...(await accountOfDevice()),
     };
     const result = await verifySignIn(request);
     setBusy(false);
@@ -270,6 +286,8 @@ export function SignInScreen() {
       error = { kind: "invalid", attemptsLeft: result.attemptsLeft };
     } else if (result.reason === "unavailable") {
       error = { kind: "message", text: VERIFY_UNAVAILABLE };
+    } else if (result.reason === "otherAccount") {
+      error = { kind: "message", text: OTHER_ACCOUNT };
     } else {
       error = { kind: "expired" };
     }
@@ -446,10 +464,20 @@ export function SignInScreen() {
         }
       />
       {emptied ? (
-        <Banner title="Vous êtes déconnecté.">
-          Les menus, plats et listes ont été effacés de cet appareil. Ils
-          reviendront à la prochaine connexion.
-        </Banner>
+        signedOut?.lostChanges === undefined ? (
+          <Banner title="Vous êtes déconnecté.">
+            Les menus, plats et listes ont été effacés de cet appareil. Ils
+            reviendront à la prochaine connexion.
+          </Banner>
+        ) : (
+          <Banner
+            title="Cet appareil a été déconnecté depuis un autre."
+            icon={LogOut}
+          >
+            Les menus, plats et listes en ont été effacés. Ils reviendront à la
+            prochaine connexion. {lostChangesNote(signedOut.lostChanges)}
+          </Banner>
+        )
       ) : reconnecting ? (
         <Banner title="Rien n'est perdu.">
           {pendingChangesSubject(pendingCount)}{" "}
@@ -558,13 +586,21 @@ function Heading({ title, text }: { title: string; text: ReactNode }) {
   );
 }
 
-function Banner({ title, children }: { title: string; children: ReactNode }) {
+function Banner({
+  title,
+  icon: Icon = CloudUpload,
+  children,
+}: {
+  title: string;
+  icon?: LucideIcon;
+  children: ReactNode;
+}) {
   return (
     <div
       role="status"
       className="flex items-start gap-2.5 rounded-lg border border-warning/30 bg-warning-soft p-3 text-sm"
     >
-      <CloudUpload
+      <Icon
         aria-hidden="true"
         className="mt-px size-5 flex-none text-warning"
       />

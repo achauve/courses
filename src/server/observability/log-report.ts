@@ -22,6 +22,7 @@ export const REPORTED_FIELDS = [
   "applied",
   "conflicts",
   "rejected",
+  "leftOut",
   "rows",
   "from",
   "to",
@@ -46,6 +47,10 @@ export interface LogReport {
   /** The fields of the line, from the closed list. */
   attributes: Record<string, string | number | boolean>;
 }
+
+/** Columns of the catalogue, `table.column`, separated by commas. */
+export const COLUMN_NAMES =
+  /^[A-Za-z]+(\.[A-Za-z]+)?(,[A-Za-z]+(\.[A-Za-z]+)?)*$/;
 
 /** A route as the five routes name themselves: `sync/pull`, `auth/verify`. */
 export const ROUTE = /^[a-z]+\/[a-z]+$/;

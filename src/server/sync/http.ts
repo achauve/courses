@@ -16,6 +16,7 @@ import {
 } from "@/lib/sync/protocol";
 import {
   UnauthenticatedError,
+  refusedSession,
   renewedSessionCookie,
   requireSession,
   type Session,
@@ -109,7 +110,7 @@ async function handle<Body, Result>(
     });
   } catch (error) {
     if (error instanceof UnauthenticatedError) {
-      return answer(401, { error: SYNC_ERRORS.unauthenticated });
+      return refusedSession(error);
     }
     noteFailure("Sync: the session cannot be checked", error);
     return answer(503, { error: SYNC_ERRORS.unavailable });

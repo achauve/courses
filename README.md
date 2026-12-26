@@ -107,7 +107,7 @@ La synchro demande d'être connecté, en développement aussi. Copier [`.env.exa
 
 ## Déploiement
 
-L'application est hébergée sur Vercel, avec une base Neon, en production seulement (la branche `main`). Le guide pas à pas, de la création des comptes à la première connexion, est dans [docs/deployment.md](docs/deployment.md).
+L'application est hébergée sur Vercel, avec une base Neon, en production seulement (la branche `main`). Le guide pas à pas, de la création des comptes à la première connexion, est dans [docs/deployment.md](docs/deployment.md) ; la sauvegarde et la restauration de la base sont dans [docs/backup-restore.md](docs/backup-restore.md).
 
 ## Structure
 
