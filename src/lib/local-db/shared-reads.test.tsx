@@ -4,11 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyPullResponse } from "@/lib/sync/apply";
 import { buildDemoData } from "@/lib/model/demo-data";
+import { newId } from "@/lib/model/ids";
 
 import { createLocalDb, type LocalDb } from "./db";
 import {
   LocalDbProvider,
+  conflictKey,
   useAccount,
+  useConflictBoard,
+  useConflictKeys,
   useDeviceLock,
   useDeviceSetting,
   useDishes,
@@ -286,6 +290,43 @@ describe("a device that locks", () => {
     expect(kept("slow")).toEqual({ status: "read", value: undefined });
     release();
   });
+});
+
+it("gives the conflicts and their keys together, never one before the other (ticket #249)", async () => {
+  const dish = (await db.dishes.toCollection().first())!;
+  const copy = {
+    ...dish,
+    id: newId(),
+    name: "Autre nom",
+    conflictOf: dish.id,
+    conflictKind: "edit" as const,
+    conflictBy: newId(),
+    conflictAt: "2026-12-18T18:42:00.000Z",
+  };
+  await db.dishes.add(copy);
+  // Every state a screen could show.
+  const shown: { keys: string[]; board: string[] }[] = [];
+  const { result } = render(() => {
+    const keys = useConflictKeys();
+    const board = useConflictBoard()?.conflicts.map(({ table, row }) =>
+      conflictKey(table, row.id),
+    );
+    if (keys !== undefined && board !== undefined) shown.push({ keys, board });
+    return { keys, board };
+  });
+  await waitFor(() =>
+    expect(result.current.board).toEqual([conflictKey("dishes", copy.id)]),
+  );
+
+  await act(() =>
+    db.dishes.update(copy.id, { deletedAt: "2026-12-19T10:00:00.000Z" }),
+  );
+  await waitFor(() => {
+    expect(result.current.keys).toEqual([]);
+    expect(result.current.board).toEqual([]);
+  });
+
+  for (const { keys, board } of shown) expect(keys).toEqual(board);
 });
 
 it("tries a read that failed again for the next component", async () => {
