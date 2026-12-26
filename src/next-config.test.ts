@@ -92,6 +92,38 @@ describe("next.config, Content-Security-Policy (ticket #218)", () => {
     expect(headers["Content-Security-Policy"]).toBe("frame-ancestors 'none'");
   });
 
+  it("names the environment and the release of the build in the report address", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "https://abc123@o1.ingest.example.test/42",
+    );
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "0a1b2c3d");
+
+    const policy = (await everyPathHeaders())[
+      "Content-Security-Policy-Report-Only"
+    ];
+
+    expect(policy).toContain(
+      "report-uri https://o1.ingest.example.test/api/42/security/?sentry_key=abc123&sentry_environment=production&sentry_release=0a1b2c3d",
+    );
+  });
+
+  it("leaves the release out of the report address when the build has none", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "https://abc123@o1.ingest.example.test/42",
+    );
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "");
+
+    const policy = (await everyPathHeaders())[
+      "Content-Security-Policy-Report-Only"
+    ];
+
+    expect(policy).not.toContain("sentry_release");
+  });
+
   it("has no report address and no Sentry origin without a project address", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");

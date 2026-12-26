@@ -28,6 +28,44 @@ describe("sentryEndpoints", () => {
     });
   });
 
+  it("adds the environment and the release, when they are readable", () => {
+    expect(
+      sentryEndpoints(DSN, {
+        environment: "production",
+        release: "0123456789abcdef0123456789abcdef01234567",
+      })?.reportUri,
+    ).toBe(
+      "https://o1.ingest.example.test/api/42/security/?sentry_key=0123456789abcdef&sentry_environment=production&sentry_release=0123456789abcdef0123456789abcdef01234567",
+    );
+  });
+
+  it("leaves out a missing label, and one that is refused", () => {
+    expect(sentryEndpoints(DSN, { release: undefined })?.reportUri).toBe(
+      "https://o1.ingest.example.test/api/42/security/?sentry_key=0123456789abcdef",
+    );
+    for (const bad of [
+      "",
+      "a b",
+      "a&b=c",
+      "a;b",
+      "a\nb",
+      "é",
+      "x".repeat(65),
+    ]) {
+      expect(
+        sentryEndpoints(DSN, { environment: bad, release: bad })?.reportUri,
+        JSON.stringify(bad),
+      ).toBe(
+        "https://o1.ingest.example.test/api/42/security/?sentry_key=0123456789abcdef",
+      );
+    }
+    expect(
+      sentryEndpoints(DSN, { environment: "a b", release: "abc1" })?.reportUri,
+    ).toBe(
+      "https://o1.ingest.example.test/api/42/security/?sentry_key=0123456789abcdef&sentry_release=abc1",
+    );
+  });
+
   it.each([
     ["nothing", undefined],
     ["an empty string", ""],

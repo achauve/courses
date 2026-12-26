@@ -32,6 +32,20 @@ export interface SentryEndpoints {
 /** A key and a project number that cannot break out of a header value. */
 const KEY = /^[A-Za-z0-9]+$/;
 const PROJECT = /^[0-9]+$/;
+/**
+ * The environment and the release that a report names: letters, digits and
+ * `. _ -`, which a commit hash and a name like `production` are made of.
+ * Anything else is left out of the address.
+ */
+const LABEL = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** What tells a report which version of the application sent the policy. */
+export interface ReportLabels {
+  /** The name Sentry gives to the environment (`sentry_environment`). */
+  environment?: string;
+  /** The release, the commit of the build (`sentry_release`). */
+  release?: string;
+}
 
 /**
  * The origin and the report address of a project address
@@ -42,6 +56,7 @@ const PROJECT = /^[0-9]+$/;
  */
 export function sentryEndpoints(
   dsn: string | undefined,
+  labels: ReportLabels = {},
 ): SentryEndpoints | undefined {
   if (!dsn) return undefined;
   let parsed: URL;
@@ -59,16 +74,30 @@ export function sentryEndpoints(
     return undefined;
   }
   const prefix = segments.length > 0 ? `/${segments.join("/")}` : "";
+  // Each label goes through a strict expression before it enters the header;
+  // one that is missing or refused leaves its parameter out.
+  const query = [
+    `sentry_key=${key}`,
+    ...(labels.environment && LABEL.test(labels.environment)
+      ? [`sentry_environment=${labels.environment}`]
+      : []),
+    ...(labels.release && LABEL.test(labels.release)
+      ? [`sentry_release=${labels.release}`]
+      : []),
+  ].join("&");
   return {
     origin: parsed.origin,
-    reportUri: `${parsed.origin}${prefix}/api/${project}/security/?sentry_key=${key}`,
+    reportUri: `${parsed.origin}${prefix}/api/${project}/security/?${query}`,
   };
 }
 
 /**
  * The policy as a header value. Without a (readable) project address: no
  * Sentry origin in `connect-src` and no `report-uri`; a violation is still
- * shown in the console of the browser.
+ * shown in the console of the browser. With `labels`, the report address
+ * carries the environment and the release of the build, so that a report says
+ * which version sent it (a document kept by the service worker carries the
+ * policy of the version that served it).
  *
  * Not in the policy, on purpose: `report-sample` (so that a report never
  * carries the beginning of a script or a style), `frame-ancestors` (ignored in
@@ -77,8 +106,11 @@ export function sentryEndpoints(
  * `worker-src blob:` is what a replay of the screen by Sentry would need; the
  * application has no replay.
  */
-export function contentSecurityPolicy(dsn: string | undefined): string {
-  const sentry = sentryEndpoints(dsn);
+export function contentSecurityPolicy(
+  dsn: string | undefined,
+  labels: ReportLabels = {},
+): string {
+  const sentry = sentryEndpoints(dsn, labels);
   const directives = [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",

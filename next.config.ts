@@ -51,7 +51,12 @@ function policyHeaders(): { key: string; value: string }[] {
   return [
     {
       key: "Content-Security-Policy-Report-Only",
-      value: contentSecurityPolicy(dsn),
+      value: contentSecurityPolicy(dsn, {
+        // The same release as the SDK and the source maps (`withMonitoring`),
+        // and the environment both SDKs name.
+        environment: "production",
+        release: process.env.VERCEL_GIT_COMMIT_SHA,
+      }),
     },
   ];
 }
