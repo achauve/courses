@@ -130,14 +130,16 @@ export function reportIncident(
  * of what `work` does or returns. The synchronisation goes through here, so
  * that it does not depend on Sentry.
  */
-export function inNewTrace<T>(work: () => Promise<T>): Promise<T> {
+export async function inNewTrace<T>(work: () => Promise<T>): Promise<T> {
   let started = false;
   const run = () => {
     started = true;
     return work();
   };
+  if (monitor?.newTrace === undefined) return run();
   try {
-    return monitor?.newTrace === undefined ? run() : monitor.newTrace(run);
+    // Awaited here, so that a promise of Sentry that fails is caught too.
+    return await monitor.newTrace(run);
   } catch (error) {
     // Sentry failed before `work` ran: it runs without a trace of its own.
     if (started) throw error;
