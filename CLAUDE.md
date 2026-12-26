@@ -47,7 +47,7 @@ scripts/                    Scripts Node : build du service worker, génération
 src/app/                    Layout racine (police, thème, viewport, balises iOS), manifest.ts, icônes, globals.css (tokens du design, thème Tailwind)
 src/app/(app)/              Routes rendues dans la coque : / (Menus), /plats, /plats/categories, /courses, /courses/magasins, /courses/reguliers, /historique, /conflits, /appareils
 src/app/api/sync/           Routes de synchronisation `push` et `pull` (POST)
-src/app/api/auth/           Routes de connexion `request`, `verify` et `logout` (POST)
+src/app/api/auth/           Routes de connexion `request`, `verify` et `logout`, et routes des appareils connectés `devices` et `devices/disconnect` (POST)
 src/app/connexion/          Page de connexion, hors de la coque
 src/components/app-shell/   Coque : AppShell, SignInGate (verrou), Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator, ConflictCounter
 src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
@@ -60,12 +60,14 @@ src/lib/model/              Modèle de données partagé client/serveur : catalo
 src/lib/sync/               Synchronisation, côté navigateur : protocole (partagé avec le serveur), moteur, application des réponses
 src/lib/pwa/                Enregistrement et mise à jour du service worker, stockage persistant, détection de l'installation
 src/lib/auth/               Connexion, côté navigateur : protocole (partagé avec le serveur), appels des routes
-src/server/                 Code serveur des routes : connexion, session et garde `requireSession` (`auth/`), push, pull et journal (`sync/`)
+src/lib/monitoring/         Sentry, côté navigateur : identité (prénom et appareil), filtrage de ce qui part
+src/server/                 Code serveur des routes : connexion, session, garde `requireSession` et appareils connectés (`auth/`), push, pull et journal (`sync/`), logs, traces et Sentry des routes (`observability/`)
+src/instrumentation*.ts     Démarrage de l'observabilité par Next.js : OpenTelemetry et Sentry côté serveur (instrumentation.ts), Sentry côté navigateur (instrumentation-client.ts)
 src/service-worker/sw.ts    Source du service worker (Serwist), compilée dans public/sw.js par `pnpm build`
 src/test/                   Initialisation de Vitest (setup.ts) et simulation d'un navigateur pour les tests (browser.ts)
 ```
 
-Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm), `vercel.json` (déploiement).
+Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `vitest.pg.config.mts` (tests Postgres), `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm), `vercel.json` (déploiement), `sonar-project.properties` (SonarCloud).
 
 Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system et maquettes), `docs/adr/` (décisions d'architecture).
 
