@@ -1,13 +1,16 @@
-import { expect, test as setup } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
-import { browserOf, signedInDevice } from "./auth-env";
 import { memberOf } from "./auth";
+import { browserOf, signedInDevice } from "./auth-env";
+import { expect, test as setup, type SavedState } from "./fixtures";
 
 /**
  * A device signed in, as every test but the sign-in ones starts from: the
  * account of the member of this browser in the local database, written as
- * the sign-in page writes it. No session: the tests cut the sync off
- * (e2e/fixtures.ts), so the server never refuses one.
+ * the sign-in page writes it. No session: the sync is cut off here as in the
+ * tests (e2e/fixtures.ts), so the server never refuses one. Reaching the
+ * server, the application would get a `401` and lock the device, sometimes
+ * before it is saved: every test would then open on the sign-in page (#239).
  */
 setup("a device signed in", async ({ page }, testInfo) => {
   const member = memberOf(testInfo);
@@ -35,8 +38,29 @@ setup("a device signed in", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("navigation").first()).toBeVisible();
-  await page.context().storageState({
-    path: signedInDevice(browserOf(testInfo.project.name)),
-    indexedDB: true,
-  });
+  const path = signedInDevice(browserOf(testInfo.project.name));
+  await page.context().storageState({ path, indexedDB: true });
+  // What the tests will start from: one failure here, which skips them,
+  // rather than one for each of them.
+  expect(
+    lockOf(JSON.parse(await readFile(path, "utf8")) as SavedState),
+    "The device saved for the tests must be open: signed in, not locked",
+  ).toBe("open");
 });
+
+/** What a saved device opens on, by the rule of `readDeviceLock` (src). */
+function lockOf(state: SavedState): string {
+  const meta = new Map(
+    state.origins
+      ?.flatMap((origin) => origin.indexedDB ?? [])
+      .find(({ name }) => name === "courses")
+      ?.stores.find(({ name }) => name === "meta")
+      ?.records.map(({ value }) => {
+        const entry = value as { key: string; value: unknown };
+        return [entry.key, entry.value];
+      }),
+  );
+  if (meta.has("signedOut")) return "signedOut";
+  if (!meta.has("account")) return "neverSignedIn";
+  return meta.has("sessionRefused") ? "sessionRefused" : "open";
+}
