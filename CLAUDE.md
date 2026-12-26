@@ -96,6 +96,7 @@ Décrit dans `docs/data-model.md`, d'après l'ADR `docs/adr/0001-offline-sync.md
 - Suppressions logiques uniquement (`deletedAt`) ; `createdAt`, `updatedAt` et `serverVersion` ne sont écrits que par le serveur.
 - Une migration fusionnée n'est jamais modifiée : en ajouter une nouvelle dans `src/db/migrations/`.
 - Les écrans lisent et écrivent dans la base locale, pas dans Postgres ; `src/db/` ne doit pas être importé depuis le code du navigateur.
+- Une nouvelle lecture partagée des données du foyer passe par `householdQuery` (`src/lib/local-db/hooks.tsx`), qui ne donne rien sur un appareil verrouillé.
 
 ## Synchronisation
 
