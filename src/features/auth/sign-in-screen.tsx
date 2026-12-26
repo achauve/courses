@@ -5,6 +5,7 @@ import {
   Info,
   LogOut,
   Mail,
+  MonitorSmartphone,
   Soup,
   TriangleAlert,
   type LucideIcon,
@@ -21,6 +22,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { DEVICES_PATH } from "@/components/app-shell/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, FIELD } from "@/components/ui/styles";
@@ -414,6 +416,13 @@ export function SignInScreen() {
             )}
           >
             Retour à l&apos;application
+          </Link>
+          <Link
+            href={DEVICES_PATH}
+            className={cn(BUTTON_OUTLINE, buttonLayout)}
+          >
+            <MonitorSmartphone aria-hidden="true" />
+            Appareils connectés
           </Link>
           <Button
             type="button"

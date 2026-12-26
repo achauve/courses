@@ -32,6 +32,7 @@ const SCREENS = [
   { path: "/courses/reguliers", heading: "Articles réguliers" },
   { path: "/historique", heading: "Historique" },
   { path: "/conflits", heading: "Conflits à trier" },
+  { path: "/appareils", heading: "Appareils connectés" },
   { path: "/connexion", heading: /^Bonjour / },
 ];
 

@@ -31,6 +31,7 @@ const SCREENS = [
   "/courses/reguliers",
   "/historique",
   "/conflits",
+  "/appareils",
 ];
 
 const indicator = (page: Page) =>
@@ -228,10 +229,38 @@ test("a device disconnected from another one is emptied when it comes back onlin
   try {
     const other = await elsewhere.newPage();
     await signIn(other, member.email);
-    const answer = await other.request.post("/api/auth/devices/disconnect", {
-      data: { others: true },
+    await other.goto("/connexion");
+    await press(other.getByRole("link", { name: "Appareils connectés" }));
+    await expect(other).toHaveURL("/appareils");
+    const others = other.getByRole("list", { name: "Autres appareils" });
+    // The last used comes first: the one that just signed in.
+    const button = others
+      .getByRole("button", { name: /^Déconnecter .+, connecté le / })
+      .first();
+    const name = (await button.getAttribute("aria-label"))!
+      .replace("Déconnecter ", "")
+      .replace(/, connecté le .+$/, "");
+    const before = await others.getByRole("listitem").count();
+
+    // Cancelled, nothing is sent, and the focus comes back to the button.
+    await button.focus();
+    await other.keyboard.press("Enter");
+    const dialog = other.getByRole("alertdialog", {
+      name: `Déconnecter ${name} ?`,
     });
-    expect(answer.status()).toBe(200);
+    await expect(dialog.getByRole("button", { name: "Annuler" })).toBeFocused();
+    await other.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(others.getByRole("listitem")).toHaveCount(before);
+
+    await other.keyboard.press("Enter");
+    await press(dialog.getByRole("button", { name: "Déconnecter" }));
+    const note = other
+      .getByRole("status")
+      .filter({ hasText: `${name} est déconnecté.` });
+    await expect(note).toBeFocused();
+    await expect(others.getByRole("listitem")).toHaveCount(before - 1);
 
     await context.setOffline(false);
     await expect(page).toHaveURL("/connexion");

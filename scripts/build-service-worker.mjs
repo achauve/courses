@@ -36,6 +36,7 @@ const SCREENS = [
   { url: "/courses/reguliers", prerendered: "courses/reguliers.html" },
   { url: "/historique", prerendered: "historique.html" },
   { url: "/conflits", prerendered: "conflits.html" },
+  { url: "/appareils", prerendered: "appareils.html" },
   { url: "/connexion", prerendered: "connexion.html" },
 ];
 

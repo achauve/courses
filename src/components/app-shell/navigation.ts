@@ -17,6 +17,9 @@ export const NAVIGATION_LABEL = "Navigation principale";
 /** The Courses screen: its entry carries the number of articles to buy. */
 export const SHOPPING_PATH = "/courses";
 
+/** Reached from the account, whose entry it marks in the sidebar. */
+export const DEVICES_PATH = "/appareils";
+
 export const navigationItems: readonly NavigationItem[] = [
   { href: "/", label: "Menus", icon: CalendarDays },
   { href: "/plats", label: "Plats", icon: CookingPot },

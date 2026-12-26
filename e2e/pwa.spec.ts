@@ -16,6 +16,8 @@ const subScreens = [
   { path: "/courses/reguliers", heading: "Articles réguliers" },
   // Reached from the counter of conflicts, shown only when there are some.
   { path: "/conflits", heading: "Conflits à trier" },
+  // Reached from the account.
+  { path: "/appareils", heading: "Appareils connectés" },
 ];
 
 async function expectScreen(

@@ -11,6 +11,7 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/server/auth/session.ts` | `requireSession`, le garde unique des routes de données, et le renouvellement du cookie. |
 | `src/server/auth/tokens.ts` | Tirage et hachage des jetons et des codes. |
 | `src/server/auth/store.ts` | Ce que la connexion garde dans Postgres. |
+| `src/features/devices/` | L'écran « Appareils connectés » (`/appareils`), ouvert depuis la page Compte (#220). |
 | `src/server/auth/devices.ts` | Les deux routes des appareils connectés : la liste, et la déconnexion à distance (#220). |
 | `src/server/auth/device.ts` | Ce que le serveur retient d'un appareil connecté : navigateur et système, chacun dans une liste fermée. |
 | `src/server/auth/cookies.ts` | Le cookie de session : attributs, lecture. |
@@ -214,6 +215,8 @@ Décision du foyer (#220) : un membre peut déconnecter un de ses appareils depu
 |---|---|
 | `/api/auth/devices` | `{ devices }` : les sessions ouvertes du membre, celle de la demande d'abord. Chacune a l'identifiant de sa ligne, son navigateur, son système, si l'application est installée, la date de connexion et la dernière activité. Ni adresse, ni jeton, ni empreinte. |
 | `/api/auth/devices/disconnect` | `{ id }` ou `{ others: true }` → `{ disconnected }` : les identifiants des sessions réellement déconnectées. Jamais celle de la demande, ni celle d'un autre membre : un tel identifiant reçoit la même réponse qu'un identifiant inconnu, une liste vide. |
+
+**L'écran** (`/appareils`, d'après `design/mockups/appareils.html`) s'ouvre depuis la page Compte. La liste vient du serveur à chaque ouverture, au retour du réseau et au retour au premier plan. Elle n'est jamais gardée sur l'appareil : hors ligne, l'écran le dit et n'en montre pas de copie. Une déconnexion n'est jamais mise en attente : si le serveur ne répond pas, un bandeau le dit et l'appareil reste dans la liste. Une session refusée sur ces routes ne verrouille ni ne vide rien elle-même : l'écran demande une synchro, qui s'en charge.
 
 **Le signal.** `disconnectSessions` révoque la session et pose `wipe_requested`, en une seule requête. C'est le seul endroit qui pose cette marque, et la base la refuse sur une session non révoquée. À sa synchro suivante, l'appareil reçoit `401 { "error": "unauthenticated", "wipe": true }`. Toute autre session refusée reçoit `401` sans `wipe`. Un appareil de la version précédente ne lit pas `wipe` : il se verrouille.
 
