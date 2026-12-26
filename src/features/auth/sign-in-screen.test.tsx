@@ -1,5 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { liveQuery } from "dexie";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LocalDb } from "@/lib/local-db/db";
@@ -520,5 +522,54 @@ describe("signed in", () => {
     await storeAccount(db, { ...CAMILLE, signedIn: true });
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+  });
+
+  // Next.js keeps a page it left, hidden, with what it last read: signing in
+  // leaves this one, sometimes before it has read that the device is open
+  // (ticket #234).
+  describe("kept hidden by Next.js, then opened again", () => {
+    const tree = (mode: "visible" | "hidden") => (
+      <SyncEngineProvider engine={engine}>
+        <LocalDbProvider db={db}>
+          <Activity mode={mode}>
+            <SignInScreen />
+          </Activity>
+        </LocalDbProvider>
+      </SyncEngineProvider>
+    );
+
+    it("shows the account when the device was opened meanwhile, and stays", async () => {
+      const { rerender } = render(tree("visible"));
+      await screen.findByLabelText("Adresse e-mail");
+
+      rerender(tree("hidden"));
+      await act(() => storeAccount(db, { ...CAMILLE, signedIn: true }));
+      rerender(tree("visible"));
+
+      expect(
+        await screen.findByRole("button", { name: "Se déconnecter" }),
+      ).toBeVisible();
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it("still opens the application when another tab signs in while it shows", async () => {
+      const { rerender } = render(tree("visible"));
+      await screen.findByLabelText("Adresse e-mail");
+      rerender(tree("hidden"));
+      rerender(tree("visible"));
+      // The page first reads again that the device is locked. This live read,
+      // started after those of the page, answers after them.
+      await act(
+        () =>
+          new Promise<void>((resolve) => {
+            liveQuery(() => readDeviceLock(db)).subscribe(() => resolve());
+          }),
+      );
+      expect(replace).not.toHaveBeenCalled();
+
+      await act(() => storeAccount(db, { ...CAMILLE, signedIn: true }));
+
+      await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    });
   });
 });

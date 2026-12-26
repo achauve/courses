@@ -38,6 +38,7 @@ import {
   useAccount,
   useAccountRecorder,
   useDeviceLock,
+  useOnDeviceOpened,
   usePendingChangeCount,
   useSignedOut,
 } from "@/lib/local-db/hooks";
@@ -157,14 +158,7 @@ export function SignInScreen() {
     : (email ?? account?.email ?? "");
 
   // Signed in again in another tab: this one opens the application again.
-  const lastLock = useRef(lock);
-  useEffect(() => {
-    const before = lastLock.current;
-    lastLock.current = lock;
-    if (before !== undefined && before !== "open" && lock === "open") {
-      router.replace("/");
-    }
-  }, [lock, router]);
+  useOnDeviceOpened(() => router.replace("/"));
 
   /** Says which account this device holds: the server opens no other. */
   async function accountOfDevice(): Promise<{ account?: string }> {

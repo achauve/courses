@@ -14,6 +14,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useState,
   type ReactNode,
@@ -455,6 +456,31 @@ export function useDeviceLock(): DeviceLock | undefined {
 export function useReadDeviceLock(): () => Promise<DeviceLock> {
   const db = useLocalDb();
   return useCallback(() => readDeviceLock(db), [db]);
+}
+
+/**
+ * Calls `onOpened` when the device opens while the component shows: it was
+ * read locked, then open (a sign-in in another tab). Only what the database
+ * says since the component shows counts, never a value of `useDeviceLock`:
+ * Next.js keeps a page it left, hidden, with what it last read, and that
+ * value may be older than the sign-in that left the page (ticket #234).
+ */
+export function useOnDeviceOpened(onOpened: () => void): void {
+  const db = useLocalDb();
+  const opened = useEffectEvent(onOpened);
+  useEffect(() => {
+    let before: DeviceLock | undefined;
+    const subscription = liveQuery(() => readDeviceLock(db)).subscribe({
+      next: (lock) => {
+        const wasLocked = before !== undefined && before !== "open";
+        before = lock;
+        if (wasLocked && lock === "open") opened();
+      },
+      // A database that cannot be read is reported by the reads of the page.
+      error: () => {},
+    });
+    return () => subscription.unsubscribe();
+  }, [db]);
 }
 
 /**
