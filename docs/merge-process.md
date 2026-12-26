@@ -49,6 +49,7 @@ Ce document décrit comment le PR MERGER intègre les PR dans `main`, puis les r
 - Lire le job en échec : `gh run view 123456789 -R achauve/courses --log-failed`.
 - Échec sans rapport avec le code (panne de runner, réseau) : relancer une fois avec `gh run rerun 123456789 -R achauve/courses --failed`.
 - Échec lié au code, ou deuxième échec après relance : ne rien corriger soi-même, signaler au chef de projet le check et l'étape en échec ; l'auteur de la PR corrige.
+- **Un test rattrapé par un retry** (rouge au premier essai, vert au suivant : le job est vert) arrête le merge. Le job `E2E tests` l'écrit dans une annotation d'avertissement « E2E test caught by a retry », avec le nom du test, en haut de la page du run. La trace de l'essai en échec est dans l'artifact `playwright-retried` du run (7 jours) : la télécharger, ou ouvrir `playwright-report/` qu'il contient. Signaler le test au chef de projet.
 - Si `main` est rouge après un merge : prévenir immédiatement le chef de projet et suspendre les merges jusqu'au correctif.
 
 ## Après le merge : le déploiement en production
