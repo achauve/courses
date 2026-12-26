@@ -19,66 +19,68 @@ const SCREENS = [
   "/connexion",
 ];
 
-type WithViolations = { __violations: string[] };
+const POLICY_HEADER = "content-security-policy-report-only";
 
-/** From now on, every violation of a page is written down, from its first script. */
-async function recordViolations(page: Page) {
+declare global {
+  interface Window {
+    __reportViolation?: (violation: string) => void;
+  }
+}
+
+/**
+ * From now on, every violation of every page is written down, from its first
+ * script. They are handed to this process as they happen (a binding that
+ * survives navigations), so that reading them never races with a page that
+ * is loading.
+ */
+async function recordViolations(page: Page): Promise<string[]> {
+  const violations: string[] = [];
+  await page.exposeFunction("__reportViolation", (violation: string) => {
+    violations.push(violation);
+  });
   await page.addInitScript(() => {
-    const violations: string[] = [];
-    (window as unknown as WithViolations).__violations = violations;
     document.addEventListener("securitypolicyviolation", (event) => {
-      violations.push(
-        `${event.disposition} ${event.effectiveDirective} ${event.blockedURI}`,
+      window.__reportViolation?.(
+        `${event.disposition} ${event.effectiveDirective} ${event.blockedURI} from ${event.sourceFile}:${event.lineNumber}`,
       );
     });
   });
+  return violations;
 }
-
-const violations = (page: Page) =>
-  page.evaluate(() => (window as unknown as WithViolations).__violations);
 
 /**
- * Proves that the policy is on the page being read, and not only that nothing
- * was reported: `eval` is not allowed by the policy, so running it from a
- * script of the page is a violation (reported, not applied).
+ * Opens a screen as a full document load, and checks the two things that make
+ * the policy a proof: the document that arrived carries it (also when the
+ * service worker served it from its cache), and the page broke none of it.
  */
-async function probe(page: Page) {
-  await page.evaluate(() => {
-    const script = document.createElement("script");
-    script.textContent = "try { eval('1'); } catch (error) {}";
-    document.head.append(script);
-  });
-  // Chromium and WebKit name the directive `script-src` or `script-src-elem`.
-  await expect
-    .poll(() => violations(page))
-    .toEqual([expect.stringMatching(/^report script-src(-elem)? eval$/)]);
-}
-
-async function open(page: Page, path: string) {
-  await page.goto(path);
+async function open(page: Page, path: string, violations: string[]) {
+  const response = await page.goto(path);
+  expect(response, `${path}: a response`).not.toBeNull();
+  const policy = response?.headers()[POLICY_HEADER] ?? "";
+  expect(policy, `${path}: the policy of the document`).toContain(
+    "default-src 'self'",
+  );
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   // Let the scripts that start with the page (shell, local database) run.
   await page.waitForLoadState("load");
-  expect(await violations(page), path).toEqual([]);
+  expect(violations, path).toEqual([]);
 }
 
 test.describe("content security policy", () => {
   test("no screen breaks the policy, online", async ({ page }) => {
-    await recordViolations(page);
+    const violations = await recordViolations(page);
 
-    for (const path of SCREENS) await open(page, path);
-    await probe(page);
+    for (const path of SCREENS) await open(page, path, violations);
   });
 
   test("no screen breaks the policy, offline, from the service worker", async ({
     page,
     context,
   }) => {
-    await recordViolations(page);
+    const violations = await recordViolations(page);
     await visitAndWaitForServiceWorker(page);
     await context.setOffline(true);
 
-    for (const path of SCREENS) await open(page, path);
-    await probe(page);
+    for (const path of SCREENS) await open(page, path, violations);
   });
 });

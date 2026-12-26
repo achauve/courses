@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { config } from "zod";
 
 const started = vi.fn();
 const loaded = vi.fn();
@@ -19,6 +20,14 @@ afterEach(() => {
 });
 
 describe("instrumentation-client", () => {
+  it("stops zod from compiling its parsers, which a content security policy would report", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+
+    await import("./instrumentation-client");
+
+    expect(config().jitless).toBe(true);
+  });
+
   it("loads nothing and sends nothing without a project address", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);

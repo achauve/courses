@@ -8,6 +8,16 @@
  *
  * Whatever goes wrong here stays here: the application starts all the same.
  */
+import { config } from "zod";
+
+// Zod compiles a faster parser for each object schema, with `new Function`,
+// after trying whether it may. A page under a Content-Security-Policy reports
+// that attempt as a violation even though zod catches the refusal, once per
+// page load and device (ticket #218). Without the compiled parsers, schemas
+// parse the same way; the payloads here are small. This is synchronous, at the
+// top of the first client file, so it runs before any schema is built.
+config({ jitless: true });
+
 let monitoring: typeof import("@/lib/monitoring/browser") | undefined;
 
 if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
