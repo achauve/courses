@@ -14,6 +14,7 @@ Tickets #9 et #37. Ce document décrit le modèle partagé entre l'appareil (bas
 | `src/lib/model/positions.ts` | Ordre d'affichage par positions fractionnaires. |
 | `src/lib/model/categories.ts` | Teinte d'une nouvelle catégorie. |
 | `src/lib/local-db/hooks.tsx` | **Seul fichier qu'un écran importe** : lectures réactives et accès aux écritures. |
+| `src/lib/local-db/shared-reads.ts` | Ce que les écrans ont lu, partagé et gardé en mémoire ; vidé au verrouillage. |
 | `src/lib/local-db/store.ts` | Écritures : une fonction par geste du foyer. |
 | `src/lib/local-db/meals.ts` | Déplacer ou échanger un repas, et « Annuler ». |
 | `src/lib/local-db/queries.ts` | Lectures : fonctions pures sur une photographie de la base, et types des vues. |
@@ -303,6 +304,14 @@ export function DishesScreen() {
 ### Lectures
 
 Chaque hook renvoie `undefined` tant que la première lecture n'a pas répondu, puis une valeur qui suit la base : une écriture de cet écran, d'un autre onglet ou, plus tard, de la synchro redessine les composants concernés.
+
+**Une seule lecture, partagée et gardée en mémoire** (#238, `src/lib/local-db/shared-reads.ts`). La base est lue une fois pour tous les hooks, et la valeur reste en mémoire : un écran ouvert après un autre a ses données dès son premier rendu, sans vide, quelle que soit la taille de la base. La mémoire suit la base, elle ne la remplace pas :
+
+- chaque valeur vient d'un `liveQuery` de Dexie, relancé après toute écriture dans ce qu'il a lu, de cet onglet, d'un autre ou de la synchro ; rien n'écrit dans la mémoire autrement ;
+- une valeur n'est gardée que tant que son `liveQuery` tourne : les deux s'arrêtent ensemble. `SharedReadsKeeper`, dans le layout racine, les garde aussi pendant la page de connexion ;
+- un appareil verrouillé n'y garde aucune donnée du foyer (`docs/auth.md`). Une nouvelle lecture partagée passe par `householdQuery`, sauf si la page de connexion en a besoin.
+
+`useDish` lit la base à chaque ouverture : un formulaire garde le plat avec lequel il s'ouvre, et la mémoire peut avoir un instant de retard sur la modification qui vient d'être enregistrée.
 
 | Hook | Renvoie | Besoin couvert |
 |---|---|---|

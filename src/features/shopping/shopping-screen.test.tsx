@@ -1273,9 +1273,9 @@ describe("ShoppingScreen", () => {
           screen.getByRole("combobox", { name: "Nouvel article" }),
         ).toHaveFocus(),
       );
-      // The ticks are not put back.
+      // The ticks are not put back. The boxes come back with the list.
       const again = await openPanel(user);
-      for (const item of within(again).getAllByRole("checkbox")) {
+      for (const item of await within(again).findAllByRole("checkbox")) {
         expect(item).not.toBeChecked();
       }
     });

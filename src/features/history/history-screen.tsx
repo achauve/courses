@@ -44,11 +44,7 @@ export function HistoryScreen() {
 function HistoryOf({ today }: { today: CivilDate }) {
   const router = useRouter();
   const [weekCount, setWeekCount] = useState(WEEKS_PER_PAGE);
-  const loaded = useHistory(today, weekCount);
-  // Asking for more weeks is a new query: keep the weeks shown meanwhile.
-  const [kept, setKept] = useState<History>();
-  if (loaded !== undefined && loaded !== kept) setKept(loaded);
-  const history = loaded ?? kept;
+  const history = useHistory(today, weekCount);
 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
@@ -100,7 +96,6 @@ function HistoryOf({ today }: { today: CivilDate }) {
           <Button
             variant="outline"
             className={BUTTON_OUTLINE}
-            disabled={loaded === undefined}
             onClick={() => {
               focusWeek.current = history.weeks.length;
               setWeekCount((count) => count + WEEKS_PER_PAGE);

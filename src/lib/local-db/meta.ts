@@ -7,6 +7,7 @@ import { newId } from "@/lib/model/ids";
 import type { RowRef, UnreadableRow } from "@/lib/sync/protocol";
 
 import type { LocalDb } from "./db";
+import { forgetHouseholdData } from "./shared-reads";
 
 export interface MetaEntry {
   key: string;
@@ -322,7 +323,7 @@ export async function markSessionRefused(
   signedInAt: string | null,
   now: Date = new Date(),
 ): Promise<boolean> {
-  return db.transaction("rw", db.meta, async () => {
+  const locked = await db.transaction("rw", db.meta, async () => {
     if ((await readDeviceLock(db)) !== "open") return false;
     if ((await readSignedInAt(db)) !== signedInAt) return false;
     await db.meta.put({
@@ -331,6 +332,8 @@ export async function markSessionRefused(
     });
     return true;
   });
+  if (locked) forgetHouseholdData(db);
+  return locked;
 }
 
 export async function markSignedOut(
@@ -363,6 +366,18 @@ export async function readDeviceSetting(
 ): Promise<string | null> {
   const entry = await db.meta.get(SETTING + key);
   return typeof entry?.value === "string" ? entry.value : null;
+}
+
+/** Every setting of this device, by its key: what the screens read. */
+export async function readDeviceSettings(
+  db: LocalDb,
+): Promise<ReadonlyMap<string, string>> {
+  const entries = await db.meta.where("key").startsWith(SETTING).toArray();
+  return new Map(
+    entries.flatMap(({ key, value }) =>
+      typeof value === "string" ? [[key.slice(SETTING.length), value]] : [],
+    ),
+  );
 }
 
 /**

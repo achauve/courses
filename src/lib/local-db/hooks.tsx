@@ -7,6 +7,9 @@
  * Every read hook returns `undefined` until its first result, then a value
  * that follows the database: a write from this screen, from another tab or
  * from the sync engine re-renders the components that read what changed.
+ *
+ * The reads of the screens are shared and kept in memory (./shared-reads): a
+ * screen opened after another has its values from its first render.
  */
 import { liveQuery } from "dexie";
 import {
@@ -17,6 +20,7 @@ import {
   useEffectEvent,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -40,7 +44,7 @@ import {
   markSessionRevoked,
   peekDeviceId,
   readAccount,
-  readDeviceSetting,
+  readDeviceSettings,
   readMemberNames,
   readRegularChecks,
   readDeviceLock,
@@ -92,6 +96,7 @@ import {
   type StoreUses,
   type UpcomingMeal,
 } from "./queries";
+import { sharedReadsOf, WAITING, type SharedQuery } from "./shared-reads";
 import { createLocalStore, type LocalStore } from "./store";
 
 const LocalDbContext = createContext<LocalDb | null>(null);
@@ -148,12 +153,91 @@ function useLiveQuery<Result>(
   return state.value;
 }
 
+/**
+ * A read shared by every component that asks for it, and kept in memory: a
+ * component that shows up later has the value from its first render.
+ */
+function useSharedQuery<Result>(
+  query: SharedQuery<Result>,
+): Result | undefined {
+  const reads = sharedReadsOf(useLocalDb());
+  const subscribe = useCallback(
+    (listener: () => void) => reads.subscribe(query, listener),
+    [reads, query],
+  );
+  const state = useSyncExternalStore(
+    subscribe,
+    () => reads.peek(query),
+    () => WAITING,
+  );
+  if (state.status === "failed") throw state.error;
+  return state.status === "read" ? state.value : undefined;
+}
+
+/**
+ * A shared read of the household's data: `undefined` on a locked device. The
+ * lock is read in the same transaction, so that the read runs again, and
+ * gives nothing, as soon as the device locks.
+ */
+function householdQuery<Result>(
+  key: string,
+  run: (db: LocalDb) => Promise<Result>,
+): SharedQuery<Result | undefined> {
+  return {
+    key,
+    household: true,
+    run: (db) =>
+      db.transaction("r", db.tables, async () =>
+        (await readDeviceLock(db)) === "open" ? run(db) : undefined,
+      ),
+  };
+}
+
+const SNAPSHOT = householdQuery("snapshot", readSnapshot);
+const UNREADABLE_ROWS = householdQuery("unreadableRows", readUnreadableRows);
+const CONFLICT_KEYS = householdQuery("conflictKeys", listConflictKeys);
+const MEMBER_NAMES = householdQuery("memberNames", readMemberNames);
+const DEVICE_SETTINGS = householdQuery("deviceSettings", readDeviceSettings);
+
+/** What the sign-in page needs too: read on a locked device as well. */
+const deviceQuery = <Result,>(
+  key: string,
+  run: (db: LocalDb) => Promise<Result>,
+): SharedQuery<Result> => ({ key, run, household: false });
+
+const PENDING_CHANGES = deviceQuery("pendingChanges", countPendingChanges);
+const ACCOUNT = deviceQuery("account", readAccount);
+const DEVICE_ID = deviceQuery("deviceId", peekDeviceId);
+const DEVICE_LOCK = deviceQuery("deviceLock", readDeviceLock);
+
+/**
+ * Keeps in memory what the screens have read, for as long as the component
+ * shows. In the root layout: the sign-in page is outside the shell, and
+ * coming back from it must not read everything again. The settings of the
+ * device are read at once: the first screen that needs them is not always
+ * the one the application opens on.
+ */
+export function useKeepSharedReads(): void {
+  const reads = sharedReadsOf(useLocalDb());
+  useEffect(() => {
+    const release = reads.keep();
+    reads.preload(DEVICE_SETTINGS);
+    return release;
+  }, [reads]);
+}
+
+/**
+ * What `select` takes from the rows of the household. `select` must keep its
+ * identity between renders (`useCallback`), or it runs at each of them.
+ */
 function useSnapshotQuery<Result>(
   select: (snapshot: Snapshot) => Result,
 ): Result | undefined {
-  const db = useLocalDb();
-  const query = useCallback(() => readSnapshot(db).then(select), [db, select]);
-  return useLiveQuery(query);
+  const snapshot = useSharedQuery(SNAPSHOT);
+  return useMemo(
+    () => (snapshot === undefined ? undefined : select(snapshot)),
+    [snapshot, select],
+  );
 }
 
 /**
@@ -209,15 +293,21 @@ export function useDishes(filter: DishFilter = {}): DishList | undefined {
   );
 }
 
-/** One dish; `null` when it does not exist or has been deleted. */
+/**
+ * One dish; `null` when it does not exist or has been deleted. Read from the
+ * database when it is asked for, not from what the screens share: a form
+ * keeps the dish it opens with, and what is shared can be older, for an
+ * instant, than the change just saved.
+ */
 export function useDish(
   id: string | null | undefined,
 ): DishView | null | undefined {
-  const select = useCallback(
-    (snapshot: Snapshot) => (id ? selectDish(snapshot, id) : null),
-    [id],
+  const db = useLocalDb();
+  const query = useCallback(
+    async () => (id ? selectDish(await readSnapshot(db), id) : null),
+    [db, id],
   );
-  return useSnapshotQuery(select);
+  return useLiveQuery(query);
 }
 
 /**
@@ -253,8 +343,8 @@ export function useUpcomingMeals(
 /**
  * The meals from `today` on where at least one of the dishes is planned, in
  * time order: the ones `dishes.removeMany` takes them out of. `dishIds`
- * should keep its identity between renders (`useMemo`): a new array reads
- * the snapshot again.
+ * should keep its identity between renders (`useMemo`): a new array goes
+ * through the snapshot again.
  */
 export function useUpcomingMealsOf(
   dishIds: readonly string[],
@@ -283,20 +373,17 @@ export function useLastMealDates(
 
 /**
  * The use of each dish in the meals, past and planned, by dish (`MealUse`).
- * A dish in no meal is absent. Nothing is read while `today` is `null`.
+ * A dish in no meal is absent. Nothing is computed while `today` is `null`.
  */
 export function useMealUses(
   today: CivilDate | null,
 ): Map<string, MealUse> | undefined {
-  const db = useLocalDb();
-  const query = useCallback(
-    () =>
-      today === null
-        ? Promise.resolve(null)
-        : readSnapshot(db).then((snapshot) => selectMealUses(snapshot, today)),
-    [db, today],
+  const select = useCallback(
+    (snapshot: Snapshot) =>
+      today === null ? undefined : selectMealUses(snapshot, today),
+    [today],
   );
-  return useLiveQuery(query) ?? undefined;
+  return useSnapshotQuery(select);
 }
 
 /**
@@ -339,9 +426,7 @@ export function useRememberedItems(): RememberedItem[] | undefined {
  * one per gesture. `undefined` until the database has answered.
  */
 export function usePendingChangeCount(): number | undefined {
-  const db = useLocalDb();
-  const query = useCallback(() => countPendingChanges(db), [db]);
-  return useLiveQuery(query);
+  return useSharedQuery(PENDING_CHANGES);
 }
 
 /**
@@ -349,19 +434,12 @@ export function usePendingChangeCount(): number | undefined {
  * #219). `undefined` until the database has answered.
  */
 export function useUnreadableRowCount(): number | undefined {
-  const db = useLocalDb();
-  const query = useCallback(
-    async () => (await readUnreadableRows(db)).length,
-    [db],
-  );
-  return useLiveQuery(query);
+  return useSharedQuery(UNREADABLE_ROWS)?.length;
 }
 
 /** The keys of the conflicts left to sort (`conflictKey`). */
 export function useConflictKeys(): string[] | undefined {
-  const db = useLocalDb();
-  const query = useCallback(() => listConflictKeys(db), [db]);
-  return useLiveQuery(query);
+  return useSharedQuery(CONFLICT_KEYS);
 }
 
 export function useConflictCount(): number | undefined {
@@ -376,9 +454,7 @@ export function useConflictCount(): number | undefined {
  * answered.
  */
 export function useMemberNames(): Record<string, string> | undefined {
-  const db = useLocalDb();
-  const query = useCallback(() => readMemberNames(db), [db]);
-  return useLiveQuery(query);
+  return useSharedQuery(MEMBER_NAMES);
 }
 
 /**
@@ -386,9 +462,7 @@ export function useMemberNames(): Record<string, string> | undefined {
  * until the database has answered. See `Account`.
  */
 export function useAccount(): Account | null | undefined {
-  const db = useLocalDb();
-  const query = useCallback(() => readAccount(db), [db]);
-  return useLiveQuery(query);
+  return useSharedQuery(ACCOUNT);
 }
 
 /**
@@ -397,21 +471,19 @@ export function useAccount(): Account | null | undefined {
  * the device in Sentry, see `peekDeviceId`.
  */
 export function useDeviceId(): string | null | undefined {
-  const db = useLocalDb();
-  const query = useCallback(() => peekDeviceId(db), [db]);
-  return useLiveQuery(query);
+  return useSharedQuery(DEVICE_ID);
 }
 
 /**
  * A setting of this device only, never synced: `null` until set, `undefined`
- * until the database has answered. See `readDeviceSetting`.
+ * until the database has answered. See `readDeviceSettings`.
  */
 export function useDeviceSetting(
   key: string,
 ): [string | null | undefined, (value: string | null) => Promise<void>] {
   const db = useLocalDb();
-  const query = useCallback(() => readDeviceSetting(db, key), [db, key]);
-  const value = useLiveQuery(query);
+  const settings = useSharedQuery(DEVICE_SETTINGS);
+  const value = settings && (settings.get(key) ?? null);
   const setValue = useCallback(
     (next: string | null) => storeDeviceSetting(db, key, next),
     [db, key],
@@ -447,9 +519,7 @@ export function useRegularChecks(
  * `readDeviceLock`): `undefined` until the database has answered.
  */
 export function useDeviceLock(): DeviceLock | undefined {
-  const db = useLocalDb();
-  const query = useCallback(() => readDeviceLock(db), [db]);
-  return useLiveQuery(query);
+  return useSharedQuery(DEVICE_LOCK);
 }
 
 /** Reads now (not live) whether the application opens on this device. */
