@@ -21,10 +21,22 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
-  reporter: isCI ? [["github"], ["html", { open: "never" }]] : "list",
+  // On the CI the results are also written as JSON, which the workflow reads to
+  // warn about a test that a retry saved (ticket #234).
+  reporter: isCI
+    ? [
+        ["github"],
+        ["html", { open: "never" }],
+        ["json", { outputFile: "playwright-results.json" }],
+      ]
+    : "list",
   use: {
     baseURL,
-    trace: "on-first-retry",
+    // The trace of every attempt that fails is kept, also when a retry then
+    // passes and the job is green (ticket #234). With "on-first-retry" only
+    // the retry was recorded, and the failure left nothing. Attempts that pass
+    // leave no file.
+    trace: "retain-on-failure",
   },
   // Each browser has three projects (ticket #116: the application opens
   // only on a device signed in):
