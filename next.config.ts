@@ -1,10 +1,15 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
+import {
+  contentSecurityPolicy,
+  sentryEndpoints,
+} from "./src/server/security/content-security-policy";
+
 /**
  * Security headers of every response (ticket #218, first part: the ones that
  * cannot break a screen). The Content-Security-Policy that would restrict
- * scripts and requests comes separately, after a trial in report-only mode.
+ * scripts and requests is sent apart, in report-only mode (`policyHeaders`).
  * What each one does, and how to change it: `docs/deployment.md`,
  * « En-têtes de sécurité ».
  *
@@ -21,6 +26,36 @@ import type { NextConfig } from "next";
  *   share its window group with the application; the application opens no
  *   window of its own.
  */
+
+/**
+ * The Content-Security-Policy, in report-only mode (ticket #218, second part):
+ * the browser applies nothing and reports what the policy would have refused.
+ * Only in a production build, which is what the end-to-end tests run: the
+ * development server needs `eval`, a websocket and inline code that the policy
+ * rightly refuses, and would fill the console with violations. A project
+ * address that cannot be read gives a policy without Sentry and without report
+ * address (and a warning that does not repeat the address): the build goes on,
+ * since the SDK would not be able to send anything with it either.
+ * Enforcing it is a change of the header name. See
+ * `src/server/security/content-security-policy.ts` and
+ * `docs/deployment.md`.
+ */
+function policyHeaders(): { key: string; value: string }[] {
+  if (process.env.NODE_ENV !== "production") return [];
+  const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+  if (dsn && !sentryEndpoints(dsn)) {
+    console.warn(
+      "NEXT_PUBLIC_SENTRY_DSN is not a readable project address: the Content-Security-Policy has no Sentry origin and no report address.",
+    );
+  }
+  return [
+    {
+      key: "Content-Security-Policy-Report-Only",
+      value: contentSecurityPolicy(dsn),
+    },
+  ];
+}
+
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "same-origin" },
@@ -73,6 +108,7 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
           ...securityHeaders,
+          ...policyHeaders(),
         ],
       },
       {
