@@ -1,15 +1,37 @@
-import { expect, test } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 
 import { mealLabel } from "../src/features/shopping/shopping-text";
 import { addDishLabel } from "../src/features/week/week-text";
 import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
-import { fillLocalDb } from "./local-db";
+import { fillLocalDb, readLocalDb } from "./local-db";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
 const today = toCivilDate(new Date());
+
+/**
+ * Waits until exactly these stores are folded in the local database. A store
+ * folds on the screen before the setting is written: a reload right after the
+ * gesture can come first, and the fold is lost (ticket #293).
+ */
+async function expectFoldedStoresSaved(page: Page, names: string[]) {
+  const labels = new Map([["none", "Sans magasin"]]);
+  for (const { id, label } of buildDemoData(today).stores) {
+    labels.set(id, label);
+  }
+  await expect
+    .poll(async () => {
+      const { meta } = await readLocalDb(page);
+      const setting = meta.find(
+        ({ key }) => key === "setting:shopping.folded-stores",
+      );
+      const keys = JSON.parse(String(setting?.value ?? "[]")) as string[];
+      return keys.map((key) => labels.get(key) ?? key).sort();
+    })
+    .toEqual([...names].sort());
+}
 
 test("the list is checked, completed and sorted in the shop, without network", async ({
   page,
@@ -745,6 +767,7 @@ test("the stores fold, stay folded after a reload, and unfold to check, without 
   await press(header("Marché"));
   await expect(market).toBeHidden();
 
+  await expectFoldedStoresSaved(page, ["Marché"]);
   await page.reload();
   await expect(header("Marché")).toHaveAttribute("aria-expanded", "false");
   await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
@@ -762,6 +785,11 @@ test("the stores fold, stay folded after a reload, and unfold to check, without 
   ).toBeChecked();
   await expect(header("Marché")).toHaveText(/15 à acheter$/);
 
+  await expectFoldedStoresSaved(page, [
+    "Supermarché",
+    "Boulangerie",
+    "Sans magasin",
+  ]);
   await page.reload();
   await expect(header("Marché")).toHaveAttribute("aria-expanded", "true");
   await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "false");
@@ -814,6 +842,7 @@ test("a store folded unfolds for what this phone puts in it, and the page stays 
       .toBeLessThan(5);
   }
 
+  await expectFoldedStoresSaved(page, ["Boulangerie"]);
   await page.reload();
   await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
 });
