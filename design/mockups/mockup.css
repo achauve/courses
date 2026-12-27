@@ -4631,7 +4631,7 @@ button.mealnote:hover {
 }
 
 /* ==========================================================================
- * Ticket #276 : accès rapide à la liste d'un magasin
+ * Ticket #276 : magasins repliables
  * ========================================================================== */
 
 /* Recherche d'un article (#274), au-dessus des réglages de la liste */
@@ -4649,67 +4649,6 @@ button.mealnote:hover {
   margin-right: -0.5rem;
   padding: 0 0.5rem;
   color: var(--muted-foreground);
-}
-
-/* Une pastille par magasin, juste au-dessus des onglets, sous le pouce */
-.storebar {
-  position: fixed;
-  inset: auto 0 calc(4rem + 1px + env(safe-area-inset-bottom, 0px));
-  z-index: 29;
-  border-top: 1px solid var(--border);
-  background: var(--card);
-}
-
-.storebar__pills {
-  position: relative;
-  display: flex;
-  gap: 0.5rem;
-  padding: 0.25rem 1rem;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-}
-
-.storebar__pills::-webkit-scrollbar {
-  display: none;
-}
-
-/* Place de la barre au bas de la page, pour que la dernière ligne ne reste pas dessous */
-.storebar__space {
-  height: 3.25rem;
-}
-
-/* La réponse à un appui est immédiate : pas de transition */
-.storepill::before {
-  transition: none;
-}
-
-.storepill__count {
-  color: var(--primary);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.storepill--done {
-  color: var(--muted-foreground);
-}
-
-.storepill--done .icon {
-  color: var(--primary);
-}
-
-.storepill[aria-current="true"],
-.storepill[aria-pressed="true"],
-.storepill[aria-current="true"] :is(.storepill__count, .icon),
-.storepill[aria-pressed="true"] :is(.storepill__count, .icon) {
-  color: var(--primary-foreground);
-}
-
-.storepill[aria-current="true"]::before,
-.storepill[aria-current="true"]:hover::before,
-.storepill[aria-pressed="true"]:hover::before {
-  border-color: var(--primary);
-  background: var(--primary);
 }
 
 .shoptaken__head {
@@ -4834,27 +4773,6 @@ button.mealnote:hover {
   height: 1rem;
 }
 
-/* Un seul magasin affiché : ce qui reste dans les autres */
-.shopelse {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 1rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
-}
-
-.shopelse .btn {
-  flex: none;
-}
-
-.shopfinished {
-  padding-block: 2rem 1rem;
-}
-
 @media (min-width: 64rem) {
   .shopsearch {
     display: flex;
@@ -4872,39 +4790,7 @@ button.mealnote:hover {
     margin-top: 0;
   }
 
-  /* La barre passe au-dessus des cartes et reste en haut de l'écran */
-  .storebar {
-    position: sticky;
-    inset: 0 auto auto;
-    z-index: 20;
-    margin-top: 0.5rem;
-    border-top: 0;
-    background: var(--background);
-  }
-
-  .storebar__pills {
-    flex-wrap: wrap;
-    gap: 0 0.5rem;
-    padding: 0.25rem 0;
-  }
-
-  .storebar__space {
-    display: none;
-  }
-
-  .shopsection[id] {
-    scroll-margin-top: 4rem;
-  }
-
-  /* Sur grand écran, le magasin touché est souvent déjà visible : son cadre le montre */
-  .shopsection:target {
-    border-color: var(--today-border);
-    box-shadow: 0 0 0 1px var(--today-border), var(--elevation-sm);
-  }
-
-  html:not([data-vue="filtre"]) .shopgrid--filter,
-  .shopgrid--one,
-  .shopelse {
+  .shopgrid--one {
     columns: 1;
     max-width: 36rem;
   }
@@ -4915,10 +4801,6 @@ button.mealnote:hover {
 
   .shopsection--fold .shopsection__title:has(.shopfold[aria-expanded="false"]) {
     border-bottom: 0;
-  }
-
-  .shopfinished {
-    max-width: 36rem;
   }
 }
 

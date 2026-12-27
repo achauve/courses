@@ -17,7 +17,7 @@ Les maquettes sont du HTML et du CSS statiques : aucun build, aucune dépendance
 | [`mockups/connexion.html`](mockups/connexion.html) | La connexion par e-mail et code à usage unique ; message sur un appareil déconnecté à distance (ticket #220). |
 | [`mockups/compte.html`](mockups/compte.html) | La page Compte, ouverte par l'avatar, avec l'entrée « Appareils connectés » (ticket #220). |
 | [`mockups/appareils.html`](mockups/appareils.html) | Les appareils connectés au compte : les voir, les déconnecter (ticket #220). |
-| [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article ; « Pas urgent » et ordre des articles (ticket #137) ; articles réguliers à cocher (ticket #163) ; accès rapide à un magasin, trois variantes à choisir (ticket #276). |
+| [`mockups/courses.html`](mockups/courses.html) | La liste de courses par magasin : cocher, ajouter à la main, déplacer un article ; « Pas urgent » et ordre des articles (ticket #137) ; articles réguliers à cocher (ticket #163) ; magasins repliables (ticket #276). |
 | [`mockups/reguliers.html`](mockups/reguliers.html) | La gestion des articles réguliers : ajout, nom, magasin, ordre, suppression (ticket #163). |
 | [`mockups/magasins.html`](mockups/magasins.html) | La gestion des magasins et de leur ordre. |
 | [`mockups/historique.html`](mockups/historique.html) | L'historique des repas passés, en lecture. |
@@ -52,7 +52,7 @@ semaine.html?etat=hors-ligne
 | `connexion.html` | `email`, `refusee`, `code`, `incorrect`, `expire`, `session` ; ticket #220 : `a-distance`, `a-distance-perdues` |
 | `compte.html` | `compte`, `integre` (variante écartée) |
 | `appareils.html` | `liste`, `confirmer`, `confirmer-tous`, `en-cours`, `deconnecte`, `tous-deconnectes`, `echec`, `seul`, `chargement`, `hors-ligne`, `indisponible` |
-| `courses.html` | `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` ; ticket #137 : `article-urgent`, `pasurgent`, `pasurgent-ouvert`, `article-pasurgent`, `remis`, `ordre`, `ordre-glisser`, `ordre-menu`, `ordre-clavier`, `ordre-retenu`, `ajoute` ; ticket #163 : `reguliers-entree`, `reguliers`, `reguliers-coches`, `reguliers-magasins`, `reguliers-ajoutes`, `reguliers-vide`, `article-regulier`, `article-rendu`, `article-deja-regulier` ; ticket #276 : `barre`, `filtre`, `filtre-marche`, `filtre-supermarche`, `filtre-boucherie`, `filtre-bio`, `filtre-sans`, `filtre-fini`, `replie`, `replie-tout`, `cherche`, `seul` |
+| `courses.html` | `replie` (par défaut), `replie-tout`, `cherche`, `seul` (ticket #276) ; `liste`, `masque`, `article`, `deplace`, `ajout`, `conflit`, `vide`, `termine` ; ticket #137 : `article-urgent`, `pasurgent`, `pasurgent-ouvert`, `article-pasurgent`, `remis`, `ordre`, `ordre-glisser`, `ordre-menu`, `ordre-clavier`, `ordre-retenu`, `ajoute` ; ticket #163 : `reguliers-entree`, `reguliers`, `reguliers-coches`, `reguliers-magasins`, `reguliers-ajoutes`, `reguliers-vide`, `article-regulier`, `article-rendu`, `article-deja-regulier` |
 | `reguliers.html` | `liste`, `ajout`, `ajoute`, `doublon`, `modifier`, `magasin`, `reordonner`, `deplacer`, `supprime`, `sans-magasin`, `vide` |
 | `magasins.html` | `liste`, `renommer`, `reordonner`, `deplacer`, `suppression`, `suppression-reguliers`, `vide` |
 | `historique.html` | `liste`, `reprise`, `repris`, `vide` |
@@ -550,7 +550,7 @@ Décision du client (ticket #102) : sur ordinateur, le carnet de plats doit se t
 - **Supprimer** :
   - Une confirmation (`ConfirmDialog`) compte les plats et en nomme jusqu'à trois (« et 9 autres »). Elle dit de quels repas à venir ils seront retirés ; les repas passés gardent leur nom.
   - Après la suppression, le message « Annuler » s'affiche aussi.
-- **Fusionner** (lot 2) a sa place réservée dans la barre, entre « Définir le type » et « Supprimer ». La maquette la dessine en pointillés pour la repérer : elle n'est pas à développer.
+- **Fusionner** a sa place dans la barre, entre « Définir le type » et « Supprimer ». La maquette n'en montre que l'emplacement, en pointillés. Le parcours de fusion de deux plats est développé (ticket #275) : il part du formulaire d'un plat, ou de cette barre avec un ou deux plats cochés. Il n'est pas maquetté ici.
 
 #### Filtres de nettoyage
 
@@ -905,83 +905,59 @@ La confirmation de Magasins compte aussi les articles réguliers : « Ses 6 ingr
 | `.catrow--new` | Ligne tout juste ajoutée à une liste de gestion |
 | `.regularstore`, `.regularstore__btn` | Magasin en champ pleine largeur, dans l'éditeur sur place |
 
-### Accès rapide à un magasin (ticket #276)
+### Magasins repliables (ticket #276)
 
-**Trois variantes, à choisir par le client.** Écrans `courses.html?vue=…` : A `barre` ; B `filtre`, `filtre-marche`, `filtre-supermarche`, `filtre-boucherie`, `filtre-bio`, `filtre-sans`, `filtre-fini` ; C `replie`, `replie-tout` ; communs aux trois `cherche`, `seul`. Contrairement au reste des maquettes, leurs gestes sont jouables : pastilles, replis, « Tout replier », « Tout voir ». Cocher ne l'est pas.
+Décision du propriétaire (ticket #276) : chaque magasin de la liste se replie en une ligne. C'est l'**écran de référence** de la liste de courses, affiché par défaut. Les écrans plus anciens de `courses.html` montrent encore l'en-tête d'un magasin sans son repli : pour l'en-tête, celui d'ici fait foi.
 
-Le besoin : on entre à la boucherie, on ouvre Courses, et on veut sa liste. Aujourd'hui, avec la liste d'exemple, la boucherie est à 1 650 px du haut de la page, soit deux écrans de téléphone à faire défiler.
+Écrans `courses.html?vue=…` : `replie` (la boucherie ouverte, le reste replié), `replie-tout`, `cherche`, `seul`. Contrairement au reste des maquettes, les gestes sont jouables : replier, déplier, « Tout replier ». Cocher ne l'est pas.
 
-#### Les trois variantes
+Le besoin : on entre à la boucherie, on ouvre Courses, et on veut sa liste. Avec la liste d'exemple entière, la boucherie est à 1 650 px du haut de la page, soit deux écrans de téléphone à faire défiler. Tout replié, les magasins tiennent ensemble à l'écran, et un appui ouvre le bon.
 
-| | A. Barre des magasins | B. Un magasin à la fois | C. Magasins repliables |
-| --- | --- | --- | --- |
-| **Le geste** | Une pastille par magasin, au-dessus des onglets. Un appui saute à ce magasin. | La même barre, avec « Tous » en premier. Un appui n'affiche plus que ce magasin. | L'en-tête de chaque magasin se replie en une ligne : nom, premiers articles, nombre à acheter. |
-| **La liste** | Entière, comme aujourd'hui. On continue de faire défiler d'un magasin au suivant. | Réduite à un magasin. Dessous : « 18 à acheter dans les autres magasins », **Tout voir**. | Entière ou repliée, au choix, magasin par magasin. « Tout replier » / « Tout déplier » en haut. |
-| **Atteindre la boucherie** | 1 appui, sous le pouce | 1 appui, sous le pouce | 1 appui si tout est replié ; sinon « Tout replier », puis 1 appui, en haut de l'écran |
-| **Cocher un article** | Inchangé | Inchangé | Un appui de plus si le magasin est replié |
-| **Magasin fini** | Coche à la place du nombre, section repliée comme aujourd'hui | « Boucherie : tout est pris », et un bouton vers le magasin suivant à finir | Une ligne grisée, « Tout est pris · 3 » |
-| **Retenu d'une visite à l'autre** | Le dernier magasin touché, jusqu'à la fin de la journée : la liste se rouvre dessus | Le magasin affiché, jusqu'à la fin de la journée ; le lendemain, « Tous » | Les magasins repliés, sans limite de temps |
-| **Un seul magasin** | Pas de barre | Pas de barre | Pas de repli, pas de « Tout replier » |
-| **Le risque** | 52 px de hauteur pris en bas de l'écran | Oublier ce qui reste ailleurs, ou chercher un article qui n'est plus affiché | Un article qui arrive dans un magasin replié ne se voit qu'à son nombre |
+#### Le repli
 
-**Recommandation : A.** Un appui suffit, à portée du pouce ; rien n'est jamais caché ; cocher ne change pas. B est la plus calme en magasin, mais elle cache le reste de la liste, et on rouvre souvent l'application au milieu des courses. C demande de ranger ses listes avant d'en profiter. A et C se cumuleraient sans se gêner, mais deux façons d'arriver au même endroit alourdiraient l'écran.
-
-#### Règles communes
-
-- **Le haut de l'écran** : le champ d'ajout et sa ligne ne bougent pas. La **recherche** (#274) vient dessous, avec le bouton Magasins à sa droite, comme dans Plats ; « Masquer les articles pris » passe à la ligne suivante. La liste commence 48 px plus bas qu'aujourd'hui. Mettre les magasins en bas évite d'y ajouter encore une ligne.
-- **Pendant une recherche** (`?vue=cherche`) : tous les magasins qui ont un résultat sont montrés, « Pas urgent » et pris compris. La barre disparaît (A et B), le magasin choisi et les replis sont suspendus (B et C). Effacer la recherche rend l'écran tel qu'il était.
-- **Le nombre d'une pastille** ne compte que les articles à acheter, comme la pastille de l'onglet. Ni les pas urgents ni les pris.
-- **Magasin sans aucun article dans la liste** (ici Boulangerie) : ni pastille ni section, donc rien à toucher pour rien. Une ligne sous la liste le dit : « Aucun article pour Boulangerie. »
-- **Ordre** : celui des magasins du foyer, « Sans magasin » à la fin. Une pastille ne change pas de place quand le magasin est fini.
-- **Retenu sur l'appareil seulement**, comme « Masquer les articles pris » : rien dans les données du foyer, aucune synchronisation. Un magasin retenu qui n'a plus rien à acheter ou qui n'est plus dans la liste est oublié : l'écran s'ouvre en haut (A) ou sur « Tous » (B).
+- **L'en-tête d'un magasin** est un bouton sur toute la largeur : chevron, nom, nombre à acheter. Un appui replie, un autre déplie. Cible de 44 px au moins, 56 px quand il est replié.
+- **Replié**, le magasin tient en une ligne : son nom, ses premiers articles à acheter, coupés par « … », et « 2 à acheter ». Le nombre ne compte que les articles à acheter, ni les pas urgents ni les pris.
+- **Déplié**, il est comme avant : à acheter, « Pas urgent », « Pris ». « Ordonner » devient une icône à droite de l'en-tête, visible seulement quand le magasin est ouvert.
+- **« Tout replier »**, en haut de la liste, devient **« Tout déplier »** quand tous les magasins sont repliés.
+- **Plusieurs magasins** peuvent être ouverts à la fois : en ouvrir un ne ferme pas les autres.
+- **Magasin fini** : une ligne grisée, « Tout est pris · 13 ». Il se replie de lui-même, comme avant ce ticket.
+- **Article qui arrive dans un magasin replié** : le magasin reste replié, son nombre et son aperçu changent.
+- **Un seul magasin dans la liste** (`?vue=seul`) : pas de repli, pas de « Tout replier ».
+- **Magasin sans aucun article dans la liste** (ici Boulangerie) : pas de section. Une ligne sous la liste le dit : « Aucun article pour Boulangerie. »
+- **Ordre** : celui des magasins du foyer, « Sans magasin » à la fin. Un magasin replié ou fini ne change pas de place.
+- **Retenu sur l'appareil, sans limite de temps**, comme « Masquer les articles pris » : rien dans les données du foyer, aucune synchronisation. Au premier usage, tout est déplié.
 - **Hors ligne** : aucune différence.
-- **Mode Ordonner** : la barre disparaît tant qu'un magasin se range.
 
-#### La barre (A et B)
+#### Le haut de l'écran et la recherche
 
-- 52 px, juste au-dessus des onglets. Pastilles de 44 px de cible, 8 px entre elles et avec les onglets. Avec quatre magasins, la barre défile de côté ; la pastille active est toujours amenée à l'écran.
-- **Réponse immédiate** : la pastille se marque sans transition, et le saut n'est pas animé. Comme la barre défile, elle répond au `click`, pas au contact du doigt : sinon chaque défilement ferait clignoter une pastille.
-- **A, la pastille marquée** est celle du magasin en haut de l'écran. Après un appui, c'est celle du magasin touché, jusqu'au prochain défilement : le dernier magasin, trop court, ne peut pas toujours monter en haut de l'écran.
-- **B, le champ d'ajout** propose le magasin affiché. Un article ajouté ou déplacé vers un autre magasin n'apparaît pas : le message temporaire dit où il est allé.
-- Le message temporaire « Annuler » se place au-dessus de la barre.
+- Le champ d'ajout et sa ligne ne bougent pas. La **recherche** (#274) vient dessous, avec le bouton Magasins à sa droite, comme dans Plats. « Masquer les articles pris » et « Tout replier » se partagent la ligne suivante.
+- **Pendant une recherche** (`?vue=cherche`), les replis sont suspendus : tous les magasins qui ont un résultat sont montrés ouverts, « Pas urgent » et pris compris. « Masquer les articles pris » et « Tout replier » disparaissent. Effacer la recherche rend les replis tels qu'ils étaient.
 
 #### Sur grand écran
 
-La barre passe au-dessus des cartes, sans défilement de côté, et reste en haut de l'écran. En A, le magasin touché est souvent déjà visible : son cadre se colore. En B, une seule carte, large de 36 rem. En C, chaque carte se replie. Le gain est plus faible que sur téléphone, où tout est l'un sous l'autre.
+Chaque carte se replie de la même façon, sur deux colonnes. Le gain est plus faible que sur téléphone, où tout est l'un sous l'autre.
 
 #### Clavier et lecteur d'écran
 
-| Élément | Rôle et nom |
-| --- | --- |
-| Barre, A | `nav` « Aller à un magasin » ; des liens, « Boucherie 2 à acheter » ; `aria-current="true"` sur le magasin à l'écran. Un appui met le focus sur le titre du magasin. |
-| Barre, B | `role="group"` « Afficher un magasin » ; des boutons `aria-pressed`, un seul enfoncé. Le focus reste sur la pastille ; une région `aria-live` annonce « Boucherie, 2 à acheter ». |
-| En-tête repliable, C | `button` dans le `h2`, `aria-expanded`, `aria-controls`. L'aperçu des articles est décoratif (`aria-hidden`). |
-
-La barre se place avant la liste dans l'ordre de tabulation, même si elle est dessinée en bas.
+L'en-tête est un `button` dans le `h2`, avec `aria-expanded` et `aria-controls`. L'aperçu des articles est décoratif (`aria-hidden`) : le bouton se lit « Boucherie 2 à acheter ». Le focus reste sur le bouton touché.
 
 #### Variantes écartées
 
-- **Les pastilles en haut**, collées comme le ruban des jours de Menus : hors de portée du pouce, et une cinquième ligne au-dessus de la liste.
-- **Un bouton « Magasins » qui ouvre la liste des magasins** : deux appuis au lieu d'un. À reprendre si un foyer dépasse huit ou neuf magasins.
-- **Ouvrir un magasin ferme les autres** (C) : on perd la vue d'ensemble, et la page saute sous le doigt.
+Les deux premières ont été maquettées puis retirées de `courses.html` ; leurs captures restent dans la [PR #279](https://github.com/achauve/courses/pull/279).
 
-#### À valider
-
-| # | Question | Recommandation |
-| --- | --- | --- |
-| 1 | Quelle variante : **A**, **B** ou **C** ? | A. |
-| 2 | Le magasin est-il retenu **jusqu'à la fin de la journée** (A et B) ? | Oui : on rouvre l'application plusieurs fois pendant les courses, et le lendemain on veut toute la liste. |
-| 3 | Un magasin **sans aucun article** est-il seulement nommé sous la liste ? | Oui. |
+- **Une barre des magasins** au-dessus des onglets, où un appui saute au magasin : elle prend 52 px en bas de l'écran en permanence, et la liste reste aussi longue.
+- **Un magasin à la fois**, choisi dans la même barre : elle cache le reste de la liste, et on oublie ce qui reste à acheter ailleurs.
+- **Les pastilles en haut**, collées comme le ruban des jours de Menus : hors de portée du pouce, et une ligne de plus au-dessus de la liste.
+- **Un bouton « Magasins » qui ouvre la liste des magasins** : deux appuis au lieu d'un.
+- **Ouvrir un magasin ferme les autres** : on perd la vue d'ensemble, et la page saute sous le doigt.
 
 #### Ajouts au design system
 
 | Classe | Rôle |
 | --- | --- |
-| `.storebar`, `.storebar__pills`, `.storebar__space` | Barre des magasins, ses pastilles, la place qu'elle prend en bas de page |
-| `.storepill`, `.storepill--done`, `.storepill__count` | Pastille d'un magasin (sur `.chip`), magasin fini, nombre à acheter |
+| `.shopfold`, `.shopfold__main`, `.shopfold__name`, `.shopfold__preview`, `.shopfold__body`, `.shopsection--fold` | Magasin repliable |
 | `.shopsearch`, `.shopsearch__field`, `.shopfoldall` | Recherche et réglages de la liste, « Tout replier » |
-| `.shopfold`, `.shopfold__main`, `.shopfold__name`, `.shopfold__preview`, `.shopfold__body`, `.shopsection--fold` | Magasin repliable (C) |
-| `.shopnone`, `.shopelse`, `.shopfinished` | Magasin sans article ; reste à acheter ailleurs ; magasin fini (B) |
+| `.shopnone` | Magasin sans article dans la liste |
 | `.shoptaken__head` | « Pris · 8 » et « Vider » (#162), déjà dans l'application |
 
 ## Magasins
@@ -1457,6 +1433,6 @@ Ticket #177 : tous les écrans de `semaine.html` (10), `plat.html` (13), `ajout-
 
 Ticket #220 : tous les écrans de `appareils.html` (11), `compte.html` (2) et `connexion.html` (8), et l'écran par défaut de six autres pages, mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 248 combinaisons, sans écart. Rendu des nouveaux écrans vérifié dans Chromium, pas dans chaque combinaison. Contrastes de texte des nouveaux écrans au-dessus de 4,5:1 dans les deux thèmes. Focus et annonces sont décrits, pas simulés.
 
-Ticket #276 : les 40 écrans de `courses.html` et l'écran par défaut de onze autres pages, mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 440 combinaisons, sans écart. Le nom d'un magasin tient sur une ligne, sans toucher son compte, à ces quatre largeurs. Gestes des trois variantes joués par script dans Chromium. Contrastes de texte des pastilles au-dessus de 4,5:1 dans les deux thèmes. Rendu des nouveaux écrans vérifié dans Chromium, pas dans chaque combinaison. Focus, annonces et retour au magasin retenu sont décrits, pas simulés.
+Ticket #276 : les 32 écrans de `courses.html`, dont l'écran de référence dans les cinq états de synchronisation, et l'écran par défaut de douze autres pages, mesurés de la même façon à 375, 390, 1024 et 1280 px, dans les deux thèmes, sur 384 combinaisons, sans écart. Le nom d'un magasin tient sur une ligne, sans toucher son compte, à ces quatre largeurs. Replier, déplier, « Tout replier » et « Tout déplier » joués par script dans Chromium. Rendu vérifié dans Chromium à 375 et 1280 px, pas dans chaque combinaison. Focus, annonces et replis retenus sont décrits, pas simulés.
 
 Non vérifié : Safari et Firefox, appareils réels (zones sûres, clavier et proposition du code sur iPhone), lecteurs d'écran, rendu avec la police Fraunces (non embarquée dans les maquettes). Les maquettes sont statiques : glissement, saisie du code et messages temporaires sont montrés à l'arrêt, pas animés.

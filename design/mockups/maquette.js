@@ -38,8 +38,6 @@
     root.classList.toggle("dark", state.theme === "dark");
     if (state.etat) root.dataset.etat = state.etat;
     if (state.vue) root.dataset.vue = state.vue;
-    // Barre des magasins : le saut est immédiat, sans défilement animé.
-    root.style.scrollBehavior = state.vue === "barre" ? "auto" : "";
     // Fond d'un panneau : inerte seulement dans les écrans où le panneau est ouvert.
     Array.prototype.forEach.call(document.querySelectorAll("[data-inert-vues]"), function (el) {
       var behind = el.dataset.inertVues.split(" ").indexOf(state.vue) !== -1;
@@ -51,62 +49,18 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-scroll-end]"), function (el) {
       el.scrollTop = el.scrollHeight;
     });
-    // Barre des magasins : la pastille de l'écran affiché est enfoncée, et amenée dans la barre.
-    Array.prototype.forEach.call(document.querySelectorAll("[data-vers][aria-pressed]"), function (el) {
-      if (!el.offsetParent || state.vue === "filtre-fini") return;
-      el.setAttribute("aria-pressed", String(el.dataset.vers === state.vue));
-    });
-    Array.prototype.forEach.call(document.querySelectorAll(".storepill[aria-pressed=true]"), center);
-  }
-  function center(pill) {
-    var bar = pill.parentNode;
-    if (bar.scrollWidth > bar.clientWidth) bar.scrollLeft = pill.offsetLeft - (bar.clientWidth - pill.offsetWidth) / 2;
   }
   apply();
   document.addEventListener("DOMContentLoaded", apply);
   window.addEventListener("load", apply);
 
-  // Essai des variantes d'accès à un magasin (courses.html, ticket #276) : ces gestes sont
-  // jouables, pour choisir en les essayant. Le reste de la maquette est à l'arrêt.
+  // Magasins repliables (courses.html, ticket #276) : ces gestes sont jouables. Le reste de la
+  // maquette est à l'arrêt.
   document.addEventListener("DOMContentLoaded", function () {
-    // Variante A : la pastille du magasin à l'écran est marquée ; après un appui, celle du
-    // magasin touché, jusqu'au prochain défilement au doigt.
-    var links = document.querySelectorAll(".storepill[href]");
-    var asked = null;
-    function mark() {
-      var now = asked;
-      if (!now) Array.prototype.forEach.call(links, function (a) {
-        var section = document.getElementById(a.hash.slice(1));
-        if (section.offsetParent && section.getBoundingClientRect().top <= 60) now = a;
-      });
-      Array.prototype.forEach.call(links, function (a) {
-        if ((a === now) === a.hasAttribute("aria-current")) return;
-        if (a !== now) return a.removeAttribute("aria-current");
-        a.setAttribute("aria-current", "true");
-        center(a);
-      });
-    }
-    if (links.length) {
-      asked = location.hash && document.querySelector('.storepill[href="' + location.hash + '"]');
-      ["wheel", "touchmove"].forEach(function (type) {
-        window.addEventListener(type, function (e) { if (!(e.target.closest && e.target.closest(".storebar"))) asked = null; }, { passive: true });
-      });
-      window.addEventListener("scroll", mark, { passive: true });
-      window.addEventListener("load", mark);
-      mark();
-    }
     document.addEventListener("click", function (e) {
-      var el = e.target.closest && e.target.closest(".storepill[href], [data-vers], [data-plier]");
+      var el = e.target.closest && e.target.closest("[data-plier]");
       if (!el) return;
-      if (el.hash) {
-        asked = el;
-        mark();
-      } else if (el.dataset.vers) {
-        state.vue = el.dataset.vers;
-        apply();
-        var list = document.querySelector(".shopgrid--filter");
-        if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ behavior: "instant" });
-      } else if (el.dataset.plier === "un") {
+      if (el.dataset.plier === "un") {
         var open = el.getAttribute("aria-expanded") !== "true";
         fold(el, open);
       } else {
@@ -141,7 +95,7 @@
       var target = location.hash && document.getElementById(location.hash.slice(1));
       if (!target) return;
       var strip = document.querySelector(".daystrip");
-      var offset = strip && strip.offsetHeight ? strip.offsetHeight + 8 : target.matches(".shopsection") ? parseFloat(getComputedStyle(target).scrollMarginTop) || 0 : 16;
+      var offset = strip && strip.offsetHeight ? strip.offsetHeight + 8 : 16;
       window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - offset, behavior: "instant" });
     });
   }

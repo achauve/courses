@@ -2054,14 +2054,12 @@ const main163 = () => `
 ${grid137(SHOP_REG, SHOP_163[0][0], "reg")}
 ${grid137(SHOP_REG_ADDED, "reguliers-ajoutes", "rega", { fresh: REG_CHECKED })}`;
 
-/* --------------------------------- Accès rapide à un magasin (ticket #276) */
+/* --------------------------------- Magasins repliables (ticket #276) */
 
 /*
- * Trois variantes, sur la même liste : quatre magasins et « Sans magasin ». Le marché est tout pris,
- * le supermarché a trois articles pas urgents, la boulangerie n'a aucun article dans la liste.
- *  - A, « barre » : une pastille par magasin, sous le pouce ; un appui y saute, la liste reste entière ;
- *  - B, « filtre… » : la même barre, mais un appui n'affiche que ce magasin ;
- *  - C, « replie… » : chaque magasin se replie en une ligne.
+ * Écran de référence de la liste de courses : chaque magasin se replie en une ligne.
+ * Quatre magasins et « Sans magasin » : le marché est tout pris, le supermarché a trois
+ * articles pas urgents, la boulangerie n'a aucun article dans la liste.
  */
 const EMPTY_STORE = "Boulangerie";
 const LATER_276 = LATER.filter(([store]) => store === "supermarche");
@@ -2079,38 +2077,22 @@ const SHOP_ONE = pickLines(SHOP_276, (line, s) => s.key === "supermarche");
 const SEARCHED = "pa";
 const plain = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 const SHOP_SEARCHED = pickLines(SHOP_276, (line) => plain(line.label).includes(SEARCHED));
-// La boucherie finie : tout y est pris.
-const SHOP_BUTCHER = (() => {
-  const sections = SHOP_276.sections.map((s) => (s.key !== "boucherie" ? s : {
-    ...s, urgent: [], done: [...s.urgent, ...s.done].map((line) => ({ ...line, sources: line.sources.map((x) => ({ ...x, taken: true })) })),
-  }));
-  const moved = SHOP_276.sections.find((s) => s.key === "boucherie").urgent.length;
-  return { sections, left: SHOP_276.left - moved, later: SHOP_276.later, taken: SHOP_276.taken + moved };
-})();
-
 const slug = (key) => key ?? "sans";
-const FILTER_VUES = ["filtre", ...SHOP_276.sections.map((s) => `filtre-${slug(s.key)}`)];
-const FILTER_ALL = FILTER_VUES.join(" ");
 const FOLD_VUES = "replie replie-tout";
 const VUES_276 = [
-  ["barre", "A · Barre des magasins"],
-  ["filtre", "B · Tous"],
-  ...SHOP_276.sections.map((s) => [`filtre-${slug(s.key)}`, `B · ${storeName(s.key)}`]),
-  ["filtre-fini", "B · Magasin fini"],
-  ["replie", "C · Magasins repliés"],
-  ["replie-tout", "C · Tout replié"],
+  ["replie", "Magasins repliables"],
+  ["replie-tout", "Tout replié"],
   ["cherche", "Recherche"],
   ["seul", "Un seul magasin"],
 ];
 const VUES_276_ALL = VUES_276.map(([v]) => v).join(" ");
 const SHOP_276_COUNTS = [
-  [`barre ${FILTER_ALL} ${FOLD_VUES} cherche`, SHOP_276],
-  ["filtre-fini", SHOP_BUTCHER],
+  [`${FOLD_VUES} cherche`, SHOP_276],
   ["seul", SHOP_ONE],
 ];
 
 // Le champ de recherche (#274) partage le haut de l'écran : il prend la ligne du bouton Magasins,
-// comme dans Plats. Le même emplacement dans les trois variantes.
+// comme dans Plats. Pendant une recherche, les réglages de la liste s'effacent.
 const shopTop276 = `
           <!-- Ticket #276 : la recherche d'un article (#274), puis les réglages de la liste -->
           <div class="shopsearch"${only(VUES_276_ALL)}>
@@ -2120,28 +2102,9 @@ const shopTop276 = `
               </div>`).join("")}
               <a class="iconbtn toolbar__manage" href="magasins.html" aria-label="Gérer les magasins">${icon("store")}</a>
             </div>
-            <div class="shoptools">
+            <div class="shoptools"${only(`${FOLD_VUES} seul`)}>
               <button class="chip" type="button" aria-pressed="false">Masquer les articles pris</button>
               <button class="btn btn--ghost shopfoldall" type="button" data-plier="tout"${only(FOLD_VUES)}>Tout replier</button>
-            </div>
-          </div>`;
-
-const pillText276 = (s) => (s.urgent.length
-  ? `${storeName(s.key)}<span class="storepill__count">${s.urgent.length}<span class="sr-only"> à acheter</span></span>`
-  : `${icon("check")}${storeName(s.key)}<span class="sr-only">, ${s.later.length ? "rien d'urgent" : "tout est pris"}</span>`);
-const pillClass = (s) => `chip storepill${s.urgent.length ? "" : " storepill--done"}`;
-
-// A : des liens vers la section ; le magasin à l'écran porte aria-current.
-const jumpBar = () => `          <nav class="storebar" aria-label="Aller à un magasin"${only("barre")}>
-            <div class="storebar__pills">
-${SHOP_276.sections.map((s) => `              <a class="${pillClass(s)}" href="#barre-${slug(s.key)}-magasin">${pillText276(s)}</a>`).join("\n")}
-            </div>
-          </nav>`;
-// B : des boutons à bascule, un seul actif, « Tous » en premier.
-const filterBar = (shop, vues, pressed) => `          <div class="storebar" role="group" aria-label="Afficher un magasin"${only(vues)}>
-            <div class="storebar__pills">
-              <button class="chip storepill" type="button" data-vers="filtre" aria-pressed="${pressed === "filtre"}">Tous<span class="storepill__count">${shop.left}<span class="sr-only"> à acheter</span></span></button>
-${shop.sections.map((s) => `              <button class="${pillClass(s)}" type="button" data-vers="filtre-${slug(s.key)}" aria-pressed="${pressed === `filtre-${slug(s.key)}`}">${pillText276(s)}</button>`).join("\n")}
             </div>
           </div>`;
 
@@ -2161,33 +2124,21 @@ ${urgent.map((line) => laterRow(line)).join("\n")}
             </ul>` : ""}${later.length ? laterBlock(later, id, laterOpen) : ""}${done.length ? taken276(done, name, search) : ""}`;
 const orderButton = (name, short) => `<button class="btn btn--ghost shopsection__order${short ? " shopsection__order--icon" : ""}" type="button" aria-label="Ordonner les articles, ${name}">${icon("arrow-up-down")}${short ? "" : `<span class="shopsection__orderlabel">Ordonner</span>`}</button>`;
 
-// Une section telle qu'elle est dans l'application. o.open : le magasin fini est rouvert ;
-// o.vues : la section ne s'affiche que dans ces vues ; o.plain : pas de repli (un seul magasin, recherche).
-const section276 = (s, id, o = {}) => {
+// Une section sans repli : un seul magasin dans la liste, ou une recherche en cours (search).
+const section276 = (s, id, search) => {
   const name = storeName(s.key);
-  if (!s.urgent.length && !o.plain) {
-    return `          <section class="shopsection shopsection--done" id="${id}-magasin"${only(o.vues)}>
-            <h2 class="shopsection__title">
-              <button class="shopsection__toggle" type="button" aria-expanded="${Boolean(o.open)}">
-                <span class="shopsection__name">${icon("check")}${name}</span>
-                <span class="shopsection__count">Tout est pris · ${s.done.length}</span>
-                ${icon("chevron-down")}
-              </button>
-            </h2>${o.open ? taken276(s.done, name) : ""}
-          </section>`;
-  }
-  return `          <section class="shopsection" id="${id}-magasin" aria-labelledby="${id}"${only(o.vues)}>
+  return `          <section class="shopsection" aria-labelledby="${id}">
             <div class="shopsection__title">
               <h2 class="shopsection__heading" id="${id}">
                 <span class="shopsection__name">${icon(s.key ? "store" : "ban")}${name}</span>
                 <span class="shopsection__count">${s.urgent.length ? `${s.urgent.length} à acheter` : "Tout est pris"}</span>
               </h2>
-              ${s.urgent.length + s.later.length > 1 && !o.search ? orderButton(name) : ""}
-            </div>${rows276(s, id, name, o.laterOpen, o.search)}
+              ${s.urgent.length + s.later.length > 1 && !search ? orderButton(name) : ""}
+            </div>${rows276(s, id, name, search, search)}
           </section>`;
 };
 
-// C : tout l'en-tête replie et déplie ; replié, il montre les premiers articles.
+// Tout l'en-tête replie et déplie ; replié, il montre les premiers articles.
 const foldSection = (s, id, open) => {
   const name = storeName(s.key);
   const count = s.urgent.length ? `${s.urgent.length} à acheter` : `Tout est pris · ${s.done.length}`;
@@ -2211,63 +2162,25 @@ const foldSection = (s, id, open) => {
 };
 
 const emptyStores = (vues) => `          <p class="shopnone"${only(vues)}>${icon("store")}<span>Aucun article pour ${EMPTY_STORE}.</span></p>`;
-// B, sous la liste d'un seul magasin : ce qui reste ailleurs, et la suite.
-const elsewhere = (shop) => shop.sections.filter((s) => s.urgent.length).map((s) => {
-  const rest = shop.left - s.urgent.length;
-  return `          <p class="shopelse"${only(`filtre-${slug(s.key)}`)}><span>${rest} à acheter dans les autres magasins</span><button class="btn btn--outline" type="button" data-vers="filtre">Tout voir</button></p>`;
-}).join("\n");
-// Magasin fini, qu'on vienne d'y cocher le dernier article ou qu'on l'ouvre : ce qui reste, et la suite.
-const finished = (shop, key, vue) => {
-  const at = shop.sections.findIndex((s) => s.key === key);
-  const next = shop.sections.slice(at + 1).find((s) => s.urgent.length);
-  return `          <div class="empty shopfinished"${only(vue)}>
-            <span class="empty__mark">${icon("check")}</span>
-            <h2 class="empty__title">${storeName(key)}&nbsp;: tout est pris</h2>
-            <p class="empty__text">Il reste ${shop.left} articles à acheter dans les autres magasins.</p>
-            <button class="btn btn--primary" type="button" data-vers="filtre-${slug(next.key)}">${storeName(next.key)} · ${next.urgent.length} à acheter</button>
-            <button class="btn btn--link" type="button" data-vers="filtre">Voir tous les magasins</button>
-          </div>`;
-};
-
 const main276 = () => `
-          <!-- Ticket #276, variante A : la barre des magasins, sous le pouce ; un appui saute au magasin -->
-${jumpBar()}
-          <div class="shopgrid"${only("barre")}>
-${SHOP_276.sections.map((s) => section276(s, `barre-${slug(s.key)}`)).join("\n")}
-          </div>
-
-          <!-- Ticket #276, variante B : la même barre n'affiche que le magasin choisi -->
-${filterBar(SHOP_276, FILTER_ALL, "filtre")}
-${filterBar(SHOP_BUTCHER, "filtre-fini", "filtre-boucherie")}
-          <div class="shopgrid shopgrid--filter"${only(FILTER_ALL)}>
-${SHOP_276.sections.map((s) => section276(s, `filtre-${slug(s.key)}-titre`, { vues: `filtre filtre-${slug(s.key)}` })).join("\n")}
-          </div>
-${elsewhere(SHOP_276)}
-${finished(SHOP_276, "marche", "filtre-marche")}
-${finished(SHOP_BUTCHER, "boucherie", "filtre-fini")}
-          <div class="shopgrid shopgrid--one"${only("filtre-fini")}>
-${section276(SHOP_BUTCHER.sections.find((s) => s.key === "boucherie"), "fini-boucherie")}
-          </div>
-
-          <!-- Ticket #276, variante C : chaque magasin se replie ; ici, la boucherie seule est ouverte -->
+          <!-- Ticket #276 : chaque magasin se replie ; ici, la boucherie seule est ouverte -->
           <div class="shopgrid"${only("replie")}>
 ${SHOP_276.sections.map((s) => foldSection(s, `replie-${slug(s.key)}`, s.key === "boucherie")).join("\n")}
           </div>
           <div class="shopgrid"${only("replie-tout")}>
 ${SHOP_276.sections.map((s) => foldSection(s, `toutreplie-${slug(s.key)}`, false)).join("\n")}
           </div>
-${emptyStores(`barre filtre ${FOLD_VUES}`)}
+${emptyStores(FOLD_VUES)}
 
-          <!-- Tickets #274 et #276 : pendant une recherche, tous les magasins, sans barre ni repli -->
+          <!-- Tickets #274 et #276 : pendant une recherche, tous les magasins, sans repli -->
           <div class="shopgrid"${only("cherche")}>
-${SHOP_SEARCHED.sections.map((s) => section276(s, `cherche-${slug(s.key)}`, { plain: true, search: true, laterOpen: true })).join("\n")}
+${SHOP_SEARCHED.sections.map((s) => section276(s, `cherche-${slug(s.key)}`, true)).join("\n")}
           </div>
 
-          <!-- Ticket #276 : un seul magasin dans la liste, rien à choisir : les trois variantes sont pareilles -->
+          <!-- Ticket #276 : un seul magasin dans la liste, rien à replier -->
           <div class="shopgrid shopgrid--one"${only("seul")}>
-${SHOP_ONE.sections.map((s) => section276(s, `seul-${slug(s.key)}`, { plain: true })).join("\n")}
-          </div>
-          <div class="storebar__space" aria-hidden="true"${only(`barre ${FILTER_ALL} filtre-fini`)}></div>`;
+${SHOP_ONE.sections.map((s) => section276(s, `seul-${slug(s.key)}`, false)).join("\n")}
+          </div>`;
 
 const shopCounts = [
   [`${SHOP_LIST_VUES} deplace`, SHOP.left],
@@ -2292,9 +2205,8 @@ const coursesMain = () => `${topbar({
 
         <main class="content">
           <!-- Ajout à la main : un libellé, un magasin facultatif (même geste que pour un ingrédient) -->
-${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine ${VUES_137_ALL} ${VUES_163_ALL} barre filtre filtre-sans ${FOLD_VUES} cherche` })}
-          <!-- Ticket #276, variante B : l'article ajouté va dans le magasin affiché ; seul magasin de la liste : le même -->
-${SHOP_276.sections.filter((s) => s.key).map((s) => shopAdd({ vues: `filtre-${s.key}${s.key === "boucherie" ? " filtre-fini" : ""}${s.key === "supermarche" ? " seul" : ""}`, store: s.key })).join("\n")}
+${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine ${VUES_137_ALL} ${VUES_163_ALL} ${FOLD_VUES} cherche` })}
+${shopAdd({ vues: "seul", store: "supermarche" })}
 ${shopAdd({ vues: "ajout", value: "Piles AAA", store: "supermarche" })}
 ${shopActions(`${VUES_163_ALL} ${VUES_276_ALL}`)}
 ${shopTop276}
@@ -2358,14 +2270,15 @@ gestion est dans reguliers.html.
        |reguliers-ajoutes|reguliers-vide|article-regulier|article-rendu
        |article-deja-regulier
 
-Ticket #276 : accès rapide à un magasin, trois variantes à choisir, avec la
-recherche d'un article (#274). A : barre ; B : filtre… ; C : replie…
+Ticket #276 : chaque magasin se replie. C'est l'écran de référence, affiché
+par défaut ; les écrans plus anciens montrent l'en-tête d'un magasin sans son
+repli. Avec la recherche d'un article (#274).
 
-  ?vue=barre|filtre|filtre-marche|filtre-supermarche|filtre-boucherie
-       |filtre-bio|filtre-sans|filtre-fini|replie|replie-tout|cherche|seul
+  ?vue=replie|replie-tout|cherche|seul
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
     vues: [
-      ["liste", "Liste"],
+      ...VUES_276,
+      ["liste", "Liste sans repli"],
       ["masque", "Pris masqués"],
       ["article", "Article"],
       ["deplace", "Déplacé"],
@@ -2375,7 +2288,6 @@ recherche d'un article (#274). A : barre ; B : filtre… ; C : replie…
       ["termine", "Tout est pris"],
       ...VUES_137,
       ...VUES_163,
-      ...VUES_276,
     ],
     body: `${shell({ page: "courses", behind: `article article-urgent article-pasurgent ${REG_BEHIND}`, counts: shopCounts, conflicts: [[`conflit ${LATER_VUES} remis`, CONFLICT_COUNT]], main: coursesMain() })}
 
@@ -3495,7 +3407,7 @@ const BOARD = [
   {
     id: "courses",
     title: "Liste de courses",
-    text: "Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie. Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.",
+    text: "Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie, et chaque magasin peut se replier en une ligne (ticket #276). Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.",
     rows: [
       [
         phone("En magasin", "courses.html?theme=light", "Liste de courses, mobile, thème clair"),
@@ -3545,32 +3457,20 @@ const BOARD = [
   },
   {
     id: "acces-magasin",
-    title: "Liste de courses — accès rapide à un magasin (ticket #276) : trois variantes à choisir",
-    text: "En magasin, arriver tout de suite à sa liste. <strong>A</strong>&nbsp;: une barre de magasins sous le pouce, un appui y saute, la liste reste entière (recommandée). <strong>B</strong>&nbsp;: la même barre, mais l'écran n'affiche que le magasin choisi. <strong>C</strong>&nbsp;: chaque magasin se replie en une ligne. Les gestes de ces écrans sont jouables&nbsp;: les pastilles, les replis et «&nbsp;Tout replier&nbsp;» répondent. Le champ de recherche (#274) est au même endroit dans les trois.",
+    title: "Liste de courses — magasins repliables (ticket #276)",
+    text: "En magasin, arriver vite à sa liste. Chaque magasin se replie en une ligne&nbsp;: son nom, ses premiers articles et le nombre à acheter. «&nbsp;Tout replier&nbsp;» et «&nbsp;Tout déplier&nbsp;» agissent sur toute la liste. L'appareil retient les replis. Ces gestes sont jouables ici&nbsp;; cocher ne l'est pas. Pendant une recherche (#274) ou avec un seul magasin, rien ne se replie. Écran choisi par le propriétaire parmi trois&nbsp;: les deux autres sont décrits dans design/README.md.",
     rows: [
       [
-        phone("A · À l'arrivée", "courses.html?theme=light&vue=barre", "Variante A, barre des magasins, haut de la liste"),
-        phone("A · Après un appui sur Boucherie", "courses.html?theme=light&vue=barre#barre-boucherie-magasin", "Variante A, liste arrivée à la boucherie"),
-        phone("A · Magasin bio (sombre)", "courses.html?theme=dark&vue=barre#barre-bio-magasin", "Variante A, liste arrivée au magasin bio, thème sombre"),
+        phone("Boucherie ouverte, le reste replié", "courses.html?theme=light&vue=replie", "Liste de courses, un magasin ouvert"),
+        phone("Tout replié", "courses.html?theme=light&vue=replie-tout", "Liste de courses, tous les magasins repliés"),
+        phone("Boucherie ouverte (sombre)", "courses.html?theme=dark&vue=replie", "Liste de courses, un magasin ouvert, thème sombre"),
       ],
       [
-        phone("B · Tous les magasins", "courses.html?theme=light&vue=filtre", "Variante B, tous les magasins"),
-        phone("B · Boucherie seule", "courses.html?theme=light&vue=filtre-boucherie", "Variante B, la boucherie seule"),
-        phone("B · Magasin fini", "courses.html?theme=light&vue=filtre-fini", "Variante B, tout est pris à la boucherie, magasin suivant proposé"),
-        phone("B · Supermarché seul (sombre)", "courses.html?theme=dark&vue=filtre-supermarche", "Variante B, le supermarché seul, thème sombre"),
+        phone("Pendant une recherche", "courses.html?theme=light&vue=cherche", "Recherche d'un article dans tous les magasins"),
+        phone("Un seul magasin", "courses.html?theme=light&vue=seul", "Liste de courses avec un seul magasin"),
       ],
-      [
-        phone("C · Boucherie ouverte, le reste replié", "courses.html?theme=light&vue=replie", "Variante C, un magasin ouvert"),
-        phone("C · Tout replié", "courses.html?theme=light&vue=replie-tout", "Variante C, tous les magasins repliés"),
-        phone("C · Boucherie ouverte (sombre)", "courses.html?theme=dark&vue=replie", "Variante C, un magasin ouvert, thème sombre"),
-      ],
-      [
-        phone("Les trois : pendant une recherche", "courses.html?theme=light&vue=cherche", "Recherche d'un article dans tous les magasins"),
-        phone("Les trois : un seul magasin", "courses.html?theme=light&vue=seul", "Liste de courses avec un seul magasin"),
-      ],
-      [desktop("A — desktop, après un appui sur Boucherie", "courses.html?theme=light&vue=barre#barre-boucherie-magasin", "Variante A, desktop")],
-      [desktop("B — desktop, sombre", "courses.html?theme=dark&vue=filtre-boucherie", "Variante B, desktop, thème sombre")],
-      [desktop("C — desktop", "courses.html?theme=light&vue=replie", "Variante C, desktop")],
+      [desktop("Boucherie ouverte — desktop", "courses.html?theme=light&vue=replie", "Liste de courses, desktop, un magasin ouvert")],
+      [desktop("Tout replié — desktop, sombre", "courses.html?theme=dark&vue=replie-tout", "Liste de courses, desktop, tous les magasins repliés, thème sombre")],
     ],
   },
   {
@@ -3785,7 +3685,7 @@ const board = () => `<!doctype html>
       <a href="#ajout">Ajout à un repas</a>
       <a href="#courses">Liste de courses</a>
       <a href="#pas-urgent">Pas urgent et ordre</a>
-      <a href="#acces-magasin">Accès à un magasin</a>
+      <a href="#acces-magasin">Magasins repliables</a>
       <a href="#reguliers">Articles réguliers</a>
       <a href="#magasins">Magasins</a>
       <a href="#historique">Historique</a>

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-etat="a-jour" data-vue="liste" data-vues="liste:Liste|masque:Pris masqués|article:Article|deplace:Déplacé|ajout:Ajout|conflit:Conflit|vide:Vide|termine:Tout est pris|article-urgent:Article à acheter|pasurgent:Pas urgent|pasurgent-ouvert:Pas urgent ouvert|article-pasurgent:Article pas urgent|remis:Remis à acheter|ordre:Ordonner|ordre-glisser:Glisser|ordre-menu:Sans glisser|ordre-clavier:Clavier|ordre-retenu:Ordre retenu|ajoute:Article ajouté|reguliers-entree:Réguliers : l'entrée|reguliers:Réguliers|reguliers-coches:Réguliers cochés|reguliers-magasins:Variante par magasin|reguliers-ajoutes:Réguliers ajoutés|reguliers-vide:Aucun régulier|article-regulier:Rendre régulier|article-rendu:Rendu régulier|article-deja-regulier:Déjà régulier|barre:A · Barre des magasins|filtre:B · Tous|filtre-marche:B · Marché|filtre-supermarche:B · Supermarché|filtre-boucherie:B · Boucherie|filtre-bio:B · Magasin bio|filtre-sans:B · Sans magasin|filtre-fini:B · Magasin fini|replie:C · Magasins repliés|replie-tout:C · Tout replié|cherche:Recherche|seul:Un seul magasin">
+<html lang="fr" data-etat="a-jour" data-vue="replie" data-vues="replie:Magasins repliables|replie-tout:Tout replié|cherche:Recherche|seul:Un seul magasin|liste:Liste sans repli|masque:Pris masqués|article:Article|deplace:Déplacé|ajout:Ajout|conflit:Conflit|vide:Vide|termine:Tout est pris|article-urgent:Article à acheter|pasurgent:Pas urgent|pasurgent-ouvert:Pas urgent ouvert|article-pasurgent:Article pas urgent|remis:Remis à acheter|ordre:Ordonner|ordre-glisser:Glisser|ordre-menu:Sans glisser|ordre-clavier:Clavier|ordre-retenu:Ordre retenu|ajoute:Article ajouté|reguliers-entree:Réguliers : l'entrée|reguliers:Réguliers|reguliers-coches:Réguliers cochés|reguliers-magasins:Variante par magasin|reguliers-ajoutes:Réguliers ajoutés|reguliers-vide:Aucun régulier|article-regulier:Rendre régulier|article-rendu:Rendu régulier|article-deja-regulier:Déjà régulier">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -24,11 +24,11 @@
              |reguliers-ajoutes|reguliers-vide|article-regulier|article-rendu
              |article-deja-regulier
 
-      Ticket #276 : accès rapide à un magasin, trois variantes à choisir, avec la
-      recherche d'un article (#274). A : barre ; B : filtre… ; C : replie…
+      Ticket #276 : chaque magasin se replie. C'est l'écran de référence, affiché
+      par défaut ; les écrans plus anciens montrent l'en-tête d'un magasin sans son
+      repli. Avec la recherche d'un article (#274).
 
-        ?vue=barre|filtre|filtre-marche|filtre-supermarche|filtre-boucherie
-             |filtre-bio|filtre-sans|filtre-fini|replie|replie-tout|cherche|seul
+        ?vue=replie|replie-tout|cherche|seul
         ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion
 
       Fichier généré par design/tools/build.mjs : ne pas le modifier à la main.
@@ -50,21 +50,16 @@
       html:not([data-vue="ajoute"]) [data-vue-only="ajoute"],
       html:not([data-vue="reguliers-entree"]):not([data-vue="reguliers"]):not([data-vue="reguliers-coches"]):not([data-vue="reguliers-magasins"]):not([data-vue="reguliers-vide"]):not([data-vue="article-regulier"]):not([data-vue="article-rendu"]):not([data-vue="article-deja-regulier"]) [data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-vide article-regulier article-rendu article-deja-regulier"],
       html:not([data-vue="reguliers-ajoutes"]) [data-vue-only="reguliers-ajoutes"],
-      html:not([data-vue="barre"]):not([data-vue="filtre"]):not([data-vue="filtre-marche"]):not([data-vue="filtre-supermarche"]):not([data-vue="filtre-boucherie"]):not([data-vue="filtre-bio"]):not([data-vue="filtre-sans"]):not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]) [data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans replie replie-tout cherche"],
-      html:not([data-vue="filtre-fini"]) [data-vue-only="filtre-fini"],
+      html:not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]) [data-vue-only="replie replie-tout cherche"],
       html:not([data-vue="seul"]) [data-vue-only="seul"],
       html:not([data-vue="conflit"]):not([data-vue="pasurgent"]):not([data-vue="pasurgent-ouvert"]):not([data-vue="article-pasurgent"]):not([data-vue="remis"]) [data-vue-only="conflit pasurgent pasurgent-ouvert article-pasurgent remis"],
       html:not([data-vue="vide"]) [data-vue-only="vide"],
       html:not([data-vue="termine"]) [data-vue-only="termine"],
-      html:not([data-vue="liste"]):not([data-vue="masque"]):not([data-vue="article"]):not([data-vue="deplace"]):not([data-vue="conflit"]):not([data-vue="vide"]):not([data-vue="termine"]):not([data-vue="article-urgent"]):not([data-vue="pasurgent"]):not([data-vue="pasurgent-ouvert"]):not([data-vue="article-pasurgent"]):not([data-vue="remis"]):not([data-vue="ordre"]):not([data-vue="ordre-glisser"]):not([data-vue="ordre-menu"]):not([data-vue="ordre-clavier"]):not([data-vue="ordre-retenu"]):not([data-vue="ajoute"]):not([data-vue="reguliers-entree"]):not([data-vue="reguliers"]):not([data-vue="reguliers-coches"]):not([data-vue="reguliers-magasins"]):not([data-vue="reguliers-ajoutes"]):not([data-vue="reguliers-vide"]):not([data-vue="article-regulier"]):not([data-vue="article-rendu"]):not([data-vue="article-deja-regulier"]):not([data-vue="barre"]):not([data-vue="filtre"]):not([data-vue="filtre-sans"]):not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]) [data-vue-only="liste masque article deplace conflit vide termine article-urgent pasurgent pasurgent-ouvert article-pasurgent remis ordre ordre-glisser ordre-menu ordre-clavier ordre-retenu ajoute reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier barre filtre filtre-sans replie replie-tout cherche"],
-      html:not([data-vue="filtre-marche"]) [data-vue-only="filtre-marche"],
-      html:not([data-vue="filtre-supermarche"]):not([data-vue="seul"]) [data-vue-only="filtre-supermarche seul"],
-      html:not([data-vue="filtre-boucherie"]):not([data-vue="filtre-fini"]) [data-vue-only="filtre-boucherie filtre-fini"],
-      html:not([data-vue="filtre-bio"]) [data-vue-only="filtre-bio"],
+      html:not([data-vue="liste"]):not([data-vue="masque"]):not([data-vue="article"]):not([data-vue="deplace"]):not([data-vue="conflit"]):not([data-vue="vide"]):not([data-vue="termine"]):not([data-vue="article-urgent"]):not([data-vue="pasurgent"]):not([data-vue="pasurgent-ouvert"]):not([data-vue="article-pasurgent"]):not([data-vue="remis"]):not([data-vue="ordre"]):not([data-vue="ordre-glisser"]):not([data-vue="ordre-menu"]):not([data-vue="ordre-clavier"]):not([data-vue="ordre-retenu"]):not([data-vue="ajoute"]):not([data-vue="reguliers-entree"]):not([data-vue="reguliers"]):not([data-vue="reguliers-coches"]):not([data-vue="reguliers-magasins"]):not([data-vue="reguliers-ajoutes"]):not([data-vue="reguliers-vide"]):not([data-vue="article-regulier"]):not([data-vue="article-rendu"]):not([data-vue="article-deja-regulier"]):not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]) [data-vue-only="liste masque article deplace conflit vide termine article-urgent pasurgent pasurgent-ouvert article-pasurgent remis ordre ordre-glisser ordre-menu ordre-clavier ordre-retenu ajoute reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier replie replie-tout cherche"],
       html:not([data-vue="ajout"]) [data-vue-only="ajout"],
-      html:not([data-vue="reguliers-entree"]):not([data-vue="reguliers"]):not([data-vue="reguliers-coches"]):not([data-vue="reguliers-magasins"]):not([data-vue="reguliers-ajoutes"]):not([data-vue="reguliers-vide"]):not([data-vue="article-regulier"]):not([data-vue="article-rendu"]):not([data-vue="article-deja-regulier"]):not([data-vue="barre"]):not([data-vue="filtre"]):not([data-vue="filtre-marche"]):not([data-vue="filtre-supermarche"]):not([data-vue="filtre-boucherie"]):not([data-vue="filtre-bio"]):not([data-vue="filtre-sans"]):not([data-vue="filtre-fini"]):not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]):not([data-vue="seul"]) [data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini replie replie-tout cherche seul"],
-      html:not([data-vue="barre"]):not([data-vue="filtre"]):not([data-vue="filtre-marche"]):not([data-vue="filtre-supermarche"]):not([data-vue="filtre-boucherie"]):not([data-vue="filtre-bio"]):not([data-vue="filtre-sans"]):not([data-vue="filtre-fini"]):not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]):not([data-vue="seul"]) [data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini replie replie-tout cherche seul"],
-      html:not([data-vue="barre"]):not([data-vue="filtre"]):not([data-vue="filtre-marche"]):not([data-vue="filtre-supermarche"]):not([data-vue="filtre-boucherie"]):not([data-vue="filtre-bio"]):not([data-vue="filtre-sans"]):not([data-vue="filtre-fini"]):not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="seul"]) [data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini replie replie-tout seul"],
+      html:not([data-vue="reguliers-entree"]):not([data-vue="reguliers"]):not([data-vue="reguliers-coches"]):not([data-vue="reguliers-magasins"]):not([data-vue="reguliers-ajoutes"]):not([data-vue="reguliers-vide"]):not([data-vue="article-regulier"]):not([data-vue="article-rendu"]):not([data-vue="article-deja-regulier"]):not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]):not([data-vue="seul"]) [data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier replie replie-tout cherche seul"],
+      html:not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="cherche"]):not([data-vue="seul"]) [data-vue-only="replie replie-tout cherche seul"],
+      html:not([data-vue="replie"]):not([data-vue="replie-tout"]):not([data-vue="seul"]) [data-vue-only="replie replie-tout seul"],
       html:not([data-vue="cherche"]) [data-vue-only="cherche"],
       html:not([data-vue="replie"]):not([data-vue="replie-tout"]) [data-vue-only="replie replie-tout"],
       html:not([data-vue="liste"]):not([data-vue="masque"]):not([data-vue="article"]):not([data-vue="ajout"]):not([data-vue="deplace"]):not([data-vue="conflit"]):not([data-vue="article-urgent"]):not([data-vue="pasurgent"]):not([data-vue="pasurgent-ouvert"]):not([data-vue="article-pasurgent"]):not([data-vue="remis"]):not([data-vue="ordre"]):not([data-vue="ordre-glisser"]):not([data-vue="ordre-menu"]):not([data-vue="ordre-clavier"]):not([data-vue="ordre-retenu"]):not([data-vue="ajoute"]):not([data-vue="reguliers-entree"]):not([data-vue="reguliers"]):not([data-vue="reguliers-coches"]):not([data-vue="reguliers-magasins"]):not([data-vue="reguliers-ajoutes"]):not([data-vue="reguliers-vide"]):not([data-vue="article-regulier"]):not([data-vue="article-rendu"]):not([data-vue="article-deja-regulier"]) [data-vue-only="liste masque article ajout deplace conflit article-urgent pasurgent pasurgent-ouvert article-pasurgent remis ordre ordre-glisser ordre-menu ordre-clavier ordre-retenu ajoute reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier"],
@@ -81,20 +76,8 @@
       html:not([data-vue="ordre-menu"]) [data-vue-only="ordre-menu"],
       html:not([data-vue="ordre-clavier"]) [data-vue-only="ordre-clavier"],
       html:not([data-vue="ordre-retenu"]) [data-vue-only="ordre-retenu"],
-      html:not([data-vue="barre"]) [data-vue-only="barre"],
-      html:not([data-vue="filtre"]):not([data-vue="filtre-marche"]):not([data-vue="filtre-supermarche"]):not([data-vue="filtre-boucherie"]):not([data-vue="filtre-bio"]):not([data-vue="filtre-sans"]) [data-vue-only="filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans"],
-      html:not([data-vue="filtre"]):not([data-vue="filtre-marche"]) [data-vue-only="filtre filtre-marche"],
-      html:not([data-vue="filtre"]):not([data-vue="filtre-supermarche"]) [data-vue-only="filtre filtre-supermarche"],
-      html:not([data-vue="filtre"]):not([data-vue="filtre-boucherie"]) [data-vue-only="filtre filtre-boucherie"],
-      html:not([data-vue="filtre"]):not([data-vue="filtre-bio"]) [data-vue-only="filtre filtre-bio"],
-      html:not([data-vue="filtre"]):not([data-vue="filtre-sans"]) [data-vue-only="filtre filtre-sans"],
-      html:not([data-vue="filtre-supermarche"]) [data-vue-only="filtre-supermarche"],
-      html:not([data-vue="filtre-boucherie"]) [data-vue-only="filtre-boucherie"],
-      html:not([data-vue="filtre-sans"]) [data-vue-only="filtre-sans"],
       html:not([data-vue="replie"]) [data-vue-only="replie"],
       html:not([data-vue="replie-tout"]) [data-vue-only="replie-tout"],
-      html:not([data-vue="barre"]):not([data-vue="filtre"]):not([data-vue="replie"]):not([data-vue="replie-tout"]) [data-vue-only="barre filtre replie replie-tout"],
-      html:not([data-vue="barre"]):not([data-vue="filtre"]):not([data-vue="filtre-marche"]):not([data-vue="filtre-supermarche"]):not([data-vue="filtre-boucherie"]):not([data-vue="filtre-bio"]):not([data-vue="filtre-sans"]):not([data-vue="filtre-fini"]) [data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini"],
       html:not([data-vue="article"]) [data-vue-only="article"],
       html:not([data-vue="article-pasurgent"]) [data-vue-only="article-pasurgent"],
       html:not([data-vue="reguliers"]) [data-vue-only="reguliers"],
@@ -120,7 +103,7 @@
         <nav class="sidenav" aria-label="Navigation principale">
           <a class="sidenav__item" href="semaine.html"><span class="icon icon-calendar-days" aria-hidden="true"></span>Menus</a>
           <a class="sidenav__item" href="plats.html"><span class="icon icon-cooking-pot" aria-hidden="true"></span>Plats</a>
-          <a class="sidenav__item" href="courses.html" aria-current="page"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter" data-vue-only="liste masque article ajout deplace">23</span><span class="count" aria-label="24 articles à acheter" data-vue-only="conflit">24</span><span class="count" aria-label="23 articles à acheter" data-vue-only="article-urgent ordre ordre-glisser ordre-menu">23</span><span class="count" aria-label="20 articles à acheter" data-vue-only="pasurgent pasurgent-ouvert article-pasurgent">20</span><span class="count" aria-label="21 articles à acheter" data-vue-only="remis">21</span><span class="count" aria-label="22 articles à acheter" data-vue-only="ordre-clavier ordre-retenu">22</span><span class="count" aria-label="23 articles à acheter" data-vue-only="ajoute">23</span><span class="count" aria-label="22 articles à acheter" data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-vide article-regulier article-rendu article-deja-regulier">22</span><span class="count" aria-label="26 articles à acheter" data-vue-only="reguliers-ajoutes">26</span><span class="count" aria-label="20 articles à acheter" data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans replie replie-tout cherche">20</span><span class="count" aria-label="18 articles à acheter" data-vue-only="filtre-fini">18</span><span class="count" aria-label="9 articles à acheter" data-vue-only="seul">9</span></a>
+          <a class="sidenav__item" href="courses.html" aria-current="page"><span class="icon icon-shopping-basket" aria-hidden="true"></span>Courses<span class="count" aria-label="23 articles à acheter" data-vue-only="liste masque article ajout deplace">23</span><span class="count" aria-label="24 articles à acheter" data-vue-only="conflit">24</span><span class="count" aria-label="23 articles à acheter" data-vue-only="article-urgent ordre ordre-glisser ordre-menu">23</span><span class="count" aria-label="20 articles à acheter" data-vue-only="pasurgent pasurgent-ouvert article-pasurgent">20</span><span class="count" aria-label="21 articles à acheter" data-vue-only="remis">21</span><span class="count" aria-label="22 articles à acheter" data-vue-only="ordre-clavier ordre-retenu">22</span><span class="count" aria-label="23 articles à acheter" data-vue-only="ajoute">23</span><span class="count" aria-label="22 articles à acheter" data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-vide article-regulier article-rendu article-deja-regulier">22</span><span class="count" aria-label="26 articles à acheter" data-vue-only="reguliers-ajoutes">26</span><span class="count" aria-label="20 articles à acheter" data-vue-only="replie replie-tout cherche">20</span><span class="count" aria-label="9 articles à acheter" data-vue-only="seul">9</span></a>
           <a class="sidenav__item" href="historique.html"><span class="icon icon-history" aria-hidden="true"></span>Historique</a>
         </nav>
         <div class="sidebar__foot">
@@ -151,8 +134,7 @@
               <span data-vue-only="ajoute">23&nbsp;à&nbsp;acheter · 1&nbsp;pas&nbsp;urgent · 22&nbsp;pris</span>
               <span data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-vide article-regulier article-rendu article-deja-regulier">22&nbsp;à&nbsp;acheter · 1&nbsp;pas&nbsp;urgent · 22&nbsp;pris</span>
               <span data-vue-only="reguliers-ajoutes">26&nbsp;à&nbsp;acheter · 22&nbsp;pris</span>
-              <span data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans replie replie-tout cherche">20&nbsp;à&nbsp;acheter · 3&nbsp;pas&nbsp;urgents · 22&nbsp;pris</span>
-              <span data-vue-only="filtre-fini">18&nbsp;à&nbsp;acheter · 3&nbsp;pas&nbsp;urgents · 24&nbsp;pris</span>
+              <span data-vue-only="replie replie-tout cherche">20&nbsp;à&nbsp;acheter · 3&nbsp;pas&nbsp;urgents · 22&nbsp;pris</span>
               <span data-vue-only="seul">9&nbsp;à&nbsp;acheter · 3&nbsp;pas&nbsp;urgents · 8&nbsp;pris</span>
             </p>
           </div>
@@ -196,40 +178,18 @@
 
         <main class="content">
           <!-- Ajout à la main : un libellé, un magasin facultatif (même geste que pour un ingrédient) -->
-          <form class="shopadd" aria-label="Ajouter un article" data-vue-only="liste masque article deplace conflit vide termine article-urgent pasurgent pasurgent-ouvert article-pasurgent remis ordre ordre-glisser ordre-menu ordre-clavier ordre-retenu ajoute reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier barre filtre filtre-sans replie replie-tout cherche">
+          <form class="shopadd" aria-label="Ajouter un article" data-vue-only="liste masque article deplace conflit vide termine article-urgent pasurgent pasurgent-ouvert article-pasurgent remis ordre ordre-glisser ordre-menu ordre-clavier ordre-retenu ajoute reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier replie replie-tout cherche">
             <div class="ingredient ingredient--new">
               <span class="icon icon-plus" aria-hidden="true"></span>
               <input class="input" type="text" value="" placeholder="Ajouter un article" aria-label="Nouvel article" autocomplete="off" enterkeyhint="done">
               <button class="storebtn storebtn--none" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article : aucun"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Sans magasin</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
             </div>
           </form>
-          <!-- Ticket #276, variante B : l'article ajouté va dans le magasin affiché ; seul magasin de la liste : le même -->
-          <form class="shopadd" aria-label="Ajouter un article" data-vue-only="filtre-marche">
-            <div class="ingredient ingredient--new">
-              <span class="icon icon-plus" aria-hidden="true"></span>
-              <input class="input" type="text" value="" placeholder="Ajouter un article" aria-label="Nouvel article" autocomplete="off" enterkeyhint="done">
-              <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article : Marché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Marché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
-            </div>
-          </form>
-          <form class="shopadd" aria-label="Ajouter un article" data-vue-only="filtre-supermarche seul">
+          <form class="shopadd" aria-label="Ajouter un article" data-vue-only="seul">
             <div class="ingredient ingredient--new">
               <span class="icon icon-plus" aria-hidden="true"></span>
               <input class="input" type="text" value="" placeholder="Ajouter un article" aria-label="Nouvel article" autocomplete="off" enterkeyhint="done">
               <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article : Supermarché"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Supermarché</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
-            </div>
-          </form>
-          <form class="shopadd" aria-label="Ajouter un article" data-vue-only="filtre-boucherie filtre-fini">
-            <div class="ingredient ingredient--new">
-              <span class="icon icon-plus" aria-hidden="true"></span>
-              <input class="input" type="text" value="" placeholder="Ajouter un article" aria-label="Nouvel article" autocomplete="off" enterkeyhint="done">
-              <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article : Boucherie"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Boucherie</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
-            </div>
-          </form>
-          <form class="shopadd" aria-label="Ajouter un article" data-vue-only="filtre-bio">
-            <div class="ingredient ingredient--new">
-              <span class="icon icon-plus" aria-hidden="true"></span>
-              <input class="input" type="text" value="" placeholder="Ajouter un article" aria-label="Nouvel article" autocomplete="off" enterkeyhint="done">
-              <button class="storebtn" type="button" aria-haspopup="dialog" aria-label="Magasin du nouvel article : Magasin bio"><span class="icon icon-store" aria-hidden="true"></span><span class="storebtn__name">Magasin bio</span><span class="icon icon-chevron-down" aria-hidden="true"></span></button>
             </div>
           </form>
           <form class="shopadd shopadd--filled" aria-label="Ajouter un article" data-vue-only="ajout">
@@ -240,15 +200,15 @@
               <button class="iconbtn iconbtn--add" type="submit" aria-label="Ajouter Piles AAA"><span class="icon icon-check" aria-hidden="true"></span></button>
             </div>
           </form>
-          <div class="shopactions" data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini replie replie-tout cherche seul">
+          <div class="shopactions" data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-ajoutes reguliers-vide article-regulier article-rendu article-deja-regulier replie replie-tout cherche seul">
             <button class="btn btn--ghost" type="button" aria-haspopup="dialog"><span class="icon icon-repeat" aria-hidden="true"></span>Articles réguliers</button>
             <button class="btn btn--ghost" type="button" aria-haspopup="dialog"><span class="icon icon-list-plus" aria-hidden="true"></span>Importer une liste</button>
           </div>
 
           <!-- Ticket #276 : la recherche d'un article (#274), puis les réglages de la liste -->
-          <div class="shopsearch" data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini replie replie-tout cherche seul">
+          <div class="shopsearch" data-vue-only="replie replie-tout cherche seul">
             <div class="toolbar__row">
-              <div class="shopsearch__field" data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini replie replie-tout seul">
+              <div class="shopsearch__field" data-vue-only="replie replie-tout seul">
                 <div class="search">
                   <span class="icon icon-search" aria-hidden="true"></span>
                   <input class="input" id="article-recherche" type="search" value="" placeholder="Rechercher un article" aria-label="Rechercher un article" autocomplete="off" enterkeyhint="search">
@@ -263,7 +223,7 @@
               </div>
               <a class="iconbtn toolbar__manage" href="magasins.html" aria-label="Gérer les magasins"><span class="icon icon-store" aria-hidden="true"></span></a>
             </div>
-            <div class="shoptools">
+            <div class="shoptools" data-vue-only="replie replie-tout seul">
               <button class="chip" type="button" aria-pressed="false">Masquer les articles pris</button>
               <button class="btn btn--ghost shopfoldall" type="button" data-plier="tout" data-vue-only="replie replie-tout">Tout replier</button>
             </div>
@@ -5807,809 +5767,7 @@
           </section>
           </div>
 
-          <!-- Ticket #276, variante A : la barre des magasins, sous le pouce ; un appui saute au magasin -->
-          <nav class="storebar" aria-label="Aller à un magasin" data-vue-only="barre">
-            <div class="storebar__pills">
-              <a class="chip storepill storepill--done" href="#barre-marche-magasin"><span class="icon icon-check" aria-hidden="true"></span>Marché<span class="sr-only">, tout est pris</span></a>
-              <a class="chip storepill" href="#barre-supermarche-magasin">Supermarché<span class="storepill__count">9<span class="sr-only"> à acheter</span></span></a>
-              <a class="chip storepill" href="#barre-boucherie-magasin">Boucherie<span class="storepill__count">2<span class="sr-only"> à acheter</span></span></a>
-              <a class="chip storepill" href="#barre-bio-magasin">Magasin bio<span class="storepill__count">5<span class="sr-only"> à acheter</span></span></a>
-              <a class="chip storepill" href="#barre-sans-magasin">Sans magasin<span class="storepill__count">4<span class="sr-only"> à acheter</span></span></a>
-            </div>
-          </nav>
-          <div class="shopgrid" data-vue-only="barre">
-          <section class="shopsection shopsection--done" id="barre-marche-magasin">
-            <h2 class="shopsection__title">
-              <button class="shopsection__toggle" type="button" aria-expanded="false">
-                <span class="shopsection__name"><span class="icon icon-check" aria-hidden="true"></span>Marché</span>
-                <span class="shopsection__count">Tout est pris · 13</span>
-                <span class="icon icon-chevron-down" aria-hidden="true"></span>
-              </button>
-            </h2>
-          </section>
-          <section class="shopsection" id="barre-supermarche-magasin" aria-labelledby="barre-supermarche">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="barre-supermarche">
-                <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Supermarché</span>
-                <span class="shopsection__count">9 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Supermarché"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Supermarché">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Vinaigrette</span>
-                    <span class="shopcheck__meta">Salade verte · 2 repas</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Vinaigrette"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Vin rouge</span>
-                    <span class="shopcheck__meta">Bœuf bourguignon</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Vin rouge"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pâtes</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pâtes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pesto</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pesto"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Parmesan</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Parmesan"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pâte brisée</span>
-                    <span class="shopcheck__meta">Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pâte brisée"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Beurre demi-sel</span>
-                    <span class="shopcheck__meta">Huîtres</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Beurre demi-sel"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Marrons</span>
-                    <span class="shopcheck__meta">Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Marrons"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bouillon de volaille</span>
-                    <span class="shopcheck__meta">Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bouillon de volaille"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-            <div class="shoplater">
-              <h3 class="shoplater__head">
-                <button class="shoplater__toggle" type="button" aria-expanded="undefined" aria-controls="barre-supermarche-pasurgent">
-                  <span class="shoplater__title"><span class="icon icon-arrow-down-to-line" aria-hidden="true"></span>Pas urgent · 3</span>
-                  <span class="shoplater__preview">Moutarde, Vinaigre de vin, Sacs poubelle</span>
-                  <span class="icon icon-chevron-down" aria-hidden="true"></span>
-                </button>
-              </h3>
-            </div>
-            <div class="shoptaken">
-              <div class="shoptaken__head">
-                <h3 class="sectionlabel">Pris · 8</h3>
-                <button class="btn btn--ghost" type="button" aria-label="Vider les articles pris, Supermarché">Vider</button>
-              </div>
-              <ul class="shoplist" aria-label="Pris · Supermarché">
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pain de mie</span>
-                    <span class="shopcheck__meta">Croque-monsieur</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pain de mie"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Jambon blanc</span>
-                    <span class="shopcheck__meta">Croque-monsieur</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Jambon blanc"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Emmental râpé</span>
-                    <span class="shopcheck__meta">Croque-monsieur</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Emmental râpé"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Beurre</span>
-                    <span class="shopcheck__meta">6 plats · Croque-monsieur, Bœuf bourguignon, Poulet rôti, Gratin dauphinois, Omelette aux champignons, Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Beurre"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Lait</span>
-                    <span class="shopcheck__meta">3 plats · Croque-monsieur, Gratin dauphinois, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Lait"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Farine</span>
-                    <span class="shopcheck__meta">2 plats · Croque-monsieur, Bœuf bourguignon</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Farine"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Lardons<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
-                    <span class="shopcheck__meta">2 plats · Bœuf bourguignon, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Lardons"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Crème fraîche</span>
-                    <span class="shopcheck__meta">3 plats · Gratin dauphinois, Soupe de potimarron, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Crème fraîche"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              </ul>
-            </div>
-          </section>
-          <section class="shopsection" id="barre-boucherie-magasin" aria-labelledby="barre-boucherie">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="barre-boucherie">
-                <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Boucherie</span>
-                <span class="shopsection__count">2 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Boucherie"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Boucherie">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Poulet fermier</span>
-                    <span class="shopcheck__meta">Poulet rôti</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Poulet fermier"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Chapon</span>
-                    <span class="shopcheck__meta">Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Chapon"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-            <div class="shoptaken">
-              <div class="shoptaken__head">
-                <h3 class="sectionlabel">Pris · 1</h3>
-                <button class="btn btn--ghost" type="button" aria-label="Vider les articles pris, Boucherie">Vider</button>
-              </div>
-              <ul class="shoplist" aria-label="Pris · Boucherie">
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bœuf à braiser</span>
-                    <span class="shopcheck__meta">Bœuf bourguignon</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bœuf à braiser"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              </ul>
-            </div>
-          </section>
-          <section class="shopsection" id="barre-bio-magasin" aria-labelledby="barre-bio">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="barre-bio">
-                <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Magasin bio</span>
-                <span class="shopsection__count">5 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Magasin bio"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Magasin bio">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bouillon de légumes</span>
-                    <span class="shopcheck__meta">Soupe de potimarron</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bouillon de légumes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Lentilles vertes</span>
-                    <span class="shopcheck__meta">Salade de lentilles</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Lentilles vertes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Carottes</span>
-                    <span class="shopcheck__meta">Salade de lentilles</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Carottes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pignons</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pignons"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="mixed">
-                  <span class="pickrow__box"><span class="icon icon-minus" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Œufs</span>
-                    <span class="shopcheck__meta">Reste pour Omelette aux champignons · déjà pris pour Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Œufs"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-          </section>
-          <section class="shopsection" id="barre-sans-magasin" aria-labelledby="barre-sans">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="barre-sans">
-                <span class="shopsection__name"><span class="icon icon-ban" aria-hidden="true"></span>Sans magasin</span>
-                <span class="shopsection__count">4 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Sans magasin"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Sans magasin">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Noix de muscade</span>
-                    <span class="shopcheck__meta">2 plats · Gratin dauphinois, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Noix de muscade"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pain de seigle</span>
-                    <span class="shopcheck__meta">Huîtres</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pain de seigle"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bûche glacée (à commander)</span>
-                    <span class="shopcheck__meta">Bûche glacée</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bûche glacée (à commander)"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Papier cadeau</span>
-                    <span class="shopcheck__meta">Ajouté à la main</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Papier cadeau"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-          </section>
-          </div>
-
-          <!-- Ticket #276, variante B : la même barre n'affiche que le magasin choisi -->
-          <div class="storebar" role="group" aria-label="Afficher un magasin" data-vue-only="filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans">
-            <div class="storebar__pills">
-              <button class="chip storepill" type="button" data-vers="filtre" aria-pressed="true">Tous<span class="storepill__count">20<span class="sr-only"> à acheter</span></span></button>
-              <button class="chip storepill storepill--done" type="button" data-vers="filtre-marche" aria-pressed="false"><span class="icon icon-check" aria-hidden="true"></span>Marché<span class="sr-only">, tout est pris</span></button>
-              <button class="chip storepill" type="button" data-vers="filtre-supermarche" aria-pressed="false">Supermarché<span class="storepill__count">9<span class="sr-only"> à acheter</span></span></button>
-              <button class="chip storepill" type="button" data-vers="filtre-boucherie" aria-pressed="false">Boucherie<span class="storepill__count">2<span class="sr-only"> à acheter</span></span></button>
-              <button class="chip storepill" type="button" data-vers="filtre-bio" aria-pressed="false">Magasin bio<span class="storepill__count">5<span class="sr-only"> à acheter</span></span></button>
-              <button class="chip storepill" type="button" data-vers="filtre-sans" aria-pressed="false">Sans magasin<span class="storepill__count">4<span class="sr-only"> à acheter</span></span></button>
-            </div>
-          </div>
-          <div class="storebar" role="group" aria-label="Afficher un magasin" data-vue-only="filtre-fini">
-            <div class="storebar__pills">
-              <button class="chip storepill" type="button" data-vers="filtre" aria-pressed="false">Tous<span class="storepill__count">18<span class="sr-only"> à acheter</span></span></button>
-              <button class="chip storepill storepill--done" type="button" data-vers="filtre-marche" aria-pressed="false"><span class="icon icon-check" aria-hidden="true"></span>Marché<span class="sr-only">, tout est pris</span></button>
-              <button class="chip storepill" type="button" data-vers="filtre-supermarche" aria-pressed="false">Supermarché<span class="storepill__count">9<span class="sr-only"> à acheter</span></span></button>
-              <button class="chip storepill storepill--done" type="button" data-vers="filtre-boucherie" aria-pressed="true"><span class="icon icon-check" aria-hidden="true"></span>Boucherie<span class="sr-only">, tout est pris</span></button>
-              <button class="chip storepill" type="button" data-vers="filtre-bio" aria-pressed="false">Magasin bio<span class="storepill__count">5<span class="sr-only"> à acheter</span></span></button>
-              <button class="chip storepill" type="button" data-vers="filtre-sans" aria-pressed="false">Sans magasin<span class="storepill__count">4<span class="sr-only"> à acheter</span></span></button>
-            </div>
-          </div>
-          <div class="shopgrid shopgrid--filter" data-vue-only="filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans">
-          <section class="shopsection shopsection--done" id="filtre-marche-titre-magasin" data-vue-only="filtre filtre-marche">
-            <h2 class="shopsection__title">
-              <button class="shopsection__toggle" type="button" aria-expanded="false">
-                <span class="shopsection__name"><span class="icon icon-check" aria-hidden="true"></span>Marché</span>
-                <span class="shopsection__count">Tout est pris · 13</span>
-                <span class="icon icon-chevron-down" aria-hidden="true"></span>
-              </button>
-            </h2>
-          </section>
-          <section class="shopsection" id="filtre-supermarche-titre-magasin" aria-labelledby="filtre-supermarche-titre" data-vue-only="filtre filtre-supermarche">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="filtre-supermarche-titre">
-                <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Supermarché</span>
-                <span class="shopsection__count">9 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Supermarché"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Supermarché">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Vinaigrette</span>
-                    <span class="shopcheck__meta">Salade verte · 2 repas</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Vinaigrette"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Vin rouge</span>
-                    <span class="shopcheck__meta">Bœuf bourguignon</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Vin rouge"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pâtes</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pâtes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pesto</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pesto"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Parmesan</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Parmesan"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pâte brisée</span>
-                    <span class="shopcheck__meta">Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pâte brisée"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Beurre demi-sel</span>
-                    <span class="shopcheck__meta">Huîtres</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Beurre demi-sel"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Marrons</span>
-                    <span class="shopcheck__meta">Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Marrons"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bouillon de volaille</span>
-                    <span class="shopcheck__meta">Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bouillon de volaille"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-            <div class="shoplater">
-              <h3 class="shoplater__head">
-                <button class="shoplater__toggle" type="button" aria-expanded="undefined" aria-controls="filtre-supermarche-titre-pasurgent">
-                  <span class="shoplater__title"><span class="icon icon-arrow-down-to-line" aria-hidden="true"></span>Pas urgent · 3</span>
-                  <span class="shoplater__preview">Moutarde, Vinaigre de vin, Sacs poubelle</span>
-                  <span class="icon icon-chevron-down" aria-hidden="true"></span>
-                </button>
-              </h3>
-            </div>
-            <div class="shoptaken">
-              <div class="shoptaken__head">
-                <h3 class="sectionlabel">Pris · 8</h3>
-                <button class="btn btn--ghost" type="button" aria-label="Vider les articles pris, Supermarché">Vider</button>
-              </div>
-              <ul class="shoplist" aria-label="Pris · Supermarché">
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pain de mie</span>
-                    <span class="shopcheck__meta">Croque-monsieur</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pain de mie"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Jambon blanc</span>
-                    <span class="shopcheck__meta">Croque-monsieur</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Jambon blanc"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Emmental râpé</span>
-                    <span class="shopcheck__meta">Croque-monsieur</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Emmental râpé"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Beurre</span>
-                    <span class="shopcheck__meta">6 plats · Croque-monsieur, Bœuf bourguignon, Poulet rôti, Gratin dauphinois, Omelette aux champignons, Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Beurre"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Lait</span>
-                    <span class="shopcheck__meta">3 plats · Croque-monsieur, Gratin dauphinois, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Lait"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Farine</span>
-                    <span class="shopcheck__meta">2 plats · Croque-monsieur, Bœuf bourguignon</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Farine"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Lardons<span class="pending" data-show="en-attente"><span class="icon icon-cloud-upload" aria-hidden="true"></span><span class="sr-only"> (en attente d'envoi)</span></span></span>
-                    <span class="shopcheck__meta">2 plats · Bœuf bourguignon, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Lardons"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Crème fraîche</span>
-                    <span class="shopcheck__meta">3 plats · Gratin dauphinois, Soupe de potimarron, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Crème fraîche"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              </ul>
-            </div>
-          </section>
-          <section class="shopsection" id="filtre-boucherie-titre-magasin" aria-labelledby="filtre-boucherie-titre" data-vue-only="filtre filtre-boucherie">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="filtre-boucherie-titre">
-                <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Boucherie</span>
-                <span class="shopsection__count">2 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Boucherie"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Boucherie">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Poulet fermier</span>
-                    <span class="shopcheck__meta">Poulet rôti</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Poulet fermier"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Chapon</span>
-                    <span class="shopcheck__meta">Chapon rôti aux marrons</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Chapon"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-            <div class="shoptaken">
-              <div class="shoptaken__head">
-                <h3 class="sectionlabel">Pris · 1</h3>
-                <button class="btn btn--ghost" type="button" aria-label="Vider les articles pris, Boucherie">Vider</button>
-              </div>
-              <ul class="shoplist" aria-label="Pris · Boucherie">
-              <li class="shoprow shoprow--done">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="true">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bœuf à braiser</span>
-                    <span class="shopcheck__meta">Bœuf bourguignon</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bœuf à braiser"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              </ul>
-            </div>
-          </section>
-          <section class="shopsection" id="filtre-bio-titre-magasin" aria-labelledby="filtre-bio-titre" data-vue-only="filtre filtre-bio">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="filtre-bio-titre">
-                <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Magasin bio</span>
-                <span class="shopsection__count">5 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Magasin bio"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Magasin bio">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bouillon de légumes</span>
-                    <span class="shopcheck__meta">Soupe de potimarron</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bouillon de légumes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Lentilles vertes</span>
-                    <span class="shopcheck__meta">Salade de lentilles</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Lentilles vertes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Carottes</span>
-                    <span class="shopcheck__meta">Salade de lentilles</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Carottes"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pignons</span>
-                    <span class="shopcheck__meta">Pâtes au pesto</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pignons"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="mixed">
-                  <span class="pickrow__box"><span class="icon icon-minus" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Œufs</span>
-                    <span class="shopcheck__meta">Reste pour Omelette aux champignons · déjà pris pour Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Œufs"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-          </section>
-          <section class="shopsection" id="filtre-sans-titre-magasin" aria-labelledby="filtre-sans-titre" data-vue-only="filtre filtre-sans">
-            <div class="shopsection__title">
-              <h2 class="shopsection__heading" id="filtre-sans-titre">
-                <span class="shopsection__name"><span class="icon icon-ban" aria-hidden="true"></span>Sans magasin</span>
-                <span class="shopsection__count">4 à acheter</span>
-              </h2>
-              <button class="btn btn--ghost shopsection__order" type="button" aria-label="Ordonner les articles, Sans magasin"><span class="icon icon-arrow-up-down" aria-hidden="true"></span><span class="shopsection__orderlabel">Ordonner</span></button>
-            </div>
-            <ul class="shoplist" aria-label="À acheter · Sans magasin">
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Noix de muscade</span>
-                    <span class="shopcheck__meta">2 plats · Gratin dauphinois, Quiche lorraine</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Noix de muscade"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Pain de seigle</span>
-                    <span class="shopcheck__meta">Huîtres</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Pain de seigle"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Bûche glacée (à commander)</span>
-                    <span class="shopcheck__meta">Bûche glacée</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Bûche glacée (à commander)"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-              <li class="shoprow">
-                <button class="shopcheck" type="button" role="checkbox" aria-checked="false">
-                  <span class="pickrow__box"><span class="icon icon-check" aria-hidden="true"></span></span>
-                  <span class="shopcheck__main">
-                    <span class="shopcheck__label">Papier cadeau</span>
-                    <span class="shopcheck__meta">Ajouté à la main</span>
-                  </span>
-                </button>
-                <button class="iconbtn" type="button" aria-haspopup="dialog" aria-label="Options pour Papier cadeau"><span class="icon icon-ellipsis" aria-hidden="true"></span></button>
-              </li>
-            </ul>
-          </section>
-          </div>
-          <p class="shopelse" data-vue-only="filtre-supermarche"><span>11 à acheter dans les autres magasins</span><button class="btn btn--outline" type="button" data-vers="filtre">Tout voir</button></p>
-          <p class="shopelse" data-vue-only="filtre-boucherie"><span>18 à acheter dans les autres magasins</span><button class="btn btn--outline" type="button" data-vers="filtre">Tout voir</button></p>
-          <p class="shopelse" data-vue-only="filtre-bio"><span>15 à acheter dans les autres magasins</span><button class="btn btn--outline" type="button" data-vers="filtre">Tout voir</button></p>
-          <p class="shopelse" data-vue-only="filtre-sans"><span>16 à acheter dans les autres magasins</span><button class="btn btn--outline" type="button" data-vers="filtre">Tout voir</button></p>
-          <div class="empty shopfinished" data-vue-only="filtre-marche">
-            <span class="empty__mark"><span class="icon icon-check" aria-hidden="true"></span></span>
-            <h2 class="empty__title">Marché&nbsp;: tout est pris</h2>
-            <p class="empty__text">Il reste 20 articles à acheter dans les autres magasins.</p>
-            <button class="btn btn--primary" type="button" data-vers="filtre-supermarche">Supermarché · 9 à acheter</button>
-            <button class="btn btn--link" type="button" data-vers="filtre">Voir tous les magasins</button>
-          </div>
-          <div class="empty shopfinished" data-vue-only="filtre-fini">
-            <span class="empty__mark"><span class="icon icon-check" aria-hidden="true"></span></span>
-            <h2 class="empty__title">Boucherie&nbsp;: tout est pris</h2>
-            <p class="empty__text">Il reste 18 articles à acheter dans les autres magasins.</p>
-            <button class="btn btn--primary" type="button" data-vers="filtre-bio">Magasin bio · 5 à acheter</button>
-            <button class="btn btn--link" type="button" data-vers="filtre">Voir tous les magasins</button>
-          </div>
-          <div class="shopgrid shopgrid--one" data-vue-only="filtre-fini">
-          <section class="shopsection shopsection--done" id="fini-boucherie-magasin">
-            <h2 class="shopsection__title">
-              <button class="shopsection__toggle" type="button" aria-expanded="false">
-                <span class="shopsection__name"><span class="icon icon-check" aria-hidden="true"></span>Boucherie</span>
-                <span class="shopsection__count">Tout est pris · 3</span>
-                <span class="icon icon-chevron-down" aria-hidden="true"></span>
-              </button>
-            </h2>
-          </section>
-          </div>
-
-          <!-- Ticket #276, variante C : chaque magasin se replie ; ici, la boucherie seule est ouverte -->
+          <!-- Ticket #276 : chaque magasin se replie ; ici, la boucherie seule est ouverte -->
           <div class="shopgrid" data-vue-only="replie">
           <section class="shopsection shopsection--fold shopsection--done" aria-labelledby="replie-marche">
             <div class="shopsection__title">
@@ -7704,11 +6862,11 @@
             </div>
           </section>
           </div>
-          <p class="shopnone" data-vue-only="barre filtre replie replie-tout"><span class="icon icon-store" aria-hidden="true"></span><span>Aucun article pour Boulangerie.</span></p>
+          <p class="shopnone" data-vue-only="replie replie-tout"><span class="icon icon-store" aria-hidden="true"></span><span>Aucun article pour Boulangerie.</span></p>
 
-          <!-- Tickets #274 et #276 : pendant une recherche, tous les magasins, sans barre ni repli -->
+          <!-- Tickets #274 et #276 : pendant une recherche, tous les magasins, sans repli -->
           <div class="shopgrid" data-vue-only="cherche">
-          <section class="shopsection" id="cherche-marche-magasin" aria-labelledby="cherche-marche">
+          <section class="shopsection" aria-labelledby="cherche-marche">
             <div class="shopsection__title">
               <h2 class="shopsection__heading" id="cherche-marche">
                 <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Marché</span>
@@ -7734,7 +6892,7 @@
               </ul>
             </div>
           </section>
-          <section class="shopsection" id="cherche-supermarche-magasin" aria-labelledby="cherche-supermarche">
+          <section class="shopsection" aria-labelledby="cherche-supermarche">
             <div class="shopsection__title">
               <h2 class="shopsection__heading" id="cherche-supermarche">
                 <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Supermarché</span>
@@ -7792,7 +6950,7 @@
               </ul>
             </div>
           </section>
-          <section class="shopsection" id="cherche-sans-magasin" aria-labelledby="cherche-sans">
+          <section class="shopsection" aria-labelledby="cherche-sans">
             <div class="shopsection__title">
               <h2 class="shopsection__heading" id="cherche-sans">
                 <span class="shopsection__name"><span class="icon icon-ban" aria-hidden="true"></span>Sans magasin</span>
@@ -7825,9 +6983,9 @@
           </section>
           </div>
 
-          <!-- Ticket #276 : un seul magasin dans la liste, rien à choisir : les trois variantes sont pareilles -->
+          <!-- Ticket #276 : un seul magasin dans la liste, rien à replier -->
           <div class="shopgrid shopgrid--one" data-vue-only="seul">
-          <section class="shopsection" id="seul-supermarche-magasin" aria-labelledby="seul-supermarche">
+          <section class="shopsection" aria-labelledby="seul-supermarche">
             <div class="shopsection__title">
               <h2 class="shopsection__heading" id="seul-supermarche">
                 <span class="shopsection__name"><span class="icon icon-store" aria-hidden="true"></span>Supermarché</span>
@@ -7929,7 +7087,7 @@
             </ul>
             <div class="shoplater">
               <h3 class="shoplater__head">
-                <button class="shoplater__toggle" type="button" aria-expanded="undefined" aria-controls="seul-supermarche-pasurgent">
+                <button class="shoplater__toggle" type="button" aria-expanded="false" aria-controls="seul-supermarche-pasurgent">
                   <span class="shoplater__title"><span class="icon icon-arrow-down-to-line" aria-hidden="true"></span>Pas urgent · 3</span>
                   <span class="shoplater__preview">Moutarde, Vinaigre de vin, Sacs poubelle</span>
                   <span class="icon icon-chevron-down" aria-hidden="true"></span>
@@ -8026,7 +7184,6 @@
             </div>
           </section>
           </div>
-          <div class="storebar__space" aria-hidden="true" data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans filtre-fini"></div>
 
           <!-- Aucun repas prévu, aucun article ajouté -->
           <div class="empty" data-vue-only="vide">
@@ -8050,7 +7207,7 @@
       <nav class="tabbar" aria-label="Navigation principale">
         <a class="tab" href="semaine.html"><span class="tab__icon"><span class="icon icon-calendar-days" aria-hidden="true"></span></span>Menus</a>
         <a class="tab" href="plats.html"><span class="tab__icon"><span class="icon icon-cooking-pot" aria-hidden="true"></span></span>Plats</a>
-        <a class="tab" href="courses.html" aria-current="page"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter" data-vue-only="liste masque article ajout deplace">23</span><span class="count" aria-label="24 articles à acheter" data-vue-only="conflit">24</span><span class="count" aria-label="23 articles à acheter" data-vue-only="article-urgent ordre ordre-glisser ordre-menu">23</span><span class="count" aria-label="20 articles à acheter" data-vue-only="pasurgent pasurgent-ouvert article-pasurgent">20</span><span class="count" aria-label="21 articles à acheter" data-vue-only="remis">21</span><span class="count" aria-label="22 articles à acheter" data-vue-only="ordre-clavier ordre-retenu">22</span><span class="count" aria-label="23 articles à acheter" data-vue-only="ajoute">23</span><span class="count" aria-label="22 articles à acheter" data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-vide article-regulier article-rendu article-deja-regulier">22</span><span class="count" aria-label="26 articles à acheter" data-vue-only="reguliers-ajoutes">26</span><span class="count" aria-label="20 articles à acheter" data-vue-only="barre filtre filtre-marche filtre-supermarche filtre-boucherie filtre-bio filtre-sans replie replie-tout cherche">20</span><span class="count" aria-label="18 articles à acheter" data-vue-only="filtre-fini">18</span><span class="count" aria-label="9 articles à acheter" data-vue-only="seul">9</span></span>Courses</a>
+        <a class="tab" href="courses.html" aria-current="page"><span class="tab__icon"><span class="icon icon-shopping-basket" aria-hidden="true"></span><span class="count" aria-label="23 articles à acheter" data-vue-only="liste masque article ajout deplace">23</span><span class="count" aria-label="24 articles à acheter" data-vue-only="conflit">24</span><span class="count" aria-label="23 articles à acheter" data-vue-only="article-urgent ordre ordre-glisser ordre-menu">23</span><span class="count" aria-label="20 articles à acheter" data-vue-only="pasurgent pasurgent-ouvert article-pasurgent">20</span><span class="count" aria-label="21 articles à acheter" data-vue-only="remis">21</span><span class="count" aria-label="22 articles à acheter" data-vue-only="ordre-clavier ordre-retenu">22</span><span class="count" aria-label="23 articles à acheter" data-vue-only="ajoute">23</span><span class="count" aria-label="22 articles à acheter" data-vue-only="reguliers-entree reguliers reguliers-coches reguliers-magasins reguliers-vide article-regulier article-rendu article-deja-regulier">22</span><span class="count" aria-label="26 articles à acheter" data-vue-only="reguliers-ajoutes">26</span><span class="count" aria-label="20 articles à acheter" data-vue-only="replie replie-tout cherche">20</span><span class="count" aria-label="9 articles à acheter" data-vue-only="seul">9</span></span>Courses</a>
         <a class="tab" href="historique.html"><span class="tab__icon"><span class="icon icon-history" aria-hidden="true"></span></span>Historique</a>
       </nav>
     </div>
