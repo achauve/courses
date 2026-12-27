@@ -13,6 +13,7 @@ import { EVERY_INITIAL_CATEGORY } from "@/lib/model/initial-data";
 import { courseRank, type Course } from "@/lib/model/courses";
 import { rememberItems, type RememberedItem } from "@/lib/model/item-memory";
 import { normalizeLabel, searchKey } from "@/lib/model/labels";
+import { shownMealDishes } from "@/lib/model/merged-dishes";
 import { planLengthOf, type PlanLength } from "@/lib/model/plan-length";
 import type {
   Category,
@@ -108,8 +109,12 @@ export interface DishList {
 }
 
 export interface MealEntry {
+  /** Its row, whose `dishId` is the dish shown (`shownMealDishes`). */
   mealDish: MealDish;
-  /** The dish, even deleted: past meals keep showing it. */
+  /**
+   * The dish, even deleted: past meals keep showing it. Never one merged
+   * into another (ticket #275): the dish kept is there instead.
+   */
   dish: DishView;
   /** True while this entry or its dish has a change waiting to be sent. */
   pending: boolean;
@@ -455,8 +460,8 @@ export function selectLastMealDates(
   today: CivilDate,
 ): Map<string, CivilDate> {
   const last = new Map<string, CivilDate>();
-  for (const row of snapshot.mealDishes) {
-    if (!isLive(row) || row.date >= today) continue;
+  for (const row of shownMealDishes(snapshot)) {
+    if (row.date >= today) continue;
     const known = last.get(row.dishId);
     if (known === undefined || row.date > known) last.set(row.dishId, row.date);
   }
@@ -493,8 +498,7 @@ export function selectMealUses(
 ): Map<string, MealUse> {
   const uses = new Map<string, MealUse>();
   const meals = new Set<string>();
-  for (const row of snapshot.mealDishes) {
-    if (!isLive(row)) continue;
+  for (const row of shownMealDishes(snapshot)) {
     const meal = `${row.dishId} ${row.date} ${row.slot}`;
     if (meals.has(meal)) continue;
     meals.add(meal);
@@ -720,10 +724,10 @@ export function selectMeals(
     ]),
   );
 
-  for (const mealDish of snapshot.mealDishes) {
+  for (const mealDish of shownMealDishes(snapshot)) {
     const day = days.get(mealDish.date);
     const dish = dishes.get(mealDish.dishId);
-    if (!isLive(mealDish) || day === undefined || dish === undefined) continue;
+    if (day === undefined || dish === undefined) continue;
     day[mealDish.slot].push({
       mealDish,
       dish,
@@ -838,7 +842,7 @@ export function selectUpcomingMeals(
   const slots: MealSlot[] = ["lunch", "dinner"];
   const dishIds = new Set(typeof dishId === "string" ? [dishId] : dishId);
   const meals = new Map<string, UpcomingMeal>();
-  for (const mealDish of snapshot.mealDishes) {
+  for (const mealDish of shownMealDishes(snapshot)) {
     if (!dishIds.has(mealDish.dishId) || !isUpcoming(mealDish, today)) {
       continue;
     }
@@ -945,7 +949,7 @@ export function selectShoppingList(
         ...line,
         defaultStoreId: liveStore(line.defaultStoreId),
       })),
-      mealDishes: snapshot.mealDishes,
+      mealDishes: shownMealDishes(snapshot),
       shoppingItems: snapshot.shoppingItems
         .filter((item) => !isBoughtBefore(item, from))
         .map((item) => ({ ...item, storeId: liveStore(item.storeId) })),

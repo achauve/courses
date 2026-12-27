@@ -208,7 +208,19 @@ describe("dish", () => {
     recipeUrl: null,
     course: "main",
     defaultStoreId: null,
+    mergedInto: null,
   };
+
+  it("may name the dish that replaces it, or none (ticket #275)", () => {
+    expect(dishSchema.safeParse({ ...dish, mergedInto: newId() }).success).toBe(
+      true,
+    );
+    for (const mergedInto of ["Gratin", "", undefined]) {
+      expect(issuePaths(dishSchema.safeParse({ ...dish, mergedInto }))).toEqual(
+        ["mergedInto"],
+      );
+    }
+  });
 
   it("may have a store of its own, an identifier, or none (ticket #124)", () => {
     expect(

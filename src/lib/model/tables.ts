@@ -125,7 +125,10 @@ export const SERVER_ONLY_COLUMNS = [
   "serverVersion",
 ] as const;
 
-/** Tables in dependency order: a table only references tables listed before it. */
+/**
+ * Tables in dependency order: a table only references tables listed before
+ * it, or itself (`dishes.mergedInto`).
+ */
 export const TABLES = {
   categories: {
     sqlName: "categories",
@@ -189,6 +192,16 @@ export const TABLES = {
         type: "uuid",
         nullable: true,
         references: "stores",
+        addedLater: { value: null },
+      },
+      /**
+       * The dish that replaces this one once deleted (ticket #275): its meals
+       * show that dish (`merged-dishes.ts`). Says nothing on a live dish.
+       */
+      mergedInto: {
+        type: "uuid",
+        nullable: true,
+        references: "dishes",
         addedLater: { value: null },
       },
     },

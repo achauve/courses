@@ -3,6 +3,7 @@
  * functions over a snapshot of the local database, like `queries.ts`.
  */
 import { addDays, type CivilDate } from "@/lib/model/dates";
+import { shownMealDishes } from "@/lib/model/merged-dishes";
 
 import { selectMeals, type DayMeals, type Snapshot } from "./queries";
 
@@ -65,8 +66,8 @@ export function selectHistory(
 ): History {
   const dishIds = new Set(snapshot.dishes.map((dish) => dish.id));
   const pastDates = new Set<CivilDate>();
-  for (const row of snapshot.mealDishes) {
-    if (row.deletedAt === null && row.date < today && dishIds.has(row.dishId)) {
+  for (const row of shownMealDishes(snapshot)) {
+    if (row.date < today && dishIds.has(row.dishId)) {
       pastDates.add(row.date);
     }
   }

@@ -200,6 +200,7 @@ describe("buildShoppingList, dishes without ingredient", () => {
     recipeUrl: null,
     course: "main" as const,
     defaultStoreId: null,
+    mergedInto: null,
   };
   const tuesday = addDays(START, 1);
   const thursday = addDays(START, 3);
@@ -741,6 +742,7 @@ describe("« pas urgent », for this list only (ticket #138)", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
     };
     const ingredient = {
       ...newRowDefaults(),
@@ -837,6 +839,7 @@ describe("« pas urgent », for this list only (ticket #138)", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
     };
     const without = { ...withIngredient, id: newId(), name: "Plat B" };
     const ingredient = {
@@ -994,6 +997,7 @@ describe("the order of addition (ticket #158)", () => {
       recipeUrl: null,
       course: "main",
       defaultStoreId: null,
+      mergedInto: null,
     };
   }
 
@@ -1280,6 +1284,7 @@ describe("an article of the menu taken out of the list (ticket #159)", () => {
     recipeUrl: null,
     course: "main",
     defaultStoreId: null,
+    mergedInto: null,
   };
   const gratin: Dish = { ...capers, id: newId(), name: "Gratin" };
   const caper: DishIngredient = {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Conflict, ConflictSnapshot } from "@/lib/local-db/hooks";
 import { mealDishId, mealRemarkId, newId } from "@/lib/model/ids";
+import { quoted } from "@/lib/quote";
 import { newRowDefaults, type Rows } from "@/lib/model/schema";
 import { TABLE_NAMES } from "@/lib/model/tables";
 
@@ -25,6 +26,63 @@ describe("ofName", () => {
 });
 
 describe("describeConflict", () => {
+  it("says that the meals of a merged dish go to the dish kept (ticket #275)", () => {
+    const dishOf = (name: string): Rows["dishes"] => ({
+      ...newRowDefaults(),
+      id: newId(),
+      name,
+      recipeUrl: null,
+      course: "main",
+      defaultStoreId: null,
+      mergedInto: null,
+    });
+    const kept = dishOf("Gratin");
+    const back: Rows["dishes"] = {
+      ...dishOf("Gratin savoyard"),
+      mergedInto: kept.id,
+      conflictKind: "delete",
+      conflictBy: BY,
+      conflictAt: AT,
+    };
+    const mealDish = {
+      ...newRowDefaults(),
+      id: mealDishId("2026-12-21", "lunch", back.id),
+      date: "2026-12-21",
+      slot: "lunch" as const,
+      dishId: back.id,
+    };
+    const describe = (table: "dishes" | "mealDishes", dish: Rows["dishes"]) =>
+      describeConflict(
+        {
+          table,
+          kind: "delete",
+          row:
+            table === "dishes"
+              ? dish
+              : {
+                  ...mealDish,
+                  conflictKind: "delete",
+                  conflictBy: BY,
+                  conflictAt: AT,
+                },
+          original: null,
+          by: BY,
+          byName: "Alex",
+          at: AT,
+        } as Conflict,
+        snapshotOf({ dishes: [dish, kept], mealDishes: [mealDish] }),
+        "2026-12-20",
+      );
+
+    expect(describe("dishes", back).versions[1].meta).toBe(
+      `Ses repas passeront à ${quoted("Gratin")}`,
+    );
+    // A meal of a dish that is merged is named after the dish it shows.
+    const meal = describe("mealDishes", { ...back, deletedAt: AT });
+    expect(meal.title).toBe("Gratin");
+    expect(meal.dishId).toBe(kept.id);
+  });
+
   it("says which meals to come lose a dish deleted on the other side", () => {
     const dish: Rows["dishes"] = {
       ...newRowDefaults(),
@@ -33,6 +91,7 @@ describe("describeConflict", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
       conflictKind: "delete",
       conflictBy: BY,
       conflictAt: AT,
@@ -143,6 +202,7 @@ describe("describeConflict", () => {
       recipeUrl: null,
       course: "main",
       defaultStoreId: market.id,
+      mergedInto: null,
     };
     const copy: Rows["dishes"] = {
       ...original,
@@ -183,6 +243,7 @@ describe("describeConflict", () => {
       recipeUrl: "https://recettes.example.test/tajine",
       course: "main",
       defaultStoreId: null,
+      mergedInto: null,
     };
     const copy: Rows["dishes"] = {
       ...original,
