@@ -46,9 +46,17 @@ updates:
       # the CI (scripts/check-otel-peers.mjs, run by `pnpm test`).
       # Remove these rules, and raise the bounds if needed, once @vercel/otel
       # supports the newer versions: docs/dependencies.md, "OpenTelemetry".
+      # The bound of `@opentelemetry/api` is not @vercel/otel's (`<2.0.0`) but
+      # lower: the SDK packages installed (core, resources, sdk-logs,
+      # sdk-metrics, sdk-trace, sdk-trace-base, 2.x and 0.223.x) declare the
+      # peer range `<1.10.0`, and the CI does not see an `api` 1.10 linked to
+      # them (checked on PR #260 with `pnpm peers check --lockfile-only`).
+      # Raise it, or remove it, once the SDK version installed declares a
+      # wider range: see docs/dependencies.md, "Un plafond plus bas pour
+      # `@opentelemetry/api`", for the command that tells.
       - dependency-name: "@opentelemetry/api"
         versions:
-          - ">=2.0.0"
+          - ">=1.10.0"
       - dependency-name: "@opentelemetry/api-logs"
         versions:
           - ">=0.300.0"
