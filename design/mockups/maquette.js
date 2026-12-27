@@ -61,24 +61,27 @@
       var el = e.target.closest && e.target.closest("[data-plier]");
       if (!el) return;
       if (el.dataset.plier === "un") {
-        var open = el.getAttribute("aria-expanded") !== "true";
-        fold(el, open);
+        fold(el, el.getAttribute("aria-expanded") !== "true");
       } else {
-        var opened = Array.prototype.filter.call(document.querySelectorAll("[data-plier=un]"), function (b) { return b.offsetParent; });
-        var some = opened.some(function (b) { return b.getAttribute("aria-expanded") === "true"; });
-        opened.forEach(function (b) { fold(b, !some); });
+        var open = !someOpen();
+        toBuy().forEach(function (b) { fold(b, open); });
       }
       labels();
     });
+    // « Tout replier » n'agit que sur les magasins où il reste à acheter.
+    function toBuy() {
+      return Array.prototype.filter.call(document.querySelectorAll(".shopsection:not(.shopsection--done) [data-plier=un]"), function (b) { return b.offsetParent; });
+    }
+    function someOpen() {
+      return toBuy().some(function (b) { return b.getAttribute("aria-expanded") === "true"; });
+    }
     function fold(button, open) {
       button.setAttribute("aria-expanded", String(open));
       document.getElementById(button.getAttribute("aria-controls")).hidden = !open;
     }
     function labels() {
-      var buttons = Array.prototype.filter.call(document.querySelectorAll("[data-plier=un]"), function (b) { return b.offsetParent; });
-      var some = buttons.some(function (b) { return b.getAttribute("aria-expanded") === "true"; });
       var all = document.querySelector("[data-plier=tout]");
-      if (all && buttons.length) all.textContent = some ? "Tout replier" : "Tout déplier";
+      if (all && toBuy().length) all.textContent = someOpen() ? "Tout replier" : "Tout déplier";
     }
     window.addEventListener("load", labels);
   });

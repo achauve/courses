@@ -3458,7 +3458,7 @@ const BOARD = [
   {
     id: "acces-magasin",
     title: "Liste de courses — magasins repliables (ticket #276)",
-    text: "En magasin, arriver vite à sa liste. Chaque magasin se replie en une ligne&nbsp;: son nom, ses premiers articles et le nombre à acheter. «&nbsp;Tout replier&nbsp;» et «&nbsp;Tout déplier&nbsp;» agissent sur toute la liste. L'appareil retient les replis. Ces gestes sont jouables ici&nbsp;; cocher ne l'est pas. Pendant une recherche (#274) ou avec un seul magasin, rien ne se replie. Écran choisi par le propriétaire parmi trois&nbsp;: les deux autres sont décrits dans design/README.md.",
+    text: "En magasin, arriver vite à sa liste. Chaque magasin se replie en une ligne&nbsp;: son nom, ses premiers articles et le nombre à acheter. «&nbsp;Tout replier&nbsp;» et «&nbsp;Tout déplier&nbsp;» agissent sur les magasins où il reste à acheter. L'appareil retient les replis. Ces gestes sont jouables ici&nbsp;; cocher ne l'est pas. Pendant une recherche (#274) ou avec un seul magasin, rien ne se replie. Écran choisi par le propriétaire parmi trois&nbsp;: les deux autres sont décrits dans design/README.md.",
     rows: [
       [
         phone("Boucherie ouverte, le reste replié", "courses.html?theme=light&vue=replie", "Liste de courses, un magasin ouvert"),
