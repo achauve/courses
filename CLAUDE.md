@@ -80,6 +80,7 @@ Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system
 - Tests unitaires à côté du code testé (`*.test.ts` ou `*.test.tsx`), avec Testing Library et des requêtes par rôle accessible.
 - Tests de bout en bout dans `e2e/`, exécutés sur le build de production.
 - Textes d'interface en français, `lang="fr"` sur la balise `<html>`.
+- Un écart de peer dependencies accepté s'ajoute à `scripts/peer-exceptions.json` (raison, date de revue) ; voir `docs/dependencies.md`.
 
 ## Installation et mode hors ligne
 
