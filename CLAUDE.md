@@ -52,7 +52,7 @@ src/app/api/auth/           Routes de connexion `request`, `verify` et `logout`,
 src/app/connexion/          Page de connexion, hors de la coque
 src/components/app-shell/   Coque : AppShell, SignInGate (verrou), Sidebar (≥ 1024 px), TabBar (mobile), PageHeader, SyncStatusIndicator, ConflictCounter
 src/components/pwa/         PwaProvider (service worker, stockage persistant, installation) et encarts « Installer l'application » / « Nouvelle version »
-src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`, et composants du design écrits à la main : Sheet (panneau), ConfirmDialog (confirmation), Chip (pastille à bascule), UndoToast (message temporaire « Annuler ») ; styles.ts : classes des boutons de 44 px et des champs du design
+src/components/ui/          Composants shadcn/ui, ajoutés avec `pnpm dlx shadcn@latest add <composant>`, et composants du design écrits à la main : Sheet (panneau), ConfirmDialog (confirmation), Chip (pastille à bascule), UndoToast (message temporaire « Annuler »), SearchField (champ de recherche) ; styles.ts : classes des boutons de 44 px et des champs du design
 src/features/<domaine>/     Écrans : composants client rendus par les pages de src/app/(app)/
 src/db/                     Postgres, côté serveur uniquement : migrations SQL (`migrations/`), exécution, données de démonstration
 src/lib/                    Utilitaires partagés (`cn` dans utils.ts, nom de l'application, état de synchronisation, `useIsDesktop`)
@@ -98,6 +98,7 @@ Décrit dans `docs/data-model.md`, d'après l'ADR `docs/adr/0001-offline-sync.md
 - Une migration fusionnée n'est jamais modifiée : en ajouter une nouvelle dans `src/db/migrations/`.
 - Les écrans lisent et écrivent dans la base locale, pas dans Postgres ; `src/db/` ne doit pas être importé depuis le code du navigateur.
 - Une nouvelle lecture partagée des données du foyer passe par `householdQuery` (`src/lib/local-db/hooks.tsx`), qui ne donne rien sur un appareil verrouillé.
+- Toute lecture de `mealDishes` qui montre un plat passe par `src/lib/model/merged-dishes.ts` (`shownMealDishes`, `shownDishOf`) : un plat fusionné se lit comme le plat gardé. `src/lib/model/meal-reads.test.ts` liste ces lectures ; une nouvelle s'y ajoute.
 
 ## Synchronisation
 
