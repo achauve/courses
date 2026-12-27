@@ -12,6 +12,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 
 import {
@@ -31,6 +32,7 @@ import { createSession, disconnectSessions } from "@/server/auth/store";
 import { hashToken, newToken } from "@/server/auth/tokens";
 
 import { createSyncRoutes, type Guard, type SyncRoutes } from "./http";
+import { SYNC_LOCK } from "./push";
 import { ALICE, browserRequest, openSyncDatabase } from "./testing";
 
 type Step = "push" | "pull";
@@ -193,6 +195,37 @@ describe("the calls of a session in a minute", () => {
       expect(statuses.filter((status) => status === 429)).toHaveLength(10);
     } finally {
       for (const connection of connections) await connection.close();
+    }
+  });
+
+  it("do not make a pull wait for a push of the same session", async () => {
+    const pushing = await openRuntimeDatabase(database);
+    // Another push holds the lock: the one below is counted, then waits.
+    await database.client.query("begin");
+    await database.client.query("select pg_advisory_xact_lock($1)", [
+      SYNC_LOCK,
+    ]);
+    try {
+      let answered = false;
+      const push = call("push", token, routesOn(pushing)).finally(() => {
+        answered = true;
+      });
+      await vi.waitFor(async () => {
+        const { rows } = await database.client.query(
+          "select 1 from pg_locks where locktype = 'advisory' and not granted and pid = $1",
+          [(pushing.client as unknown as { processID: number }).processID],
+        );
+        expect(rows).toHaveLength(1);
+      });
+
+      expect((await call("pull")).status).toBe(200);
+      expect(answered).toBe(false);
+
+      await database.client.query("commit");
+      expect((await push).status).toBe(200);
+    } finally {
+      await database.client.query("rollback");
+      await pushing.close();
     }
   });
 

@@ -146,7 +146,7 @@ Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), 
 - **Le rythme permis dépasse ce qu'un appareil peut demander** : une longue file hors ligne envoyée d'un coup, puis une synchro après chaque geste, ne reçoit jamais de `429`. `rate.pgtest.ts` le joue avec le vrai moteur.
 - **Un lot qui échoue rétrécit** (voir « Un cycle ») : ce qui ne passe pas en une fois passe en plusieurs.
 
-**Compter les appels.** Le compte est dans `auth_sessions` (migration `0024`), écrit par la requête qui lit la session : aucun aller-retour de plus, et deux appels simultanés comptent pour deux. La minute commence au premier appel et a une durée fixe ; un appel refusé ne la prolonge pas. Une session finie ou à vider répond toujours `401`, jamais `429`.
+**Compter les appels.** Le compte est dans `auth_sessions` (migration `0024`), écrit par la requête qui lit la session : aucun aller-retour de plus, et deux appels simultanés comptent pour deux. La minute commence au premier appel et a une durée fixe ; un appel refusé ne la prolonge pas. Une session finie ou à vider répond toujours `401`, jamais `429`. La ligne de la session est donc écrite à chaque appel, et plus seulement une fois par heure ; elle est libérée avant le push ou le pull lui-même, donc un `pull` n'attend pas un `push` de la même session.
 
 **`statement_timeout` compte aussi l'attente d'un verrou.** `processPush` ouvre donc sa transaction avec 15 s, prend le verrou, puis passe à 5 s pour le reste. Les réglages sont posés par `set local` et finissent avec la transaction (voir [deployment.md](deployment.md), « Pour l'équipe »).
 

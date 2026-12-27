@@ -1972,23 +1972,32 @@ describe("what triggers a sync", () => {
     const delays = (spy: { mock: { calls: unknown[][] } }) =>
       spy.mock.calls.map(([, delay]) => Number(delay));
 
-    it("is asked again by itself when it said to, and the queue leaves", async () => {
-      await store.categories.create({ label: "En attente" });
+    it("is asked again by itself each time it said to, and the queue leaves whole", async () => {
+      for (const label of ["Un", "Deux", "Trois"]) {
+        await store.categories.create({ label });
+      }
+      const queued = (await listPendingMutations(db)).map(({ id }) => id);
       const accept = server.onPush;
-      server.onPush = () => wait(1);
+      const waiting: unknown[] = [];
       stop = engine.start();
-      await vi.waitFor(() => expect(engine.getState().status).toBe("error"));
-      expect(await listPendingMutations(db)).toHaveLength(1);
-      const asked = server.pushes.length;
-      server.onPush = accept;
+      server.onPush = (body) => {
+        if (server.pushes.length > 3) return accept(body);
+        waiting.push(engine.getState().status);
+        return wait(1);
+      };
 
       await vi.waitFor(
         () => expect(engine.getState().status).toBe("synced"),
-        3000,
+        6000,
       );
-      expect(server.pushes).toHaveLength(asked + 1);
+
+      // Never locked, and the same queue each time.
+      expect(waiting).toEqual(["syncing", "syncing", "syncing"]);
+      expect(
+        server.pushes.map(({ mutations }) => mutations.map(({ id }) => id)),
+      ).toEqual([queued, queued, queued, queued]);
       expect(await listPendingMutations(db)).toEqual([]);
-    });
+    }, 10_000);
 
     it("never has the device wait for more than a minute", async () => {
       const timers = vi.spyOn(globalThis, "setTimeout");
