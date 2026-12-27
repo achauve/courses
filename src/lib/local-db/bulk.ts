@@ -10,6 +10,8 @@
 import type { Course } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
 import { dishCategoryId } from "@/lib/model/ids";
+import { shownDishOf } from "@/lib/model/merged-dishes";
+import type { MealDish } from "@/lib/model/schema";
 
 import { isUpcoming } from "./queries";
 import { RowNotFoundError, type WriteContext } from "./write";
@@ -147,15 +149,41 @@ export async function setCourse(
 }
 
 /**
+ * The rows of the meals from `today` on that show a dish, those of the
+ * dishes merged into it included (ticket #275): what its deletion takes out.
+ */
+export async function upcomingMealsOf(
+  tx: WriteContext,
+  dishId: string,
+  today: CivilDate,
+): Promise<MealDish[]> {
+  const dishes = await tx.all("dishes");
+  const shownDish = shownDishOf(dishes);
+  const rows: MealDish[] = [];
+  for (const { id } of dishes) {
+    if (shownDish(id) !== dishId) continue;
+    rows.push(...(await tx.where("mealDishes", "dishId", id)));
+  }
+  return rows.filter((row) => isUpcoming(row, today));
+}
+
+/**
  * Deletes a dish and takes it out of the meals from `today` on; past meals
  * keep it. The one rule of a deletion, for the form and for the table.
  * Returns what it changed; nothing for a dish already deleted.
+ *
+ * A dish that came back from a merge is deleted, not merged: its past meals
+ * keep its own name.
  */
 export async function removeDish(
   tx: WriteContext,
   dishId: string,
   today: CivilDate,
 ): Promise<BulkChange[]> {
+  const dish = await tx.get("dishes", dishId);
+  if (dish !== undefined && isLive(dish)) {
+    await tx.update("dishes", dishId, { mergedInto: null });
+  }
   if (!(await tx.remove("dishes", dishId))) return [];
   const changes: BulkChange[] = [
     {
@@ -166,8 +194,7 @@ export async function removeDish(
       after: { deleted: true },
     },
   ];
-  for (const mealDish of await tx.where("mealDishes", "dishId", dishId)) {
-    if (!isUpcoming(mealDish, today)) continue;
+  for (const mealDish of await upcomingMealsOf(tx, dishId, today)) {
     await tx.remove("mealDishes", mealDish.id);
     changes.push({
       table: "mealDishes",

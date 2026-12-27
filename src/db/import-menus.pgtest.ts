@@ -372,6 +372,45 @@ describe("importMenus", () => {
     ).toEqual([{ dish_id: own }]);
   });
 
+  it("takes a dish merged into another as that one, and writes no meal again (ticket #275)", async () => {
+    await importMenus(client, FILE);
+    const kept = newId();
+    await client.query(
+      "insert into dishes (id, name) values ($1, 'Tarte du jardin')",
+      [kept],
+    );
+    await client.query(
+      "update dishes set deleted_at = now(), merged_into = $2 where id = $1",
+      [importedDishId("Tarte verte"), kept],
+    );
+    const before = await counts();
+
+    expect(await importMenus(client, FILE)).toMatchObject({
+      dishesCreated: 0,
+      mealDishesInserted: 0,
+      skippedMeals: [],
+    });
+    expect(await counts()).toEqual(before);
+
+    const longer = {
+      meals: [
+        ...FILE.meals,
+        {
+          date: "2024-03-08",
+          slot: "lunch",
+          entries: [{ kind: "dish", name: "Tarte verte" }],
+        },
+      ],
+    };
+    expect(await importMenus(client, longer)).toMatchObject({
+      dishesCreated: 0,
+      mealDishesInserted: 1,
+    });
+    expect(await mealEntries("2024-03-08", "lunch")).toEqual([
+      "Tarte du jardin",
+    ]);
+  });
+
   it("writes nothing in a dry run, and says the same", async () => {
     const before = await counts();
     const { rows: version } = await client.query(

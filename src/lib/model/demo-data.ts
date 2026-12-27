@@ -269,6 +269,7 @@ export function buildDemoData(startDate: CivilDate): Dataset {
       name: dish.name,
       recipeUrl: null,
       defaultStoreId: null,
+      mergedInto: null,
       course: dish.course ?? DEFAULT_COURSE,
     })),
     stores: STORES.map((store, index) => ({

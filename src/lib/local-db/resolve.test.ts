@@ -57,6 +57,7 @@ async function dishPair() {
     recipeUrl: null,
     course: "main" as const,
     defaultStoreId: null,
+    mergedInto: null,
   };
   const copy = {
     ...synced(4),
@@ -65,6 +66,7 @@ async function dishPair() {
     recipeUrl: null,
     course: "main" as const,
     defaultStoreId: null,
+    mergedInto: null,
     ...copyOf(original.id),
   };
   await db.dishes.bulkAdd([original, copy]);
@@ -83,6 +85,7 @@ describe("resolutionChoices", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
     };
     const copy = { ...original, id: newId(), ...copyOf(original.id) };
     expect(resolutionChoices({ table: "dishes", row: copy, original })).toEqual(
@@ -122,6 +125,7 @@ describe("resolutionChoices", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
       ...deleteMention,
     };
     expect(resolutionChoices({ table: "dishes", row, original: null })).toEqual(
@@ -240,6 +244,7 @@ describe("resolveConflict", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
       ...deleteMention,
     };
     await db.dishes.add(dish);

@@ -311,6 +311,7 @@ describe("ShoppingScreen", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
     };
     const planned = mealDishId(TODAY, "dinner", lasagna.id);
     const user = await renderScreen({
@@ -384,6 +385,7 @@ describe("ShoppingScreen", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
     };
     const user = await renderScreen({
       ...data,
@@ -559,6 +561,7 @@ describe("ShoppingScreen", () => {
       recipeUrl: null,
       course: "main" as const,
       defaultStoreId: null,
+      mergedInto: null,
     };
     const user = await renderScreen({
       ...data,

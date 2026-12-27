@@ -54,6 +54,7 @@ function serverDish(id: string, name: string, serverVersion: number): Dish {
     recipeUrl: null,
     course: "main",
     defaultStoreId: null,
+    mergedInto: null,
     serverVersion,
     createdAt: NOW,
     updatedAt: NOW,

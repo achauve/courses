@@ -97,6 +97,9 @@ describe("catalogue structure", () => {
   it("lists tables in dependency order", () => {
     const seen = new Set<string>();
     for (const table of TABLE_NAMES) {
+      // A dish may name another dish (ticket #275): its reference is only
+      // checked at the end of a transaction.
+      seen.add(table);
       const columns: Record<string, ColumnDef> = tables[table].columns;
       for (const column of Object.values(columns)) {
         if (column.references)
@@ -104,7 +107,6 @@ describe("catalogue structure", () => {
             column.references,
           );
       }
-      seen.add(table);
     }
   });
 

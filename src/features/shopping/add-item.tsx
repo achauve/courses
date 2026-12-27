@@ -50,9 +50,12 @@ export const LAST_STORE = "shopping.last-store";
 export function AddItem({
   stores,
   lines,
+  onAdd,
 }: {
   stores: Store[];
   lines: ShoppingLineView[];
+  /** An article is being added. */
+  onAdd: () => void;
 }) {
   const localStore = useLocalStore();
   const memory = useRememberedItems();
@@ -110,6 +113,7 @@ export function AddItem({
     setActive(null);
     setStoreChosen(false);
     setFailed(false);
+    onAdd();
     try {
       await localStore.shopping.addItem({
         label: added,

@@ -6,6 +6,7 @@ import {
   Check,
   ListPlus,
   Repeat,
+  Search,
   ShoppingBasket,
   Store,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -54,6 +56,8 @@ import { ImportList } from "./import-list";
 import { isManual, ItemSheet } from "./item-sheet";
 import type { RegularCheck } from "./regular-check";
 import { RegularPanel } from "./regular-panel";
+import { isSearch, nothingFoundTitle, searchSections } from "./search-list";
+import { ShoppingSearch } from "./shopping-search";
 import { sectionKey, ShoppingSection } from "./shopping-section";
 import {
   clearedMessage,
@@ -156,6 +160,10 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const regularItems = useRegularItems();
   const [regularOpen, setRegularOpen] = useState(false);
   const [notice, setNotice] = useState<UndoNotice | null>(null);
+  const [query, setQuery] = useState("");
+  // Where the page was before the search, and where to put it back after.
+  const beforeSearch = useRef(0);
+  const scrollBack = useRef<number | null>(null);
   // The article to give the focus to once a deletion is announced: the one
   // that took its place, or the article itself put back.
   const focusTarget = useRef<FocusTarget | null>(null);
@@ -210,6 +218,27 @@ function ShoppingList({ today }: { today: CivilDate }) {
       await localStore.shopping.updateItem(article.id, {}, article);
     }
   };
+
+  // A search (ticket #274) only narrows what is shown: neither what is folded
+  // nor what is hidden changes, and the list comes back as it was.
+  const searching = isSearch(query) && total > 0;
+  const results = searching && list ? searchSections(list.sections, query) : [];
+  const search = (text: string) => {
+    if (isSearch(text) && !isSearch(query)) {
+      beforeSearch.current = window.scrollY;
+    } else if (!isSearch(text) && isSearch(query)) {
+      scrollBack.current = beforeSearch.current;
+    }
+    setQuery(text);
+  };
+  // Before the whole list is painted: a few results make a short page.
+  useLayoutEffect(() => {
+    if (scrollBack.current === null) return;
+    window.scrollTo({ top: scrollBack.current, behavior: "instant" });
+    scrollBack.current = null;
+  }, [query]);
+  // What is added may not match the search: it would not show up.
+  const endSearch = () => setQuery("");
 
   const toggleSet = (set: ReadonlySet<string>, key: string, on: boolean) => {
     const next = new Set(set);
@@ -282,6 +311,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
     store: { id: string; label: string } | null,
   ) => {
     setImporting(false);
+    endSearch();
     openIfAllTaken(store?.id ?? null);
     notify(
       importedMessage(ids.length, store),
@@ -299,6 +329,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
   // articles, and the lines they joined are as they were.
   const regularAdded = (ids: string[], items: RegularCheck[]) => {
     setRegularOpen(false);
+    endSearch();
     for (const { label, store } of items) {
       openIfAllTaken(store?.id ?? null);
       order.flash(lineKey(label, store?.id ?? null));
@@ -481,7 +512,8 @@ function ShoppingList({ today }: { today: CivilDate }) {
     hideSetting !== undefined &&
     order.ready &&
     total > 0 &&
-    (!allTaken || reviewing);
+    (searching || !allTaken || reviewing);
+  const showEmpty = !searching && !reviewing && allTaken;
 
   return (
     <>
@@ -504,7 +536,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
 
       {list && stores ? (
         <>
-          <AddItem stores={stores} lines={list.lines} />
+          <AddItem stores={stores} lines={list.lines} onAdd={endSearch} />
           {/* Several articles at once: side by side from 375 px. */}
           <div className="-mt-1.5 -ml-1.5 flex flex-wrap lg:mt-1 lg:gap-1">
             <Button
@@ -526,8 +558,21 @@ function ShoppingList({ today }: { today: CivilDate }) {
             </Button>
           </div>
 
-          {showList ? (
-            <div className="flex items-center justify-between gap-2 lg:mt-2">
+          {total > 0 ? (
+            <ShoppingSearch
+              value={query}
+              onChange={search}
+              found={
+                searching
+                  ? results.reduce((sum, { lines }) => sum + lines.length, 0)
+                  : null
+              }
+              className="mt-1 lg:mt-2 lg:max-w-xl"
+            />
+          ) : null}
+
+          {showList && !searching ? (
+            <div className="mt-1 flex items-center justify-between gap-2 lg:mt-2">
               <Chip
                 pressed={hideSetting === "1"}
                 onClick={() => {
@@ -551,12 +596,13 @@ function ShoppingList({ today }: { today: CivilDate }) {
 
           {showList ? (
             <div ref={listRef} className="lg:mt-4 lg:columns-2 lg:gap-6">
-              {list.sections.map((section) => {
+              {(searching ? results : list.sections).map((section) => {
                 const key = sectionKey(section);
                 return (
                   <ShoppingSection
                     key={key}
                     section={section}
+                    searching={searching}
                     hideTaken={hideTaken}
                     settling={settling}
                     open={reviewing || opened.has(key)}
@@ -575,6 +621,14 @@ function ShoppingList({ today }: { today: CivilDate }) {
             </div>
           ) : null}
 
+          {searching && results.length === 0 ? (
+            <Empty
+              icon={<Search aria-hidden="true" className="size-6" />}
+              title={nothingFoundTitle(query)}
+              text="La recherche parcourt tous les magasins, les articles pris et les articles pas urgents."
+            />
+          ) : null}
+
           {total === 0 ? (
             <Empty
               icon={<ShoppingBasket aria-hidden="true" className="size-6" />}
@@ -591,7 +645,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
             </Empty>
           ) : null}
 
-          {allTaken && !reviewing && notUrgent > 0 ? (
+          {showEmpty && notUrgent > 0 ? (
             <Empty
               icon={<Check aria-hidden="true" className="size-6" />}
               title={NOTHING_URGENT_TITLE}
@@ -614,7 +668,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
             </Empty>
           ) : null}
 
-          {allTaken && !reviewing && notUrgent === 0 ? (
+          {showEmpty && notUrgent === 0 ? (
             <Empty
               icon={<Check aria-hidden="true" className="size-6" />}
               title="Tout est pris"
@@ -721,7 +775,7 @@ type EmptyProps = {
   icon: ReactNode;
   title: string;
   text: string;
-  children: ReactNode;
+  children?: ReactNode;
 };
 
 function Empty({ icon, title, text, children }: EmptyProps) {

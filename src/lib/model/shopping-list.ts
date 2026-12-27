@@ -11,7 +11,9 @@
  * in it (`shoppingPlaces`). Ticket #158: the labels without one come after,
  * in the order they were added to the list (`compareAdded`). Ticket #159:
  * an article of the menu taken out of the list is marked on its state, and
- * left out (`isRemoved`); the menu is not touched.
+ * left out (`isRemoved`); the menu is not touched. Ticket #275: a dish of a
+ * meal may be shown in place of one merged into it; the articles they share
+ * keep their state (`joinStates`).
  */
 import { WEEK_LENGTH, isInWindow, type CivilDate } from "./dates";
 import {
@@ -22,6 +24,7 @@ import {
   type MealSlot,
 } from "./ids";
 import { normalizeLabel } from "./labels";
+import { isSameArticle } from "./merged-dishes";
 import {
   isLiveOriginal,
   type Dataset,
@@ -198,6 +201,36 @@ export function isRemoved(
   });
 }
 
+/** The gestures of a state of the list, each with the column of its time. */
+export const STATE_GESTURES = [
+  ["checked", "checkedAt"],
+  ["notUrgent", "notUrgentAt"],
+  ["removed", "removedAt"],
+] as const;
+
+/**
+ * The state of an article of a dish shown in place of another one (ticket
+ * #275), from its own row, if any, and from those of the same article of the
+ * other dishes this meal was written for: the latest of each gesture, and the
+ * store of its own row, else one chosen by hand. Undefined: never touched.
+ */
+export function joinStates(
+  own: ShoppingItem | undefined,
+  others: readonly ShoppingItem[],
+): ShoppingItem | undefined {
+  const base =
+    own ?? others.find((state) => state.storeOverridden) ?? others[0];
+  if (base === undefined || others.length === 0) return base;
+  const state = { ...base };
+  for (const [mark, at] of STATE_GESTURES) {
+    for (const other of others) {
+      if ((timeOf(other[at]) ?? 0) <= (timeOf(state[at]) ?? 0)) continue;
+      Object.assign(state, { [mark]: other[mark], [at]: other[at] });
+    }
+  }
+  return state;
+}
+
 /**
  * Whether a line is « pas urgent », from its sources still to buy: only if
  * all of them are (ticket #138, decision 9 of the client). A source that
@@ -326,6 +359,7 @@ export const lineKey = (label: string, storeId: string | null) =>
  * same store are merged into
  * one line that lists the dishes concerned, whatever they come from. Deleted
  * rows and conflict copies of ingredients are left out (ADR 0001, § 9).
+ * `mealDishes` are the dishes the meals show (`shownMealDishes`).
  */
 export function buildShoppingList(
   data: ShoppingListInput,
@@ -353,6 +387,22 @@ export function buildShoppingList(
       .filter((item) => item.kind === "planned" && item.conflictOf === null)
       .map((item) => [item.id, item]),
   );
+
+  // By meal, each with its ingredient: for a dish shown in place of another.
+  const ingredientById = new Map(
+    data.dishIngredients.map((ingredient) => [ingredient.id, ingredient]),
+  );
+  const statesOfMeal = new Map<
+    string,
+    { ingredient: DishIngredient; state: ShoppingItem }[]
+  >();
+  for (const state of plannedStates.values()) {
+    const ingredient = ingredientById.get(state.dishIngredientId!);
+    if (ingredient === undefined) continue;
+    const states = statesOfMeal.get(state.mealDishId!) ?? [];
+    states.push({ ingredient, state });
+    statesOfMeal.set(state.mealDishId!, states);
+  }
 
   const dishStates = new Map<string, ShoppingDish>(
     (data.shoppingDishes ?? [])
@@ -449,7 +499,12 @@ export function buildShoppingList(
     const moment = rowMoment(mealDish, data.pendingOrder);
     for (const ingredient of ingredients) {
       const itemId = plannedShoppingItemId(mealDish.id, ingredient.id);
-      const state = plannedStates.get(itemId);
+      const state = joinStates(
+        plannedStates.get(itemId),
+        (statesOfMeal.get(mealDish.id) ?? [])
+          .filter((other) => isSameArticle(ingredient, other.ingredient))
+          .map((other) => other.state),
+      );
       if (isRemoved(state)) continue;
       const storeId = state?.storeOverridden
         ? state.storeId

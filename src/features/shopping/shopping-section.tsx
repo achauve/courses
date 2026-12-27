@@ -33,6 +33,7 @@ import {
   orderingTitle,
 } from "./order-text";
 import { OrderingList } from "./ordering-list";
+import { resultsLabel } from "./search-list";
 import {
   allTakenLabel,
   checkState,
@@ -50,6 +51,12 @@ export const sectionKey = (section: Pick<Section, "store">) =>
 
 type ShoppingSectionProps = {
   section: Section;
+  /**
+   * The section holds the results of a search only (ticket #274): all of them
+   * show, taken and « Pas urgent » unfolded, and what speaks of or acts on the
+   * whole store is left out.
+   */
+  searching: boolean;
   /** « Masquer les articles pris » is on. */
   hideTaken: boolean;
   /** Lines just checked, still shown among the articles to buy. */
@@ -86,6 +93,7 @@ type ShoppingSectionProps = {
  */
 export function ShoppingSection({
   section,
+  searching,
   hideTaken,
   settling,
   open,
@@ -97,12 +105,14 @@ export function ShoppingSection({
   onLaterToggle,
   onBackToBuy,
   arrived,
-  ordering,
+  ordering: orderingStore,
   onOrder,
   onDone,
   onArrange,
   onReset,
 }: ShoppingSectionProps) {
+  // The mode « Ordonner » needs the whole store: it comes back after a search.
+  const ordering = orderingStore && !searching;
   // A line just checked stays a moment where it was, « Pas urgent » or not.
   const [laterKeys, setLaterKeys] = useState<ReadonlySet<string>>(new Set());
   const nowLater = new Set(
@@ -124,7 +134,7 @@ export function ShoppingSection({
   const toBuy = section.lines.filter((line) => zoneOf(line) === "toBuy");
   const later = section.lines.filter((line) => zoneOf(line) === "later");
   const taken = section.lines.filter((line) => zoneOf(line) === "taken");
-  const done = toBuy.length === 0 && !ordering;
+  const done = toBuy.length === 0 && !ordering && !searching;
   const titleId = `magasin-${sectionKey(section)}`;
   const laterId = `pas-urgent-${sectionKey(section)}`;
   const name = storeName(section.store);
@@ -144,7 +154,7 @@ export function ShoppingSection({
       ))}
     </ul>
   );
-  const canOrder = toBuy.length + later.length > 1;
+  const canOrder = !searching && toBuy.length + later.length > 1;
 
   return (
     <section
@@ -223,7 +233,9 @@ export function ShoppingSection({
                 <span className="truncate">{name}</span>
               </span>
               <span className="flex-none font-sans text-sm font-medium text-muted-foreground">
-                {toBuyLabel(toBuy.length)}
+                {searching
+                  ? resultsLabel(section.lines.length)
+                  : toBuyLabel(toBuy.length)}
               </span>
             </h2>
             {canOrder ? (
@@ -253,8 +265,16 @@ export function ShoppingSection({
         />
       ) : (
         <>
-          {done ? null : rows(toBuy, `À acheter · ${name}`)}
-          {later.length > 0 && (!done || open) ? (
+          {toBuy.length === 0 ? null : rows(toBuy, `À acheter · ${name}`)}
+          {later.length > 0 && searching ? (
+            <div className="mt-2 border-t border-dashed border-input">
+              <h3 className="flex min-h-11 items-center gap-1.5 text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                <ArrowDownToLine aria-hidden="true" className="size-4" />
+                {laterLabel(later.length)}
+              </h3>
+              {rows(later, `Pas urgent · ${name}`, true)}
+            </div>
+          ) : later.length > 0 && (!done || open) ? (
             <div className="mt-2 border-t border-dashed border-input">
               <h3 className="font-[inherit]">
                 <button
@@ -294,23 +314,27 @@ export function ShoppingSection({
         </>
       )}
 
-      {!ordering && taken.length > 0 && (done ? open : !hideTaken) ? (
+      {!ordering &&
+      taken.length > 0 &&
+      (searching || (done ? open : !hideTaken)) ? (
         <div>
-          <div className="mt-1 flex items-center justify-between gap-3">
+          <div className="mt-1 flex min-h-11 items-center justify-between gap-3">
             <h3 className="text-xs/4 font-semibold tracking-[0.08em] text-muted-foreground uppercase">
               {takenLabel(taken.length)}
             </h3>
-            <Button
-              variant="ghost"
-              aria-label={clearTakenLabel(section.store)}
-              className={cn(
-                BUTTON,
-                "-mr-2 flex-none px-2 text-muted-foreground hover:text-foreground",
-              )}
-              onClick={() => onClear(taken)}
-            >
-              {CLEAR_ACTION}
-            </Button>
+            {searching ? null : (
+              <Button
+                variant="ghost"
+                aria-label={clearTakenLabel(section.store)}
+                className={cn(
+                  BUTTON,
+                  "-mr-2 flex-none px-2 text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => onClear(taken)}
+              >
+                {CLEAR_ACTION}
+              </Button>
+            )}
           </div>
           {rows(taken, `Pris · ${name}`)}
         </div>
