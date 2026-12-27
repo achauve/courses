@@ -327,6 +327,40 @@ describe("what a request may weigh", () => {
     );
   });
 
+  it("takes a full push that moves a meal, with what was done on its articles", async () => {
+    const dishId = newId();
+    const from = mealDish("2026-12-23", "dinner", dishId);
+    const to = mealDish("2026-12-24", "dinner", dishId);
+    const ingredients = Array.from({ length: PUSH_BATCH_SIZE - 2 }, () =>
+      newId(),
+    );
+    const ticks = (mealDishRowId: string) =>
+      ingredients.map((id) => {
+        const item = plannedItem(mealDishRowId, id, true, at("09:00"));
+        return device.create("shoppingItems", item.id, item.fields);
+      });
+    await device.apply(
+      device.create("dishes", dishId, fields.dish("Banquet")),
+      device.create("mealDishes", from.id, from.fields),
+      ...ingredients.map((id, index) =>
+        device.create(
+          "dishIngredients",
+          id,
+          fields.ingredient(dishId, `Denrée ${index}`, index + 1),
+        ),
+      ),
+    );
+    await device.apply(...ticks(from.id));
+    await device.sync();
+
+    // A move is never sent in parts below this size.
+    await expectAllApplied([
+      device.create("mealDishes", to.id, to.fields),
+      ...ticks(to.id),
+      { ...device.remove("mealDishes", from.id), movedTo: to.id },
+    ]);
+  });
+
   it("answers 413 to a larger one, and applies nothing of it", async () => {
     const creation = device.create("dishes", newId(), fields.dish("Lourd"));
     const text = JSON.stringify(pushBody([creation]));

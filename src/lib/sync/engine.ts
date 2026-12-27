@@ -170,22 +170,28 @@ function reportUnreadable(noted: UnreadableRow[]): void {
 }
 
 /**
- * The next mutations to send, oldest first. The move of a meal (`movedTo`,
- * ticket #180) is not cut between two pushes, which the server applies apart:
- * the other device would see its dishes in both meals, and could take them out
- * of one while the move takes them out of the other. One gesture gives one
- * time to all its mutations. A move larger than a push is cut all the same.
+ * The next mutations to send, oldest first, `size` at most. The move of a meal
+ * (`movedTo`, ticket #180) is not cut between two pushes, which the server
+ * applies apart: the other device would see its dishes in both meals, and
+ * could take them out of one while the move takes them out of the other. One
+ * gesture gives one time to all its mutations. The push stops before a move
+ * that does not fit; one it begins with leaves whole, even above `size`. Only
+ * a move larger than the largest push is cut all the same.
  */
 async function nextBatch(db: LocalDb, size: number): Promise<Mutation[]> {
-  const pending = await listPendingMutations(db, 2 * size);
+  const pending = await listPendingMutations(db, 2 * PUSH_BATCH_SIZE);
   const batch = pending.slice(0, size);
   const { actedAt } = batch.at(-1) ?? {};
   if (pending[size]?.actedAt !== actedAt) return batch;
   const others = batch.findLastIndex((entry) => entry.actedAt !== actedAt) + 1;
-  const isMove = pending
-    .slice(others)
-    .some((entry) => entry.actedAt === actedAt && entry.movedTo !== undefined);
-  return isMove && others > 0 ? batch.slice(0, others) : batch;
+  const after = pending.findIndex(
+    (entry, index) => index >= size && entry.actedAt !== actedAt,
+  );
+  const gesture = pending.slice(others, after === -1 ? undefined : after);
+  if (gesture.every((entry) => entry.movedTo === undefined)) return batch;
+  return others > 0
+    ? batch.slice(0, others)
+    : gesture.slice(0, PUSH_BATCH_SIZE);
 }
 
 /**
@@ -290,7 +296,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       ).catch((error: unknown) => {
         const status = error instanceof SyncStop ? error.httpStatus : undefined;
         if (status !== undefined && TOO_MUCH_AT_ONCE.includes(status)) {
-          batchSize = Math.max(1, Math.floor(batch.length / 2));
+          const sent = Math.min(batch.length, batchSize);
+          batchSize = Math.max(1, Math.floor(sent / 2));
         }
         throw error;
       });

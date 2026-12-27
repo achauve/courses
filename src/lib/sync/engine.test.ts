@@ -1664,6 +1664,82 @@ describe("when a sync cannot be done", () => {
     },
   );
 
+  describe("with the move of a meal in the queue (ticket #180)", () => {
+    const from = { date: "2026-12-21", slot: "dinner" } as const;
+    const to = { date: "2026-12-22", slot: "dinner" } as const;
+    const pushed = () =>
+      server.pushes.map(({ mutations }) => mutations.map(({ id }) => id));
+
+    /** Three dishes moved, between other gestures; gives what is queued. */
+    async function withMove(options: { before: boolean }) {
+      // Each gesture at its own time, as on a device: it is what tells them
+      // apart in the queue.
+      let time = Date.parse(NOW);
+      store = createLocalStore(db, { now: () => new Date(time) });
+      const dishes = [];
+      for (const name of ["Gratin", "Salade", "Soupe"]) {
+        dishes.push(
+          await store.dishes.save({ name, categoryIds: [], ingredients: [] }),
+        );
+      }
+      await store.meals.addDishes(from, dishes);
+      await engine.sync();
+      server.requests.length = 0;
+
+      if (options.before) await store.categories.create({ label: "Avant" });
+      const before = (await listPendingMutations(db)).map(({ id }) => id);
+      time += 60_000;
+      await store.meals.move(from, to);
+      const move = (await listPendingMutations(db))
+        .map(({ id }) => id)
+        .slice(before.length);
+      time += 60_000;
+      await store.categories.create({ label: "Après" });
+      const after = (await listPendingMutations(db))
+        .map(({ id }) => id)
+        .slice(before.length + move.length);
+      expect(move.length).toBeGreaterThan(4);
+      return { before, move, after };
+    }
+
+    it("sends it whole, however little it sends at once after failures", async () => {
+      const { move, after } = await withMove({ before: false });
+      const process = server.onPush;
+      server.onPush = () => refusal(500, "unavailable");
+      for (let count = 0; count < 5; count += 1) await engine.sync();
+      server.onPush = process;
+
+      await engine.sync();
+
+      expect(pushed()).toEqual([
+        [...move, ...after],
+        // One mutation at once by now, and still the whole move.
+        ...Array.from({ length: 5 }, () => move),
+        after,
+      ]);
+      expect(await listPendingMutations(db)).toEqual([]);
+    });
+
+    it("sends what comes before it apart, then the whole move", async () => {
+      const { before, move, after } = await withMove({ before: true });
+      const process = server.onPush;
+      server.onPush = () => refusal(500, "unavailable");
+      await engine.sync();
+      await engine.sync();
+      server.onPush = process;
+
+      await engine.sync();
+
+      expect(pushed()).toEqual([
+        [...before, ...move, ...after],
+        before,
+        before,
+        move,
+        after,
+      ]);
+    });
+  });
+
   it("sends as much as before once the server is well again", async () => {
     await withPendingChanges(20);
     const process = server.onPush;

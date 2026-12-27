@@ -1698,4 +1698,48 @@ describe("how long the database may work for a request (ticket #253)", () => {
     expect(unbounded).toEqual([]);
     expect(statements).toBeGreaterThan(10);
   });
+
+  it("keeps a try spent, and the code usable, when the session cannot be opened", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { body } = await ask(CAMILLE);
+    const { challengeId } = body;
+    const code = codeOf(outbox.at(-1)!);
+    const triesLeft = async () =>
+      (
+        await database.client.query(
+          "select attempts_left, consumed_at from auth_challenges where id = $1",
+          [challengeId],
+        )
+      ).rows[0];
+    const { attempts_left: before } = await triesLeft();
+    // The database fails once, as the session is written.
+    const query = database.client.query.bind(database.client) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    let failed = false;
+    const spy = vi.spyOn(database.client, "query").mockImplementation(((
+      ...args: unknown[]
+    ) => {
+      if (!failed && String(args[0]).includes("insert into auth_sessions")) {
+        failed = true;
+        return query("select 1 / 0");
+      }
+      return query(...args);
+    }) as never);
+
+    expect((await verify({ challengeId, code })).status).toBe(503);
+    expect(failed).toBe(true);
+    expect(await sessionCount()).toBe(0);
+    expect(await triesLeft()).toEqual({
+      attempts_left: before - 1,
+      consumed_at: null,
+    });
+
+    // The same code then opens one session, and only one.
+    expect((await verify({ challengeId, code })).status).toBe(200);
+    expect((await verify({ challengeId, code })).status).toBe(410);
+    expect(await sessionCount()).toBe(1);
+    spy.mockRestore();
+    errors.mockRestore();
+  });
 });

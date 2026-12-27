@@ -389,7 +389,7 @@ L'état local est donc toujours « l'état du serveur, plus les mutations en att
 
 Un cycle à la fois par appareil, tous onglets confondus (Web Locks). Un échec, quel qu'il soit, laisse la file intacte.
 
-**Taille d'un lot (#253).** Après un `413`, un `500` ou un `504`, qui peuvent venir de la taille du lot, le lot suivant est deux fois plus petit, jusqu'à une mutation ; après chaque lot accepté, il double, jusqu'à 200. Un `503`, un `429` ou une panne de réseau ne changent rien. La taille n'est gardée qu'en mémoire : au lancement, elle repart de 200. Un déplacement de repas plus grand que le lot réduit est alors coupé entre deux envois.
+**Taille d'un lot (#253).** Après un `413`, un `500` ou un `504`, qui peuvent venir de la taille du lot, le lot suivant est deux fois plus petit, jusqu'à une mutation ; après chaque lot accepté, il double, jusqu'à 200. Un `503`, un `429` ou une panne de réseau ne changent rien. La taille n'est gardée qu'en mémoire : au lancement, elle repart de 200. Un déplacement de repas part toujours entier, même quand il dépasse le lot réduit : seul un déplacement de plus de 200 mutations est coupé.
 
 ### Ligne illisible
 

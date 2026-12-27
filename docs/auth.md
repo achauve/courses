@@ -82,6 +82,7 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Validité du code et du lien | 10 minutes. Un nouvel e-mail n'annule pas le précédent : sans quoi quiconque connaît l'adresse pourrait annuler, chaque minute, le code que son titulaire est en train de saisir | `CODE_VALIDITY_MINUTES`, `createChallenge` |
 | Essais d'un code | 3, le bon compris ; l'essai est décompté avant la comparaison, en une seule requête | `CODE_ATTEMPTS`, `spendCodeAttempt` |
 | Durée d'une session | 90 jours après la dernière synchro, et 6 mois calendaires au plus après la connexion, quelle que soit l'activité | `sessionEnd` |
+| Session impossible à ouvrir (#253) | Si la base échoue pendant l'ouverture de la session, le code ou le lien reste utilisable ; l'essai du code, lui, reste décompté : il a sa propre transaction | `verify` |
 | Usage unique | Le code et le lien d'un même e-mail se consomment ensemble, en une seule requête : deux vérifications simultanées n'ouvrent qu'une session | `consumeChallenge` |
 | Rythme des demandes, par adresse | 1 par minute, 5 par heure, 10 par jour | `DEFAULT_LIMITS` |
 | Rythme des demandes, par origine | 20 par heure, toutes adresses confondues | `DEFAULT_LIMITS` |

@@ -57,37 +57,35 @@ export async function limitStatements(db: Db, ms: number): Promise<void> {
 }
 
 /**
- * The same database, each statement in a bounded transaction of its own: for
- * the code that runs them one at a time and relies on each being kept,
- * whatever happens to the next (a try of a code that is spent, a session that
- * is ended).
+ * Runs some work in one bounded transaction: kept when it returns, undone when
+ * it throws. What must be kept whatever comes next (a try of a code that is
+ * spent) goes in a transaction of its own.
  */
-export function oneByOne(db: Db): Db {
-  const query = async (...args: Parameters<ClientBase["query"]>) => {
-    await beginBounded(db);
-    let result: unknown;
-    try {
-      result = await db.query(...args);
-      await db.query("commit");
-    } catch (error) {
-      // On a connection that is lost, the first error is the one to tell.
-      await db.query("rollback").catch(() => {});
-      throw error;
-    }
-    return result;
-  };
-  return { query } as unknown as Db;
+export async function inTransaction<T>(
+  db: Db,
+  run: (db: Db) => Promise<T>,
+): Promise<T> {
+  await beginBounded(db);
+  let result: T;
+  try {
+    result = await run(db);
+    await db.query("commit");
+  } catch (error) {
+    // On a connection that is lost, the first error is the one to tell.
+    await db.query("rollback").catch(() => {});
+    throw error;
+  }
+  return result;
 }
 
-/** The same, each statement on a connection taken from the pool for it. */
-export function poolOneByOne(): Db {
-  const query = async (...args: Parameters<ClientBase["query"]>) => {
-    const client = await getPool().connect();
-    try {
-      return await oneByOne(client).query(...args);
-    } finally {
-      client.release();
-    }
-  };
-  return { query } as unknown as Db;
+/** The same, on a connection taken from the pool for it. */
+export async function inPoolTransaction<T>(
+  run: (db: Db) => Promise<T>,
+): Promise<T> {
+  const client = await getPool().connect();
+  try {
+    return await inTransaction(client, run);
+  } finally {
+    client.release();
+  }
 }

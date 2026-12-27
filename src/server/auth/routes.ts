@@ -15,7 +15,7 @@ import { after } from "next/server";
 
 import type { ClientBase } from "pg";
 
-import { beginBounded, oneByOne } from "@/db/bounded";
+import { beginBounded, inTransaction } from "@/db/bounded";
 import { getPool } from "@/db/pool";
 import {
   AUTH_ERRORS,
@@ -276,33 +276,12 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       return answer(410, { error: AUTH_ERRORS.expired });
     };
 
-    return withConnection(async (connection) => {
-      const db = oneByOne(connection);
-      const at = now();
-      let memberId: string | null;
-      if ("code" in body.data) {
-        const { challengeId, code } = body.data;
-        const attempt = await spendCodeAttempt(db, challengeId, at);
-        if (attempt === null) return expired();
-        const expected = hashCode(settings.secret, challengeId, code);
-        if (!sameHash(expected, attempt.codeHash)) {
-          note({
-            result:
-              attempt.attemptsLeft === 0 ? "too_many_attempts" : "refused",
-          });
-          return answer(400, {
-            error: AUTH_ERRORS.invalidCode,
-            attemptsLeft: attempt.attemptsLeft,
-          });
-        }
-        memberId = await consumeChallenge(db, { id: challengeId }, at);
-      } else {
-        memberId = await consumeChallenge(
-          db,
-          { linkHash: hashToken(body.data.token) },
-          at,
-        );
-      }
+    const openSession = async (
+      db: AuthConnection["client"],
+      challenge: { id: string } | { linkHash: string },
+      at: Date,
+    ): Promise<Response> => {
+      const memberId = await consumeChallenge(db, challenge, at);
       if (memberId === null) return expired();
 
       // Taken out of the environment since the email left: no session, and
@@ -344,6 +323,36 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         { email: member.email, displayName: member.displayName },
         { "Set-Cookie": sessionCookie(request, token) },
       );
+    };
+
+    return withConnection(async (connection) => {
+      const at = now();
+      let challenge: { id: string } | { linkHash: string };
+      if ("code" in body.data) {
+        const { challengeId, code } = body.data;
+        // On its own: a try stays spent, whatever happens next.
+        const attempt = await inTransaction(connection, (db) =>
+          spendCodeAttempt(db, challengeId, at),
+        );
+        if (attempt === null) return expired();
+        const expected = hashCode(settings.secret, challengeId, code);
+        if (!sameHash(expected, attempt.codeHash)) {
+          note({
+            result:
+              attempt.attemptsLeft === 0 ? "too_many_attempts" : "refused",
+          });
+          return answer(400, {
+            error: AUTH_ERRORS.invalidCode,
+            attemptsLeft: attempt.attemptsLeft,
+          });
+        }
+        challenge = { id: challengeId };
+      } else {
+        challenge = { linkHash: hashToken(body.data.token) };
+      }
+      // The rest together: if the session cannot be opened, the code or the
+      // link is not used up either.
+      return inTransaction(connection, (db) => openSession(db, challenge, at));
     });
   }
 
@@ -361,7 +370,9 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       // The configuration cannot be read: no device, and the call goes on.
     }
     return withConnection(async (db) => {
-      await revokeSession(oneByOne(db), hashToken(token), now());
+      await inTransaction(db, (tx) =>
+        revokeSession(tx, hashToken(token), now()),
+      );
       return answer(200, {}, cleared);
     });
   }

@@ -5,8 +5,8 @@ import {
   IDLE_TRANSACTION_TIMEOUT_MS,
   STATEMENT_TIMEOUT_MS,
   beginBounded,
+  inTransaction,
   limitStatements,
-  oneByOne,
 } from "./bounded";
 import { getPool } from "./pool";
 import { openTestDatabase, type TestDatabase } from "./testing";
@@ -89,26 +89,37 @@ describe("a bounded transaction", () => {
   });
 });
 
-describe("statements one by one", () => {
-  it("bounds each of them, and leaves nothing behind", async () => {
+describe("some work in a bounded transaction", () => {
+  const kept = async () =>
+    (await database.client.query("select n from kept order by n")).rows;
+
+  it("is bounded, kept once done, and leaves nothing behind", async () => {
     const { client } = database;
     const before = await limits(client);
 
-    expect(await limits(oneByOne(client))).toEqual(BOUNDED);
-
-    expect(await limits(client)).toEqual(before);
-  });
-
-  it("keeps what one wrote when the next fails", async () => {
-    const db = oneByOne(database.client);
-
-    await db.query("insert into kept values ($1)", [1]);
-    await expect(db.query("select 1 / 0")).rejects.toMatchObject({
-      code: "22012",
+    const inside = await inTransaction(client, async (db) => {
+      await db.query("insert into kept values (1)");
+      return limits(db);
     });
 
-    const { rows } = await db.query("select n from kept");
-    expect(rows).toEqual([{ n: 1 }]);
+    expect(inside).toEqual(BOUNDED);
+    expect(await limits(client)).toEqual(before);
+    expect(await kept()).toEqual([{ n: 1 }]);
+  });
+
+  it("is undone as a whole when it fails, with its own error", async () => {
+    const { client } = database;
+    const before = await limits(client);
+
+    await expect(
+      inTransaction(client, async (db) => {
+        await db.query("insert into kept values (2)");
+        await db.query("select 1 / 0");
+      }),
+    ).rejects.toMatchObject({ code: "22012" });
+
+    expect(await limits(client)).toEqual(before);
+    expect(await kept()).toEqual([{ n: 1 }]);
   });
 });
 

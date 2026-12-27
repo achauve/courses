@@ -5,7 +5,7 @@
 import type { ClientBase } from "pg";
 import { z } from "zod";
 
-import { oneByOne } from "@/db/bounded";
+import { inTransaction } from "@/db/bounded";
 import { getPool } from "@/db/pool";
 import {
   MIN_CLIENT_SCHEMA_VERSION,
@@ -210,7 +210,7 @@ export function createSyncRoutes(
         connect,
         guard,
         async ({ client }, session, body) => {
-          await recordMember(oneByOne(client), session);
+          await inTransaction(client, (db) => recordMember(db, session));
           return readChanges(client, body.cursor);
         },
         pullFacts,

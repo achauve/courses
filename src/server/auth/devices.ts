@@ -7,7 +7,7 @@
  */
 import type { ClientBase } from "pg";
 
-import { oneByOne, poolOneByOne } from "@/db/bounded";
+import { inPoolTransaction, inTransaction } from "@/db/bounded";
 import {
   AUTH_ERRORS,
   disconnectRequestSchema,
@@ -32,7 +32,7 @@ import { hashToken } from "./tokens";
 type Db = Pick<ClientBase, "query">;
 
 export interface DeviceRoutesOptions {
-  /** Runs one statement at a time: no connection held between two. */
+  /** The database of the tests; by default, a connection of the pool. */
   db?: () => Db;
   guard?: (request: Request) => Promise<Session>;
   now?: () => Date;
@@ -48,8 +48,9 @@ const MAX_BODY_BYTES = 1024;
 export function createDeviceRoutes(
   options: DeviceRoutesOptions = {},
 ): DeviceRoutes {
-  const { db: given } = options;
-  const db = given === undefined ? poolOneByOne : () => oneByOne(given());
+  const { db } = options;
+  const bounded = <T>(run: (db: Db) => Promise<T>): Promise<T> =>
+    db === undefined ? inPoolTransaction(run) : inTransaction(db(), run);
   const guard = options.guard ?? ((request) => requireSession(request));
   const now = options.now ?? (() => new Date());
 
@@ -83,7 +84,7 @@ export function createDeviceRoutes(
     list: withApiLog("auth/devices", (request) =>
       handle(request, async (owner) => {
         const devices: Devices = {
-          devices: await listSessions(db(), owner, now()),
+          devices: await bounded((db) => listSessions(db, owner, now())),
         };
         return answer(200, devices);
       }),
@@ -100,7 +101,9 @@ export function createDeviceRoutes(
         // An identifier that is unknown, over, someone else's or this very
         // session's all get the same: nothing was disconnected.
         const done: Disconnected = {
-          disconnected: await disconnectSessions(db(), owner, id, now()),
+          disconnected: await bounded((db) =>
+            disconnectSessions(db, owner, id, now()),
+          ),
         };
         return answer(200, done);
       }),
