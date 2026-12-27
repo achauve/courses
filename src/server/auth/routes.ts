@@ -43,6 +43,7 @@ import {
   normalizeEmail,
   readAuthConfig,
   type AuthConfig,
+  type Member,
 } from "./config";
 import {
   clearedPreviousCookie,
@@ -52,7 +53,13 @@ import {
   sessionEnd,
 } from "./cookies";
 import { describeDevice } from "./device";
-import { MailError, signInMessage, transportFor, type SendMail } from "./mail";
+import {
+  MailError,
+  newSignInMessage,
+  signInMessage,
+  transportFor,
+  type SendMail,
+} from "./mail";
 import {
   AUTH_REQUEST_LOCK,
   consumeChallenge,
@@ -179,6 +186,49 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     }
   }
 
+  /**
+   * Tells the member, and the administrator if there is one, that a device
+   * signed in (ticket #255). After the answer, each on its own: a message
+   * that fails holds back neither the other nor the sign-in. Its log names
+   * the failure, never an address.
+   */
+  function announceSignIn(
+    settings: AuthConfig,
+    member: Member,
+    signedIn: Pick<Parameters<typeof newSignInMessage>[0], "device" | "at">,
+  ): void {
+    const { admin } = settings;
+    const readers: { to: string; reader: string | null }[] = [
+      { to: member.email, reader: null },
+    ];
+    if (admin !== null && admin.id !== member.id) {
+      readers.push({ to: admin.email, reader: admin.displayName });
+    }
+    const announce = async (reader: (typeof readers)[number]) => {
+      try {
+        const message = newSignInMessage({
+          ...reader,
+          ...signedIn,
+          member: member.displayName,
+        });
+        await traceStep("auth notice send", () => send(settings)(message));
+      } catch (error) {
+        const reason =
+          error instanceof MailError
+            ? error.reason
+            : error instanceof Error
+              ? error.name
+              : "unknown";
+        console.error(
+          `Sign-in: the notice of a new sign-in could not be sent (${reason})`,
+        );
+      }
+    };
+    defer(async () => {
+      await Promise.all(readers.map(announce));
+    });
+  }
+
   async function requestEmail(request: Request): Promise<Response> {
     const foreign = refuseForeignRequest(request);
     if (foreign !== null) return foreign;
@@ -294,6 +344,9 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       return answer(410, { error: AUTH_ERRORS.expired });
     };
 
+    const device = describeDevice(request);
+    const done: { signedIn?: { member: Member; at: Date } } = {};
+
     const openSession = async (
       db: AuthConnection["client"],
       challenge: { id: string } | { linkHash: string },
@@ -321,7 +374,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         tokenHash: hashToken(token),
         now: at,
         expiresAt: sessionEnd(at, at),
-        device: describeDevice(request),
+        device,
       });
       // The cookie of the new session takes the place of the one before in
       // this browser: nothing could close that one any more.
@@ -331,6 +384,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         userId: member.id,
         displayName: member.displayName,
       });
+      done.signedIn = { member, at };
       note({
         result: "accepted",
         member: member.displayName,
@@ -365,7 +419,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       });
     };
 
-    return withConnection(async (connection) => {
+    const response = await withConnection(async (connection) => {
       const at = now();
       const origin = originHash(request, settings);
       const open = async (
@@ -397,6 +451,12 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       // up either, nor is a link.
       return inTransaction(connection, (db) => open(db, answered));
     });
+    // Once the session is written: not for one the database gave up on.
+    if (response.ok && done.signedIn !== undefined) {
+      const { member, at } = done.signedIn;
+      announceSignIn(settings, member, { device, at });
+    }
+    return response;
   }
 
   async function signOut(request: Request): Promise<Response> {

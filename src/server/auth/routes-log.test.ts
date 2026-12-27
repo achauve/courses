@@ -29,6 +29,7 @@ const config: AuthConfig = {
   members: [
     { id: memberId(CAMILLE, SECRET), email: CAMILLE, displayName: "Camille" },
   ],
+  admin: null,
   secret: SECRET,
   appUrl: "https://courses.example.test",
   transport: { kind: "capture", outbox: "unused" },

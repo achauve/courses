@@ -132,6 +132,7 @@ Projet Vercel : **Settings → Environment Variables**. Pour **chaque** variable
 | `DATABASE_URL`                | Ajoutée par Neon (étape 2). **Rien à saisir** (le code impose `sslmode=verify-full`, étape 2). | `postgres://…-pooler….example.test/…`             |                                                                                                                                                               |
 | `DATABASE_URL_UNPOOLED`       | Ajoutée par Neon (étape 2). **Rien à saisir** (le code impose `sslmode=verify-full`, étape 2). | `postgres://….example.test/…`                     | Obligatoire : sans elle, le déploiement échoue avant le build.                                                                                                |
 | `AUTH_MEMBERS` | **La liste des personnes du foyer** : une table adresse → prénom, en JSON sur une ligne. Collez-la telle quelle, sans guillemets autour. | `{"camille@example.test":"Camille","alex@example.test":"Alex"}` | Les seules adresses qui peuvent se connecter. Pour ajouter ou retirer quelqu'un : voir « Ajouter un membre de la famille ». |
+| `AUTH_ADMIN` | **Facultative.** Le **prénom** d'une personne d'`AUTH_MEMBERS`, écrit de la même façon. Jamais une adresse. | `Camille` | Cette personne reçoit un e-mail à **chaque** nouvelle connexion, celles des autres comprises. Sans elle, seul le membre qui se connecte est prévenu. Un prénom inconnu, ou porté par deux personnes, fait échouer le déploiement. |
 | `AUTH_SECRET`                 | **Vous le fabriquez** : dans un terminal, `openssl rand -base64 32`. Copiez le résultat dans Vercel **et** dans votre gestionnaire de mots de passe. | `(32 caractères au moins, au hasard)` | Type **Secret**. Le build refuse aussi une valeur assez longue mais qui n'a pas été tirée au hasard (un motif répété, une suite, moins de 8 caractères différents) ; celle de la commande passe toujours. Ne le changez pas sans raison : il sert aussi à calculer le compte de chaque personne. Le changer invalide les codes en cours et donne un nouveau compte à tout le monde : chaque appareil demande **une fois** un code, sans rien perdre (voir « Ajouter un membre de la famille »).       |
 | `AUTH_MAIL_FROM`              | L'expéditeur : un nom, puis une adresse **du domaine vérifié** à l'étape 4.                           | `Menus & courses <connexion@mail.example.test>`   | L'adresse doit être sur `mail.example.test`, sinon Resend refuse l'envoi.                                                                                      |
 | `RESEND_API_KEY`              | La clé créée à l'étape 4.                                                                             | `re_fake_key`                                      | Type **Secret**.                                                                                                                                              |
@@ -159,7 +160,7 @@ Le build de production (`pnpm build:vercel`, `scripts/vercel-build.ts`) fait tou
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`                                                                | **Seulement le build** : envoi des _source maps_ à Sentry. Le jeton est le seul secret qui ne sert qu'au build.                                              | Non.                                  |
 | `DATABASE_URL_UNPOOLED`                                                                                            | **Seulement le build** : `pnpm db:migrate` à la fin (et l'import de menus, à la main). Contrôlée avant le build.                                             | Non.                                  |
 | `DATABASE_URL`                                                                                                     | **Contrôlée seulement** (présente, bien formée, avec `-pooler`) ; le build n'ouvre pas la base avec elle.                                                    | Oui (chaque requête).                 |
-| `AUTH_MEMBERS`, `AUTH_SECRET`, `AUTH_MAIL_FROM`, `RESEND_API_KEY`, `APP_URL`, `AUTH_MAIL_TRANSPORT`, `AUTH_MAIL_OUTBOX` | **Contrôlées seulement** (`checkProductionEnvironment` lit la configuration de connexion avec les règles de la production) ; le build ne s'en sert pour rien. | Oui (connexion, e-mails).             |
+| `AUTH_MEMBERS`, `AUTH_ADMIN`, `AUTH_SECRET`, `AUTH_MAIL_FROM`, `RESEND_API_KEY`, `APP_URL`, `AUTH_MAIL_TRANSPORT`, `AUTH_MAIL_OUTBOX` | **Contrôlées seulement** (`checkProductionEnvironment` lit la configuration de connexion avec les règles de la production) ; le build ne s'en sert pour rien. | Oui (connexion, e-mails).             |
 | `ENABLE_EXPERIMENTAL_COREPACK`                                                                                     | Lue par Vercel pour installer pnpm.                                                                                                                          | Non.                                  |
 
 Ce que cela dit :
@@ -368,6 +369,8 @@ Une ligne ressemble à ceci (valeurs inventées) :
 
 « Je n'ai pas reçu le code » : cherchez `auth/request`. `sent` dit qu'un e-mail a été confié à Resend après la réponse (s'il échoue à partir, une ligne `Sign-in: …` le dit à part, sans l'adresse) ; `not_sent` que l'adresse tapée n'est pas dans `AUTH_MEMBERS` ; `throttled` que la personne a demandé trop de codes.
 
+Un e-mail « nouvelle connexion » qui n'a pas pu partir laisse la ligne `Sign-in: the notice of a new sign-in could not be sent (…)`, avec la cause. La connexion, elle, a réussi.
+
 ### Les traces : Vercel, onglet **Traces**
 
 Les traces ne sont collectées que si la règle d'échantillonnage de « À faire d'abord » existe.
@@ -385,6 +388,7 @@ Une trace de `sync/push` montre un span `api sync/push` (attributs `app.route`, 
 | `sync pull`          | La lecture des changements. Attributs : `app.rows`, `app.from`, `app.to`, `app.more`.                                                                              |
 | `auth connect`       | L'obtention d'une connexion à la base, pour la connexion.                                                                                                          |
 | `auth mail send`     | L'envoi de l'e-mail de connexion, après la réponse : sa durée, et en cas d'échec le nom de l'erreur (jamais l'adresse).                                            |
+| `auth notice send` | L'envoi d'un e-mail « nouvelle connexion » (#255), après la réponse : sa durée, et en cas d'échec le nom de l'erreur. Jamais le destinataire, l'adresse ni le contenu. Un par destinataire. |
 
 Le temps d'attente du verrou de la synchronisation, l'ouverture de la transaction et sa validation ne sont pas des étapes à part : ce sont des requêtes, donc des spans de la liste suivante (`pg select` du `pg_advisory_xact_lock`, `pg begin`, `pg commit`), et leur durée se lit sur eux. Chaque span de requête :
 
@@ -412,7 +416,7 @@ Sentry reçoit trois choses de l'application, celles des téléphones comme cell
 - **les traces, à 100 %** : chaque ouverture de page, chaque changement d'écran et chaque appel d'un téléphone à nos routes, puis, côté serveur, la route, ses étapes (`sync session`, `sync pull`…) et chaque requête à la base. **Un appel est une seule trace, du téléphone jusqu'à la base** ;
 - **les logs** : côté serveur, une ligne par appel de l'API (la même que celle de Vercel, étape 10) ; côté téléphone, ce que le code écrit dans la console (`console.log`, `info`, `warn`, `error`).
 
-Rien d'autre : **pas de relecture de l'écran** (c'est une autre étape, livrée à part), aucune alerte. Les traces de Vercel (étape 10) continuent comme avant : le même appel se voit des deux côtés. **Tout est facultatif** : tant que `NEXT_PUBLIC_SENTRY_DSN` n'existe pas dans Vercel, le code ne charge ni n'envoie rien de Sentry (développement, tests et CI compris).
+Rien d'autre : **pas de relecture de l'écran** (c'est une autre étape, livrée à part), et aucune alerte tant que vous n'en créez pas (« Être alerté d'une connexion anormale », plus bas). Les traces de Vercel (étape 10) continuent comme avant : le même appel se voit des deux côtés. **Tout est facultatif** : tant que `NEXT_PUBLIC_SENTRY_DSN` n'existe pas dans Vercel, le code ne charge ni n'envoie rien de Sentry (développement, tests et CI compris).
 
 ### Ce qui part, et ce qui ne part jamais
 
@@ -476,6 +480,32 @@ Le dépôt n'a besoin d'aucun compte pour être construit ni testé : **créer l
 2. **Les traces** : dans Sentry, _Explore → Traces_ (_à constater : le libellé_). Ouvrez une trace nommée `POST /api/sync/pull` : en haut le span du téléphone (sa durée vue du téléphone), dessous la route, `api sync/pull`, `sync session`, `sync connect`, `sync pull`, et la quinzaine de `pg select`, avec le texte de chaque requête (`$1` à la place des valeurs). **La différence de durée entre le span du téléphone et celui de la route est le temps du réseau.** Les chargements de page (`Pageload`) portent les mesures d'affichage. **Une trace par action** : un chargement de page (`Pageload`), chaque changement d'écran (`navigation`, nommée par le chemin de l'écran) et **chaque cycle de synchronisation** (un `POST /api/sync/pull`, ou un `push` suivi d'un `pull`) ont **leur propre trace**. Un onglet qui reste ouvert sur le même écran ne range donc pas toutes ses synchronisations dans la trace du dernier changement d'écran. Ce sont les spans du serveur d'un appel qui se rangent sous le span du téléphone qui l'a lancé. Chaque span du serveur porte aussi la **release** (le commit, attribut `sentry.release`) et, par sa resource, l'**environment** `production` (`deployment.environment.name`), comme la documentation de Sentry le demande (_à constater : leur affichage dans la liste des spans_).
 3. **Les logs** : _Explore → Logs_ (_à constater : le libellé_). Les lignes du serveur, dont le message se lit `sync/pull 200 58 ms`, et celles de la console des téléphones. **Les détails sont dans les attributs de la ligne** : cliquez sur une ligne pour les ouvrir (`route`, `status`, `ms`, `member`, `device`, `rows`…, `http.route`, `http.response.status_code`), et ajoutez-en comme colonnes ou comme filtres (par exemple `route:sync/pull`, ou `status:503`) _(à constater : l'emplacement exact de ces réglages)_. Un log est lié à la trace de l'appel qui l'a produit.
 4. **Provoquer une erreur de test** : un téléphone n'a pas de console. Faites-le depuis **l'ordinateur**, dans un navigateur où l'application est ouverte **et connectée** (un ordinateur est un appareil comme un téléphone : c'est le même code). Ouvrez les outils de développement du navigateur (Safari : activez d'abord le menu « Développement » dans les réglages ; Chrome : clic droit → Inspecter), onglet **Console**, collez `setTimeout(() => { throw new Error("essai") })` et validez. L'erreur apparaît dans **Issues** en quelques secondes, avec votre prénom. **Pour un log de test**, collez `console.warn("essai de log")` : la ligne apparaît dans **Logs**. Si votre navigateur refuse de coller dans la console, il vous demande de taper d'abord une phrase d'autorisation : suivez ce qu'il affiche. Côté serveur, il n'y a pas de bouton d'essai : il n'existe qu'un déploiement (la production), et on ne casse pas la base pour l'occasion. Une vraie panne (une route qui répond `500` ou `503`) fait apparaître une erreur avec la route, votre prénom et l'appareil, **sans adresse ni message**, liée à sa trace et à son log ; l'équipe peut aussi la provoquer avec une base de test, hors production.
+
+### Être alerté d'une connexion anormale
+
+Sentry peut vous écrire quand la page de connexion est utilisée de façon inhabituelle (#255). **Il n'y a rien à changer dans le code** : chaque vérification d'un code ou d'un lien envoie déjà une ligne de log, avec `route` (`auth/verify`) et `result`. Vous créez deux _Monitors_ qui comptent ces lignes.
+
+Les libellés ci-dessous viennent de la documentation de Sentry (décembre 2026) et de ce que vous avez vu dans votre compte : les logs y sont proposés. Un écran peut changer : ceux qui restent incertains sont marqués « à constater ».
+
+1. **Essayer la recherche.** _Explore → Logs_, période d'une semaine, collez `route:auth/verify`. Vous devez voir vos dernières connexions, avec `result` à `accepted`. Si la liste est vide, ne continuez pas : le Monitor ne compterait rien.
+2. **Créer le premier Monitor.** Page _Monitors_, **Create Monitor**. La création se fait en deux étapes (_à constater_) :
+   - **Étape 1, le type : choisissez Metric.** « Logs » **n'apparaît pas** dans cette liste, c'est normal : seule la description de _Metric_ cite les logs. Ils se choisissent à l'étape suivante.
+   - **Étape 2, les réglages** :
+     - Projet : le vôtre. Environnement : `production`.
+     - Données (_dataset_) : **Logs**. Mesure : le **nombre** de lignes (`count`).
+     - Filtre : `route:auth/verify result:[too_many_attempts, throttled]`
+     - Intervalle : **1 heure**. Seuil fixe : **au-dessus de 0**.
+     - Nom, par exemple : « Connexion : essais épuisés ou limités ».
+3. **Créer le second**, avec les mêmes réglages, sauf :
+   - Filtre : `route:auth/verify result:[refused, expired]`
+   - Seuil fixe : **au-dessus de 9** (donc à partir de dix en une heure).
+   - Nom, par exemple : « Connexion : nombreux refus ».
+4. **Recevoir un e-mail.** Dans chaque Monitor, reliez une alerte (_Connect Alerts_, _à constater_) dont l'action est de vous envoyer un e-mail.
+5. **Vérifier.** Sur la page de connexion, demandez un code et tapez trois fois un code faux : le premier Monitor doit vous écrire (_à constater : au bout de combien de temps_). Demandez ensuite un nouveau code pour vous connecter.
+
+**Ces seuils sont des valeurs de départ**, à régler selon ce que vous recevez : une personne qui se trompe trois fois déclenche le premier. **Ne créez pas d'alerte sur le `throttled` de `auth/request`** : redemander un code trop vite le produit en usage normal.
+
+**Quand une alerte arrive**, demandez d'abord à la famille si quelqu'un s'est trompé de code. Regardez ensuite les lignes `auth/verify` de la même heure : une ligne `accepted` dit qu'une connexion a réussi, et l'e-mail « nouvelle connexion » dit sur quel compte et quel appareil. Si personne ne la reconnaît, le membre déconnecte l'appareil depuis l'écran « Appareils connectés », puis suivez [`incident.md`](incident.md).
 
 ### Ce qui reste à constater dans votre compte
 
@@ -608,6 +638,8 @@ Les personnes qui peuvent se connecter sont toutes dans **une seule variable**, 
 Si la valeur est mal formée (JSON invalide, adresse invalide, prénom vide ou de plus de 60 caractères, deux fois la même adresse, plus de 50 personnes), **le déploiement échoue** : le journal de build dit quoi et à quelle position (« entry 3 »), sans jamais recopier une adresse, et la version en ligne reste en place. Corrigez, puis redéployez.
 
 **Retirer quelqu'un :** enlevez son entrée (et la virgule qui la précède), enregistrez, refaites un déploiement. (Ce que cela ferme, et ce que cela ne ferme pas : [`incident.md`](incident.md).) Ses sessions sont refusées : son appareil se verrouille, **sans rien effacer**, et son adresse ne reçoit plus de code. Si vous la remettez plus tard, elle retrouve le même compte ; son appareil demande un nouveau code, puis tout réapparaît.
+
+**Si la personne retirée ou renommée est celle d'`AUTH_ADMIN`**, changez ou supprimez aussi cette variable avant de redéployer : sinon, le déploiement échoue en la nommant, et la version en ligne reste en place, avec l'ancienne table.
 
 **Changer le prénom de quelqu'un :** modifiez son prénom dans la table et redéployez. C'est le même compte ; le nouveau prénom s'affiche partout à la synchronisation suivante.
 
