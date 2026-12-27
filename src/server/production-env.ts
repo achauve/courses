@@ -8,6 +8,7 @@
  * people who must not see a secret or a connection string.
  */
 import { isPooledUrl, withStrictSsl } from "@/db/connection";
+import { userOfUrl } from "@/db/runtime-access";
 
 import {
   AUTH_ENV,
@@ -137,6 +138,18 @@ export function checkProductionEnvironment(env: Env): ProductionCheck {
     warnings.push(
       "DATABASE_URL and DATABASE_URL_UNPOOLED point at different databases",
     );
+  }
+
+  // The application should connect with a database user that can only read
+  // and write the data (ticket #252). Identical users: it has not been set up
+  // yet; a warning, not an error, until the owner has made the change.
+  if (pooled !== undefined && direct !== undefined) {
+    const runtimeUser = userOfUrl(pooled.href);
+    if (runtimeUser !== undefined && runtimeUser === userOfUrl(direct.href)) {
+      warnings.push(
+        "DATABASE_URL and DATABASE_URL_UNPOOLED use the same database user: the application runs with the identity that can change the schema (see docs/deployment.md, étape 12)",
+      );
+    }
   }
 
   return { problems, warnings };

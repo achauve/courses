@@ -5,9 +5,9 @@ import { checkProductionEnvironment } from "./production-env";
 // Fake values only: example.test is reserved and never resolves.
 const SECRET = "fake-secret-fake-secret-fake-secret-0123456789";
 const POOLED =
-  "postgres://app:fake-password@ep-fake-123456-pooler.eu-central-1.example.test/courses?sslmode=require";
+  "postgres://runtime:fake-password@ep-fake-123456-pooler.eu-central-1.example.test/courses?sslmode=require";
 const DIRECT =
-  "postgres://app:fake-password@ep-fake-123456.eu-central-1.example.test/courses?sslmode=require";
+  "postgres://owner:fake-password@ep-fake-123456.eu-central-1.example.test/courses?sslmode=require";
 
 const complete = {
   VERCEL_ENV: "production",
@@ -27,6 +27,32 @@ describe("checkProductionEnvironment", () => {
       problems: [],
       warnings: [],
     });
+  });
+
+  it("warns, without failing, when both addresses use the same database user", () => {
+    const check = checkProductionEnvironment({
+      ...complete,
+      DATABASE_URL: POOLED.replace("runtime:", "owner:"),
+    });
+
+    expect(check.problems).toEqual([]);
+    expect(check.warnings).toEqual([
+      expect.stringContaining("use the same database user"),
+    ]);
+    // Never the user name, nor the password.
+    expect(check.warnings.join("\n")).not.toContain("fake-password");
+    expect(check.warnings.join("\n")).not.toContain("owner");
+  });
+
+  it("does not warn about the user when an address has none or cannot be read", () => {
+    const noUser = POOLED.replace("runtime:fake-password@", "");
+    expect(
+      checkProductionEnvironment({
+        ...complete,
+        DATABASE_URL: noUser,
+        DATABASE_URL_UNPOOLED: DIRECT.replace("owner:fake-password@", ""),
+      }).warnings,
+    ).toEqual([]);
   });
 
   it("applies the rules of production whatever NODE_ENV is", () => {
@@ -175,7 +201,7 @@ describe("checkProductionEnvironment", () => {
   it("warns, without failing, when the application uses a direct URL", () => {
     const check = checkProductionEnvironment({
       ...complete,
-      DATABASE_URL: DIRECT,
+      DATABASE_URL: DIRECT.replace("owner:", "runtime:"),
     });
     expect(check.problems).toEqual([]);
     expect(check.warnings).toHaveLength(1);

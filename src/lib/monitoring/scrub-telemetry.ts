@@ -30,9 +30,6 @@ export const GENERATION_ATTRIBUTE = "app.gen";
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g;
 
-/** How much of a text is read at all: the patterns of the cleaning stay quick. */
-const MAX_INPUT = 2000;
-
 /** A text of a name or a category: short, on one line. */
 export function shortName(value: string): string {
   return value.replace(CONTROL_CHARACTERS, "").slice(0, 80);
@@ -85,8 +82,9 @@ function method(value: unknown): string | undefined {
 export function spanName(name: unknown): string {
   if (typeof name !== "string") return "span";
   // Cleaned first and cut after: an address or a token that straddles the
-  // cut would no longer be recognised.
-  const flat = name.replace(CONTROL_CHARACTERS, "").slice(0, MAX_INPUT);
+  // cut would no longer be recognised. `scrubUrl` and `scrubText` limit how
+  // much they read.
+  const flat = name.replace(CONTROL_CHARACTERS, "");
   const withAddress = /^(?:([a-z]+) )?([A-Z]+) (\S+)$/.exec(flat);
   if (withAddress !== null && methodOf(withAddress[2]) !== undefined) {
     const prefix = withAddress[1] === undefined ? "" : `${withAddress[1]} `;
@@ -147,15 +145,13 @@ function selector(value: unknown): string | undefined {
   if (typeof value !== "string" || value.trim() === "<unknown>") {
     return undefined;
   }
-  const kept = selectorOnly(value.slice(0, MAX_INPUT)).trim();
+  const kept = selectorOnly(value).trim();
   return kept === "" ? undefined : kept;
 }
 
 /** An address of a script or of an image: its path, never its parameters. */
 function addressPath(value: unknown): string | undefined {
-  return typeof value === "string"
-    ? scrubUrl(value.slice(0, MAX_INPUT))
-    : undefined;
+  return typeof value === "string" ? scrubUrl(value) : undefined;
 }
 
 const CLS_SOURCE = /^browser\.web_vital\.cls\.source\.\d{1,2}$/;
@@ -391,12 +387,9 @@ const LOG_BROWSER: Record<string, Rule> = {
 /** The longest message of a log that is kept. */
 export const MAX_LOG_MESSAGE = 300;
 
-/** A message cleaned like the message of an error, after being cut short. */
+/** A message cleaned like the message of an error, then cut short. */
 function logMessage(message: unknown): string {
-  return scrubText(String(message).slice(0, MAX_INPUT)).slice(
-    0,
-    MAX_LOG_MESSAGE,
-  );
+  return scrubText(String(message)).slice(0, MAX_LOG_MESSAGE);
 }
 
 /** What a call of the console is said as, an argument at a time. */
@@ -437,7 +430,7 @@ export function consoleLogMessage(args: readonly unknown[]): string {
   const [first, ...others] = args;
   const parts: string[] = [];
   if (typeof first === "string") {
-    parts.push(scrubText(first.slice(0, MAX_INPUT)));
+    parts.push(scrubText(first));
   } else if (args.length > 0) {
     parts.push(describeArgument(first));
   }

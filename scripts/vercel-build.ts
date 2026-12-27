@@ -7,7 +7,11 @@
  *   1. checks the environment variables, and stops before anything else if
  *      one is missing;
  *   2. builds the application (`pnpm build`, service worker included);
- *   3. applies the pending database migrations (`pnpm db:migrate`).
+ *   3. applies the pending database migrations (`pnpm db:migrate`), which
+ *      also gives the application's database user its rights, then reads
+ *      those rights back (`pnpm db:check-runtime`): with two distinct
+ *      database users, a user that cannot work fails the deployment; with a
+ *      single one, it only warns.
  * The migrations come last on purpose: a build that fails costs nothing, and
  * a deployment is only given the traffic once its build command has ended.
  * A failure at any step fails the deployment, and the previous one keeps
@@ -55,6 +59,11 @@ run("pnpm", ["build"]);
 
 if (production) {
   run("pnpm", ["db:migrate"]);
+  // Says in the log whether the application's database user has the reduced
+  // rights it should have (ticket #252). Fails the deployment when the two
+  // database users differ and the application's cannot work (see
+  // src/db/runtime-check.ts); only warns otherwise.
+  run("pnpm", ["db:check-runtime"]);
 } else {
   console.log("\nNot a production deployment: migrations are not applied.");
 }
