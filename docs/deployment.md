@@ -154,7 +154,7 @@ Le build de production (`pnpm build:vercel`, `scripts/vercel-build.ts`) fait tou
 
 | Variable                                                                                                           | Ce que le build en fait                                                                                                                                      | L'application en marche la lit-elle ? |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
-| `VERCEL_ENV`, `VERCEL`, `VERCEL_GIT_COMMIT_SHA`, `NODE_ENV` (fournies par Vercel ou par Next.js)                    | Production ou non (migrations, contrôle) ; nom de la _release_ de Sentry (le commit) ; `VERCEL` et `VERCEL_ENV` règlent le tunnel du SDK de Sentry.        | Non, sauf `VERCEL_ENV` (cookies).     |
+| `VERCEL_ENV`, `VERCEL`, `VERCEL_GIT_COMMIT_SHA`, `NODE_ENV` (fournies par Vercel ou par Next.js)                    | Production ou non (migrations, contrôle) ; nom de la _release_ de Sentry (le commit) ; sans `tunnelRoute: false` (`next.config.ts`), le SDK de Sentry ajouterait un tunnel sur Vercel : il n'y en a pas, le navigateur envoie à Sentry directement.        | Non, sauf `VERCEL_ENV` (cookies).     |
 | `NEXT_PUBLIC_SENTRY_DSN`                                                                                           | **Écrite dans le code** envoyé aux téléphones.                                                                                                              | Oui (serveur et navigateur).          |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`                                                                | **Seulement le build** : envoi des _source maps_ à Sentry. Le jeton est le seul secret qui ne sert qu'au build.                                              | Non.                                  |
 | `DATABASE_URL_UNPOOLED`                                                                                            | **Seulement le build** : `pnpm db:migrate` à la fin (et l'import de menus, à la main). Contrôlée avant le build.                                             | Non.                                  |
@@ -696,6 +696,36 @@ curl -sI https://courses.example.test | grep -i strict-transport-security
 ```
 
 (remplacez l'adresse par celle de votre application). Une ligne `strict-transport-security: max-age=…` : rien à ajouter. Aucune ligne : le dire au chef de projet, qui fera ajouter le header.
+
+**Attention : `curl` ne montre pas nos headers en production.** Vercel répond à `curl` par sa page de contrôle du navigateur (statut `429`, header `x-vercel-mitigated: challenge`), qui ne porte pas les headers de l'application : « aucune ligne » n'est donc pas une réponse avec cette commande. Lisez les headers depuis un vrai navigateur, sur la page ouverte :
+
+- onglet **Network** des outils de développement : rechargez la page, cliquez sur la première ligne (le document), lisez **Response Headers** ;
+- ou, dans la **Console** de la page ouverte : `fetch(location.href).then(r => console.log([...r.headers]))` (les headers apparaissent sous forme de paires nom / valeur).
+
+Ne cherchez pas à contourner le contrôle de Vercel : le lire dans un navigateur suffit.
+
+### Content-Security-Policy, en mode « rapport seul »
+
+Une _Content-Security-Policy_ (CSP) dit au navigateur d'où une page peut charger des scripts, des styles, des images, et vers où elle peut envoyer des requêtes. Celle de l'application est envoyée aujourd'hui en **`Content-Security-Policy-Report-Only`** : le navigateur **n'applique rien** et signale ce que la politique aurait refusé. Elle est construite au build (`src/server/security/content-security-policy.ts`), sur tous les chemins (écrans, `sw.js`, routes de l'API : une règle unique ; le navigateur n'interprète la CSP que pour les documents et les workers), et **seulement dans un build de production** : le serveur de développement (`pnpm dev`) a besoin d'`eval` et d'un websocket que la politique refuse, et se remplirait de violations.
+
+```text
+default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; font-src 'self'; connect-src 'self' <origine de Sentry>;
+worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self';
+form-action 'self'; report-uri <adresse de rapport de Sentry>
+```
+
+(sur une seule ligne dans le header). Ce qu'elle **refuserait** : tout script, requête, police, image, worker, manifeste, cadre ou cible de formulaire venant d'une autre origine que la nôtre et que celle de Sentry, les plugins, et un changement de `<base>`. Ce qu'elle **laisse** : les scripts et styles écrits dans la page même (`'unsafe-inline'`). Pas de _nonce_ ni d'empreinte : les écrans sont des documents statiques, servis hors ligne par le _service worker_, et leurs scripts en ligne (la charge du routeur, le script du thème) changent avec chaque page et chaque build. C'est une défense en profondeur, pas une CSP stricte. `frame-ancestors 'none'` est **imposé** à part (tableau ci-dessus) : il est ignoré en mode rapport seul.
+
+**Ce qui part vers Sentry.** L'adresse de rapport est calculée **au build** à partir du DSN (`NEXT_PUBLIC_SENTRY_DSN`, la variable de Vercel déjà utilisée par le navigateur) : rien du DSN, de l'organisation ni du projet n'est écrit dans le dépôt. Sans DSN (la CI, le développement), la politique n'a ni origine Sentry ni `report-uri` ; un DSN illisible donne la même politique, avec un avertissement dans le journal du build, jamais un header cassé. Quand le navigateur constate une violation, **il envoie lui-même** un rapport à cette adresse (notre code n'est pas en jeu) : l'adresse de la page, l'adresse bloquée, la directive concernée, la politique, et pour un script ou un style en ligne, le fichier, la ligne et la colonne. L'adresse de rapport porte aussi l'environnement (`production`) et la _release_ (le commit du déploiement, `VERCEL_GIT_COMMIT_SHA`, la même que celle du SDK) : un rapport dit ainsi de quelle version il vient, ce qui compte parce qu'un document gardé par le _service worker_ garde la politique de l'ancienne version. Une valeur absente ou qui n'est pas faite de lettres, de chiffres et de `. _ -` est omise de l'adresse. **Jamais** d'extrait du script ou du style (`report-sample` est absent de la politique), de cookie, de contenu du foyer ni d'adresse e-mail ; les routes de l'application n'ont aucun paramètre et le fragment d'une adresse (où se trouve le jeton du lien de connexion) n'est jamais envoyé. Sentry voit, comme pour toute requête, l'adresse IP et le user-agent. **Deux résidus** : l'adresse de la page d'où l'on arrive (_referrer_) et une adresse bloquée peuvent être celles d'un autre site (une messagerie web, le script qu'une extension de navigateur injecte) ; les extensions produisent aussi des violations sans rapport avec notre code. Les réglages de nettoyage de Sentry (votre compte) peuvent les réduire.
+
+**À constater après la mise en ligne** (en lecture seule, côté Sentry) : que les rapports sont acceptés sans rien activer, leur place dans le quota, et que Safari sur iPhone en envoie (`report-uri` : à constater avec un rapport provoqué sur l'application installée). Écran : la page **Security Headers** des réglages du projet donne l'adresse attendue (_à constater_).
+
+**Passer à la politique imposée** (étape suivante, après quelques jours d'usage sans rapport inexpliqué, iPhone installé compris) : renommer le header `Content-Security-Policy-Report-Only` en `Content-Security-Policy` dans `policyHeaders` (`next.config.ts`), et ajouter `upgrade-insecure-requests` à la politique ; ce sera une PR à part.
+
+**Ajouter une origine** (un service dont le navigateur chargerait un fichier ou à qui il enverrait des données) : l'ajouter à la directive qui convient dans `contentSecurityPolicy` (`src/server/security/content-security-policy.ts`) et à son test, puis constater que `e2e/csp.spec.ts` reste vert. Une future relecture d'écran par Sentry (_replay_) demanderait aussi `worker-src blob:` ; **ne pas l'ajouter maintenant** : l'application n'a pas de replay.
+
+Le test `e2e/csp.spec.ts` ouvre chaque écran, en ligne puis hors ligne (documents servis par le _service worker_ avec l'en-tête enregistré avec eux), et échoue au moindre événement `securitypolicyviolation` ; il vérifie aussi que la politique est bien présente sur la page lue (un `eval` provoqué doit être signalé). `e2e/security-headers.spec.ts` lit le header sur un écran, une route de l'API et `sw.js`.
 
 ## Ce qui protège cette application privée
 
