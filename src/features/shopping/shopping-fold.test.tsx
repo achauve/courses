@@ -255,6 +255,53 @@ describe("the stores that fold (ticket #276)", () => {
       expect(await kept()).not.toContain(storeId("Marché"));
     });
 
+    it("stays folded by hand all along, on the other phone too", async () => {
+      const { user } = await renderScreen();
+      await user.click(header("Sans magasin")!);
+      const [batteries] = await db.shoppingItems
+        .filter(({ label }) => label === "Piles")
+        .toArray();
+
+      // The other phone takes everything there, then adds an article.
+      await act(() => db.shoppingItems.put({ ...batteries!, checked: true }));
+      await waitFor(() =>
+        expect(header("Sans magasin")).toHaveTextContent(/Tout est pris · 1$/),
+      );
+      expect(isOpen("Sans magasin")).toBe(false);
+      await act(() => db.shoppingItems.put(item([null, "Colle", "toBuy"])));
+      await waitFor(() =>
+        expect(header("Sans magasin")).toHaveTextContent(/Colle1 à acheter$/),
+      );
+      expect(isOpen("Sans magasin")).toBe(false);
+    });
+
+    it("does not close under the eyes once opened again, though it was folded by hand", async () => {
+      await storeDeviceSetting(
+        db,
+        FOLDED_STORES,
+        JSON.stringify([storeId("Marché")]),
+      );
+      const { user } = await renderScreen();
+      await user.click(header("Marché")!);
+
+      // The other phone adds an article.
+      await act(() =>
+        db.shoppingItems.put(item(["Marché", "Poires", "toBuy"])),
+      );
+      await waitFor(() => expect(box("Poires")).toBeVisible());
+      expect(box("Pommes")).toBeVisible();
+      // Opened by hand, it is kept so.
+      expect(await kept()).toEqual([]);
+
+      // It folds like any other then, by its header or with all of them.
+      await user.click(header("Marché")!);
+      expect(isOpen("Marché")).toBe(false);
+      await user.click(header("Marché")!);
+      expect(isOpen("Marché")).toBe(true);
+      await user.click(button("Tout replier")!);
+      expect(isOpen("Marché")).toBe(false);
+    });
+
     it("shows and folds the stores of « Revoir les articles pris »", async () => {
       const { user } = await renderScreen([
         ["Supermarché", "Sel", "taken"],
@@ -318,6 +365,8 @@ describe("the stores that fold (ticket #276)", () => {
         await within(panel).findByRole("button", { name: "Ajouter 1 article" }),
       );
 
+      // The panel has a box of this name too.
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await waitFor(() => expect(box("Beurre")).toBeVisible());
       expect(isOpen("Sans magasin")).toBe(false);
     });

@@ -200,7 +200,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
   // The stores folded by hand, kept on this device (ticket #276).
   const { folded, fold, ready } = useFoldedStores(() => notify(SETTING_FAILED));
   // What a gesture made here puts in a folded store shows up; what comes from
-  // the other phone only changes its count.
+  // the other phone only changes its line.
   const unfold = (...storeIds: (string | null)[]) =>
     fold(
       storeIds.map((storeId) => storeId ?? "none"),
@@ -545,17 +545,24 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const showEmpty = !searching && !reviewing && allTaken;
 
   // Folding (ticket #276): with one store, there is nothing to skip. A store
-  // where everything is taken has folded by itself: opened again, it is until
-  // the next visit, and nothing of it is kept nor changed by « Tout replier ».
+  // where everything is taken folds by itself: that is not kept, and « Tout
+  // replier » leaves it as it is.
   const sections = list?.sections ?? [];
   const foldable = sections.length > 1;
   const toFold = sections
     .filter((section) => hasToBuy(section, settling))
     .map(sectionKey);
-  const someOpen = order.active || toFold.some((key) => !folded.has(key));
+  const someOpen =
+    order.active || toFold.some((key) => opened.has(key) || !folded.has(key));
   const foldAll = () => {
     // A store being sorted is folded too: its moves are written already.
     if (order.active) order.done();
+    if (someOpen) {
+      setOpened(
+        (current) =>
+          new Set([...current].filter((key) => !toFold.includes(key))),
+      );
+    }
     fold(toFold, someOpen);
   };
   const review = () => {
@@ -686,9 +693,12 @@ function ShoppingList({ today }: { today: CivilDate }) {
                     folded={folded.has(key)}
                     open={opened.has(key)}
                     onFold={(on, done) => {
-                      if (done) {
+                      if (on || done) {
                         setOpened((current) => toggleSet(current, key, !on));
-                      } else fold([key], on);
+                      }
+                      // Closing a store where everything is taken is no
+                      // choice for the next list; opening any store is.
+                      if (!on || !done) fold([key], on);
                     }}
                     onCheck={check}
                     onOptions={(line) => setSheet({ line, typed: null })}

@@ -81,7 +81,10 @@ type ShoppingSectionProps = {
   foldable: boolean;
   /** Folded by hand: counts while something is left to buy. */
   folded: boolean;
-  /** A store where everything is taken was opened again. */
+  /**
+   * Opened again while everything was taken: it stays so until it is folded,
+   * whatever comes in.
+   */
   open: boolean;
   /** `done`: nothing is left to buy, the store had folded by itself. */
   onFold: (fold: boolean, done: boolean) => void;
@@ -161,7 +164,7 @@ export function ShoppingSection({
   const taken = section.lines.filter((line) => zoneOf(line) === "taken");
   const done = toBuy.length === 0 && !ordering && !searching;
   const expanded =
-    !foldable || searching || ordering || (done ? open : !folded);
+    !foldable || searching || ordering || open || (!done && !folded);
   const titleId = `magasin-${sectionKey(section)}`;
   const laterId = `pas-urgent-${sectionKey(section)}`;
   const bodyId = `articles-${sectionKey(section)}`;
