@@ -2,7 +2,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { STATEMENT_TIMEOUT_MS } from "@/db/bounded";
-import type { TestDatabase } from "@/db/testing";
+import {
+  openRuntimeDatabase,
+  type RuntimeDatabase,
+  type TestDatabase,
+} from "@/db/testing";
 import { newId } from "@/lib/model/ids";
 import { RECIPE_URL_MAX_LENGTH } from "@/lib/model/recipe-url";
 import { LABEL_MAX_LENGTH, dishFieldsSchema } from "@/lib/model/schema";
@@ -33,13 +37,20 @@ import {
 } from "./testing";
 
 let database: TestDatabase;
+/**
+ * The routes work through this connection, as the application does in
+ * production: a database user that only reads and writes the data (ticket
+ * #252). The test prepares and reads the data through `database`.
+ */
+let runtime: RuntimeDatabase;
 let routes: SyncRoutes;
 let device: TestDevice;
 
 beforeAll(async () => {
   database = await openSyncDatabase();
+  runtime = await openRuntimeDatabase(database);
   routes = createSyncRoutes(
-    async () => ({ client: database.client, release: () => {} }),
+    async () => ({ client: runtime.client, release: () => {} }),
     // Signing in is tested with the auth routes: here, one known identity.
     async () => DEV_SESSION,
   );
@@ -47,6 +58,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await runtime.close();
   await database.close();
 });
 
@@ -257,7 +269,7 @@ describe("what a request may weigh", () => {
       query: async (...args: Parameters<TestDatabase["client"]["query"]>) => {
         const start = performance.now();
         try {
-          return await database.client.query(...args);
+          return await runtime.client.query(...args);
         } finally {
           durations.push(performance.now() - start);
         }
@@ -423,13 +435,13 @@ describe("how long the database may work for a request", () => {
       query: async (...args: Parameters<TestDatabase["client"]["query"]>) => {
         const sql = String(args[0]).trim();
         if (!sql.startsWith("begin")) {
-          const { rows } = await database.client.query(
+          const { rows } = await runtime.client.query(
             `select setting::int as limit from pg_settings
              where name = 'statement_timeout'`,
           );
           seen.push({ sql, limit: rows[0].limit });
         }
-        return database.client.query(...args);
+        return runtime.client.query(...args);
       },
     } as never;
     return {

@@ -14,7 +14,11 @@ import {
   vi,
 } from "vitest";
 
-import type { TestDatabase } from "@/db/testing";
+import {
+  openRuntimeDatabase,
+  type RuntimeDatabase,
+  type TestDatabase,
+} from "@/db/testing";
 import { devicesSchema } from "@/lib/auth/protocol";
 import { deterministicId, newId } from "@/lib/model/ids";
 import { SYNC_SCHEMA_VERSION, type PushedMutation } from "@/lib/sync/protocol";
@@ -39,6 +43,12 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 
 let database: TestDatabase;
+/**
+ * The routes and the guard work through this connection, as the application
+ * does in production: a database user that only reads and writes the data
+ * (ticket #252). The tests read and prepare the data through `database`.
+ */
+let runtime: RuntimeDatabase;
 let auth: AuthRoutes;
 let sync: SyncRoutes;
 let devices: DeviceRoutes;
@@ -52,10 +62,11 @@ let ip: number;
 /** The emails leaving after the answer (`after` in a route handler). */
 let deferred: Promise<void>[];
 
-const connect = async () => ({ client: database.client, release: () => {} });
+const connect = async () => ({ client: runtime.client, release: () => {} });
 
 beforeAll(async () => {
   database = await openSyncDatabase();
+  runtime = await openRuntimeDatabase(database);
   auth = createAuthRoutes({
     connect,
     readConfig: () => readConfig(),
@@ -67,19 +78,20 @@ beforeAll(async () => {
   });
   const guard = (request: Request) =>
     requireSession(request, {
-      db: database.client,
+      db: runtime.client,
       now: clock,
       members: config.members,
     });
   sync = createSyncRoutes(connect, guard);
   devices = createDeviceRoutes({
-    db: () => database.client,
+    db: () => runtime.client,
     guard,
     now: () => clock,
   });
 });
 
 afterAll(async () => {
+  await runtime.close();
   await database.close();
 });
 
@@ -1396,7 +1408,7 @@ describe("a variable of the members that cannot be read (ticket #135)", () => {
     // The guard as the application calls it: no members given, read from
     // the environment.
     const guarded = createSyncRoutes(connect, (request) =>
-      requireSession(request, { db: database.client, now: clock }),
+      requireSession(request, { db: runtime.client, now: clock }),
     );
     const pullWith = () =>
       guarded.pull(
@@ -1673,7 +1685,7 @@ describe("the two accounts of before, at the switch to AUTH_MEMBERS (ticket #135
 
 describe("how long the database may work for a request (ticket #253)", () => {
   it("bounds every statement of the sign-in, the session and the devices", async () => {
-    const asked = vi.spyOn(database.client, "query");
+    const asked = vi.spyOn(runtime.client, "query");
 
     const cookie = await signIn();
     expect((await pull(cookie)).status).toBe(200);
@@ -1713,11 +1725,11 @@ describe("how long the database may work for a request (ticket #253)", () => {
       ).rows[0];
     const { attempts_left: before } = await triesLeft();
     // The database fails once, as the session is written.
-    const query = database.client.query.bind(database.client) as (
+    const query = runtime.client.query.bind(runtime.client) as (
       ...args: unknown[]
     ) => Promise<unknown>;
     let failed = false;
-    const spy = vi.spyOn(database.client, "query").mockImplementation(((
+    const spy = vi.spyOn(runtime.client, "query").mockImplementation(((
       ...args: unknown[]
     ) => {
       if (!failed && String(args[0]).includes("insert into auth_sessions")) {
