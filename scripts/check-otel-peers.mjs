@@ -9,10 +9,12 @@
 // install) and reports every installed version of a package named in these
 // peer dependencies that is outside the declared range.
 //
-// Run on a lockfile: `node scripts/check-otel-peers.mjs [pnpm-lock.yaml]`
-// (exit code 1 when a version is outside). The same check runs in `pnpm test`
-// (scripts/check-otel-peers.test.mjs), hence in the CI. Why and how to lift
-// the rule: docs/dependencies.md.
+// Run on the lockfile of the repository: `node scripts/check-otel-peers.mjs`.
+// Run on another lockfile (a pull request's, say) by giving it on the standard
+// input: `node scripts/check-otel-peers.mjs --stdin < other-pnpm-lock.yaml`.
+// The exit code is 1 when a version is outside. The same check runs in
+// `pnpm test` (scripts/check-otel-peers.test.mjs), hence in the CI. Why and how
+// to lift the rule: docs/dependencies.md.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
@@ -104,6 +106,33 @@ export function satisfies(version, range) {
   });
 }
 
+/**
+ * The key of an entry of `packages:` (`  '@scope/name@1.2.3':`, or the same
+ * followed by ` {}` when the entry is empty), or null for any other line.
+ * Plain string handling on purpose: the shape is fixed and a regular
+ * expression with two open-ended parts around the colon is ambiguous.
+ */
+function entryKey(line) {
+  if (!line.startsWith("  ") || line.startsWith("   ")) return null;
+  const text = line.slice(2).trimEnd();
+  if (text.endsWith(": {}")) return text.slice(0, -4);
+  if (text.endsWith(":")) return text.slice(0, -1);
+  return null;
+}
+
+/**
+ * A peer dependency of an entry (`      '@scope/name': '>=1.0.0 <2.0.0'`) as
+ * `[name, range]`, or null for any other line. The name never holds a colon.
+ */
+function peerEntry(line) {
+  if (!line.startsWith("      ") || line.startsWith("       ")) return null;
+  const text = line.slice(6);
+  const colon = text.indexOf(": ");
+  if (colon <= 0) return null;
+  const range = text.slice(colon + 2).trim();
+  return range === "" ? null : [unquote(text.slice(0, colon)), unquote(range)];
+}
+
 /** Removes the quotes pnpm puts around some keys and values. */
 function unquote(text) {
   return text.replace(/^'(.*)'$/, "$1").replace(/^"(.*)"$/, "$1");
@@ -129,9 +158,9 @@ export function readPackages(lockfileText) {
     }
     if (!inPackages) continue;
 
-    const key = /^ {2}(\S.*):\s*(\{\})?$/.exec(line);
-    if (key) {
-      const id = unquote(key[1]);
+    const key = entryKey(line);
+    if (key !== null) {
+      const id = unquote(key);
       const at = id.lastIndexOf("@");
       current = { name: id.slice(0, at), version: id.slice(at + 1) };
       entries.push(current);
@@ -144,10 +173,10 @@ export function readPackages(lockfileText) {
       inPeers = line.trim() === "peerDependencies:";
       continue;
     }
-    const peer = /^ {6}(\S.*?):\s+(.+)$/.exec(line);
-    if (inPeers && peer && current.name === OTEL_PACKAGE) {
-      const name = unquote(peer[1]);
-      const range = unquote(peer[2].trim());
+    const peer =
+      inPeers && current.name === OTEL_PACKAGE ? peerEntry(line) : null;
+    if (peer) {
+      const [name, range] = peer;
       const ranges = peers.get(current.version) ?? {};
       ranges[name] = range;
       peers.set(current.version, ranges);
@@ -198,12 +227,32 @@ export function checkOtelPeers(lockfileText) {
   return problems;
 }
 
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 async function main() {
-  const file = process.argv[2] ?? "pnpm-lock.yaml";
-  const problems = checkOtelPeers(await readFile(file, "utf8"));
+  const [option, ...extra] = process.argv.slice(2);
+  if (extra.length > 0 || (option !== undefined && option !== "--stdin")) {
+    console.error(
+      "Usage: node scripts/check-otel-peers.mjs [--stdin]  (the lockfile of the repository, or one on the standard input)",
+    );
+    process.exitCode = 2;
+    return;
+  }
+
+  const source =
+    option === "--stdin" ? "the lockfile on stdin" : "pnpm-lock.yaml";
+  const text =
+    option === "--stdin"
+      ? await readStdin()
+      : await readFile(new URL("../pnpm-lock.yaml", import.meta.url), "utf8");
+  const problems = checkOtelPeers(text);
   if (problems.length === 0) {
     console.log(
-      `OpenTelemetry versions of ${file} are inside what ${OTEL_PACKAGE} supports.`,
+      `OpenTelemetry versions of ${source} are inside what ${OTEL_PACKAGE} supports.`,
     );
     return;
   }

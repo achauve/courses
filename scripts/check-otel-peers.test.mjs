@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
@@ -176,5 +177,39 @@ describe("the lockfile of the repository", () => {
     );
 
     expect(checkOtelPeers(text)).toEqual([]);
+  });
+});
+
+describe("the command line", () => {
+  const script = new URL("./check-otel-peers.mjs", import.meta.url);
+
+  function run(args, input) {
+    return spawnSync(process.execPath, [script.pathname, ...args], {
+      input,
+      encoding: "utf8",
+    });
+  }
+
+  it("checks the lockfile of the repository without an argument", () => {
+    const result = run([]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("pnpm-lock.yaml");
+  });
+
+  it("checks a lockfile given on the standard input", () => {
+    const ok = run(["--stdin"], lockfile({}));
+    const bad = run(["--stdin"], lockfile({ resources: "3.2.0" }));
+
+    expect(ok.status).toBe(0);
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain("@opentelemetry/resources@3.2.0 is outside");
+  });
+
+  it("takes no path: any other argument is refused", () => {
+    const result = run(["some/other/pnpm-lock.yaml"]);
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("Usage:");
   });
 });
