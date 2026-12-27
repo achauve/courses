@@ -654,3 +654,56 @@ test("an article bought long ago is offered again while typing, and added to its
   await page.reload();
   await expect(toBuy.getByRole("checkbox", { name: /^Lessive/ })).toBeVisible();
 });
+
+test("an article is searched in the whole list, checked, then the search is cleared (ticket #274)", async ({
+  page,
+}) => {
+  await page.goto("/courses");
+  await fillLocalDb(page, buildDemoData(today));
+
+  const field = page.getByRole("searchbox", { name: "Rechercher un article" });
+  // The stores, not the card that offers to install the application.
+  const stores = page.locator('h2[id^="magasin-"]');
+  await expect(stores).toHaveCount(4);
+  const names = await stores.allTextContents();
+
+  // Neither the case nor the accents count.
+  await field.fill("CREME");
+  await expect(stores).toHaveText([/^Supermarché\s*1 résultat$/]);
+  const cream = page.getByRole("checkbox", { name: /^Crème fraîche/ });
+  await press(cream);
+  await expect(
+    page
+      .getByRole("list", { name: "Pris · Supermarché" })
+      .getByRole("checkbox", { name: /^Crème fraîche/ }),
+  ).toBeChecked();
+
+  // An article taken before the search, in a store that comes later.
+  await field.fill("baguette");
+  await expect(stores).toHaveText([/^Boulangerie\s*1 résultat$/]);
+  await expect(page.getByRole("checkbox", { name: /^Baguette/ })).toBeChecked();
+
+  await field.fill("introuvable");
+  await expect(
+    page.getByRole("heading", { name: /^Aucun article ne contient/ }),
+  ).toBeVisible();
+
+  // Cleared: the whole list, at the place of before. Only the article checked
+  // has changed.
+  await field.fill("");
+  await expect(stores).toHaveCount(4);
+  await page.evaluate(() => window.scrollTo(0, 60));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(60);
+  await field.pressSequentially("introuvable");
+  await expect(stores).toHaveCount(0);
+  const clear = page.getByRole("button", { name: "Effacer la recherche" });
+  const target = (await clear.boundingBox())!;
+  expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+  await press(clear);
+  await expect(field).toHaveValue("");
+  await expect(stores).toHaveText(
+    names.map((name) => name.replace("13 à acheter", "12 à acheter")),
+  );
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(60);
+  await expect(cream).toBeChecked();
+});
