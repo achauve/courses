@@ -9,6 +9,7 @@ import {
   clearTakenLabel,
   dishLineLabel,
   dishesLabel,
+  emptyStoresLabel,
   importButtonLabel,
   importCountLabel,
   importedMessage,
@@ -294,5 +295,16 @@ describe("the regular items (ticket #164)", () => {
       "Pour le retrouver chaque fois que vous faites le point, rangé à Marché. Cette liste ne change pas.",
     );
     expect(makeRegularNote(null)).toContain("le point, sans magasin. Cette");
+  });
+});
+
+describe("emptyStoresLabel", () => {
+  it("names the stores without any article (ticket #276)", () => {
+    expect(emptyStoresLabel(["Boulangerie"])).toBe(
+      "Aucun article pour Boulangerie.",
+    );
+    expect(emptyStoresLabel(["Boulangerie", "Caviste", "Primeur"])).toBe(
+      "Aucun article pour Boulangerie, Caviste et Primeur.",
+    );
   });
 });

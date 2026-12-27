@@ -317,4 +317,20 @@ describe("the search of an article (ticket #274)", () => {
     });
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
+
+  it("is forgotten when the list becomes empty: what comes next all shows (ticket #276)", async () => {
+    const user = await renderScreen([["Marché", "Pommes", "toBuy"]]);
+    await user.type(field(), "pomme");
+    const [apples] = await db.shoppingItems.toArray();
+
+    await act(() => db.shoppingItems.clear());
+    await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
+    // The other phone adds an article.
+    await act(() =>
+      db.shoppingItems.put({ ...apples!, id: newId(), label: "Riz" }),
+    );
+
+    expect(await screen.findByRole("searchbox")).toHaveValue("");
+    expect(shown()).toEqual({ "À acheter · Marché": ["Riz"] });
+  });
 });

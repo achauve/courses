@@ -54,8 +54,8 @@ export function AddItem({
 }: {
   stores: Store[];
   lines: ShoppingLineView[];
-  /** An article is being added. */
-  onAdd: () => void;
+  /** An article is being added to this store, null: none. */
+  onAdd: (storeId: string | null) => void;
 }) {
   const localStore = useLocalStore();
   const memory = useRememberedItems();
@@ -113,7 +113,7 @@ export function AddItem({
     setActive(null);
     setStoreChosen(false);
     setFailed(false);
-    onAdd();
+    onAdd(addedStore?.id ?? null);
     try {
       await localStore.shopping.addItem({
         label: added,

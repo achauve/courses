@@ -707,3 +707,113 @@ test("an article is searched in the whole list, checked, then the search is clea
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(60);
   await expect(cream).toBeChecked();
 });
+
+test("the stores fold, stay folded after a reload, and unfold to check, without network (ticket #276)", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  const header = (store: string) =>
+    page.getByRole("button", { name: new RegExp(`^${store}.*à acheter$`) });
+  const top = (store: string) =>
+    header(store).evaluate((element) => element.getBoundingClientRect().top);
+  const market = page.getByRole("list", { name: "À acheter · Marché" });
+  const lemon = market.getByRole("checkbox", { name: /^Citron/ });
+  await expect(lemon).toBeVisible();
+
+  // Folded from the end of its articles, the store stays under the finger:
+  // the page does not land in the middle of the next one.
+  await page
+    .getByRole("list", { name: "À acheter · Supermarché" })
+    .getByRole("checkbox")
+    .last()
+    .evaluate((element) =>
+      element.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+  const before = await top("Supermarché");
+  await press(header("Supermarché"));
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "false");
+  await expect(header("Supermarché")).toBeInViewport({ ratio: 1 });
+  if (test.info().project.use.isMobile) {
+    expect(Math.abs((await top("Supermarché")) - before)).toBeLessThan(2);
+  }
+  await press(header("Supermarché"));
+  await press(header("Marché"));
+  await expect(market).toBeHidden();
+
+  await page.reload();
+  await expect(header("Marché")).toHaveAttribute("aria-expanded", "false");
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
+  const target = (await header("Marché").boundingBox())!;
+  expect(target.height).toBeGreaterThanOrEqual(44);
+
+  await press(page.getByRole("button", { name: "Tout replier" }));
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "false");
+  await press(header("Marché"));
+  await press(lemon);
+  await expect(
+    page
+      .getByRole("list", { name: "Pris · Marché" })
+      .getByRole("checkbox", { name: /^Citron/ }),
+  ).toBeChecked();
+  await expect(header("Marché")).toHaveText(/15 à acheter$/);
+
+  await page.reload();
+  await expect(header("Marché")).toHaveAttribute("aria-expanded", "true");
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "false");
+  await press(page.getByRole("button", { name: "Tout replier" }));
+  await press(page.getByRole("button", { name: "Tout déplier" }));
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a store folded unfolds for what this phone puts in it, and the page stays in place (ticket #276)", async ({
+  page,
+}) => {
+  await page.goto("/courses");
+  await fillLocalDb(page, buildDemoData(today));
+
+  const header = (store: string) =>
+    page.getByRole("button", { name: new RegExp(`^${store}.*à acheter$`) });
+  const row = (store: string, label: string) =>
+    page
+      .getByRole("list", { name: `À acheter · ${store}` })
+      .getByRole("checkbox", { name: new RegExp(`^${label}`) });
+  const field = page.getByRole("combobox", { name: "Nouvel article" });
+
+  await press(page.getByRole("button", { name: "Tout replier" }));
+  await field.fill("Piles AAA");
+  await field.press("Enter");
+  await expect(row("Sans magasin", "Piles AAA")).toBeVisible();
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "false");
+
+  // Moved to a store folded above the screen: what is on it does not jump.
+  await press(header("Marché"));
+  // By its line: the list is out of reach behind the sheet of an article.
+  const olives = page.locator('[data-line$="|olives noires"]');
+  await olives.evaluate((element) =>
+    element.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  const top = () =>
+    olives.evaluate((element) => element.getBoundingClientRect().top);
+  await press(
+    page.getByRole("button", { name: "Options pour Haricots verts" }),
+  );
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const before = await top();
+  await press(page.getByRole("radio", { name: "Supermarché" }));
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
+  await expect(row("Supermarché", "Haricots verts")).toBeVisible();
+  // One column on the phone: the store above is taller by all its articles.
+  if (test.info().project.use.isMobile) {
+    await expect
+      .poll(async () => Math.abs((await top()) - before))
+      .toBeLessThan(5);
+  }
+
+  await page.reload();
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
+});
