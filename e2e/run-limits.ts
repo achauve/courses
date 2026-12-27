@@ -24,6 +24,16 @@ export const E2E_MAX_FAILURES = 10;
  * minutes of the job for the steps that come before the tests (up to about 8
  * minutes when no cache is warm) and for those that publish the report.
  *
+ * Measured again on 27 December 2026 (ticket #296, 27 green runs, 204 tests,
+ * which is the whole step: the build, the start of the server and the tests):
+ * from 4.3 to 7.3 minutes for the same code. The runs fall in two groups, 4.3
+ * to 5.8 minutes and 6.6 to 7.3 minutes, and the cause is the speed of the
+ * runner: `next build` and the tests are slower together (correlation 0.95),
+ * by the same factor from the first third of the tests to the last. 11 minutes
+ * is about 1.5 times the slowest run, and the suite would have to grow by a
+ * quarter before a slow run reaches 9 minutes. Nothing changes in the limits
+ * for that; the rule below is the one that tells when they must.
+ *
  * To review as the suite grows, which it does with every ticket: a green run
  * that comes close to 8 minutes means raising this and the limit of the step
  * "E2E tests" in .github/workflows/ci.yml together (the step stays below what

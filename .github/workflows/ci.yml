@@ -219,6 +219,17 @@ jobs:
         env:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
 
+      # Which machine the run got, written in the log (search "e2e-machine:").
+      # The same code lasts between 4.3 and 7.3 minutes depending on the speed
+      # of the runner (ticket #296); this line, and the "e2e-steal:" one at the
+      # end of the job, say whether a slow run is the machine or the code.
+      # Never fails and never stops the job.
+      - name: Say which machine this run got
+        if: steps.changes.outputs.app == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: .github/scripts/e2e-machine.sh start
+
       # Playwright builds and starts the application, which reads DATABASE_URL.
       #
       # A job cut by its limit (20 minutes) is killed where it stands: no report,
@@ -233,6 +244,9 @@ jobs:
       # What stays lost if the job is cut anyway (a step before the tests that
       # hangs, a runner that dies): the report and the traces, since nothing runs
       # after the cut. A green run lasts what it lasted: it never reaches a limit.
+      # On 27 December 2026 (204 tests) the step of a green run lasted from 4.3
+      # to 7.3 minutes, in two groups (about 4.3 to 5.8, and 6.6 to 7.3): the
+      # speed of the runner, not the code. Details: docs/merge-process.md.
       - name: E2E tests
         if: steps.changes.outputs.app == 'true'
         timeout-minutes: 12
@@ -296,6 +310,16 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+      # The end of "Say which machine this run got": the share of CPU time the
+      # host took from the run (search "e2e-steal:"). Last, so that it never
+      # delays the report above; it runs when the tests fail, which is when it
+      # is most useful. Never fails and never stops the job.
+      - name: Say how much CPU the host took from this run
+        if: ${{ !cancelled() && steps.changes.outputs.app == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: .github/scripts/e2e-machine.sh end
 
   # Tells Vercel how the two jobs above ended, so that its Deployment Checks
   # can hold a production deployment until the CI of that commit has passed.
