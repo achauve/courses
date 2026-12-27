@@ -6,6 +6,8 @@ import type { LocalDb } from "@/lib/local-db/db";
 import { LocalDbProvider } from "@/lib/local-db/hooks";
 import { storeMembers } from "@/lib/local-db/meta";
 import { listPendingMutations } from "@/lib/local-db/mutations";
+import type { Snapshot } from "@/lib/local-db/queries";
+import { sharedReadsOf, type SharedQuery } from "@/lib/local-db/shared-reads";
 import { createTestDb } from "@/lib/local-db/testing";
 import { mealDishId, newId } from "@/lib/model/ids";
 import { newRowDefaults } from "@/lib/model/schema";
@@ -190,6 +192,17 @@ describe("ConflictsScreen", () => {
       await waitFor(async () =>
         expect((await db.dishes.get(copy.id))!.deletedAt).not.toBeNull(),
       );
+      // The title is there since the choice was made: it does not say that the
+      // screen has read the database again. What the screen reads does.
+      await waitFor(() => {
+        const read = sharedReadsOf(db).peek({
+          key: "snapshot",
+        } as SharedQuery<Snapshot | undefined>);
+        expect(
+          read.status === "read" &&
+            read.value?.dishes.find((row) => row.id === copy.id)?.deletedAt,
+        ).toBeTruthy();
+      });
       expect(
         await screen.findByRole("heading", { name: "Aucun conflit à trier" }),
       ).toBeInTheDocument();

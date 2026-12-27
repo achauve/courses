@@ -11,10 +11,16 @@ import {
   navigationItems,
   SHOPPING_PATH,
 } from "./navigation";
+import { useTabPress } from "./use-tab-press";
 
-/** Main navigation on mobile: four tabs fixed at the bottom of the screen. */
+/**
+ * Main navigation on mobile: four tabs fixed at the bottom of the screen. The
+ * tab under the finger is marked at once, without a transition, before its
+ * screen shows (ticket #244); `aria-current` stays on the screen that shows.
+ */
 export function TabBar() {
   const pathname = usePathname();
+  const { pressed, handlersOf } = useTabPress(pathname);
 
   return (
     <nav
@@ -26,9 +32,11 @@ export function TabBar() {
           key={href}
           href={href}
           aria-current={isActivePath(pathname, href) ? "page" : undefined}
-          className="group flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
+          data-marked={isActivePath(pressed ?? pathname, href) || undefined}
+          {...handlersOf(href)}
+          className="group flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground select-none [-webkit-touch-callout:none] data-marked:font-semibold data-marked:text-foreground"
         >
-          <span className="relative grid h-7.5 w-14 place-items-center rounded-full transition-colors duration-200 ease-standard group-hover:bg-muted group-aria-[current=page]:bg-accent group-aria-[current=page]:text-primary">
+          <span className="relative grid h-7.5 w-14 place-items-center rounded-full group-hover:bg-muted group-data-marked:bg-accent group-data-marked:text-primary">
             <Icon aria-hidden="true" className="size-5" />
             {href === SHOPPING_PATH ? (
               <ToBuyBadge
