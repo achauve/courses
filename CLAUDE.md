@@ -27,6 +27,7 @@ Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package
 - `pnpm test:db` : tests qui ont besoin de Postgres (`*.pgtest.ts`), dans un schéma temporaire ; `DATABASE_URL` requis.
 - `pnpm test:coverage` / `pnpm test:db:coverage` : les mêmes tests avec la coverage, lue par l'analyse SonarCloud (`docs/sonarcloud.md`).
 - `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`) ; en production, `DATABASE_URL_UNPOOLED` pour les migrations.
+- `pnpm db:purge-journal` : supprime du journal de synchronisation les anciennes mutations refusées (`docs/sync.md`, « Journal ») ; lancée par `pnpm build:vercel` après les migrations, en production seulement et avec leur identité. Son échec n'est qu'un avertissement. Ne pas la renommer sans changer `scripts/vercel-build.ts`.
 - `pnpm db:import-menus <fichier> [--dry-run]` : import de repas passés comme historique (`docs/data-model.md`, « Import de menus »).
 
 Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `test:coverage`, `test:db:coverage`, `db:migrate`, `db:seed` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
