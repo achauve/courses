@@ -12,6 +12,7 @@ import {
   scrubServerEvent,
   scrubText,
   scrubUrl,
+  selectorOnly,
 } from "./scrub";
 
 // Fake values only: example.test is reserved and never resolves.
@@ -471,5 +472,83 @@ describe("an event of the server", () => {
       lineno: 1,
       colno: 2,
     });
+  });
+});
+
+describe("the time the cleaning takes", () => {
+  /** Far above what a cleaning takes, far below what a slow pattern does. */
+  const LIMIT_MS = 1000;
+  const timeOf = (work: () => unknown) => {
+    const started = performance.now();
+    work();
+    return performance.now() - started;
+  };
+
+  it("is bounded for a selector, whatever its quotes", () => {
+    // Short enough for the pattern this replaced to end, in many seconds.
+    const quotes = `[${'""'.repeat(22)}`;
+    expect(timeOf(() => selectorOnly(quotes))).toBeLessThan(LIMIT_MS);
+
+    const long = `[${'""'.repeat(50_000)}`;
+    expect(timeOf(() => selectorOnly(long))).toBeLessThan(LIMIT_MS);
+  });
+
+  it("is bounded for a text and an address, whatever their length", () => {
+    const run = "a%40".repeat(1500);
+    expect(timeOf(() => scrubText(run))).toBeLessThan(LIMIT_MS);
+    expect(timeOf(() => scrubUrl(`/${run}`))).toBeLessThan(LIMIT_MS);
+    expect(timeOf(() => scrubText("/".repeat(80_000)))).toBeLessThan(LIMIT_MS);
+  });
+});
+
+describe("what is too long to be read whole", () => {
+  it("leaves nothing of an attribute cut short", () => {
+    expect(selectorOnly('button.px-3[aria-label="Modifier Lait')).toBe(
+      "button.px-3",
+    );
+    const label = "Lait ".repeat(1000);
+    expect(selectorOnly(`button.px-3[aria-label="${label}"]`)).toBe(
+      "button.px-3",
+    );
+  });
+
+  it("leaves nothing of an address, a token or a path cut in two", () => {
+    // Each start puts the cut at another place of what follows.
+    for (let start = 1940; start <= 2000; start += 1) {
+      const before = "mot ".repeat(500).slice(0, start - 1);
+      expect(scrubText(`${before} ${EMAIL} fin`)).not.toContain("camille");
+      expect(scrubText(`${before} ${TOKEN} fin`)).not.toContain("abcdef");
+
+      const folders = "/plats".repeat(400).slice(0, start - 1);
+      expect(scrubUrl(`${folders}/${EMAIL}/fin`)).not.toContain("camille");
+    }
+  });
+
+  it("keeps the path of an address whose parameters are long", () => {
+    expect(scrubUrl(`/plats?q=${"x".repeat(5000)}`)).toBe("/plats");
+  });
+});
+
+describe("a selector", () => {
+  it("loses its attributes, whatever quotes and brackets they hold", () => {
+    const cleaned = (label: string) =>
+      selectorOnly(`div[aria-label="${label}"] > span.px-3[title="Lait"]`);
+
+    for (const label of ["a]b", "l'eau", "[a", '""']) {
+      expect(cleaned(label)).toBe("div > span.px-3");
+    }
+    // A quote alone takes the rest of the selector with it: less is kept.
+    expect(cleaned('6" de long')).toBe("div");
+  });
+});
+
+describe("an address in a text", () => {
+  it("is replaced whole, with `@` as with `%40`, and nothing around it", () => {
+    expect(scrubText("a@b.c, d%40e.f; (g@h.i) j@k l@m.n@o.p")).toBe(
+      "[email] [email] ([email]) j@k [email]@o.p",
+    );
+    expect(scrubText("%40b.c @b.c a@.c a@b. a%40b")).toBe(
+      "%40b.c @b.c a@.c a@b. a%40b",
+    );
   });
 });
