@@ -59,11 +59,11 @@ function boundedUrl(url: string): string {
  * that is not an `http(s)` one is `/`. What cannot be read as an address is
  * cut at the first `?` or `#`.
  */
-export function scrubUrl(url: string): string {
-  if (typeof url !== "string") return "/";
-  const read = boundedUrl(url);
+export function scrubUrl(address: string): string {
+  if (typeof address !== "string") return "/";
+  const url = boundedUrl(address);
   try {
-    const parsed = new URL(read, "http://path.invalid");
+    const parsed = new URL(url, "http://path.invalid");
     // `data:`, `mailto:`, `blob:`, `javascript:`: what follows the scheme is
     // not a path, and may be the content itself.
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "/";
@@ -71,7 +71,7 @@ export function scrubUrl(url: string): string {
   } catch {
     // What cannot be read as an address is cut at its parameters; one that
     // carries a user or a scheme is not a path at all.
-    const path = scrubScriptUrl(read);
+    const path = scrubScriptUrl(url);
     if (path === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return "/";
     return withoutAddresses(path);
   }
@@ -87,16 +87,18 @@ function withoutAddresses(text: string): string {
   return text.replace(ADDRESS_CHARACTERS, (run) => {
     const parts = run.split("@");
     const kept: string[] = [];
-    for (let index = 0; index < parts.length; index += 1) {
+    let index = 0;
+    while (index < parts.length) {
       const part = parts[index] ?? "";
       if (part !== "" && isDomain(parts[index + 1] ?? "")) {
         kept.push(EMAIL);
+        index += 2;
+      } else {
+        // Something comes before the `%40`, and a domain after it.
+        const at = part.indexOf("%40", 1);
+        kept.push(at !== -1 && isDomain(part.slice(at + 3)) ? EMAIL : part);
         index += 1;
-        continue;
       }
-      // Something comes before the `%40`, and a domain after it.
-      const at = part.indexOf("%40", 1);
-      kept.push(at !== -1 && isDomain(part.slice(at + 3)) ? EMAIL : part);
     }
     return kept.join("@");
   });
@@ -176,13 +178,13 @@ function withoutBrackets(text: string): string {
 
 /** Where the text goes on after the bracket opened just before `from`. */
 function afterBracket(text: string, from: number): number {
-  for (let index = from; index < text.length; index += 1) {
+  let index = from;
+  while (index < text.length) {
     const character = text.charAt(index);
     if (character === "]") return index + 1;
-    if (character === '"' || character === "'") {
-      const close = text.indexOf(character, index + 1);
-      if (close !== -1) index = close;
-    }
+    const quoted = character === '"' || character === "'";
+    const close = quoted ? text.indexOf(character, index + 1) : -1;
+    index = (close === -1 ? index : close) + 1;
   }
   return text.length;
 }
