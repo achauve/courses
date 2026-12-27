@@ -259,6 +259,7 @@ describe("what a request may weigh", () => {
       recipeUrl: start + "漢".repeat(RECIPE_URL_MAX_LENGTH - start.length),
       course: "starter",
       defaultStoreId: null,
+      mergedInto: null,
     });
   };
 

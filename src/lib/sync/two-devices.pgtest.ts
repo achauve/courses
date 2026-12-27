@@ -42,7 +42,7 @@ import {
   type MealRef,
   type Opened,
 } from "@/lib/local-db/store";
-import { createTestDb, readDataset } from "@/lib/local-db/testing";
+import { createTestDb, mergeDish, readDataset } from "@/lib/local-db/testing";
 import { write } from "@/lib/local-db/write";
 import {
   mealDishId,
@@ -935,6 +935,7 @@ describe("two devices of the household", () => {
       recipeUrl: null,
       course: "main",
       defaultStoreId: null,
+      mergedInto: null,
     });
     await a.store.dishes.save({
       id: ghost,
@@ -6223,5 +6224,118 @@ describe("a small form left open while the other device changes its row (ticket 
     expect((await listConflicts(a.db)).map(({ kind }) => kind)).toEqual([
       "delete",
     ]);
+  });
+});
+
+describe("a dish merged into another (ticket #275)", () => {
+  let old: string;
+  let kept: string;
+
+  const save = (name: string, ...labels: string[]) =>
+    a.store.dishes.save({
+      name,
+      categoryIds: [],
+      ingredients: labels.map((label) => ({ label, defaultStoreId: null })),
+    });
+  const merge = (device: Device, dishId: string, keptId: string) =>
+    mergeDish(device.db, dishId, keptId, { now: () => new Date(device.time) });
+  const shown = async (device: Device, { date, slot }: MealRef) =>
+    selectMeals(await readSnapshot(device.db), date, 1)[0][slot].map(
+      (entry) => entry.dish.name,
+    );
+  const lineOf = async (device: Device, label: string) =>
+    selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+      (line) => line.label === label,
+    );
+  const LUNCH = { date: WEEK, slot: "lunch" } as const;
+
+  beforeEach(async () => {
+    old = await save("Gratin dauphinois", "Crème", "Muscade");
+    kept = await save("Gratin", "Crème", "Pommes de terre");
+    await a.store.meals.addDishes(DINNER, [old]);
+    await converge();
+  });
+
+  it("takes every meal with it on both, the one the other added meanwhile too", async () => {
+    await merge(a, old, kept);
+    expect(await countPendingMutations(a.db)).toBe(2);
+    await b.store.meals.addDishes(LUNCH, [old]);
+
+    await converge();
+    for (const device of [a, b]) {
+      expect(await shown(device, DINNER)).toEqual(["Gratin"]);
+      expect(await shown(device, LUNCH)).toEqual(["Gratin"]);
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
+  it("keeps its meal moved by the other meanwhile", async () => {
+    await merge(a, old, kept);
+    await b.store.meals.move(DINNER, LUNCH);
+    await converge();
+    expect(await shown(a, DINNER)).toEqual([]);
+    expect(await shown(a, LUNCH)).toEqual(["Gratin"]);
+  });
+
+  it("keeps what was bought in the shop, offline, for an article both have", async () => {
+    await merge(a, old, kept);
+    b.time = "2026-12-18T11:00:00.000Z";
+    await b.store.shopping.setChecked((await lineOf(b, "Crème"))!, true);
+    await b.store.shopping.setChecked((await lineOf(b, "Muscade"))!, true);
+
+    await converge();
+    for (const device of [a, b]) {
+      expect(await lineOf(device, "Crème")).toMatchObject({ checked: true });
+      expect(await lineOf(device, "Muscade")).toBe(undefined);
+      expect(await lineOf(device, "Pommes de terre")).toMatchObject({
+        checked: false,
+      });
+    }
+  });
+
+  it.each(["remove", "keep"] as const)(
+    "comes back when the other changed it, its meals with the dish chosen: %s",
+    async (choice) => {
+      await merge(a, old, kept);
+      await b.store.dishes.change(old, { name: "Gratin savoyard" });
+      await converge();
+      expect(await shown(a, DINNER)).toEqual(["Gratin savoyard"]);
+      expect(await countConflicts(a.db)).toBe(1);
+
+      await resolveConflict(b.db, { table: "dishes", rowId: old }, choice, {
+        today: WEEK,
+      });
+      await converge();
+      for (const device of [a, b]) {
+        expect(await shown(device, DINNER)).toEqual([
+          choice === "remove" ? "Gratin" : "Gratin savoyard",
+        ]);
+        expect(await countConflicts(device.db)).toBe(0);
+      }
+    },
+  );
+
+  it("known limit: both disappear when each phone merges the other way", async () => {
+    await merge(a, old, kept);
+    await merge(b, kept, old);
+    await converge();
+    for (const device of [a, b]) {
+      expect(selectDishes(await readSnapshot(device.db))).toEqual([]);
+      // The meals keep the name of the dish they were written for.
+      expect(await shown(device, DINNER)).toEqual(["Gratin dauphinois"]);
+      expect(await lineOf(device, "Crème")).toBe(undefined);
+    }
+  });
+
+  it("is seen by a device of the previous version once it is updated", async () => {
+    await merge(a, old, kept);
+    await converge();
+    // What the previous version kept of the row it received.
+    await b.db.dishes.update(old, { mergedInto: null });
+    expect(await shown(b, DINNER)).toEqual(["Gratin dauphinois"]);
+    // Version 17 of its database reads the server again.
+    await b.db.meta.put({ key: REREAD_FROM, value: 0 });
+    await b.sync();
+    expect(await shown(b, DINNER)).toEqual(["Gratin"]);
   });
 });

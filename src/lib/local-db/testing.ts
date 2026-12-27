@@ -5,6 +5,7 @@ import { TABLE_NAMES } from "@/lib/model/tables";
 import { createLocalDb, type LocalDb } from "./db";
 import type { Account } from "./meta";
 import type { Mutation } from "./mutations";
+import { write, type WriteOptions } from "./write";
 
 let counter = 0;
 
@@ -74,4 +75,24 @@ export function replayMutations(
     else row.deletedAt = mutation.actedAt;
   }
   return rows;
+}
+
+/**
+ * Merges a dish into another, as the screens will (ticket #275): the dish
+ * names the one kept, then is deleted.
+ */
+export function mergeDish(
+  db: LocalDb,
+  dishId: string,
+  keptId: string,
+  options: WriteOptions = {},
+): Promise<void> {
+  return write(
+    db,
+    async (tx) => {
+      await tx.update("dishes", dishId, { mergedInto: keptId });
+      await tx.remove("dishes", dishId);
+    },
+    options,
+  );
 }

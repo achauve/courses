@@ -18,6 +18,7 @@ import {
   plannedShoppingItemId,
   shoppingDishId,
 } from "@/lib/model/ids";
+import { shownDishOf, type ShownDish } from "@/lib/model/merged-dishes";
 import type {
   Fields,
   MealDish,
@@ -25,7 +26,11 @@ import type {
   MealRemark,
   Rows,
 } from "@/lib/model/schema";
-import { isNotUrgent, isRemoved } from "@/lib/model/shopping-list";
+import {
+  STATE_GESTURES as GESTURES,
+  isNotUrgent,
+  isRemoved,
+} from "@/lib/model/shopping-list";
 
 import type { MealRef } from "./store";
 import type { WriteContext } from "./write";
@@ -74,13 +79,6 @@ const UNTOUCHED: State = {
   removed: null,
   removedAt: null,
 };
-
-/** The gestures of a state, each with the column of its time. */
-const GESTURES = [
-  ["checked", "checkedAt"],
-  ["notUrgent", "notUrgentAt"],
-  ["removed", "removedAt"],
-] as const;
 
 const isLive = (row: { deletedAt: string | null }) => row.deletedAt === null;
 
@@ -293,6 +291,71 @@ async function placeDish(
   return id;
 }
 
+/** The rows of a meal that show a dish, deleted ones included. */
+async function rowsShowing(
+  tx: WriteContext,
+  { date, slot }: MealRef,
+  dishId: string,
+  shownDish: ShownDish,
+): Promise<MealDish[]> {
+  return (await tx.where("mealDishes", "date", date)).filter(
+    (row) =>
+      row.slot === slot &&
+      row.conflictOf === null &&
+      shownDish(row.dishId) === dishId,
+  );
+}
+
+/**
+ * Adds a dish to a meal that does not show it yet. Taken out before, it
+ * comes back with the state of its articles; so does the row of a dish
+ * merged into it (ticket #275), if it was taken out since the merge: before,
+ * it was another dish that left.
+ */
+export async function addDishToMeal(
+  tx: WriteContext,
+  meal: MealRef,
+  dishId: string,
+): Promise<void> {
+  const dishes = await tx.all("dishes");
+  const shownDish = shownDishOf(dishes);
+  const wanted = shownDish(dishId);
+  const rows = await rowsShowing(tx, meal, wanted, shownDish);
+  if (rows.some(isLive)) return;
+  const mergedAt = new Map(dishes.map((dish) => [dish.id, dish.deletedAt]));
+  const removedAt = (row: MealDish) => timeOf(row.deletedAt) ?? 0;
+  const last = rows
+    .filter(
+      (row) =>
+        row.dishId === wanted ||
+        removedAt(row) > (timeOf(mergedAt.get(row.dishId) ?? null) ?? 0),
+    )
+    .sort(
+      (a, b) =>
+        removedAt(b) - removedAt(a) ||
+        Number(b.dishId === wanted) - Number(a.dishId === wanted),
+    )[0];
+  await placeDish(tx, meal, last?.dishId ?? wanted);
+}
+
+/**
+ * Takes a dish out of a meal: every row that shows it, or one merged into it
+ * would show in its place.
+ */
+export async function removeDishFromMeal(
+  tx: WriteContext,
+  meal: MealRef,
+  dishId: string,
+): Promise<void> {
+  const shownDish = shownDishOf(await tx.all("dishes"));
+  const rows = await rowsShowing(tx, meal, shownDish(dishId), shownDish);
+  const live = rows.filter(isLive);
+  if (live.length === 0) {
+    await tx.remove("mealDishes", mealDishId(meal.date, meal.slot, dishId));
+  }
+  for (const { id } of live) await tx.remove("mealDishes", id);
+}
+
 interface MealContent {
   dishes: MealDish[];
   notes: MealNote[];
@@ -324,12 +387,14 @@ async function contentOf(
   tx: WriteContext,
   { date, slot }: MealRef,
   pending: ReadonlyMap<string, number>,
+  shownDish: ShownDish,
 ): Promise<MealContent> {
   const dishes: MealDish[] = [];
   for (const row of await tx.where("mealDishes", "date", date)) {
     if (row.slot !== slot || !isLive(row) || row.conflictOf !== null) continue;
     // A dish deleted from the list of dishes shows nowhere: it stays there.
-    const dish = await tx.get("dishes", row.dishId);
+    // One merged into another shows that one, and moves as it is stored.
+    const dish = await tx.get("dishes", shownDish(row.dishId));
     if (dish !== undefined && isLive(dish)) dishes.push(row);
   }
   const order = compareMealRows(pending);
@@ -357,8 +422,9 @@ export async function moveMeal(
 ): Promise<MealMove | null> {
   if (sameMeal(from, to)) return null;
   const pending = await tx.pendingOrder();
-  const leaving = await contentOf(tx, from, pending);
-  const coming = await contentOf(tx, to, pending);
+  const shownDish = shownDishOf(await tx.all("dishes"));
+  const leaving = await contentOf(tx, from, pending, shownDish);
+  const coming = await contentOf(tx, to, pending, shownDish);
   // A note alone is no planned meal, and it moves all the same. A version of
   // a note set aside shows nowhere in Menus: it makes no slot taken.
   const isEmpty = ({ dishes, notes, remarks }: MealContent) =>
@@ -381,7 +447,8 @@ export async function moveMeal(
     target: MealRef,
   ) => {
     for (const { dishId } of content.dishes) {
-      if (other.dishes.some((row) => row.dishId === dishId)) continue;
+      const shown = shownDish(dishId);
+      if (other.dishes.some((row) => shownDish(row.dishId) === shown)) continue;
       await moveDish(tx, dishId, source, target);
       move.dishes.push({ dishId, from: source, to: target });
     }

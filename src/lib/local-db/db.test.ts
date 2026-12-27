@@ -406,8 +406,9 @@ describe("the course of a dish (version 8)", () => {
       name: "Soupe",
       recipeUrl: null,
       course: "main",
-      // Version 10, on the way (ticket #124).
+      // Versions 10 and 17, on the way (tickets #124 and #275).
       defaultStoreId: null,
+      mergedInto: null,
     });
     expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
@@ -559,6 +560,8 @@ describe("the store of a dish (version 10)", () => {
       recipeUrl: null,
       course: "main",
       defaultStoreId: null,
+      // Version 17, on the way (ticket #275).
+      mergedInto: null,
     });
     expect(await readPullFrom(db)).toBe(0);
     expect(await db.meta.get("cursor")).toEqual({ key: "cursor", value: 3 });
@@ -922,6 +925,59 @@ describe("the notes of the meals (version 16)", () => {
     await version15();
     expect(await db.mealRemarks.count()).toBe(0);
     expect(await db.meta.get(REREAD_FROM)).toBeUndefined();
+  });
+});
+
+describe("the merged dishes (version 17)", () => {
+  it("merges no dish nor creation of before, and reads the server again", async () => {
+    const v16 = new Dexie(db.name);
+    v16.version(16).stores({
+      ...Object.fromEntries(
+        Object.entries(dexieStores()).map(([table, schema]) => [
+          table,
+          `${schema}, conflictKind`,
+        ]),
+      ),
+      [MUTATIONS_STORE]: "++seq, &id, rowId, batchId",
+      [META_STORE]: "key",
+    });
+    const synced = "00000000-0000-4000-8000-0000000000d1";
+    const before = { recipeUrl: null, course: "main", defaultStoreId: null };
+    await v16
+      .table("dishes")
+      .add({ ...synced3, ...before, id: synced, name: "Pizza" });
+    const queued = (type: "create" | "update", fields: object) => ({
+      id: crypto.randomUUID(),
+      batchId: crypto.randomUUID(),
+      table: "dishes",
+      rowId: type === "create" ? crypto.randomUUID() : synced,
+      type,
+      fields,
+      baseVersion: type === "create" ? 0 : 3,
+      knownVersion: 3,
+      actedAt: "2026-12-19T18:42:00.000Z",
+    });
+    await v16
+      .table(MUTATIONS_STORE)
+      .bulkAdd([
+        queued("update", { name: "Pizza maison" }),
+        queued("create", { ...before, name: "Sushis" }),
+      ]);
+    await v16.table(META_STORE).put({ key: "cursor", value: 3 });
+    v16.close();
+
+    const dish = await db.dishes.get(synced);
+    expect(dish?.mergedInto).toBeNull();
+    expect(ROW_SCHEMAS.dishes.safeParse(dish).success).toBe(true);
+    const [update, create] = await db.mutations.toArray();
+    // The change of before says nothing of a merge: the server keeps it.
+    expect(update.fields).toEqual({ name: "Pizza maison" });
+    expect(create.fields).toEqual({
+      ...before,
+      name: "Sushis",
+      mergedInto: null,
+    });
+    expect(await readPullFrom(db)).toBe(0);
   });
 });
 

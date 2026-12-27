@@ -13,7 +13,6 @@ import type { Course } from "@/lib/model/courses";
 import { toCivilDate, type CivilDate } from "@/lib/model/dates";
 import {
   householdSettingsId,
-  mealDishId,
   mealRemarkId,
   newId,
   plannedShoppingItemId,
@@ -24,19 +23,23 @@ import {
   type MealSlot,
 } from "@/lib/model/ids";
 import { normalizeLabel } from "@/lib/model/labels";
+import { isSameArticle } from "@/lib/model/merged-dishes";
 import { DEFAULT_PLAN_LENGTH, type PlanLength } from "@/lib/model/plan-length";
 import { assignPositions } from "@/lib/model/positions";
 import {
+  joinStates,
   isNotUrgent,
   isRemoved,
   placeOf,
   type ShoppingLineSource,
 } from "@/lib/model/shopping-list";
-import type {
-  CategoryColor,
-  CategoryIcon,
-  Fields,
-  RegularItem,
+import {
+  isLiveOriginal,
+  type CategoryColor,
+  type CategoryIcon,
+  type Fields,
+  type RegularItem,
+  type ShoppingItem,
 } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
 
@@ -52,7 +55,13 @@ import {
 } from "./bulk";
 import type { LocalDb } from "./db";
 import { changeDish, createDish, linkCategory } from "./dish-save";
-import { moveMeal, undoMealMove, type MealMove } from "./meals";
+import {
+  addDishToMeal,
+  moveMeal,
+  removeDishFromMeal,
+  undoMealMove,
+  type MealMove,
+} from "./meals";
 import { forgetRegularChecks } from "./meta";
 import { regularItemRoots, type DishView } from "./queries";
 import { NO_MENTION } from "./resolve";
@@ -463,27 +472,62 @@ async function createManualItem(
   return id;
 }
 
+type PlannedSource = Extract<ShoppingLineSource, { kind: "planned" }>;
+
+/**
+ * The state of an article of the menu: its row, and what the list shows of
+ * it, which counts what was done on the same article of a dish merged into
+ * this one (`joinStates`, ticket #275).
+ */
+async function plannedStateOf(tx: WriteContext, source: PlannedSource) {
+  const { mealDishId, dishIngredientId } = source;
+  const row = await tx.get(
+    "shoppingItems",
+    plannedShoppingItemId(mealDishId, dishIngredientId),
+  );
+  const ingredient = await tx.get("dishIngredients", dishIngredientId);
+  const others: ShoppingItem[] = [];
+  if (ingredient !== undefined) {
+    for (const state of await tx.where(
+      "shoppingItems",
+      "mealDishId",
+      mealDishId,
+    )) {
+      if (!isLiveOriginal(state) || state.dishIngredientId === null) continue;
+      const other = await tx.get("dishIngredients", state.dishIngredientId);
+      if (other !== undefined && isSameArticle(ingredient, other)) {
+        others.push(state);
+      }
+    }
+  }
+  const own = row !== undefined && isLive(row) ? row : undefined;
+  return { row, shown: joinStates(own, others) };
+}
+
 /** Creates the planned row of a list occurrence, or changes the existing one. */
 async function writePlannedItem(
   tx: WriteContext,
-  source: Extract<ShoppingLineSource, { kind: "planned" }>,
+  source: PlannedSource,
   changes: { checked: boolean } | { storeId: string | null },
 ): Promise<void> {
   const id = plannedShoppingItemId(source.mealDishId, source.dishIngredientId);
-  const current = await tx.get("shoppingItems", id);
+  const { row: current, shown } = await plannedStateOf(tx, source);
   const checkedAt = "checked" in changes ? { checkedAt: tx.now } : {};
   const moved = "storeId" in changes ? { storeOverridden: true } : {};
 
   if (current === undefined) {
     // Nothing to remember for an article that was never touched.
-    if ("checked" in changes && !changes.checked) return;
+    if ("checked" in changes && (shown?.checked ?? false) === changes.checked) {
+      return;
+    }
     await tx.create("shoppingItems", id, {
       kind: "planned",
       label: null,
       mealDishId: source.mealDishId,
       dishIngredientId: source.dishIngredientId,
-      storeId: null,
-      storeOverridden: false,
+      // Where the list shows it.
+      storeId: shown?.storeId ?? null,
+      storeOverridden: shown?.storeOverridden ?? false,
       checked: false,
       checkedAt: null,
       // Null: says nothing of a mark set on another device (ticket #138).
@@ -497,7 +541,9 @@ async function writePlannedItem(
     });
     return;
   }
-  if ("checked" in changes && current.checked === changes.checked) return;
+  if ("checked" in changes && (shown ?? current).checked === changes.checked) {
+    return;
+  }
   await tx.update("shoppingItems", id, {
     ...changes,
     ...checkedAt,
@@ -675,17 +721,18 @@ async function writeMark(
     return;
   }
   const id = plannedShoppingItemId(source.mealDishId, source.dishIngredientId);
-  const current = await tx.get("shoppingItems", id);
+  const { row: current, shown } = await plannedStateOf(tx, source);
   if (current !== undefined) {
     await tx.update("shoppingItems", id, { ...mark, deletedAt: null });
-  } else if (create) {
+  } else if (create || shown !== undefined) {
     await tx.create("shoppingItems", id, {
       kind: "planned",
       label: null,
       mealDishId: source.mealDishId,
       dishIngredientId: source.dishIngredientId,
-      storeId: null,
       ...UNMARKED,
+      storeId: shown?.storeId ?? null,
+      storeOverridden: shown?.storeOverridden ?? false,
       ...mark,
     });
   }
@@ -693,9 +740,12 @@ async function writeMark(
 
 /** The state of a source of the list, if it has one. */
 async function stateOf(tx: WriteContext, source: ShoppingLineSource) {
-  return source.kind === "dish"
-    ? tx.get("shoppingDishes", shoppingDishId(source.mealDishId))
-    : tx.get("shoppingItems", source.itemId);
+  if (source.kind === "dish") {
+    return tx.get("shoppingDishes", shoppingDishId(source.mealDishId));
+  }
+  if (source.kind === "manual") return tx.get("shoppingItems", source.itemId);
+  const { row, shown } = await plannedStateOf(tx, source);
+  return shown ?? row;
 }
 
 /**
@@ -1095,19 +1145,11 @@ export function createLocalStore(
       addDishes: ({ date, slot }, dishIds) =>
         run(async (tx) => {
           for (const dishId of new Set(dishIds)) {
-            const id = mealDishId(date, slot, dishId);
-            const current = await tx.get("mealDishes", id);
-            if (current === undefined) {
-              await tx.create("mealDishes", id, { date, slot, dishId });
-            } else if (!isLive(current)) {
-              await tx.update("mealDishes", id, { deletedAt: null });
-            }
+            await addDishToMeal(tx, { date, slot }, dishId);
           }
         }),
-      removeDish: ({ date, slot }, dishId) =>
-        run(async (tx) => {
-          await tx.remove("mealDishes", mealDishId(date, slot, dishId));
-        }),
+      removeDish: (meal, dishId) =>
+        run((tx) => removeDishFromMeal(tx, meal, dishId)),
       move: (from, to) => run((tx) => moveMeal(tx, from, to)),
       undoMove: (move) => run((tx) => undoMealMove(tx, move)),
       addNote: ({ date, slot }, label) =>

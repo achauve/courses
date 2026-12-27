@@ -106,6 +106,8 @@ La note d'un repas (#179) ne change pas la version. Un client qui ne connaît pa
 
 Déplacer un repas (#180) ne change pas la version. Un client de la version précédente reçoit des créations, des modifications et des suppressions ordinaires : il voit le repas à sa nouvelle place, articles cochés compris, sans pouvoir en déplacer un. Ce qu'il coche sans avoir reçu le déplacement suit le repas comme pour un client à jour, puisque c'est le serveur qui le fait suivre. `movedTo` est à côté des champs de la ligne : le serveur précédent, après un retour arrière, l'ignore, parce que son schéma de mutation (`pushedMutationSchema`, un `z.object` ordinaire) retire une clé inconnue au lieu de la refuser. Les déplacements passent encore ; les coches tardives ne suivent plus, et la date et le créneau d'un texte sont de nouveau comparés séparément. La version de la base locale ne change pas.
 
+Un plat fusionné dans un autre (#275) porte `SYNC_SCHEMA_VERSION` à 5, sans changer `MIN_CLIENT_SCHEMA_VERSION`, qui reste à 4 : un client de la version 4 continue de synchroniser, et le numéro permettra de lui demander de se mettre à jour quand l'écran de fusion existera. Il retire `mergedInto` des plats qu'il reçoit et ne l'envoie jamais (`addedLater`, valeur `null`) : il ne peut pas défaire une fusion. D'ici sa mise à jour, il voit un plat supprimé : ses repas gardent l'ancien nom, et **sa liste de courses n'a plus les ingrédients de ces repas**. Un article coché avant d'avoir reçu la fusion, ou ce plat ajouté à un repas, compte quand même sur le téléphone à jour. La version 17 de sa base locale demande la relecture depuis le début. La règle de conflit est inchangée. Les tests : `src/server/sync/merged-dishes.pgtest.ts` et `src/lib/sync/two-devices.pgtest.ts` (« a dish merged into another »).
+
 Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), chaque téléphone voit ceci :
 
 - **Le téléphone à jour** montre les 14 jours, et une liste qui couvre les 14 jours.
@@ -448,8 +450,8 @@ L'écran `/conflits` (`src/features/conflicts/`) liste tous les conflits, toutes
 | Modification, l'original vit | Garder la version en place | Supprimer la copie. |
 | | Garder l'autre | Reporter sur l'original les champs métier de la copie qui diffèrent (jamais l'état coché), puis supprimer la copie. Ingrédients, catégories et repas restent sur l'original. |
 | | Garder les deux | Retirer la mention de la copie, qui devient une ligne ordinaire. |
-| Suppression (mention sur la ligne elle-même) | Garder | Retirer la mention. |
-| | Supprimer | Supprimer la ligne comme son écran le ferait (un plat quitte aussi ses repas à venir). |
+| Suppression (mention sur la ligne elle-même) | Garder | Retirer la mention. Pour un plat fusionné (#275), oublier aussi la fusion. |
+| | Supprimer | Supprimer la ligne comme son écran le ferait (un plat quitte aussi ses repas à venir ; un plat fusionné les laisse au plat gardé, #275). |
 | Copie dont l'original a été supprimé depuis | Garder | Retirer la mention ; pour une table à identifiant dérivé, ramener l'original avec les valeurs de la copie. |
 | | Ne rien garder | Supprimer la copie. |
 

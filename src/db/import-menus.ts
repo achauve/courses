@@ -34,6 +34,7 @@ import {
 } from "@/lib/model/ids";
 import { INITIAL_CATEGORIES } from "@/lib/model/initial-data";
 import { normalizeLabel } from "@/lib/model/labels";
+import { shownDishOf } from "@/lib/model/merged-dishes";
 import {
   civilDateSchema,
   labelSchema,
@@ -222,6 +223,9 @@ interface ExistingDish {
   name: string;
   deleted: boolean;
   copy: boolean;
+  /** As `Dish`: what `shownDishOf` reads (ticket #275). */
+  deletedAt: string | null;
+  mergedInto: string | null;
 }
 
 interface ExistingLink {
@@ -238,13 +242,16 @@ interface ExistingEntry {
   id: string;
   date: string;
   slot: MealSlot;
+  /** Null for a free text. */
+  dishId: string | null;
   deleted: boolean;
 }
 
 async function readExisting(db: Db, file: MenusFile, candidates: string[]) {
   const { rows: dishes } = await db.query<ExistingDish>(
     `select id, name, deleted_at is not null as deleted,
-            conflict_of is not null as copy
+            conflict_of is not null as copy,
+            deleted_at::text as "deletedAt", merged_into as "mergedInto"
      from ${TABLES.dishes.sqlName}
      order by created_at, id`,
   );
@@ -262,8 +269,9 @@ async function readExisting(db: Db, file: MenusFile, candidates: string[]) {
   for (const table of ["mealDishes", "mealNotes"] as const) {
     const { rows } = await db.query<ExistingEntry>(
       `select id, to_char(date, 'YYYY-MM-DD') as date, slot,
+              to_jsonb(entry) ->> 'dish_id' as "dishId",
               deleted_at is not null as deleted
-       from ${TABLES[table].sqlName}
+       from ${TABLES[table].sqlName} as entry
        where date = any($1::date[]) or id = any($2::uuid[])`,
       [dates, candidates],
     );
@@ -306,19 +314,30 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
     // The oldest first: the dish the household has had the longest.
     if (!liveByName.has(key)) liveByName.set(key, dish.id);
   }
+  const shownDish = shownDishOf(existing.dishes);
   const dishOf = new Map<string, { id: string; exists: boolean }>();
   for (const key of names.keys()) {
     const imported = importedDishId(key);
     const before = dishById.get(imported);
     // The dish imported before, even renamed; once deleted, a live dish of
     // that name takes over; else the deleted one, which nothing brings back.
+    // Merged into another dish, it is that one.
+    const shown = shownDish(imported);
     const id =
-      before !== undefined && !before.deleted
-        ? imported
-        : (liveByName.get(key) ?? imported);
+      before !== undefined && dishById.get(shown)?.deleted === false
+        ? shown
+        : (liveByName.get(key) ?? shown);
     dishOf.set(key, { id, exists: dishById.has(id) });
   }
 
+  // A row of a dish merged into another counts as one of that dish: the meal
+  // shows it already.
+  for (const entry of existing.entries) {
+    if (entry.dishId === null) continue;
+    const dishId = shownDish(entry.dishId);
+    if (dishId === entry.dishId) continue;
+    entry.id = mealDishId(entry.date, entry.slot, dishId);
+  }
   const entryIds = new Set(existing.entries.map((entry) => entry.id));
   // Every entry of a meal, taken out since or not.
   const inMeal = new Map<string, string[]>();
@@ -426,6 +445,7 @@ async function plan(db: Db, file: MenusFile): Promise<Plan> {
       recipeUrl: null,
       course: "main",
       defaultStoreId: null,
+      mergedInto: null,
     });
   }
 
