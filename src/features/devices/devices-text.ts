@@ -2,44 +2,9 @@
  * Texts of the screen « Appareils connectés » (design/mockups/appareils.html):
  * what a device is called, when it was used, and what disconnecting it does.
  */
-import type { Device, DeviceBrowser, DeviceSystem } from "@/lib/auth/protocol";
+import { UNKNOWN_DEVICE, deviceName } from "@/lib/auth/device-name";
+import type { Device } from "@/lib/auth/protocol";
 import { quoted } from "@/lib/quote";
-
-const UNKNOWN = "Appareil inconnu";
-
-const BROWSERS: Record<Exclude<DeviceBrowser, "unknown">, string> = {
-  safari: "Safari",
-  chrome: "Chrome",
-  firefox: "Firefox",
-  edge: "Edge",
-  opera: "Opera",
-  samsung: "Samsung Internet",
-};
-
-const SYSTEMS: Record<Exclude<DeviceSystem, "unknown">, string> = {
-  iphone: "iPhone",
-  ipad: "iPad",
-  mac: "Mac",
-  windows: "Windows",
-  android: "Android",
-  linux: "Linux",
-};
-
-/**
- * « Safari sur iPhone », « Application sur iPhone » once installed: on an
- * iPhone, both have their own session. « Appareil inconnu » when either half
- * is not recognised.
- */
-export function deviceName({
-  browser,
-  system,
-  isInstalled,
-}: Pick<Device, "browser" | "system" | "isInstalled">): string {
-  if (system === "unknown") return UNKNOWN;
-  if (isInstalled) return `Application sur ${SYSTEMS[system]}`;
-  if (browser === "unknown") return UNKNOWN;
-  return `${BROWSERS[browser]} sur ${SYSTEMS[system]}`;
-}
 
 /**
  * The device as the subject of a sentence that agrees in the masculine
@@ -50,7 +15,7 @@ export function deviceSubject(
   device: Pick<Device, "browser" | "system" | "isInstalled">,
 ): string {
   const name = deviceName(device);
-  if (name === UNKNOWN) return "L'appareil inconnu";
+  if (name === UNKNOWN_DEVICE) return "L'appareil inconnu";
   return device.isInstalled ? `L'appareil ${quoted(name)}` : name;
 }
 

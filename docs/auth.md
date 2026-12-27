@@ -15,7 +15,7 @@ Ce que fait le code du ticket #10 : connexion par e-mail sans mot de passe, rés
 | `src/server/auth/devices.ts` | Les deux routes des appareils connectés : la liste, et la déconnexion à distance (#220). |
 | `src/server/auth/device.ts` | Ce que le serveur retient d'un appareil connecté : navigateur et système, chacun dans une liste fermée. |
 | `src/server/auth/cookies.ts` | Le cookie de session : attributs, lecture. |
-| `src/server/auth/mail.ts` | L'e-mail de connexion, et ses deux transports : Resend, ou un dossier local. |
+| `src/server/auth/mail.ts` | L'e-mail du code, l'e-mail « nouvelle connexion » (#255), et leurs deux transports : Resend, ou un dossier local. |
 | `src/app/api/auth/request`, `verify`, `logout`, `devices`, `devices/disconnect` | Les routes, qui ne font qu'appeler `routes.ts` et `devices.ts`. |
 | `src/lib/auth/` | Protocole partagé avec le navigateur, et appels des routes depuis le navigateur. |
 | `src/features/auth/` | Écran de connexion (`/connexion`). |
@@ -34,6 +34,7 @@ Aucune adresse, aucune clé, aucun secret dans le dépôt : tout vient de l'envi
 | Variable | Rôle | Obligatoire |
 |---|---|---|
 | `AUTH_MEMBERS` | Les membres : un objet JSON sur une ligne, adresse → prénom, par exemple `{"camille@example.test":"Camille","alex@example.test":"Alex"}` (#135). | Oui, au moins un membre. |
+| `AUTH_ADMIN` | L'administrateur : le prénom d'un membre, tel qu'il est écrit dans `AUTH_MEMBERS`. Il reçoit aussi l'e-mail « nouvelle connexion » (#255). | Non : sans elle, seul le membre le reçoit. |
 | `AUTH_SECRET` | Clé des hachages des codes, des adresses et des origines, et des comptes des membres. 32 caractères au moins. | En production. Ailleurs, tiré au démarrage s'il manque : à fixer dans `.env.local`, sinon chaque redémarrage change les comptes. |
 | `AUTH_MAIL_TRANSPORT` | `resend` (par défaut en production) ou `capture` (par défaut ailleurs). | — |
 | `AUTH_MAIL_OUTBOX` | Dossier où `capture` écrit les e-mails (par défaut `.mail-outbox`, non versionné). | — |
@@ -123,6 +124,17 @@ L'origine d'une requête est l'adresse réseau que donne l'hébergeur dans `x-re
 Un code a six chiffres. Le nombre d'essais possibles est borné trois fois : par code, par le nombre de codes envoyés à une adresse, et par le nombre d'échecs d'une origine. Chaque code demandé envoie un e-mail à la personne concernée, qui le voit. Une adresse sans compte n'a aucun code à deviner.
 
 Limite connue : quand le rythme d'une adresse e-mail est épuisé, son titulaire attend lui aussi avant de recevoir un code. Les sessions ouvertes, de 90 jours, ne sont pas touchées.
+
+### L'e-mail « nouvelle connexion »
+
+Quand un appareil ouvre une session, par le code ou par le lien, un e-mail part au membre concerné (#255). Si `AUTH_ADMIN` nomme un autre membre, l'administrateur en reçoit un aussi.
+
+- **Deux messages séparés** : aucun des deux ne voit l'adresse de l'autre, et l'échec de l'un n'arrête pas l'autre. Si l'administrateur est celui qui se connecte, un seul message part.
+- **Contenu** : le prénom, l'appareil (le nom que donne l'écran « Appareils connectés », `src/lib/auth/device-name.ts`), la date et l'heure de Paris, et où déconnecter un appareil. **Ni lien, ni code, ni adresse réseau.** Tous les mots sont dans une seule fonction, `newSignInMessage` (`mail.ts`). Le texte pour l'administrateur renvoie au membre : chacun ne déconnecte que ses propres appareils.
+- **Quand** : une fois la session écrite, et après la réponse (`after`). Un code refusé, un code périmé ou une adresse sans compte n'envoient rien.
+- **Un échec ne touche pas la connexion.** Il laisse dans les journaux de Vercel une phrase fixe et sa cause (`Resend answered 500`), sans adresse ni prénom. L'e-mail n'est pas renvoyé.
+
+`AUTH_ADMIN` n'ouvre **aucun droit** dans l'application. Un prénom absent d'`AUTH_MEMBERS`, ou porté par plusieurs membres, fait échouer le déploiement (`production-env.ts`), sans être cité. À l'exécution, il ne bloque jamais la connexion : l'e-mail part alors au membre seul.
 
 ### Le nom du cookie
 

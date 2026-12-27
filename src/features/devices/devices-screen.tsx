@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BUTTON_DANGER, BUTTON_OUTLINE } from "@/components/ui/styles";
 import { disconnectDevices, listDevices } from "@/lib/auth/client";
+import { deviceName } from "@/lib/auth/device-name";
 import {
   SIGN_IN_PAGE,
   type Device,
@@ -39,7 +40,6 @@ import {
   activeText,
   capitalized,
   connectedText,
-  deviceName,
   deviceSubject,
 } from "./devices-text";
 

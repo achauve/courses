@@ -15,6 +15,7 @@ import {
   AuthConfigError,
   LEGACY_MEMBER_VARIABLE,
   MIN_SECRET_LENGTH,
+  readAdmin,
   readAuthConfig,
 } from "./auth/config";
 
@@ -96,7 +97,10 @@ export function checkProductionEnvironment(env: Env): ProductionCheck {
   // Sign-in, as it is checked at every request, with the rules of production
   // whatever NODE_ENV says at the moment this runs.
   try {
-    readAuthConfig({ ...env, NODE_ENV: "production" });
+    const { members } = readAuthConfig({ ...env, NODE_ENV: "production" });
+    // Only once the members can be read: the name is looked for among them.
+    const { problem } = readAdmin(env, members);
+    if (problem !== undefined) problems.push(problem);
   } catch (error) {
     if (!(error instanceof AuthConfigError)) throw error;
     problems.push(...error.problems);
