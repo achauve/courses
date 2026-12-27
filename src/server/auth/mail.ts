@@ -35,7 +35,10 @@ const escapeHtml = (value: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-/** The email: the code first (it is the way in on an iPhone), then the link. */
+/**
+ * The email: the code first (it is the way in on an iPhone), then the link.
+ * The subject never holds the code (ticket #254).
+ */
 export function signInMessage(input: {
   to: string;
   code: string;
@@ -43,7 +46,7 @@ export function signInMessage(input: {
   validMinutes: number;
 }): MailMessage {
   const { to, code, link, validMinutes } = input;
-  const subject = `${code} est votre code de connexion`;
+  const subject = `Votre code de connexion à ${APP_NAME}`;
   const text = [
     `Votre code de connexion à ${APP_NAME} : ${code}`,
     "",

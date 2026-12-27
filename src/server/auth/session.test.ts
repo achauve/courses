@@ -242,9 +242,11 @@ describe("requireSession", () => {
 
 describe("renewedSessionCookie", () => {
   it("gives the same token 90 more days, and nothing without a session", () => {
-    expect(renewedSessionCookie(withCookie(`courses_session=${TOKEN}`))).toBe(
-      `courses_session=${TOKEN}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure`,
-    );
+    for (const name of ["__Host-courses_session", "courses_session"]) {
+      expect(renewedSessionCookie(withCookie(`${name}=${TOKEN}`))).toBe(
+        `__Host-courses_session=${TOKEN}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure`,
+      );
+    }
     expect(renewedSessionCookie(request())).toBeNull();
   });
 });

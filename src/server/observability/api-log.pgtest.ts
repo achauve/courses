@@ -125,7 +125,7 @@ async function signIn(): Promise<{ cookie: string; token: string }> {
     post("/api/auth/request", { email: CAMILLE }),
   );
   const { challengeId } = await asked.json();
-  const code = /^(\d{6}) /.exec(outbox.at(-1)!.subject)![1]!;
+  const code = / : (\d{6})$/m.exec(outbox.at(-1)!.text)![1]!;
   const verified = await auth.verify(
     post("/api/auth/verify", { challengeId, code }),
   );
@@ -137,7 +137,7 @@ async function signIn(): Promise<{ cookie: string; token: string }> {
 describe("the lines of the five routes, with a real database", () => {
   it("says what happened in each call, and nothing of what it carried", async () => {
     const { cookie, token } = await signIn();
-    const code = /^(\d{6}) /.exec(outbox.at(-1)!.subject)![1]!;
+    const code = / : (\d{6})$/m.exec(outbox.at(-1)!.text)![1]!;
     const device = new TestDevice(database, ALICE);
     const dishId = newId();
     const create = device.create("dishes", dishId, fields.dish(DISH));

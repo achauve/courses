@@ -84,6 +84,62 @@ describe("checkProductionEnvironment", () => {
     ]);
   });
 
+  it.each([
+    ["base64", "f7Qm2xV9sLk4Tz0RbYc8NwJ1hGdP6uEoXa3iKvS5rBM="],
+    ["hexadecimal", "9f2c61e07ab84d53c6e1f09b27d8a435"],
+  ])("accepts a secret drawn at random, in %s", (_name, AUTH_SECRET) => {
+    expect(
+      checkProductionEnvironment({ ...complete, AUTH_SECRET }).problems,
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["one character", "a".repeat(40)],
+    ["few characters", "aabbaccabbacabcaabccbaabcabcacbbacabcabd"],
+    ["a piece repeated", "Change-me-9Change-me-9Change-me-9Change-me-9"],
+    ["an alphabet", "abcdefghijklmnopqrstuvwxyz0123456789"],
+  ])("refuses a long secret made of %s", (_name, AUTH_SECRET) => {
+    expect(
+      checkProductionEnvironment({ ...complete, AUTH_SECRET }).problems,
+    ).toEqual([
+      'AUTH_SECRET was not drawn at random: make one with "openssl rand -base64 32"',
+    ]);
+  });
+
+  it.each([
+    "sslmode=require",
+    "sslmode=verify-full",
+    "channel_binding=require&sslmode=require",
+  ])("accepts a database asked with %s", (query) => {
+    const check = checkProductionEnvironment({
+      ...complete,
+      DATABASE_URL: POOLED.replace("sslmode=require", query),
+      DATABASE_URL_UNPOOLED: DIRECT.replace("sslmode=require", query),
+    });
+    expect(check).toEqual({ problems: [], warnings: [] });
+  });
+
+  it.each([
+    "",
+    "sslmode=disable",
+    "sslmode=no-verify",
+    "sslmode=require&sslmode=disable",
+    "uselibpqcompat=true&sslmode=require",
+  ])("refuses a database asked with « %s »", (query) => {
+    for (const [name, url] of [
+      ["DATABASE_URL", POOLED],
+      ["DATABASE_URL_UNPOOLED", DIRECT],
+    ] as const) {
+      const check = checkProductionEnvironment({
+        ...complete,
+        [name]: url.replace("sslmode=require", query),
+      });
+      expect(check.problems).toEqual([
+        `${name} does not ask for an encrypted and checked connection: it must hold sslmode=require (as Neon gives it) or sslmode=verify-full`,
+      ]);
+    }
+  });
+
   it("refuses a database on this machine", () => {
     const check = checkProductionEnvironment({
       ...complete,

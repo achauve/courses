@@ -60,6 +60,7 @@ function post(path: string, body: unknown, withCookie = true): Request {
     headers: {
       "content-type": "application/json",
       host: "localhost:3000",
+      origin: "http://localhost:3000",
       ...(withCookie ? { cookie: `${SESSION_COOKIE}=${TOKEN}` } : {}),
     },
     body: JSON.stringify(body),
@@ -150,6 +151,7 @@ describe("the line of sync/push", () => {
         method: "POST",
         headers: {
           host: "localhost:3000",
+          origin: "http://localhost:3000",
           cookie: `${SESSION_COOKIE}=${"u".repeat(43)}`,
         },
         body: JSON.stringify(body),

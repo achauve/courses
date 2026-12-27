@@ -1,6 +1,16 @@
 /** The session cookie: what it holds, its attributes, and how it is read. */
 
+/**
+ * The name on plain HTTP on this machine, where a browser refuses the prefix
+ * below, and everywhere before ticket #254.
+ */
 export const SESSION_COOKIE = "courses_session";
+
+/**
+ * The name everywhere else. A browser takes a cookie so named only from this
+ * very host, over HTTPS and for every path: nothing else can set it.
+ */
+export const HOST_SESSION_COOKIE = `__Host-${SESSION_COOKIE}`;
 
 /** 90 days, renewed at every sync. */
 export const SESSION_LIFETIME_SECONDS = 90 * 24 * 60 * 60;
@@ -49,9 +59,17 @@ export function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-function cookieHeader(request: Request, value: string, maxAge: number): string {
+const nameFor = (request: Request) =>
+  isSecureContext(request) ? HOST_SESSION_COOKIE : SESSION_COOKIE;
+
+function cookieHeader(
+  request: Request,
+  value: string,
+  maxAge: number,
+  name = nameFor(request),
+): string {
   return [
-    `${SESSION_COOKIE}=${value}`,
+    `${name}=${value}`,
     "Path=/",
     `Max-Age=${maxAge}`,
     "HttpOnly",
@@ -65,13 +83,33 @@ export function sessionCookie(request: Request, token: string): string {
   return cookieHeader(request, token, SESSION_LIFETIME_SECONDS);
 }
 
-/** Set-Cookie header that takes the session away from the browser. */
-export function clearedSessionCookie(request: Request): string {
-  return cookieHeader(request, "", 0);
+/**
+ * Set-Cookie headers that take away the session kept under the name before
+ * ticket #254. For a session that ends or is replaced, not for one renewed:
+ * the version before this one still finds it if the deployment is rolled back.
+ */
+export function clearedPreviousCookie(request: Request): string[] {
+  return isSecureContext(request)
+    ? [cookieHeader(request, "", 0, SESSION_COOKIE)]
+    : [];
 }
 
-/** Session token of the request, if it looks like one. */
+/** Set-Cookie headers that take the session away from the browser. */
+export function clearedSessionCookies(request: Request): string[] {
+  return [cookieHeader(request, "", 0), ...clearedPreviousCookie(request)];
+}
+
+/**
+ * Session token of the request, if it looks like one.
+ *
+ * A session opened before ticket #254 is still under the previous name, until
+ * the next sync gives it the new one. That name counts only without the new
+ * one. No browser holds it any more 90 days after this version is in
+ * production: it then goes, with `clearedPreviousCookie`.
+ */
 export function readSessionToken(request: Request): string | null {
-  const value = readCookie(request, SESSION_COOKIE);
+  const value =
+    readCookie(request, nameFor(request)) ??
+    readCookie(request, SESSION_COOKIE);
   return value !== null && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null;
 }

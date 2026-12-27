@@ -5,6 +5,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { APP_NAME } from "@/lib/app";
+
 import {
   MailError,
   RESEND_ENDPOINT,
@@ -25,9 +27,11 @@ afterEach(() => {
 });
 
 describe("sign-in email", () => {
-  it("gives the code, in the subject too, and the link", () => {
-    expect(message.subject).toBe("042917 est votre code de connexion");
+  it("gives the code and the link, and never the code in the subject", () => {
+    expect(message.subject).toBe(`Votre code de connexion à ${APP_NAME}`);
+    expect(message.subject).not.toMatch(/\d/);
     expect(message.text).toContain("042917");
+    expect(message.html).toContain("042917");
     expect(message.text).toContain("valable 10 minutes");
     expect(message.html).toContain(
       'href="https://courses.example/connexion#jeton=abc"',

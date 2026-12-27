@@ -7,11 +7,13 @@
  * The messages name variables and never quote a value: build logs are read by
  * people who must not see a secret or a connection string.
  */
-import { isPooledUrl } from "@/db/connection";
+import { isPooledUrl, withStrictSsl } from "@/db/connection";
 
 import {
+  AUTH_ENV,
   AuthConfigError,
   LEGACY_MEMBER_VARIABLE,
+  MIN_SECRET_LENGTH,
   readAuthConfig,
 } from "./auth/config";
 
@@ -25,6 +27,37 @@ export interface ProductionCheck {
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Whether a secret, however long, is not one drawn at random: fewer than eight
+ * different characters, one piece repeated, or characters that mostly follow
+ * each other (`abcd…`, `0123…`). None of the ways the guide gives to make one
+ * comes near it.
+ *
+ * Checked here only, not at each request like the length: a deployment that
+ * fails leaves the previous version in place, where a request that fails would
+ * stop every device from syncing.
+ */
+function isPredictable(secret: string): boolean {
+  if (new Set(secret).size < 8) return true;
+  if ((secret + secret).indexOf(secret, 1) < secret.length) return true;
+  let following = 0;
+  for (let index = 1; index < secret.length; index += 1) {
+    const step = secret.charCodeAt(index) - secret.charCodeAt(index - 1);
+    if (Math.abs(step) <= 1) following += 1;
+  }
+  return following > secret.length / 2;
+}
+
+/**
+ * Whether the connection is encrypted, with the certificate and the host name
+ * checked, once the code has written the strict mode out (`withStrictSsl`):
+ * the `sslmode=require` that Neon gives is.
+ */
+function isStrictlyEncrypted(url: string): boolean {
+  const modes = new URL(withStrictSsl(url)).searchParams.getAll("sslmode");
+  return modes.length > 0 && modes.every((mode) => mode === "verify-full");
+}
 
 function readUrl(env: Env, name: string, problems: string[]): URL | undefined {
   const value = env[name] ?? "";
@@ -41,6 +74,11 @@ function readUrl(env: Env, name: string, problems: string[]): URL | undefined {
     if (LOCAL_HOSTS.has(url.hostname)) {
       problems.push(`${name} points at this machine, not at the database`);
       return undefined;
+    }
+    if (!isStrictlyEncrypted(value)) {
+      problems.push(
+        `${name} does not ask for an encrypted and checked connection: it must hold sslmode=require (as Neon gives it) or sslmode=verify-full`,
+      );
     }
     return url;
   } catch {
@@ -61,6 +99,12 @@ export function checkProductionEnvironment(env: Env): ProductionCheck {
   } catch (error) {
     if (!(error instanceof AuthConfigError)) throw error;
     problems.push(...error.problems);
+  }
+  const secret = env[AUTH_ENV.secret] ?? "";
+  if (secret.length >= MIN_SECRET_LENGTH && isPredictable(secret)) {
+    problems.push(
+      `${AUTH_ENV.secret} was not drawn at random: make one with "openssl rand -base64 32"`,
+    );
   }
   // The members by number, before AUTH_MEMBERS (#135): ignored, to delete.
   const legacy = Object.keys(env)

@@ -30,7 +30,7 @@ L'auteur d'une écriture est toujours celui de la session, jamais une valeur env
 
 Quand le serveur refuse la session (`401` et `{ "error": "unauthenticated" }`), l'appareil se verrouille : seule la page de connexion s'affiche, la base locale et la file restent, et la file part après la reconnexion. Un `401` au corps inattendu, un `503` ou une panne réseau ne verrouillent jamais : l'application reste utilisable et les modifications attendent sur l'appareil. Voir [auth.md](auth.md), « L'application est verrouillée tant qu'on n'est pas connecté ».
 
-Les routes vérifient aussi l'origine de la requête (`Origin` contre l'hôte), et leurs réponses portent `Cache-Control: no-store`. Le service worker ne les intercepte pas.
+Les routes vérifient ensuite que la requête vient de l'application : `Origin` égal à l'hôte (sinon `403`) et body annoncé en `application/json` (sinon `415`), voir [auth.md](auth.md). Pour l'appareil, un tel refus est une erreur du serveur : il ne se verrouille pas et garde sa file. Leurs réponses portent `Cache-Control: no-store`. Le service worker ne les intercepte pas.
 
 ## Protocole
 

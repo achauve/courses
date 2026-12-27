@@ -29,6 +29,7 @@ import { SYNC_PATHS } from "@/lib/sync/protocol";
 import type { Session } from "@/server/auth/session";
 import { createSyncRoutes } from "@/server/sync/http";
 import { SYNC_LOCK } from "@/server/sync/push";
+import { browserRequest } from "@/server/sync/testing";
 
 import { connect } from "./connection";
 import {
@@ -526,7 +527,7 @@ describe("a device after the import", () => {
       fetch: (input, init) => {
         const path = String(input);
         return routes[path === SYNC_PATHS.push ? "push" : "pull"](
-          new Request(`http://localhost:3000${path}`, init),
+          browserRequest(path, init),
         );
       },
     });
@@ -953,7 +954,7 @@ describe("the list of dishes and their categories", () => {
       fetch: (input, init) => {
         const path = String(input);
         return routes[path === SYNC_PATHS.push ? "push" : "pull"](
-          new Request(`http://localhost:3000${path}`, init),
+          browserRequest(path, init),
         );
       },
     });
