@@ -54,6 +54,38 @@
   document.addEventListener("DOMContentLoaded", apply);
   window.addEventListener("load", apply);
 
+  // Magasins repliables (courses.html, ticket #276) : ces gestes sont jouables. Le reste de la
+  // maquette est à l'arrêt.
+  document.addEventListener("DOMContentLoaded", function () {
+    document.addEventListener("click", function (e) {
+      var el = e.target.closest && e.target.closest("[data-plier]");
+      if (!el) return;
+      if (el.dataset.plier === "un") {
+        fold(el, el.getAttribute("aria-expanded") !== "true");
+      } else {
+        var open = !someOpen();
+        toBuy().forEach(function (b) { fold(b, open); });
+      }
+      labels();
+    });
+    // « Tout replier » n'agit que sur les magasins où il reste à acheter.
+    function toBuy() {
+      return Array.prototype.filter.call(document.querySelectorAll(".shopsection:not(.shopsection--done) [data-plier=un]"), function (b) { return b.offsetParent; });
+    }
+    function someOpen() {
+      return toBuy().some(function (b) { return b.getAttribute("aria-expanded") === "true"; });
+    }
+    function fold(button, open) {
+      button.setAttribute("aria-expanded", String(open));
+      document.getElementById(button.getAttribute("aria-controls")).hidden = !open;
+    }
+    function labels() {
+      var all = document.querySelector("[data-plier=tout]");
+      if (all && toBuy().length) all.textContent = someOpen() ? "Tout replier" : "Tout déplier";
+    }
+    window.addEventListener("load", labels);
+  });
+
   var framed = window.self !== window.top;
   if (framed) {
     // Dans la planche, le cadre « téléphone » doit offrir 375 px utiles : pas de barre de défilement classique.

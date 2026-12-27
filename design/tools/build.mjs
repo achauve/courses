@@ -2054,10 +2054,138 @@ const main163 = () => `
 ${grid137(SHOP_REG, SHOP_163[0][0], "reg")}
 ${grid137(SHOP_REG_ADDED, "reguliers-ajoutes", "rega", { fresh: REG_CHECKED })}`;
 
+/* --------------------------------- Magasins repliables (ticket #276) */
+
+/*
+ * Écran de référence de la liste de courses : chaque magasin se replie en une ligne.
+ * Quatre magasins et « Sans magasin » : le marché est tout pris, le supermarché a trois
+ * articles pas urgents, la boulangerie n'a aucun article dans la liste.
+ */
+const EMPTY_STORE = "Boulangerie";
+const LATER_276 = LATER.filter(([store]) => store === "supermarche");
+const SHOP_276 = arrange(buildShop({ added: true }), { later: LATER_276 });
+// Une liste réduite à certaines lignes, avec ses comptes.
+const pickLines = (shop, keep) => {
+  const parts = ["urgent", "later", "done"];
+  const sections = shop.sections
+    .map((s) => ({ key: s.key, ...Object.fromEntries(parts.map((part) => [part, s[part].filter((line) => keep(line, s))])) }))
+    .filter((s) => parts.some((part) => s[part].length));
+  const sum = (part) => sections.reduce((n, s) => n + s[part].length, 0);
+  return { sections, left: sum("urgent"), later: sum("later"), taken: sum("done") };
+};
+const SHOP_ONE = pickLines(SHOP_276, (line, s) => s.key === "supermarche");
+const SEARCHED = "pa";
+const plain = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const SHOP_SEARCHED = pickLines(SHOP_276, (line) => plain(line.label).includes(SEARCHED));
+const slug = (key) => key ?? "sans";
+const FOLD_VUES = "replie replie-tout";
+const VUES_276 = [
+  ["replie", "Magasins repliables"],
+  ["replie-tout", "Tout replié"],
+  ["cherche", "Recherche"],
+  ["seul", "Un seul magasin"],
+];
+const VUES_276_ALL = VUES_276.map(([v]) => v).join(" ");
+const SHOP_276_COUNTS = [
+  [`${FOLD_VUES} cherche`, SHOP_276],
+  ["seul", SHOP_ONE],
+];
+
+// Le champ de recherche (#274) partage le haut de l'écran : il prend la ligne du bouton Magasins,
+// comme dans Plats. Pendant une recherche, les réglages de la liste s'effacent.
+const shopTop276 = `
+          <!-- Ticket #276 : la recherche d'un article (#274), puis les réglages de la liste -->
+          <div class="shopsearch"${only(VUES_276_ALL)}>
+            <div class="toolbar__row">${[[VUES_276_ALL.replace(" cherche", ""), ""], ["cherche", SEARCHED]].map(([vues, value]) => `
+              <div class="shopsearch__field"${only(vues)}>
+                ${searchField({ id: value ? "article-cherche" : "article-recherche", value, label: "Rechercher un article", pad: 16 })}
+              </div>`).join("")}
+              <a class="iconbtn toolbar__manage" href="magasins.html" aria-label="Gérer les magasins">${icon("store")}</a>
+            </div>
+            <div class="shoptools"${only(`${FOLD_VUES} seul`)}>
+              <button class="chip" type="button" aria-pressed="false">Masquer les articles pris</button>
+              <button class="btn btn--ghost shopfoldall" type="button" data-plier="tout"${only(FOLD_VUES)}>Tout replier</button>
+            </div>
+          </div>`;
+
+const taken276 = (done, name, search) => `
+            <div class="shoptaken">
+              <div class="shoptaken__head">
+                <h3 class="sectionlabel">Pris · ${done.length}</h3>${search ? "" : `
+                <button class="btn btn--ghost" type="button" aria-label="Vider les articles pris, ${name}">Vider</button>`}
+              </div>
+              <ul class="shoplist" aria-label="Pris · ${name}">
+${done.map(laterRow).join("\n")}
+              </ul>
+            </div>`;
+const rows276 = ({ urgent, later, done }, id, name, laterOpen, search) => `${urgent.length ? `
+            <ul class="shoplist" aria-label="À acheter · ${name}">
+${urgent.map((line) => laterRow(line)).join("\n")}
+            </ul>` : ""}${later.length ? laterBlock(later, id, laterOpen) : ""}${done.length ? taken276(done, name, search) : ""}`;
+const orderButton = (name, short) => `<button class="btn btn--ghost shopsection__order${short ? " shopsection__order--icon" : ""}" type="button" aria-label="Ordonner les articles, ${name}">${icon("arrow-up-down")}${short ? "" : `<span class="shopsection__orderlabel">Ordonner</span>`}</button>`;
+
+// Une section sans repli : un seul magasin dans la liste, ou une recherche en cours (search).
+const section276 = (s, id, search) => {
+  const name = storeName(s.key);
+  return `          <section class="shopsection" aria-labelledby="${id}">
+            <div class="shopsection__title">
+              <h2 class="shopsection__heading" id="${id}">
+                <span class="shopsection__name">${icon(s.key ? "store" : "ban")}${name}</span>
+                <span class="shopsection__count">${s.urgent.length ? `${s.urgent.length} à acheter` : "Tout est pris"}</span>
+              </h2>
+              ${s.urgent.length + s.later.length > 1 && !search ? orderButton(name) : ""}
+            </div>${rows276(s, id, name, search, search)}
+          </section>`;
+};
+
+// Tout l'en-tête replie et déplie ; replié, il montre les premiers articles.
+const foldSection = (s, id, open) => {
+  const name = storeName(s.key);
+  const count = s.urgent.length ? `${s.urgent.length} à acheter` : `Tout est pris · ${s.done.length}`;
+  return `          <section class="shopsection shopsection--fold${s.urgent.length ? "" : " shopsection--done"}" aria-labelledby="${id}">
+            <div class="shopsection__title">
+              <h2 class="shopsection__heading" id="${id}">
+                <button class="shopfold" type="button" aria-expanded="${open}" aria-controls="${id}-articles" data-plier="un">
+                  ${icon("chevron-down")}
+                  <span class="shopfold__main">
+                    <span class="shopfold__name">${name}</span>${s.urgent.length ? `
+                    <span class="shopfold__preview" aria-hidden="true">${s.urgent.map((l) => l.label).join(", ")}</span>` : ""}
+                  </span>
+                  <span class="shopsection__count">${count}</span>
+                </button>
+              </h2>
+              ${s.urgent.length + s.later.length > 1 ? orderButton(name, true) : ""}
+            </div>
+            <div class="shopfold__body" id="${id}-articles"${open ? "" : " hidden"}>${rows276(s, id, name, false)}
+            </div>
+          </section>`;
+};
+
+const emptyStores = (vues) => `          <p class="shopnone"${only(vues)}>${icon("store")}<span>Aucun article pour ${EMPTY_STORE}.</span></p>`;
+const main276 = () => `
+          <!-- Ticket #276 : chaque magasin se replie ; ici, la boucherie seule est ouverte -->
+          <div class="shopgrid"${only("replie")}>
+${SHOP_276.sections.map((s) => foldSection(s, `replie-${slug(s.key)}`, s.key === "boucherie")).join("\n")}
+          </div>
+          <div class="shopgrid"${only("replie-tout")}>
+${SHOP_276.sections.map((s) => foldSection(s, `toutreplie-${slug(s.key)}`, false)).join("\n")}
+          </div>
+${emptyStores(FOLD_VUES)}
+
+          <!-- Tickets #274 et #276 : pendant une recherche, tous les magasins, sans repli -->
+          <div class="shopgrid"${only("cherche")}>
+${SHOP_SEARCHED.sections.map((s) => section276(s, `cherche-${slug(s.key)}`, true)).join("\n")}
+          </div>
+
+          <!-- Ticket #276 : un seul magasin dans la liste, rien à replier -->
+          <div class="shopgrid shopgrid--one"${only("seul")}>
+${SHOP_ONE.sections.map((s) => section276(s, `seul-${slug(s.key)}`, false)).join("\n")}
+          </div>`;
+
 const shopCounts = [
   [`${SHOP_LIST_VUES} deplace`, SHOP.left],
   ["conflit", SHOP_WITH_CONFLICT.left],
-  ...[...SHOP_137, ...SHOP_163].map(([vues, shop]) => [vues, shop.left]),
+  ...[...SHOP_137, ...SHOP_163, ...SHOP_276_COUNTS].map(([vues, shop]) => [vues, shop.left]),
 ];
 
 const coursesMain = () => `${topbar({
@@ -2068,7 +2196,7 @@ const coursesMain = () => `${topbar({
     `<span${only("conflit")}>${SHOP_WITH_CONFLICT.left} à acheter · ${SHOP_WITH_CONFLICT.taken} pris</span>`,
     `<span${only("vide")}>Rien à acheter</span>`,
     `<span${only("termine")}>${SHOP_ALL_TAKEN.taken} articles, tous pris</span>`,
-    ...[...SHOP_137, ...SHOP_163].map(([vues, shop]) => `<span${only(vues)}>${listCount(shop)}</span>`),
+    ...[...SHOP_137, ...SHOP_163, ...SHOP_276_COUNTS].map(([vues, shop]) => `<span${only(vues)}>${listCount(shop)}</span>`),
   ],
   actionsComment: "gestion des magasins",
   actions: `            <a class="btn btn--outline" href="magasins.html">${icon("store")}Magasins</a>`,
@@ -2077,9 +2205,11 @@ const coursesMain = () => `${topbar({
 
         <main class="content">
           <!-- Ajout à la main : un libellé, un magasin facultatif (même geste que pour un ingrédient) -->
-${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine ${VUES_137_ALL} ${VUES_163_ALL}` })}
+${shopAdd({ vues: `${SHOP_FULL_VUES.replace(" ajout", "")} vide termine ${VUES_137_ALL} ${VUES_163_ALL} ${FOLD_VUES} cherche` })}
+${shopAdd({ vues: "seul", store: "supermarche" })}
 ${shopAdd({ vues: "ajout", value: "Piles AAA", store: "supermarche" })}
-${shopActions(VUES_163_ALL)}
+${shopActions(`${VUES_163_ALL} ${VUES_276_ALL}`)}
+${shopTop276}
 
           <div class="shoptools"${only(`${SHOP_FULL_VUES} ${VUES_137_ALL} ${VUES_163_ALL}`)}>
             <button class="chip" type="button" aria-pressed="false"${only(`${SHOP_TAKEN_VUES} ${VUES_137_ALL} ${VUES_163_ALL}`)}>Masquer les articles pris</button>
@@ -2098,6 +2228,7 @@ ${shopGrid(SHOP_AFTER_MOVE, "deplace", "deplace")}
 ${shopGrid(SHOP_WITH_CONFLICT, "conflit", "conflit")}
 ${main137()}
 ${main163()}
+${main276()}
 
           <!-- Aucun repas prévu, aucun article ajouté -->
           <div class="empty"${only("vide")}>
@@ -2138,9 +2269,16 @@ gestion est dans reguliers.html.
   ?vue=reguliers-entree|reguliers|reguliers-coches|reguliers-magasins
        |reguliers-ajoutes|reguliers-vide|article-regulier|article-rendu
        |article-deja-regulier
+
+Ticket #276 : chaque magasin se replie. C'est l'écran de référence, affiché
+par défaut ; les écrans plus anciens montrent l'en-tête d'un magasin sans son
+repli. Avec la recherche d'un article (#274).
+
+  ?vue=replie|replie-tout|cherche|seul
   ?theme=light|dark  ?etat=a-jour|synchro|hors-ligne|erreur|reconnexion`,
     vues: [
-      ["liste", "Liste"],
+      ...VUES_276,
+      ["liste", "Liste sans repli"],
       ["masque", "Pris masqués"],
       ["article", "Article"],
       ["deplace", "Déplacé"],
@@ -3269,7 +3407,7 @@ const BOARD = [
   {
     id: "courses",
     title: "Liste de courses",
-    text: "Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie. Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.",
+    text: "Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie, et chaque magasin peut se replier en une ligne (ticket #276). Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.",
     rows: [
       [
         phone("En magasin", "courses.html?theme=light", "Liste de courses, mobile, thème clair"),
@@ -3315,6 +3453,24 @@ const BOARD = [
       ],
       [desktop("Glisser à la souris — desktop", "courses.html?theme=light&vue=ordre-glisser", "Liste de courses, glissement à la souris, desktop")],
       [desktop("Pas urgent déplié — desktop, sombre", "courses.html?theme=dark&vue=pasurgent-ouvert", "Liste de courses, Pas urgent déplié, desktop, thème sombre")],
+    ],
+  },
+  {
+    id: "acces-magasin",
+    title: "Liste de courses — magasins repliables (ticket #276)",
+    text: "En magasin, arriver vite à sa liste. Chaque magasin se replie en une ligne&nbsp;: son nom, ses premiers articles et le nombre à acheter. «&nbsp;Tout replier&nbsp;» et «&nbsp;Tout déplier&nbsp;» agissent sur les magasins où il reste à acheter. L'appareil retient les replis. Ces gestes sont jouables ici&nbsp;; cocher ne l'est pas. Pendant une recherche (#274) ou avec un seul magasin, rien ne se replie. Écran choisi par le propriétaire parmi trois&nbsp;: les deux autres sont décrits dans design/README.md.",
+    rows: [
+      [
+        phone("Boucherie ouverte, le reste replié", "courses.html?theme=light&vue=replie", "Liste de courses, un magasin ouvert"),
+        phone("Tout replié", "courses.html?theme=light&vue=replie-tout", "Liste de courses, tous les magasins repliés"),
+        phone("Boucherie ouverte (sombre)", "courses.html?theme=dark&vue=replie", "Liste de courses, un magasin ouvert, thème sombre"),
+      ],
+      [
+        phone("Pendant une recherche", "courses.html?theme=light&vue=cherche", "Recherche d'un article dans tous les magasins"),
+        phone("Un seul magasin", "courses.html?theme=light&vue=seul", "Liste de courses avec un seul magasin"),
+      ],
+      [desktop("Boucherie ouverte — desktop", "courses.html?theme=light&vue=replie", "Liste de courses, desktop, un magasin ouvert")],
+      [desktop("Tout replié — desktop, sombre", "courses.html?theme=dark&vue=replie-tout", "Liste de courses, desktop, tous les magasins repliés, thème sombre")],
     ],
   },
   {
@@ -3513,7 +3669,7 @@ const board = () => `<!doctype html>
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177 et #220. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177, #220 et #276. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -3529,6 +3685,7 @@ const board = () => `<!doctype html>
       <a href="#ajout">Ajout à un repas</a>
       <a href="#courses">Liste de courses</a>
       <a href="#pas-urgent">Pas urgent et ordre</a>
+      <a href="#acces-magasin">Magasins repliables</a>
       <a href="#reguliers">Articles réguliers</a>
       <a href="#magasins">Magasins</a>
       <a href="#historique">Historique</a>
