@@ -160,6 +160,7 @@ describe("Sidebar", () => {
       recipeUrl: null,
       course: "main",
       defaultStoreId: null,
+      mergedInto: null,
     });
     expect(await screen.findByText("1 conflit à trier")).toBeInTheDocument();
 

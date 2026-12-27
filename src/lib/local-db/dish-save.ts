@@ -48,6 +48,7 @@ export async function createDish(
     recipeUrl: input.recipeUrl ?? null,
     course: input.course ?? DEFAULT_COURSE,
     defaultStoreId: input.defaultStoreId ?? null,
+    mergedInto: null,
   });
   for (const categoryId of new Set(input.categoryIds)) {
     await linkCategory(tx, [], id, categoryId);

@@ -211,6 +211,8 @@ export const dishFieldsSchema = z.object({
   course: z.enum(COURSES),
   /** Usual store when the dish has no ingredient (ticket #124). */
   defaultStoreId: idSchema.nullable(),
+  /** The dish that replaces this one once deleted (ticket #275). */
+  mergedInto: idSchema.nullable(),
 });
 
 export const dishSchema = z

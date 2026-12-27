@@ -9,8 +9,8 @@ import { conflictPolicy, TABLES, type TableName } from "@/lib/model/tables";
 import type { Rows } from "@/lib/model/schema";
 import type { CivilDate } from "@/lib/model/dates";
 
+import { upcomingMealsOf } from "./bulk";
 import type { LocalDb } from "./db";
-import { isUpcoming } from "./queries";
 import { write, type Changes, type WriteContext } from "./write";
 
 /**
@@ -124,10 +124,10 @@ async function removeRow(
   await tx.remove(table, id);
   // As the screen of the dishes deletes one: it leaves the meals to come.
   if (table === "dishes") {
-    for (const mealDish of await tx.where("mealDishes", "dishId", id)) {
-      if (isUpcoming(mealDish, today)) {
-        await tx.remove("mealDishes", mealDish.id);
-      }
+    // Merged into another one (ticket #275), it shows in none any more: its
+    // meals go to that dish, and stay.
+    for (const mealDish of await upcomingMealsOf(tx, id, today)) {
+      await tx.remove("mealDishes", mealDish.id);
     }
   }
 }
@@ -188,6 +188,10 @@ export function resolveConflict(
             await tx.remove(table, row.id);
           } else {
             await tx.update(table, row.id, NO_MENTION);
+            // Kept, whatever it was deleted for: nothing replaces it.
+            if (table === "dishes") {
+              await tx.update("dishes", row.id, { mergedInto: null });
+            }
           }
           break;
         case "remove":

@@ -23,6 +23,12 @@ import { conflictKey, resolutionChoices } from "@/lib/local-db/hooks";
 import { COURSE_LABELS } from "@/lib/model/courses";
 import type { CivilDate } from "@/lib/model/dates";
 import { householdSettingsId } from "@/lib/model/ids";
+import {
+  replacementOf,
+  shownDishOf,
+  shownMealDishes,
+  type ShownDish,
+} from "@/lib/model/merged-dishes";
 import { dishLineStore } from "@/lib/model/shopping-list";
 import type { Rows } from "@/lib/model/schema";
 import type { TableName } from "@/lib/model/tables";
@@ -216,6 +222,8 @@ const WORDS: Record<TableName, Words> = {
 /** « Dans « Gratin » » … the rows a conflict needs to be described. */
 class Lookup {
   private readonly byTable = new Map<TableName, Map<string, AnyRow>>();
+  private shown: Rows["mealDishes"][] | undefined;
+  private shownDish: ShownDish | undefined;
 
   constructor(
     private readonly snapshot: ConflictSnapshot,
@@ -235,6 +243,23 @@ class Lookup {
       this.byTable.set(table, rows);
     }
     return rows.get(id) as Rows[Table] | undefined;
+  }
+
+  /** The dishes of the meals, as the meals show them (ticket #275). */
+  mealDishes(): Rows["mealDishes"][] {
+    return (this.shown ??= shownMealDishes(this.snapshot));
+  }
+
+  /** The dish a row of a meal shows, a row taken out included. */
+  dishOfMeal(mealDish: Rows["mealDishes"] | undefined) {
+    if (mealDish === undefined) return undefined;
+    this.shownDish ??= shownDishOf(this.snapshot.dishes);
+    return this.get("dishes", this.shownDish(mealDish.dishId));
+  }
+
+  /** The dish that would take the meals of a dish if it was deleted. */
+  replacementOf(dish: Rows["dishes"]) {
+    return this.get("dishes", replacementOf(this.snapshot.dishes, dish));
   }
 
   live<Table extends TableName>(table: Table): Rows[Table][] {
@@ -273,7 +298,7 @@ export function ofName(name: string): string {
 function upcomingMeals(lookup: Lookup, dishId: string) {
   const seen = new Set<string>();
   return lookup
-    .live("mealDishes")
+    .mealDishes()
     .filter(
       (mealDish) => mealDish.dishId === dishId && mealDish.date >= lookup.today,
     )
@@ -329,8 +354,7 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
     case "mealDishes":
       return {
         value:
-          lookup.get("dishes", (row as Rows["mealDishes"]).dishId)?.name ??
-          "Plat supprimé",
+          lookup.dishOfMeal(row as Rows["mealDishes"])?.name ?? "Plat supprimé",
         look: "plain" as const,
       };
     case "mealNotes":
@@ -353,7 +377,7 @@ function valueOf(lookup: Lookup, table: TableName, row: AnyRow) {
         (row as Rows["shoppingDishes"]).mealDishId,
       );
       return {
-        value: lookup.get("dishes", mealDish?.dishId ?? null)?.name ?? "Plat",
+        value: lookup.dishOfMeal(mealDish)?.name ?? "Plat",
         look: "plain" as const,
       };
     }
@@ -433,12 +457,12 @@ function metaOf(lookup: Lookup, table: TableName, row: AnyRow): string | null {
       const item = row as Rows["shoppingDishes"];
       const liveStore = (id: string | null | undefined) =>
         id != null && lookup.get("stores", id)?.deletedAt === null ? id : null;
-      const dishId = lookup.get("mealDishes", item.mealDishId)?.dishId;
+      const dish = lookup.dishOfMeal(lookup.get("mealDishes", item.mealDishId));
       const store = lookup.get(
         "stores",
         dishLineStore(
           item,
-          liveStore(dishId && lookup.get("dishes", dishId)?.defaultStoreId),
+          liveStore(dish?.defaultStoreId),
           liveStore(
             lookup.get("householdSettings", householdSettingsId())
               ?.defaultStoreId,
@@ -518,6 +542,10 @@ function withNote(meta: string | null, note: string): string {
 /** What deleting the row takes with it. */
 function removalMeta(lookup: Lookup, table: TableName, row: AnyRow) {
   if (table === "dishes") {
+    const replacement = lookup.replacementOf(row as Rows["dishes"]);
+    if (replacement !== undefined) {
+      return `Ses repas passeront à ${quoted(replacement.name)}`;
+    }
     const meals = upcomingMeals(lookup, row.id);
     return meals.length === 0
       ? "Il n’est prévu dans aucun repas à venir"
@@ -534,12 +562,19 @@ function removalMeta(lookup: Lookup, table: TableName, row: AnyRow) {
 }
 
 /** The dish whose card shows the element. */
-function dishOf(table: TableName, row: AnyRow, inPlace: AnyRow): string | null {
+function dishOf(
+  lookup: Lookup,
+  table: TableName,
+  row: AnyRow,
+  inPlace: AnyRow,
+): string | null {
   if (table === "dishes") return inPlace.id;
   if (table === "dishIngredients" || table === "dishCategories") {
     return (row as Rows["dishIngredients"]).dishId;
   }
-  if (table === "mealDishes") return (row as Rows["mealDishes"]).dishId;
+  if (table === "mealDishes") {
+    return lookup.dishOfMeal(row as Rows["mealDishes"])?.id ?? null;
+  }
   return null;
 }
 
@@ -608,9 +643,9 @@ export function describeConflict(
     return {
       ...base,
       title:
-        table === "dishCategories" || table === "mealDishes"
-          ? (lookup.get("dishes", (row as Rows["mealDishes"]).dishId)?.name ??
-            flagged.value)
+        table === "dishCategories"
+          ? (lookup.get("dishes", (row as Rows["dishCategories"]).dishId)
+              ?.name ?? flagged.value)
           : titleOf(flagged.value),
       text: byName
         ? `${byName} a supprimé ${words.this} pendant qu’une autre modification y était faite : rien n’a été supprimé.`
@@ -631,7 +666,7 @@ export function describeConflict(
         },
       ],
       keepBoth: null,
-      dishId: dishOf(table, row, row),
+      dishId: dishOf(lookup, table, row, row),
       done: {
         keep: `${quoted(flagged.value)} gardé.`,
         remove: `${quoted(flagged.value)} ${words.removed}.`,
@@ -668,7 +703,7 @@ export function describeConflict(
         },
       ],
       keepBoth: null,
-      dishId: table === "dishes" ? null : dishOf(table, row, row),
+      dishId: table === "dishes" ? null : dishOf(lookup, table, row, row),
       done: {
         keep: `${quoted(flagged.value)} gardé.`,
         remove: "Le doublon est supprimé.",
@@ -721,7 +756,7 @@ export function describeConflict(
       choices.includes("keepBoth") && words.plural
         ? `Garder les deux ${words.plural}`
         : null,
-    dishId: dishOf(table, row, original),
+    dishId: dishOf(lookup, table, row, original),
     done: {
       keepCurrent: `${quoted(inPlace.value)} gardé, le doublon est supprimé.`,
       keepOther: `${quoted(flagged.value)} gardé, le doublon est supprimé.`,

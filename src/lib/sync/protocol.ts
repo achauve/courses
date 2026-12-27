@@ -17,7 +17,7 @@ import { TABLE_NAMES, type TableName } from "@/lib/model/tables";
  * Version of the protocol and of the rows it carries. Raise it when a device
  * running the previous code could no longer sync correctly.
  */
-export const SYNC_SCHEMA_VERSION = 4;
+export const SYNC_SCHEMA_VERSION = 5;
 /**
  * Oldest version the server still accepts. Version 2 had no free text
  * entries in meals: it would drop the rows of `mealNotes` from a pull and
@@ -40,6 +40,9 @@ export const SYNC_SCHEMA_VERSION = 4;
  * and its creations without it are filled by the server (`addedLater`). Once
  * updated, version 7 of its local database reads everything again
  * (`readPullFrom`) to find the links it missed.
+ *
+ * Version 5 knows that a deleted dish may be replaced by another one (ticket
+ * #275). Version 4 is still accepted while no screen merges dishes.
  */
 export const MIN_CLIENT_SCHEMA_VERSION = 4;
 
