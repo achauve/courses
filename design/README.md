@@ -921,7 +921,9 @@ Le besoin : on entre à la boucherie, on ouvre Courses, et on veut sa liste. Ave
 - **« Tout replier »**, en haut de la liste, agit sur les magasins où il reste à acheter. Il devient **« Tout déplier »** quand ils sont tous repliés. Un magasin fini n'est pas concerné : l'ouvrir ramènerait des articles déjà pris au milieu de ce qui reste à acheter.
 - **Plusieurs magasins** peuvent être ouverts à la fois : en ouvrir un ne ferme pas les autres.
 - **Magasin fini** : une ligne grisée, « Tout est pris · 13 ». Il se replie de lui-même et s'ouvre d'un appui, comme avant ce ticket.
-- **Article qui arrive dans un magasin replié** : le magasin reste replié, son nombre et son aperçu changent.
+- **Article qui arrive dans un magasin replié** :
+  - par un geste fait sur ce téléphone (ajout, import, articles réguliers, déplacement, retour par « Annuler ») : le magasin se déplie, et le reste. Aucun message ne dit où l'article est allé : replié, on ne le verrait pas arriver. Un magasin fini fait déjà de même.
+  - depuis l'autre téléphone : le magasin reste replié, son nombre et son aperçu changent.
 - **Un seul magasin dans la liste** (`?vue=seul`) : pas de repli, pas de « Tout replier ».
 - **Magasin sans aucun article dans la liste** (ici Boulangerie) : pas de section. Une ligne sous la liste le dit : « Aucun article pour Boulangerie. »
 - **Ordre** : celui des magasins du foyer, « Sans magasin » à la fin. Un magasin replié ou fini ne change pas de place.
