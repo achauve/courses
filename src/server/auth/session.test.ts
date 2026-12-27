@@ -74,6 +74,10 @@ function fakeDb(expiresAt: Date | null) {
   return db as typeof db & Db;
 }
 
+/** What was asked of it, without the bounds of each transaction. */
+const statementsOf = (db: ReturnType<typeof fakeDb>) =>
+  db.query.mock.calls.filter(([sql]) => !/^(begin|commit)\b/.test(sql));
+
 describe("the identity of the automated tests", () => {
   it("is accepted only by Vitest, and only when a test asks for it", async () => {
     vi.stubEnv("NODE_ENV", "test");
@@ -165,9 +169,8 @@ describe("requireSession", () => {
     await expect(
       requireSession(withCookie(`a=b; courses_session=${TOKEN}`), options(db)),
     ).resolves.toEqual({ userId: MEMBER.id, displayName: "Camille" });
-    for (const [, values] of db.query.mock.calls) {
-      expect(values).not.toContain(TOKEN);
-    }
+    expect(statementsOf(db)).not.toHaveLength(0);
+    expect(JSON.stringify(db.query.mock.calls)).not.toContain(TOKEN);
   });
 
   it("refuses a session the database does not hold (unknown, expired, revoked)", async () => {
@@ -210,7 +213,7 @@ describe("requireSession", () => {
       [MEMBER.id],
     ]);
     // All a sync costs once an hour: finding the session, and this.
-    expect(old.query).toHaveBeenCalledTimes(2);
+    expect(statementsOf(old)).toHaveLength(2);
 
     const fresh = fakeDb(new Date(NOW.getTime() + 90 * DAY - 60_000));
     await requireSession(
@@ -219,7 +222,7 @@ describe("requireSession", () => {
     );
     expect(renewals(fresh)).toHaveLength(0);
     // Any other sync: finding the session, and nothing else.
-    expect(fresh.query).toHaveBeenCalledTimes(1);
+    expect(statementsOf(fresh)).toHaveLength(1);
   });
 
   it("lets a database failure through: it is not a refusal", async () => {

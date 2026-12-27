@@ -10,7 +10,7 @@
  */
 import type { ClientBase } from "pg";
 
-import { getPool } from "@/db/pool";
+import { inPoolTransaction, inTransaction } from "@/db/bounded";
 import { SYNC_ERRORS } from "@/lib/sync/protocol";
 import { answer } from "@/server/http";
 
@@ -74,8 +74,10 @@ function acceptsTestIdentity(): boolean {
 /** A session is renewed at most once an hour: a sync runs every 30 s. */
 const RENEWAL_STEP_MS = 60 * 60 * 1000;
 
+type Db = Pick<ClientBase, "query">;
+
 export interface GuardOptions {
-  db?: Pick<ClientBase, "query">;
+  db?: Db;
   now?: Date;
   members?: Member[];
 }
@@ -94,15 +96,32 @@ export async function requireSession(
   const token = readSessionToken(request);
   if (token === null) throw new UnauthenticatedError();
 
-  const db = options.db ?? getPool();
+  const check = (db: Db) => checkSession(db, request, token, options);
+  const checked = await (options.db === undefined
+    ? inPoolTransaction(check)
+    : inTransaction(options.db, check));
+  if (checked instanceof UnauthenticatedError) throw checked;
+  return checked;
+}
+
+/**
+ * The session of a token, or why it is refused: given back rather than
+ * thrown, which would undo the end of a session written on the way.
+ */
+async function checkSession(
+  db: Db,
+  request: Request,
+  token: string,
+  options: GuardOptions,
+): Promise<Session | UnauthenticatedError> {
   const now = options.now ?? new Date();
   const session = await findSession(db, hashToken(token), now);
-  if (session === null) throw new UnauthenticatedError();
-  if (session.wipeRequested) throw new UnauthenticatedError({ wipe: true });
+  if (session === null) return new UnauthenticatedError();
+  if (session.wipeRequested) return new UnauthenticatedError({ wipe: true });
 
   // Six months after the sign-in, whatever the end the row states.
   const expiresAt = sessionEnd(session.createdAt, now);
-  if (expiresAt <= now) throw new UnauthenticatedError();
+  if (expiresAt <= now) return new UnauthenticatedError();
 
   // An address taken out of the environment loses its sessions at once, and
   // for good: they do not come back with it.
@@ -110,7 +129,7 @@ export async function requireSession(
   const member = members.find((candidate) => candidate.id === session.memberId);
   if (member === undefined) {
     await endSession(db, session.id, now);
-    throw new UnauthenticatedError();
+    return new UnauthenticatedError();
   }
 
   // On the last use, not on the end: near the six months, the end no longer

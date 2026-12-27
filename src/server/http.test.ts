@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { answer, readSmallJson, refuseForeignRequest } from "./http";
+import {
+  TOO_LARGE,
+  answer,
+  readJson,
+  readSmallJson,
+  refuseForeignRequest,
+} from "./http";
 
 const LIMIT = 100;
 
@@ -156,5 +162,17 @@ describe("readSmallJson", () => {
     for (const body of [null, "", "not json", '{"a":', cut]) {
       expect(await readSmallJson(post(body), LIMIT)).toBeUndefined();
     }
+  });
+});
+
+describe("readJson", () => {
+  it("tells a body that is too large from one that is not JSON", async () => {
+    const { stream } = endless();
+
+    expect(await readJson(post('{"a":1}'), LIMIT)).toEqual({ a: 1 });
+    expect(await readJson(post("{ nope"), LIMIT)).toBeUndefined();
+    expect(await readJson(post(null), LIMIT)).toBeUndefined();
+    expect(await readJson(post(" ".repeat(LIMIT + 1)), LIMIT)).toBe(TOO_LARGE);
+    expect(await readJson(post(stream), LIMIT)).toBe(TOO_LARGE);
   });
 });

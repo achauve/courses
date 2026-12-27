@@ -1,6 +1,8 @@
 /** Mechanics of a push: order, idempotence, rejections, one transaction. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { STATEMENT_TIMEOUT_MS } from "@/db/bounded";
+import { connect } from "@/db/connection";
 import type { TestDatabase } from "@/db/testing";
 import { conflictCopyId, newId } from "@/lib/model/ids";
 import type { ClientBase } from "pg";
@@ -568,4 +570,64 @@ describe("the order of creation (ticket #158)", () => {
     expect(copy).toMatchObject({ conflictOf: id, label: "Baguette" });
     expect(copy!.createdVersion).toBeGreaterThan(original!);
   });
+});
+
+describe("two pushes at once", () => {
+  // Longer than any other statement may take: the wait has its own limit.
+  const HELD_MS = STATEMENT_TIMEOUT_MS + 500;
+
+  it(
+    "waits for the whole push of the other device, longer than a statement may take",
+    async () => {
+      const { rows } = await database.client.query("show search_path");
+      const other = await connect();
+      try {
+        await other.query(`set search_path to ${rows[0].search_path}`);
+        const order: string[] = [];
+        let locked = () => {};
+        const holding = new Promise<void>((resolve) => {
+          locked = resolve;
+        });
+        // The first push, slow: it stops once it has the lock.
+        const slow = {
+          query: async (...args: Parameters<ClientBase["query"]>) => {
+            const result: unknown = await other.query(...args);
+            if (String(args[0]).includes("pg_advisory_xact_lock")) {
+              locked();
+              await new Promise((resolve) => setTimeout(resolve, HELD_MS));
+            }
+            return result;
+          },
+        } as unknown as ClientBase;
+        const dishId = newId();
+        const first = processPush(slow, {
+          session: ALICE,
+          deviceId: a.id,
+          mutations: [a.create("dishes", dishId, fields.dish("Lent"))],
+          now: SERVER_NOW,
+        }).then((response) => {
+          order.push("first");
+          return response;
+        });
+        await holding;
+        const started = performance.now();
+        const second = b
+          .push([b.create("dishes", newId(), fields.dish("Patient"))])
+          .then((response) => {
+            order.push("second");
+            return response;
+          });
+
+        expect(statuses(await second)).toEqual(["applied"]);
+        expect(performance.now() - started).toBeGreaterThan(
+          STATEMENT_TIMEOUT_MS,
+        );
+        expect(statuses(await first)).toEqual(["applied"]);
+        expect(order).toEqual(["first", "second"]);
+      } finally {
+        await other.end();
+      }
+    },
+    HELD_MS + 10_000,
+  );
 });

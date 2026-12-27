@@ -20,6 +20,12 @@
  */
 import type { ClientBase } from "pg";
 
+import {
+  PUSH_LOCK_TIMEOUT_MS,
+  STATEMENT_TIMEOUT_MS,
+  beginBounded,
+  limitStatements,
+} from "@/db/bounded";
 import { conflictCopyId, deterministicId } from "@/lib/model/ids";
 import {
   ROW_SCHEMAS,
@@ -1471,6 +1477,16 @@ function toResult(id: string, outcome: Outcome): MutationResult {
 }
 
 /**
+ * The largest fields of a mutation, as JSON in bytes. The largest a screen can
+ * write take less than half of it (`http.pgtest.ts`).
+ */
+export const MAX_FIELDS_BYTES = 16 * 1024;
+
+function isTooLarge({ fields }: PushedMutation): boolean {
+  return Buffer.byteLength(JSON.stringify(fields)) > MAX_FIELDS_BYTES;
+}
+
+/**
  * Processes a push in one transaction. The caller gives a connection of its
  * own; a failure leaves the database as it was, and the device sends the
  * same mutations again.
@@ -1492,9 +1508,12 @@ export async function processPush(
   const results: MutationResult[] = [];
   const aimed: RowRef[] = [];
 
-  await client.query("begin");
+  // The limit of a statement counts the wait for a lock: longer for this one,
+  // which waits for the whole push of another device.
+  await beginBounded(client, { statementTimeoutMs: PUSH_LOCK_TIMEOUT_MS });
   try {
     await client.query("select pg_advisory_xact_lock($1)", [SYNC_LOCK]);
+    await limitStatements(client, STATEMENT_TIMEOUT_MS);
 
     for (const received of input.mutations) {
       // Already processed: same answer as the first time, nothing applied.
@@ -1528,6 +1547,18 @@ export async function processPush(
         continue;
       }
       const mutation = parsed.data;
+      if (isTooLarge(mutation)) {
+        // Not kept in the journal either, like one that is not a mutation: it
+        // will be refused the same way if it comes back.
+        results.push({
+          id: mutation.id,
+          status: "rejected",
+          reason: "fields_too_large",
+        });
+        aimed.push({ table: mutation.table, id: mutation.rowId });
+        touch(context, mutation.table, mutation.rowId);
+        continue;
+      }
       const outcome = await processMutation(context, mutation);
       if (outcome.movedTo !== undefined) {
         // Moved in this very push: to be read again.

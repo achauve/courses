@@ -16,8 +16,9 @@ const holder = globalThis as { coursesDbPool?: Pool };
  * transaction mode on Neon). That is why every request here works on one
  * connection taken from the pool, and keeps its transaction (and the
  * transaction-level advisory lock of a push) on that connection from `begin`
- * to `commit`. Nothing may rely on session state: no `set`, no named
- * statement, no session-level lock.
+ * to `commit`. Nothing may rely on session state: no `set` that outlives its
+ * transaction (`set local` only, `bounded.ts`), no named statement, no
+ * session-level lock.
  */
 export function getPool(): Pool {
   if (holder.coursesDbPool === undefined) {
@@ -35,6 +36,13 @@ export function getPool(): Pool {
     // restart). Without a listener, that error would stop the whole process.
     pool.on("error", (error) => {
       logFailure("Database: an idle connection failed", error);
+    });
+    // A connection closed while a request holds it (the limit of an idle
+    // transaction, `bounded.ts`) is told to nobody by the pool, and an error
+    // nobody listens to stops the process too. The next query of the request
+    // fails, and says so.
+    pool.on("connect", (client) => {
+      client.on("error", () => {});
     });
     holder.coursesDbPool = tracePool(pool);
   }

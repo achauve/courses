@@ -77,7 +77,9 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 | 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. |
 | 400 | `invalid_request` | État « erreur ». |
 | 403 | `forbidden_origin` | État « erreur ». |
-| 500, 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant. |
+| 413 | `too_large` | État « erreur ». File conservée ; le lot suivant est deux fois plus petit (voir « Un cycle »). |
+| 500 | `unavailable` | Comme `413`, et de même pour un `504` de l'hébergeur (fonction arrêtée au bout de son temps). |
+| 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant, avec le même lot. |
 
 La version est lue avant le reste de la requête : un client trop ancien peut envoyer une forme que le serveur ne comprend plus, il reçoit quand même `426`. Pour refuser les anciens clients, augmenter `SYNC_SCHEMA_VERSION` et `MIN_CLIENT_SCHEMA_VERSION`. Version 2 (#48) : une catégorie a une teinte obligatoire, qu'un client de la version 1 n'envoie pas ; il reçoit `426` et garde sa file, que la version 4 de sa base locale complète après la mise à jour. Version 3 (#53) : la table `mealNotes`. Un client de la version 2 retirerait ses lignes d'un pull tout en avançant son curseur, et ne les recevrait plus jamais ; il reçoit `426`. La table `shoppingDishes` (#91) ne change pas la version : un client qui ne la connaît pas retire ses lignes d'un pull et avance son curseur, mais n'en perd rien, car sa base locale passe en version 6 avec le nouveau code et relit alors tout depuis le début (`readPullFrom`), sans faire reculer le curseur que portent ses gestes ; en attendant, il synchronise tout le reste et montre la liste sans les plats sans ingrédient. Il n'envoie jamais rien de cette table. Version 4 (#95) : le pictogramme `carrot`. Un client de la version 3 valide les pictogrammes contre sa liste fermée et refuse en entier la page de pull qui contient une catégorie « carrot » : il ne recevrait plus rien, avec une simple erreur de synchro. Il reçoit `426` (« Mise à jour requise ») et garde sa file. Un client de la version 4 garde tel quel un pictogramme qu'il ne connaît pas : le prochain pictogramme ne changera pas la version.
 
@@ -123,6 +125,25 @@ Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), 
 **Après un retour arrière** de #179 (la migration `0020` reste) : la même limite, acceptée, pour la table `mealRemarks`. Les notes déjà enregistrées restent en base sans être lues ; une note écrite, changée ou retirée sur un appareil encore à jour pendant ce temps est refusée par le serveur et n'arrive pas à l'autre téléphone. **La version qui remet la fonction en ligne doit relire depuis le début** (`REREAD_FROM`, dans une nouvelle version Dexie).
 
 ## Côté serveur
+
+### Limites (#253)
+
+| Limite | Valeur | Au-delà | Où la changer |
+|---|---|---|---|
+| Body d'un `push` | 2 Mio | `413`, sans lire la suite | `MAX_BODY_BYTES`, `src/server/sync/http.ts` |
+| Body d'un `pull` | 4 096 octets | `413` | idem |
+| `fields` d'une mutation | 16 Kio de JSON | La mutation seule est `rejected` (`fields_too_large`), sans entrée au journal | `MAX_FIELDS_BYTES`, `src/server/sync/push.ts` |
+| Une requête SQL | 5 s | Transaction annulée, `500` | `STATEMENT_TIMEOUT_MS`, `src/db/bounded.ts` |
+| Attente du verrou des pushes | 15 s | idem | `PUSH_LOCK_TIMEOUT_MS`, idem |
+| Transaction ouverte sans rien faire | 10 s | Postgres ferme la connexion | `IDLE_TRANSACTION_TIMEOUT_MS`, idem |
+| Durée d'une route | 60 s | L'hébergeur arrête la fonction | `maxDuration` de chaque `route.ts` |
+
+**Une file ne doit jamais rester bloquée par une limite.** Deux garanties :
+
+- **Un lot valide passe.** Le plus gros possible (200 mutations avec les textes les plus longs qu'un écran accepte) tient dans le body, et aucune de ses requêtes n'approche 5 s : `http.pgtest.ts` l'envoie. Avant d'allonger un champ ou d'augmenter `PUSH_BATCH_SIZE`, vérifier ce test.
+- **Un lot qui échoue rétrécit** (voir « Un cycle ») : ce qui ne passe pas en une fois passe en plusieurs.
+
+**`statement_timeout` compte aussi l'attente d'un verrou.** `processPush` ouvre donc sa transaction avec 15 s, prend le verrou, puis passe à 5 s pour le reste. Les réglages sont posés par `set local` et finissent avec la transaction (voir [deployment.md](deployment.md), « Pour l'équipe »).
 
 ### Un push
 
@@ -368,6 +389,8 @@ L'état local est donc toujours « l'état du serveur, plus les mutations en att
 
 Un cycle à la fois par appareil, tous onglets confondus (Web Locks). Un échec, quel qu'il soit, laisse la file intacte.
 
+**Taille d'un lot (#253).** Après un `413`, un `500` ou un `504`, qui peuvent venir de la taille du lot, le lot suivant est deux fois plus petit, jusqu'à une mutation ; après chaque lot accepté, il double, jusqu'à 200. Un `503`, un `429` ou une panne de réseau ne changent rien. La taille n'est gardée qu'en mémoire : au lancement, elle repart de 200. Un déplacement de repas part toujours entier, même quand il dépasse le lot réduit : seul un déplacement de plus de 200 mutations est coupé.
+
 ### Ligne illisible
 
 Chaque ligne reçue est lue seule (`readRows`, `protocol.ts`), dans la réponse d'un pull comme dans celle d'un push (#219). Une ligne que cette version de l'application ne sait pas lire ne bloque ni les autres, ni le curseur, ni la file de mutations. Si le reste de la réponse est illisible (curseur, résultats), rien n'est pris et la synchro est en erreur.
@@ -431,7 +454,7 @@ Deux appareils qui trient le même conflit différemment hors ligne ne perdent r
 
 ## Tests
 
-- `pnpm test:db` (Postgres réel) : `src/server/sync/conflicts.pgtest.ts` couvre chaque ligne du tableau de cas de l'ADR § 6.2 ; `push.pgtest.ts` l'ordre, l'idempotence, les rejets et la transaction unique ; `pull.pgtest.ts` le curseur et la pagination ; `http.pgtest.ts` les routes ; `src/lib/sync/two-devices.pgtest.ts` deux appareils de bout en bout (store local, moteur, routes, Postgres).
+- `pnpm test:db` (Postgres réel) : `src/server/sync/conflicts.pgtest.ts` couvre chaque ligne du tableau de cas de l'ADR § 6.2 ; `push.pgtest.ts` l'ordre, l'idempotence, les rejets et la transaction unique ; `pull.pgtest.ts` le curseur et la pagination ; `http.pgtest.ts` les routes et leurs limites ; `src/db/bounded.pgtest.ts` les délais SQL et leur fin avec la transaction ; `src/lib/sync/two-devices.pgtest.ts` deux appareils de bout en bout (store local, moteur, routes, Postgres).
 - `pnpm test` : le moteur avec un serveur simulé (`src/lib/sync/engine.test.ts`), le garde (`src/server/auth/session.test.ts`), les conflits à trier et leur tri (`resolve.test.ts`, `src/features/conflicts/`), l'indicateur.
 - `pnpm test:e2e` (build de production) : `e2e/conflicts.spec.ts` suit le compteur jusqu'à l'écran et trie un conflit ; sans session, les routes refusent tout ; le service worker ne met rien de l'API en cache. La connexion, la synchro qui la suit et le verrou (`e2e/auth.spec.ts`, `e2e/lock.spec.ts`) ont besoin de `DATABASE_URL` ; les autres tests partent d'un appareil connecté dont la synchro est coupée (voir [auth.md](auth.md), « En développement et en test »).
 

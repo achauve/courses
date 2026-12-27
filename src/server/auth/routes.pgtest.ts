@@ -1797,3 +1797,76 @@ describe("the two accounts of before, at the switch to AUTH_MEMBERS (ticket #135
     );
   });
 });
+
+describe("how long the database may work for a request (ticket #253)", () => {
+  it("bounds every statement of the sign-in, the session and the devices", async () => {
+    const asked = vi.spyOn(runtime.client, "query");
+
+    const cookie = await signIn();
+    expect((await pull(cookie)).status).toBe(200);
+    const list = await devices.list(post("/api/auth/devices", {}, { cookie }));
+    expect(list.status).toBe(200);
+    await auth.signOut(post("/api/auth/logout", {}, { cookie }));
+
+    let bounded = false;
+    const unbounded: string[] = [];
+    let statements = 0;
+    for (const [query] of asked.mock.calls as unknown as [string][]) {
+      const sql = query.trim();
+      if (sql.startsWith("begin")) {
+        bounded = sql.includes("set local statement_timeout = 5000");
+      } else if (/^(commit|rollback)$/.test(sql)) {
+        bounded = false;
+      } else {
+        statements += 1;
+        if (!bounded) unbounded.push(sql);
+      }
+    }
+    expect(unbounded).toEqual([]);
+    expect(statements).toBeGreaterThan(10);
+  });
+
+  it("keeps a try spent, and the code usable, when the session cannot be opened", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { body } = await ask(CAMILLE);
+    const { challengeId } = body;
+    const code = codeOf(outbox.at(-1)!);
+    const triesLeft = async () =>
+      (
+        await database.client.query(
+          "select attempts_left, consumed_at from auth_challenges where id = $1",
+          [challengeId],
+        )
+      ).rows[0];
+    const { attempts_left: before } = await triesLeft();
+    // The database fails once, as the session is written.
+    const query = runtime.client.query.bind(runtime.client) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    let failed = false;
+    const spy = vi.spyOn(runtime.client, "query").mockImplementation(((
+      ...args: unknown[]
+    ) => {
+      if (!failed && String(args[0]).includes("insert into auth_sessions")) {
+        failed = true;
+        return query("select 1 / 0");
+      }
+      return query(...args);
+    }) as never);
+
+    expect((await verify({ challengeId, code })).status).toBe(503);
+    expect(failed).toBe(true);
+    expect(await sessionCount()).toBe(0);
+    expect(await triesLeft()).toEqual({
+      attempts_left: before - 1,
+      consumed_at: null,
+    });
+
+    // The same code then opens one session, and only one.
+    expect((await verify({ challengeId, code })).status).toBe(200);
+    expect((await verify({ challengeId, code })).status).toBe(410);
+    expect(await sessionCount()).toBe(1);
+    spy.mockRestore();
+    errors.mockRestore();
+  });
+});

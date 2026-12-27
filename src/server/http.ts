@@ -65,17 +65,21 @@ export function clientAddress(request: Request): string {
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
+/** What `readJson` gives of a body larger than its limit. */
+export const TOO_LARGE = Symbol("too large");
+
 /**
- * The JSON of a request whose body holds in `maxBytes`; `undefined` when it is
- * larger, or not JSON. A larger body is not read to its end: refused on the
- * length it states, or as soon as what arrives goes past the limit.
+ * The JSON of a request whose body holds in `maxBytes`; `TOO_LARGE` when it
+ * does not, `undefined` when it is not JSON. A larger body is not read to its
+ * end: refused on the length it states, or as soon as what arrives goes past
+ * the limit.
  */
-export async function readSmallJson(
+export async function readJson(
   request: Request,
   maxBytes: number,
 ): Promise<unknown> {
   if (Number(request.headers.get("content-length")) > maxBytes) {
-    return undefined;
+    return TOO_LARGE;
   }
   if (request.body === null) return undefined;
   const reader = request.body.getReader();
@@ -90,7 +94,7 @@ export async function readSmallJson(
       if (size > maxBytes) {
         // Not waited for: the answer does not depend on it.
         reader.cancel().catch(() => {});
-        return undefined;
+        return TOO_LARGE;
       }
       text += decoder.decode(value, { stream: true });
     }
@@ -98,4 +102,13 @@ export async function readSmallJson(
   } catch {
     return undefined;
   }
+}
+
+/** The same, for the routes that do not say why they refuse a body. */
+export async function readSmallJson(
+  request: Request,
+  maxBytes: number,
+): Promise<unknown> {
+  const json = await readJson(request, maxBytes);
+  return json === TOO_LARGE ? undefined : json;
 }
