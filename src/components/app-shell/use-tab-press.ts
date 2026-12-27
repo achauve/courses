@@ -53,8 +53,9 @@ export function useTabPress(pathname: string) {
   const handlersOf = (href: string) => ({
     onPointerDown(event: PointerEvent<HTMLAnchorElement>) {
       if (event.pointerType !== "touch" || !event.isPrimary) return;
-      if (href === pressed) {
-        // Tapped again before its screen shows: it is on its way.
+      if (href === pressed && finger.current === undefined) {
+        // Tapped again before its screen shows: it is on its way. Not so for a
+        // finger whose end never came: this one starts afresh.
         answered.current = href;
         return;
       }

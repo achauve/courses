@@ -216,6 +216,17 @@ test("keeps the last tab marked when the screen of an earlier tap shows", () => 
   expect(marked()).toEqual(["Courses"]);
 });
 
+test("opens the screen at the next tap when a finger was never seen to lift", () => {
+  open("/");
+
+  land("Plats");
+  fireEvent.pointerDown(tab("Plats"), { ...touch, pointerId: 2 });
+  fireEvent.pointerUp(tab("Plats"), { ...touch, pointerId: 2 });
+  fireEvent.click(tab("Plats"));
+
+  expect(navigations).toEqual(["/plats"]);
+});
+
 test("does not wait forever for the click of a tap", () => {
   vi.useFakeTimers();
   open("/");
