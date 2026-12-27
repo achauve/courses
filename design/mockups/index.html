@@ -44,7 +44,7 @@
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177 et #220. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177, #220 et #276. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -60,6 +60,7 @@
       <a href="#ajout">Ajout à un repas</a>
       <a href="#courses">Liste de courses</a>
       <a href="#pas-urgent">Pas urgent et ordre</a>
+      <a href="#acces-magasin">Magasins repliables</a>
       <a href="#reguliers">Articles réguliers</a>
       <a href="#magasins">Magasins</a>
       <a href="#historique">Historique</a>
@@ -582,7 +583,7 @@
     </div>
 
     <h2 id="courses">Liste de courses</h2>
-    <p>Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie. Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.</p>
+    <p>Calculée à partir des repas des sept jours affichés. Une section par magasin, dans l'ordre choisi par le foyer, «&nbsp;Sans magasin&nbsp;» à la fin. Une ligne par article et par magasin, avec les plats concernés ; toute la ligne se coche, d'une main. Les articles pris descendent en bas de leur section et se masquent d'un geste ; une section où tout est pris se replie, et chaque magasin peut se replier en une ligne (ticket #276). Le bouton «&nbsp;…&nbsp;» d'une ligne dit pour quels plats, et déplace l'article vers un autre magasin pour cette fois-ci.</p>
     <div class="row">
       <figure class="phone">
         <figcaption>En magasin <a href="courses.html?theme=light">Ouvrir</a></figcaption>
@@ -704,6 +705,45 @@
       <figure class="desktop">
         <figcaption>Pas urgent déplié — desktop, sombre <a href="courses.html?theme=dark&amp;vue=pasurgent-ouvert">Ouvrir</a></figcaption>
         <iframe src="courses.html?theme=dark&amp;vue=pasurgent-ouvert" title="Liste de courses, Pas urgent déplié, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="acces-magasin">Liste de courses — magasins repliables (ticket #276)</h2>
+    <p>En magasin, arriver vite à sa liste. Chaque magasin se replie en une ligne&nbsp;: son nom, ses premiers articles et le nombre à acheter. «&nbsp;Tout replier&nbsp;» et «&nbsp;Tout déplier&nbsp;» agissent sur les magasins où il reste à acheter. L'appareil retient les replis. Ces gestes sont jouables ici&nbsp;; cocher ne l'est pas. Pendant une recherche (#274) ou avec un seul magasin, rien ne se replie. Écran choisi par le propriétaire parmi trois&nbsp;: les deux autres sont décrits dans design/README.md.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Boucherie ouverte, le reste replié <a href="courses.html?theme=light&amp;vue=replie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=replie" title="Liste de courses, un magasin ouvert" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Tout replié <a href="courses.html?theme=light&amp;vue=replie-tout">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=replie-tout" title="Liste de courses, tous les magasins repliés" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Boucherie ouverte (sombre) <a href="courses.html?theme=dark&amp;vue=replie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=replie" title="Liste de courses, un magasin ouvert, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Pendant une recherche <a href="courses.html?theme=light&amp;vue=cherche">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=cherche" title="Recherche d'un article dans tous les magasins" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Un seul magasin <a href="courses.html?theme=light&amp;vue=seul">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=seul" title="Liste de courses avec un seul magasin" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Boucherie ouverte — desktop <a href="courses.html?theme=light&amp;vue=replie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=replie" title="Liste de courses, desktop, un magasin ouvert" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>Tout replié — desktop, sombre <a href="courses.html?theme=dark&amp;vue=replie-tout">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=replie-tout" title="Liste de courses, desktop, tous les magasins repliés, thème sombre" loading="lazy"></iframe>
       </figure>
     </div>
 
