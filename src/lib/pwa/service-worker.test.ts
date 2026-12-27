@@ -460,3 +460,57 @@ test("keeps the page when the update cannot be fetched", async () => {
   expect(reload).not.toHaveBeenCalled();
   handle.dispose();
 });
+
+test("fetches the new version, then applies it, when none is waiting yet", async () => {
+  container.runExistingVersion();
+  const { handle, reload } = start();
+  await flush();
+  const { registration } = container;
+  let worker: FakeWorker | undefined;
+  registration.update.mockImplementation(() => {
+    worker = registration.startUpdate();
+    return Promise.resolve();
+  });
+
+  const applied = handle.applyUpdate();
+  await flush();
+  registration.finishInstall(worker!);
+  expect(worker!.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+  worker!.setState("activated");
+
+  expect(await applied).toBe(true);
+  expect(reload).toHaveBeenCalledTimes(1);
+  handle.dispose();
+});
+
+test("says that there is no newer version to apply", async () => {
+  container.runExistingVersion();
+  const { handle, reload } = start();
+  await flush();
+
+  expect(await handle.applyUpdate()).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+  handle.dispose();
+});
+
+test("says that the update could not be fetched, or not be installed", async () => {
+  container.runExistingVersion();
+  const { handle, reload } = start();
+  await flush();
+  const { registration } = container;
+  registration.update.mockRejectedValueOnce(new TypeError("offline"));
+  expect(await handle.applyUpdate()).toBe(false);
+
+  let worker: FakeWorker | undefined;
+  registration.update.mockImplementation(() => {
+    worker = registration.startUpdate();
+    return Promise.resolve();
+  });
+  const applied = handle.applyUpdate();
+  await flush();
+  worker!.setState("redundant");
+
+  expect(await applied).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+  handle.dispose();
+});

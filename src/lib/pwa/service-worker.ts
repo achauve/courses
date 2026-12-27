@@ -10,10 +10,13 @@ const SAME_RETURN_MS = 1000;
 
 export type ServiceWorkerHandle = {
   /**
-   * Activates the version that is waiting. The page reloads as soon as the
-   * new version takes control.
+   * Activates the version that is waiting, or fetches it first. The page
+   * reloads as soon as the new version takes control. False: there is nothing
+   * to apply for now (no network, no newer version), the page stays.
    */
-  applyUpdate: () => void;
+  applyUpdate: () => Promise<boolean>;
+  /** Looks for a new version now. */
+  checkForUpdate: () => void;
   /** Stops listening. The service worker itself stays registered. */
   dispose: () => void;
 };
@@ -26,7 +29,8 @@ type StartOptions = {
 };
 
 const NOOP_HANDLE: ServiceWorkerHandle = {
-  applyUpdate: () => {},
+  applyUpdate: () => Promise.resolve(false),
+  checkForUpdate: () => {},
   dispose: () => {},
 };
 
@@ -152,28 +156,41 @@ export function startServiceWorker({
     }
   };
 
-  /** Installs and activates the new version when the registration was lost. */
-  const applyThroughNewRegistration = async () => {
-    const current = await findNewRegistration();
+  const applyUpdate = async (): Promise<boolean> => {
+    const waiting = registration?.waiting;
+    waiting?.postMessage({ type: "SKIP_WAITING" });
+    const current = await container.getRegistration(SCOPE);
+    const lost = current !== registration;
+    if (waiting && !lost) {
+      return true;
+    }
     if (!current) {
-      return;
+      return false;
     }
     await current.update();
     const next = current.installing ?? current.waiting;
     if (!next) {
-      // The new version is active already: the page only has to load it.
-      reloadOnce();
-      return;
-    }
-    const advance = () => {
-      if (next.state === "installed") {
-        next.postMessage({ type: "SKIP_WAITING" });
-      } else if (next.state === "activated") {
+      // Lost, the new version is active already: the page only has to load
+      // it. Otherwise the server has no newer version.
+      if (lost) {
         reloadOnce();
       }
-    };
-    next.addEventListener("statechange", advance);
-    advance();
+      return lost;
+    }
+    return new Promise((resolve) => {
+      const advance = () => {
+        if (next.state === "installed") {
+          next.postMessage({ type: "SKIP_WAITING" });
+        } else if (next.state === "activated") {
+          reloadOnce();
+          resolve(true);
+        } else if (next.state === "redundant") {
+          resolve(false); // Its installation failed.
+        }
+      };
+      next.addEventListener("statechange", advance);
+      advance();
+    });
   };
 
   container.addEventListener("controllerchange", onControllerChange);
@@ -201,11 +218,9 @@ export function startServiceWorker({
     });
 
   return {
-    applyUpdate: () => {
-      registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
-      // Offline, nothing happens: the notice stays, to be pressed again.
-      applyThroughNewRegistration().catch(() => {});
-    },
+    // Rejected offline: the notice stays, to be pressed again.
+    applyUpdate: () => applyUpdate().catch(() => false),
+    checkForUpdate,
     dispose: () => {
       disposed = true;
       container.removeEventListener("controllerchange", onControllerChange);
