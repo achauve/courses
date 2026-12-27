@@ -1,0 +1,59 @@
+name: Dependency audit
+
+# Looks up the dependencies of the lockfile in the advisory database of the npm
+# registry (ticket #250). Step by step for the owner: docs/dependencies.md.
+#
+# THIS WORKFLOW IS INFORMATIVE, AND NEVER RED. It is not a required check and
+# the protection of main does not know it. An advisory shows up as a warning
+# on the run (and in its summary), never as a failure: "Quality checks" and
+# "E2E tests", in ci.yml, are the ones that say whether a change can be merged.
+# A registry that does not answer ends in a green run and a warning that says
+# nothing was checked.
+#
+# It installs nothing and runs no code of the repository or of its
+# dependencies: it reads pnpm-lock.yaml and sends the names and versions in it
+# to the registry the installation already uses. No secret, no token.
+#
+# It also runs once a week: a new advisory on a version already in the
+# lockfile appears without any pull request to trigger a run.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The pnpm version comes from the "packageManager" field of package.json.
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # `pnpm audit` ends with a failure status when it finds an advisory, and
+      # when the registry does not answer: the next step tells the two apart.
+      - name: Audit the dependencies
+        id: audit
+        run: |
+          status=0
+          pnpm audit --json > "$RUNNER_TEMP/audit.json" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Report the result
+        run: .github/scripts/audit-report.sh "$RUNNER_TEMP/audit.json" "${{ steps.audit.outputs.status }}"
