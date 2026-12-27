@@ -74,7 +74,7 @@ export async function emailCount(to: string, since: number): Promise<number> {
 }
 
 export const codeOf = (email: CapturedEmail) =>
-  /^(\d{6}) /.exec(email.subject)![1]!;
+  / : (\d{6})$/m.exec(email.text)![1]!;
 
 export const linkOf = (email: CapturedEmail) =>
   /(https?:\/\/\S+\/connexion#jeton=[\w-]{43})/.exec(email.text)![1]!;

@@ -55,7 +55,7 @@ import { isNotUrgent, isRemoved } from "@/lib/model/shopping-list";
 import { TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
 import { createSyncRoutes } from "@/server/sync/http";
-import { readRow } from "@/server/sync/testing";
+import { browserRequest, readRow } from "@/server/sync/testing";
 
 import { createSyncEngine, type SyncEngine } from "./engine";
 import { SYNC_PATHS } from "./protocol";
@@ -120,7 +120,7 @@ class Device {
         }
         const push = path === SYNC_PATHS.push;
         const answer = await routes[push ? "push" : "pull"](
-          new Request(`http://localhost:3000${path}`, init),
+          browserRequest(path, init),
         );
         const before = push ? this.beforePushAnswer : this.beforePullAnswer;
         if (push) this.beforePushAnswer = null;
@@ -385,7 +385,7 @@ describe("two devices of the household", () => {
         const path = String(input);
         const body = { ...JSON.parse(String(init?.body)), schemaVersion: 3 };
         return routes[path === SYNC_PATHS.push ? "push" : "pull"](
-          new Request(`http://localhost:3000${path}`, {
+          browserRequest(path, {
             ...init,
             body: JSON.stringify(body),
           }),

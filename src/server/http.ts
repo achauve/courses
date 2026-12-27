@@ -1,24 +1,48 @@
 /** What every route of the server answers with, and from where it accepts. */
+import { AUTH_ERRORS } from "@/lib/auth/protocol";
 
-/** A JSON answer that is never stored anywhere: it depends on who asks. */
+/**
+ * A JSON answer that is never stored anywhere: it depends on who asks. The
+ * headers as pairs when one of them comes twice (`Set-Cookie`).
+ */
 export function answer(
   status: number,
   body: unknown,
-  headers: Record<string, string> = {},
+  headers: Record<string, string> | [string, string][] = {},
 ): Response {
-  return Response.json(body, {
-    status,
-    headers: { "Cache-Control": "no-store", ...headers },
-  });
+  const all = new Headers(headers);
+  all.set("Cache-Control", "no-store");
+  return Response.json(body, { status, headers: all });
 }
 
 /**
- * A browser states where a request comes from: one made by another site with
- * the cookies of this one is refused.
+ * Refuses a request the application did not make itself, or returns null:
+ * every call of ours is a `POST` made by a page of this host, with a body
+ * announced as JSON, and has been since the first version of the routes.
+ *
+ * Never a 401: a request refused here says nothing of the session, and must
+ * not lock the device. The codes are those of the sync routes too.
  */
-export function isSameOrigin(request: Request): boolean {
+export function refuseForeignRequest(request: Request): Response | null {
+  if (!isSameOrigin(request)) {
+    return answer(403, { error: AUTH_ERRORS.forbiddenOrigin });
+  }
+  if (!isJson(request)) {
+    return answer(415, { error: AUTH_ERRORS.invalidRequest });
+  }
+  return null;
+}
+
+/** `application/json`, with or without parameters. */
+function isJson(request: Request): boolean {
+  const type = request.headers.get("content-type")?.split(";")[0];
+  return type?.trim().toLowerCase() === "application/json";
+}
+
+/** A browser states the origin of every `POST`: one without is not ours. */
+function isSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
-  if (origin === null) return true;
+  if (origin === null) return false;
   const host =
     request.headers.get("x-forwarded-host") ??
     request.headers.get("host") ??

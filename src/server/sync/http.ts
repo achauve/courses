@@ -21,7 +21,7 @@ import {
   requireSession,
   type Session,
 } from "@/server/auth/session";
-import { answer, isSameOrigin } from "@/server/http";
+import { answer, refuseForeignRequest } from "@/server/http";
 import {
   note,
   noteFailure,
@@ -116,9 +116,8 @@ async function handle<Body, Result>(
     return answer(503, { error: SYNC_ERRORS.unavailable });
   }
   noteSession(request, session);
-  if (!isSameOrigin(request)) {
-    return answer(403, { error: SYNC_ERRORS.forbiddenOrigin });
-  }
+  const foreign = refuseForeignRequest(request);
+  if (foreign !== null) return foreign;
 
   let payload: unknown;
   try {

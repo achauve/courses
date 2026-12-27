@@ -174,7 +174,7 @@ async function shapeOf(response: Response) {
   };
 }
 
-const codeOf = (message: MailMessage) => /^(\d{6}) /.exec(message.subject)![1]!;
+const codeOf = (message: MailMessage) => / : (\d{6})$/m.exec(message.text)![1]!;
 const tokenOf = (message: MailMessage) =>
   /#jeton=([\w-]{43})/.exec(message.text)![1]!;
 
@@ -681,6 +681,83 @@ describe("the session", () => {
   });
 });
 
+describe("the name of the cookie (ticket #254)", () => {
+  const ATTRIBUTES = "Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure";
+  const GONE = "Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure";
+
+  it("keeps open a session opened before the change, and gives it the new name", async () => {
+    // Off the hosting platform, the name is still the one of before.
+    const before = await signIn();
+    const token = before.split("=")[1]!;
+    expect(before).toBe(`courses_session=${token}`);
+    vi.stubEnv("VERCEL_ENV", "production");
+
+    const first = await pull(before);
+    expect(first.status).toBe(200);
+    // The one of before stays, for a deployment rolled back to its version.
+    expect(first.headers.getSetCookie()).toEqual([
+      `__Host-courses_session=${token}; ${ATTRIBUTES}`,
+    ]);
+
+    const both = `${before}; __Host-courses_session=${token}`;
+    for (const cookie of [both, `__Host-courses_session=${token}`]) {
+      const next = await pull(cookie);
+      expect(next.status).toBe(200);
+      expect(next.headers.getSetCookie()).toEqual([
+        `__Host-courses_session=${token}; ${ATTRIBUTES}`,
+      ]);
+    }
+    expect(await sessionCount()).toBe(1);
+  });
+
+  it("does not look at the previous name beside the new one", async () => {
+    const open = await signIn();
+    vi.stubEnv("VERCEL_ENV", "production");
+
+    const response = await pull(
+      `${open}; __Host-courses_session=${"a".repeat(43)}`,
+    );
+
+    expect(response.status).toBe(401);
+  });
+
+  it("leaves no previous name behind a new sign-in, whose session takes the place of the one before", async () => {
+    const before = await signIn();
+    vi.stubEnv("VERCEL_ENV", "production");
+    later(2 * MINUTE);
+    const { body } = await ask(CAMILLE);
+    const response = await auth.verify(
+      post(
+        "/api/auth/verify",
+        { challengeId: body.challengeId, code: codeOf(outbox.at(-1)!) },
+        { cookie: before },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^__Host-courses_session=[\w-]{43}; /),
+      `courses_session=; ${GONE}`,
+    ]);
+    expect((await pull(before)).status).toBe(401);
+  });
+
+  it("signs out under both names", async () => {
+    const before = await signIn();
+    vi.stubEnv("VERCEL_ENV", "production");
+
+    const response = await auth.signOut(
+      post("/api/auth/logout", {}, { cookie: before }),
+    );
+
+    expect(response.headers.getSetCookie()).toEqual([
+      `__Host-courses_session=; ${GONE}`,
+      `courses_session=; ${GONE}`,
+    ]);
+    expect((await pull(before)).status).toBe(401);
+  });
+});
+
 describe("the sessions of a member (ticket #220)", () => {
   const IPHONE =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
@@ -1152,6 +1229,44 @@ describe("what a route refuses", () => {
       expect(response.status).toBe(403);
     }
     expect(outbox).toEqual([]);
+  });
+
+  it("a request the application did not make, without ending nor locking the session (ticket #254)", async () => {
+    const cookie = await signIn();
+    later(2 * MINUTE);
+    const other = await signIn();
+    outbox = [];
+    const bodies = {
+      sync: { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 },
+      others: { others: true },
+      email: { email: CAMILLE },
+    };
+    const calls: [(request: Request) => Promise<Response>, unknown][] = [
+      [sync.pull, bodies.sync],
+      [sync.push, bodies.sync],
+      [devices.list, {}],
+      [devices.disconnect, bodies.others],
+      [auth.request, bodies.email],
+      [auth.verify, bodies.email],
+      [auth.signOut, {}],
+    ];
+    for (const [route, body] of calls) {
+      for (const [status, error, headers] of [
+        [403, "forbidden_origin", { origin: "null" }],
+        [415, "invalid_request", { "content-type": "text/plain" }],
+      ] as const) {
+        const request = post("/api", body, { cookie, ...headers });
+        const response = await route(request);
+        // Never a 401, the only answer that locks a device.
+        expect(response.status).toBe(status);
+        expect(await response.json()).toEqual({ error });
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expect(request.bodyUsed).toBe(false);
+      }
+    }
+    expect(outbox).toEqual([]);
+    expect((await pull(cookie)).status).toBe(200);
+    expect((await pull(other)).status).toBe(200);
   });
 
   it("a code whose member left the environment since the email, as expired", async () => {

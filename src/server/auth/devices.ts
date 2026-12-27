@@ -14,7 +14,7 @@ import {
   type Devices,
   type Disconnected,
 } from "@/lib/auth/protocol";
-import { answer, isSameOrigin, readSmallJson } from "@/server/http";
+import { answer, readSmallJson, refuseForeignRequest } from "@/server/http";
 import { noteFailure, withApiLog } from "@/server/observability/api-log";
 import { noteSession } from "@/server/observability/session-facts";
 import { traceStep } from "@/server/observability/steps";
@@ -52,7 +52,7 @@ export function createDeviceRoutes(
   const guard = options.guard ?? ((request) => requireSession(request));
   const now = options.now ?? (() => new Date());
 
-  /** The guard first, then the origin; `run` gets whose request it is. */
+  /** The guard first, then the request; `run` gets whose request it is. */
   async function handle(
     request: Request,
     run: (owner: { memberId: string; tokenHash: string }) => Promise<Response>,
@@ -62,9 +62,8 @@ export function createDeviceRoutes(
         isExpected: (error) => error instanceof UnauthenticatedError,
       });
       noteSession(request, session);
-      if (!isSameOrigin(request)) {
-        return answer(403, { error: AUTH_ERRORS.forbiddenOrigin });
-      }
+      const foreign = refuseForeignRequest(request);
+      if (foreign !== null) return foreign;
       // What the guard accepted; empty for the identity of the tests only.
       const token = readSessionToken(request) ?? "";
       return await run({

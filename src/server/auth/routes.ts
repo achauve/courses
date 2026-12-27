@@ -28,8 +28,8 @@ import {
 import {
   answer,
   clientAddress,
-  isSameOrigin,
   readSmallJson,
+  refuseForeignRequest,
 } from "@/server/http";
 import { note, noteFailure, withApiLog } from "@/server/observability/api-log";
 import { deviceOf } from "@/server/observability/session-facts";
@@ -44,7 +44,8 @@ import {
   type AuthConfig,
 } from "./config";
 import {
-  clearedSessionCookie,
+  clearedPreviousCookie,
+  clearedSessionCookies,
   readSessionToken,
   sessionCookie,
   sessionEnd,
@@ -114,6 +115,9 @@ const connectToPool = async (): Promise<AuthConnection> => {
   return { client, release: () => client.release() };
 };
 
+const setCookies = (cookies: string[]) =>
+  cookies.map((cookie): [string, string] => ["Set-Cookie", cookie]);
+
 const unavailable = () => answer(503, { error: AUTH_ERRORS.unavailable });
 
 export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
@@ -157,9 +161,8 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
   }
 
   async function requestEmail(request: Request): Promise<Response> {
-    if (!isSameOrigin(request)) {
-      return answer(403, { error: AUTH_ERRORS.forbiddenOrigin });
-    }
+    const foreign = refuseForeignRequest(request);
+    if (foreign !== null) return foreign;
     const body = signInRequestSchema.safeParse(
       await readSmallJson(request, MAX_BODY_BYTES),
     );
@@ -257,9 +260,8 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
   }
 
   async function verify(request: Request): Promise<Response> {
-    if (!isSameOrigin(request)) {
-      return answer(403, { error: AUTH_ERRORS.forbiddenOrigin });
-    }
+    const foreign = refuseForeignRequest(request);
+    if (foreign !== null) return foreign;
     const body = verifyRequestSchema.safeParse(
       await readSmallJson(request, MAX_BODY_BYTES),
     );
@@ -340,16 +342,18 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       return answer(
         200,
         { email: member.email, displayName: member.displayName },
-        { "Set-Cookie": sessionCookie(request, token) },
+        setCookies([
+          sessionCookie(request, token),
+          ...clearedPreviousCookie(request),
+        ]),
       );
     });
   }
 
   async function signOut(request: Request): Promise<Response> {
-    if (!isSameOrigin(request)) {
-      return answer(403, { error: AUTH_ERRORS.forbiddenOrigin });
-    }
-    const cleared = { "Set-Cookie": clearedSessionCookie(request) };
+    const foreign = refuseForeignRequest(request);
+    if (foreign !== null) return foreign;
+    const cleared = setCookies(clearedSessionCookies(request));
     const token = readSessionToken(request);
     if (token === null) return answer(200, {}, cleared);
     // The session is not checked here: an identifier of the device, no name.
