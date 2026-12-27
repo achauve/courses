@@ -30,7 +30,7 @@ import { createDeviceRoutes, type DeviceRoutes } from "./devices";
 import { MailError, type MailMessage, type SendMail } from "./mail";
 import { DEFAULT_LIMITS, createAuthRoutes, type AuthRoutes } from "./routes";
 import { requireSession } from "./session";
-import { hashCode, hashToken } from "./tokens";
+import { hashCode, hashToken, newToken } from "./tokens";
 
 const ORIGIN = "http://localhost:3000";
 const CAMILLE = "camille@example.test";
@@ -593,28 +593,79 @@ describe("pace of the requests", () => {
     expect(outbox).toHaveLength(2);
   });
 
-  it("allows five requests an hour for an address, from any origin", async () => {
+  it("allows five requests an hour for an address from an origin", async () => {
     for (let i = 0; i < 5; i += 1) {
-      const { status } = await ask(CAMILLE, { "x-real-ip": `203.0.113.${i}` });
-      expect(status).toBe(200);
+      expect((await ask(CAMILLE)).status).toBe(200);
       later(61_000);
     }
-    const sixth = await ask(CAMILLE, { "x-real-ip": "203.0.113.99" });
+    const sixth = await ask(CAMILLE);
     expect(sixth.status).toBe(429);
     expect(sixth.body.retryAfter).toBe(3600 - 5 * 61);
-    expect(outbox).toHaveLength(5);
+    // What someone else asked for does not hold back its owner, elsewhere.
+    expect((await ask(CAMILLE, { "x-real-ip": "203.0.113.99" })).status).toBe(
+      200,
+    );
   });
 
-  it("allows ten requests a day for an address, which bounds the codes that can be guessed", async () => {
+  it("allows ten requests a day for an address from an origin", async () => {
     for (let i = 0; i < 10; i += 1) {
-      expect(
-        (await ask(CAMILLE, { "x-real-ip": `203.0.113.${i}` })).status,
-      ).toBe(200);
+      expect((await ask(CAMILLE)).status).toBe(200);
       later(i % 5 === 4 ? 60 * MINUTE : 61_000);
     }
-    const eleventh = await ask(CAMILLE, { "x-real-ip": "203.0.113.99" });
-    expect(eleventh.status).toBe(429);
-    expect(outbox).toHaveLength(10);
+    expect((await ask(CAMILLE)).status).toBe(429);
+    expect((await ask(CAMILLE, { "x-real-ip": "203.0.113.99" })).status).toBe(
+      200,
+    );
+  });
+
+  // With an account or without: nothing in the answer tells them apart.
+  it.each([
+    ["ten requests an hour", 10, () => 1000],
+    [
+      "twenty requests a day",
+      20,
+      (i: number) => (i % 10 === 9 ? 60 * MINUTE : 1000),
+    ],
+  ])(
+    "allows %s for an address, all origins together, with the same answer for any address",
+    async (_name, allowed, pause) => {
+      const start = clock;
+      const shapes = [];
+      for (const email of [CAMILLE, INTRUDER]) {
+        clock = start;
+        const answers = [];
+        for (let i = 0; i <= allowed; i += 1) {
+          answers.push(
+            await shapeOf(
+              await askFor(email, { "x-real-ip": `203.0.113.${i}` }),
+            ),
+          );
+          later(pause(i));
+        }
+        expect(answers.map(({ status }) => status)).toEqual([
+          ...Array<number>(allowed).fill(200),
+          429,
+        ]);
+        shapes.push(answers);
+      }
+      expect(shapes[1]).toEqual(shapes[0]);
+      expect(outbox).toHaveLength(allowed);
+    },
+  );
+
+  it("counts an IPv6 network as one origin", async () => {
+    for (let i = 0; i < 20; i += 1) {
+      const { status } = await ask(`essai${i}@example.test`, {
+        "x-real-ip": `2001:db8:1:2:${i.toString(16)}::1`,
+      });
+      expect(status).toBe(200);
+    }
+    expect(
+      (await ask(CAMILLE, { "x-real-ip": "2001:db8:1:2::9" })).status,
+    ).toBe(429);
+    expect(
+      (await ask(CAMILLE, { "x-real-ip": "2001:db8:1:3::9" })).status,
+    ).toBe(200);
   });
 
   it("counts by the address the platform gives, not by the one the client claims", async () => {
@@ -638,6 +689,101 @@ describe("pace of the requests", () => {
     expect(outbox).toEqual([]);
     later(60 * MINUTE);
     expect((await ask(CAMILLE)).status).toBe(200);
+  });
+});
+
+describe("the failures of an origin (ticket #253)", () => {
+  /** A wrong code: a letter is never drawn, but six digits may be right. */
+  const wrongFor = (message: MailMessage) =>
+    codeOf(message) === "000000" ? "000001" : "000000";
+  const { failuresPerHour } = DEFAULT_LIMITS;
+
+  /** As many failures as it takes, from the origin of the test. */
+  async function fail(times: number) {
+    for (let i = 0; i < times; i += 1) {
+      const { status } = await verify({ token: newToken() });
+      expect(status).toBe(410);
+    }
+  }
+
+  it("hold back its next tries, a right one too, which spends nothing", async () => {
+    const { body } = await ask(CAMILLE);
+    const code = codeOf(outbox[0]!);
+    await fail(failuresPerHour - 1);
+    // A wrong code counts like a link that is not known.
+    expect(
+      (
+        await verify({
+          challengeId: body.challengeId,
+          code: wrongFor(outbox[0]!),
+        })
+      ).body,
+    ).toEqual({ error: "invalid_code", attemptsLeft: 2 });
+
+    later(MINUTE);
+    const held = await verify({ challengeId: body.challengeId, code });
+    expect(held).toMatchObject({
+      status: 429,
+      body: { error: "too_many_requests", retryAfter: 59 * 60 },
+      cookie: null,
+    });
+    expect(held.headers).toContainEqual(["retry-after", String(59 * 60)]);
+    expect((await verify({ token: tokenOf(outbox[0]!) })).status).toBe(429);
+
+    // From elsewhere, the same code still has its two tries.
+    const elsewhere = { "x-real-ip": "203.0.113.7" };
+    expect(
+      (
+        await verify(
+          { challengeId: body.challengeId, code: wrongFor(outbox[0]!) },
+          elsewhere,
+        )
+      ).body,
+    ).toEqual({ error: "invalid_code", attemptsLeft: 1 });
+    expect(
+      (await verify({ challengeId: body.challengeId, code }, elsewhere)).status,
+    ).toBe(200);
+  });
+
+  it("are forgotten after an hour, and a success is not one", async () => {
+    await fail(failuresPerHour);
+    expect((await verify({ token: newToken() })).status).toBe(429);
+    later(60 * MINUTE);
+    await signIn();
+    await fail(failuresPerHour);
+    expect((await verify({ token: newToken() })).status).toBe(429);
+  });
+
+  it("are counted one by one, even all at once on several connections", async () => {
+    const connections: RuntimeDatabase[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      connections.push(await openRuntimeDatabase(database));
+    }
+    try {
+      const each = connections.map(({ client }) =>
+        createAuthRoutes({
+          connect: async () => ({ client, release: () => {} }),
+          readConfig: () => config,
+          now: () => clock,
+        }),
+      );
+      // One failure left, four calls at once: again and again, since one time
+      // could go well by chance.
+      for (let round = 0; round < 10; round += 1) {
+        ip += 1;
+        await fail(failuresPerHour - 1);
+        const answers = await Promise.all(
+          each.map((routes) =>
+            routes.verify(post("/api/auth/verify", { token: newToken() })),
+          ),
+        );
+        expect(answers.map(({ status }) => status).sort()).toEqual([
+          410, 429, 429, 429,
+        ]);
+      }
+    } finally {
+      for (const connection of connections) await connection.close();
+    }
   });
 });
 
@@ -1325,9 +1471,12 @@ describe("an email that cannot leave", () => {
 it("keeps the default pace", () => {
   expect(DEFAULT_LIMITS).toEqual({
     resendDelaySeconds: 60,
-    perAddressPerHour: 5,
-    perAddressPerDay: 10,
+    perPairPerHour: 5,
+    perPairPerDay: 10,
+    perAddressPerHour: 10,
+    perAddressPerDay: 20,
     perOriginPerHour: 20,
+    failuresPerHour: 30,
   });
 });
 

@@ -1966,6 +1966,89 @@ describe("what triggers a sync", () => {
     expect(pulls()).toBe(asked);
   });
 
+  describe("a server that asks to wait (ticket #253)", () => {
+    const wait = (retryAfter: number, error = "too_many_requests") =>
+      Response.json({ error, retryAfter }, { status: 429 });
+    const delays = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.map(([, delay]) => Number(delay));
+
+    it("is asked again by itself each time it said to, and the queue leaves whole", async () => {
+      for (const label of ["Un", "Deux", "Trois"]) {
+        await store.categories.create({ label });
+      }
+      const queued = (await listPendingMutations(db)).map(({ id }) => id);
+      const accept = server.onPush;
+      const waiting: unknown[] = [];
+      stop = engine.start();
+      server.onPush = (body) => {
+        if (server.pushes.length > 3) return accept(body);
+        waiting.push(engine.getState().status);
+        return wait(1);
+      };
+
+      await vi.waitFor(
+        () => expect(engine.getState().status).toBe("synced"),
+        6000,
+      );
+
+      // Never locked, and the same queue each time.
+      expect(waiting).toEqual(["syncing", "syncing", "syncing"]);
+      expect(
+        server.pushes.map(({ mutations }) => mutations.map(({ id }) => id)),
+      ).toEqual([queued, queued, queued, queued]);
+      expect(await listPendingMutations(db)).toEqual([]);
+    }, 10_000);
+
+    it("is not asked again while the screen is not visible, then is as soon as it is", async () => {
+      await store.categories.create({ label: "En attente" });
+      const accept = server.onPush;
+      server.onPush = () => wait(1);
+      stop = engine.start();
+      await vi.waitFor(() => expect(engine.getState().status).toBe("error"));
+
+      // Hidden before the delay is over: it is dropped.
+      setVisibility("hidden");
+      const asked = server.pushes.length;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(server.pushes).toHaveLength(asked);
+
+      // A write still syncs, and the refusal it meets starts no new delay.
+      await store.categories.create({ label: "Page cachée" });
+      await vi.waitFor(() => expect(server.pushes).toHaveLength(asked + 1));
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(server.pushes).toHaveLength(asked + 1);
+
+      server.onPush = accept;
+      setVisibility("visible");
+      await vi.waitFor(() => expect(engine.getState().status).toBe("synced"));
+      expect(await listPendingMutations(db)).toEqual([]);
+    }, 10_000);
+
+    it("never has the device wait for more than a minute", async () => {
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      server.onPull = () => wait(86_400);
+      stop = engine.start();
+      await vi.waitFor(() => expect(engine.getState().status).toBe("error"));
+
+      expect(delays(timers)).toContain(60_000);
+      expect(delays(timers)).not.toContain(86_400_000);
+    });
+
+    it("is not asked again for the 429 of anything else, nor once stopped", async () => {
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      server.onPull = () => wait(7, "challenge");
+      stop = engine.start();
+      await vi.waitFor(() => expect(engine.getState().status).toBe("error"));
+
+      stop();
+      server.onPull = () => wait(7);
+      await engine.sync();
+
+      expect(engine.getState().status).toBe("error");
+      expect(delays(timers)).not.toContain(7000);
+    });
+  });
+
   it("nothing anymore once stopped", async () => {
     engine = createEngine({ pollInterval: 15 });
     stop = engine.start();

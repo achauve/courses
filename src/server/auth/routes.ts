@@ -28,7 +28,7 @@ import {
 } from "@/lib/auth/protocol";
 import {
   answer,
-  clientAddress,
+  clientOrigin,
   readSmallJson,
   refuseForeignRequest,
 } from "@/server/http";
@@ -58,7 +58,9 @@ import {
   consumeChallenge,
   createChallenge,
   createSession,
+  failureWait,
   forgetOldRecords,
+  recordFailure,
   revokeSession,
   spendCodeAttempt,
   takeRequestTurn,
@@ -94,9 +96,12 @@ export interface AuthRoutesOptions {
 
 export const DEFAULT_LIMITS: PaceLimits = {
   resendDelaySeconds: RESEND_DELAY_SECONDS,
-  perAddressPerHour: 5,
-  perAddressPerDay: 10,
+  perPairPerHour: 5,
+  perPairPerDay: 10,
+  perAddressPerHour: 10,
+  perAddressPerDay: 20,
   perOriginPerHour: 20,
+  failuresPerHour: 30,
 };
 
 /**
@@ -120,6 +125,19 @@ const setCookies = (cookies: string[]) =>
   cookies.map((cookie): [string, string] => ["Set-Cookie", cookie]);
 
 const unavailable = () => answer(503, { error: AUTH_ERRORS.unavailable });
+
+/** The same whatever the limit reached, and whatever the address. */
+function throttled(retryAfter: number): Response {
+  note({ result: "throttled" });
+  return answer(
+    429,
+    { error: AUTH_ERRORS.tooManyRequests, retryAfter },
+    { "Retry-After": String(retryAfter) },
+  );
+}
+
+const originHash = (request: Request, settings: AuthConfig) =>
+  keyedHash(settings.secret, "origin", clientOrigin(request));
 
 export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
   const connect = options.connect ?? connectToPool;
@@ -183,8 +201,13 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
     return withConnection(async (db) => {
       const at = now();
       const keys = {
+        pair: keyedHash(
+          settings.secret,
+          "pair",
+          `${clientOrigin(request)}\0${address}`,
+        ),
         address: keyedHash(settings.secret, "address", address),
-        origin: keyedHash(settings.secret, "origin", clientAddress(request)),
+        origin: originHash(request, settings),
       };
       const member = findMemberByEmail(settings, address);
       const challengeId = randomUUID();
@@ -218,14 +241,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
         throw error;
       }
 
-      if (wait > 0) {
-        note({ result: "throttled" });
-        return answer(
-          429,
-          { error: AUTH_ERRORS.tooManyRequests, retryAfter: wait },
-          { "Retry-After": String(wait) },
-        );
-      }
+      if (wait > 0) return throttled(wait);
       // Said by the log only: the answer is the same for every address.
       note({ result: member === undefined ? "not_sent" : "sent" });
       if (member !== undefined) {
@@ -330,34 +346,56 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       );
     };
 
+    /** Spends a try of a code: null when it is right, else what to answer. */
+    const checkCode = async (
+      db: AuthConnection["client"],
+      { challengeId, code }: { challengeId: string; code: string },
+      at: Date,
+    ): Promise<Response | null> => {
+      const attempt = await spendCodeAttempt(db, challengeId, at);
+      if (attempt === null) return expired();
+      const expected = hashCode(settings.secret, challengeId, code);
+      if (sameHash(expected, attempt.codeHash)) return null;
+      note({
+        result: attempt.attemptsLeft === 0 ? "too_many_attempts" : "refused",
+      });
+      return answer(400, {
+        error: AUTH_ERRORS.invalidCode,
+        attemptsLeft: attempt.attemptsLeft,
+      });
+    };
+
     return withConnection(async (connection) => {
       const at = now();
-      let challenge: { id: string } | { linkHash: string };
-      if ("code" in body.data) {
-        const { challengeId, code } = body.data;
-        // On its own: a try stays spent, whatever happens next.
-        const attempt = await inTransaction(connection, (db) =>
-          spendCodeAttempt(db, challengeId, at),
-        );
-        if (attempt === null) return expired();
-        const expected = hashCode(settings.secret, challengeId, code);
-        if (!sameHash(expected, attempt.codeHash)) {
-          note({
-            result:
-              attempt.attemptsLeft === 0 ? "too_many_attempts" : "refused",
-          });
-          return answer(400, {
-            error: AUTH_ERRORS.invalidCode,
-            attemptsLeft: attempt.attemptsLeft,
-          });
+      const origin = originHash(request, settings);
+      const open = async (
+        db: AuthConnection["client"],
+        challenge: { id: string } | { linkHash: string },
+      ) => {
+        const opened = await openSession(db, challenge, at);
+        if (opened.status === 410) await recordFailure(db, origin, at);
+        return opened;
+      };
+
+      // One call at a time, so that none misses the failure of another.
+      const answered = await inTransaction(connection, async (db) => {
+        await db.query("select pg_advisory_xact_lock($1)", [AUTH_REQUEST_LOCK]);
+        // Before anything else: a call that must wait spends no try.
+        const wait = await failureWait(db, origin, at, limits.failuresPerHour);
+        if (wait > 0) return throttled(wait);
+        if ("token" in body.data) {
+          return open(db, { linkHash: hashToken(body.data.token) });
         }
-        challenge = { id: challengeId };
-      } else {
-        challenge = { linkHash: hashToken(body.data.token) };
-      }
-      // The rest together: if the session cannot be opened, the code or the
-      // link is not used up either.
-      return inTransaction(connection, (db) => openSession(db, challenge, at));
+        const refused = await checkCode(db, body.data, at);
+        if (refused === null) return { id: body.data.challengeId };
+        await recordFailure(db, origin, at);
+        return refused;
+      });
+      if (answered instanceof Response) return answered;
+      // A right code: its try stays spent whatever happens next, hence two
+      // transactions. If the session cannot be opened, the code is not used
+      // up either, nor is a link.
+      return inTransaction(connection, (db) => open(db, answered));
     });
   }
 

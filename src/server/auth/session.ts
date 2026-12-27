@@ -41,6 +41,23 @@ export class UnauthenticatedError extends Error {
   }
 }
 
+/** The session holds, and has made as many calls as a minute allows. */
+export class TooManyCallsError extends Error {
+  constructor(
+    /** Seconds before the next call may go. */
+    readonly retryAfter: number,
+  ) {
+    super("Too many calls");
+    this.name = "TooManyCallsError";
+  }
+}
+
+/**
+ * Calls a session may make in a minute, well above what a device needs: a
+ * long queue sent at once, then a sync after every gesture (`rate.pgtest.ts`).
+ */
+export const CALLS_PER_MINUTE = { push: 120, pull: 240 } as const;
+
 /** The answer of every route to a request the guard refused. */
 export function refusedSession(error: UnauthenticatedError): Response {
   return answer(401, {
@@ -80,10 +97,13 @@ export interface GuardOptions {
   db?: Db;
   now?: Date;
   members?: Member[];
+  /** The route to count the call for; none for those with no pace. */
+  counts?: keyof typeof CALLS_PER_MINUTE;
 }
 
 /**
- * Returns the session of the request, or throws `UnauthenticatedError`.
+ * Returns the session of the request, or throws `UnauthenticatedError`, or
+ * `TooManyCallsError` for a session that holds.
  * Any other error (the database cannot be reached) is not a refusal: the
  * caller answers that the service is unavailable.
  */
@@ -100,22 +120,29 @@ export async function requireSession(
   const checked = await (options.db === undefined
     ? inPoolTransaction(check)
     : inTransaction(options.db, check));
-  if (checked instanceof UnauthenticatedError) throw checked;
+  if (checked instanceof Error) throw checked;
   return checked;
 }
 
 /**
  * The session of a token, or why it is refused: given back rather than
- * thrown, which would undo the end of a session written on the way.
+ * thrown, which would undo what was written on the way (the end of a session,
+ * the count of a call).
  */
 async function checkSession(
   db: Db,
   request: Request,
   token: string,
   options: GuardOptions,
-): Promise<Session | UnauthenticatedError> {
+): Promise<Session | UnauthenticatedError | TooManyCallsError> {
   const now = options.now ?? new Date();
-  const session = await findSession(db, hashToken(token), now);
+  const { counts } = options;
+  const session = await findSession(
+    db,
+    hashToken(token),
+    now,
+    counts && { route: counts, perMinute: CALLS_PER_MINUTE[counts] },
+  );
   if (session === null) return new UnauthenticatedError();
   if (session.wipeRequested) return new UnauthenticatedError({ wipe: true });
 
@@ -131,6 +158,10 @@ async function checkSession(
     await endSession(db, session.id, now);
     return new UnauthenticatedError();
   }
+
+  // After every reason to refuse the session itself: a device that must lock
+  // or empty itself is always told so.
+  if (session.retryAfter > 0) return new TooManyCallsError(session.retryAfter);
 
   // On the last use, not on the end: near the six months, the end no longer
   // moves, and the last use still has to be noted.

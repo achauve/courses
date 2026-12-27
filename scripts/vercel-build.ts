@@ -11,11 +11,13 @@
  *      also gives the application's database user its rights, then reads
  *      those rights back (`pnpm db:check-runtime`): with two distinct
  *      database users, a user that cannot work fails the deployment; with a
- *      single one, it only warns.
+ *      single one, it only warns;
+ *   4. purges the journal of changes (`pnpm db:purge-journal`). The only step
+ *      whose failure is a warning: it can wait for the next deployment.
  * The migrations come last on purpose: a build that fails costs nothing, and
  * a deployment is only given the traffic once its build command has ended.
- * A failure at any step fails the deployment, and the previous one keeps
- * serving.
+ * A failure at any other step fails the deployment, and the previous one
+ * keeps serving.
  *
  * Any other environment (a local run, a preview that someone enabled by
  * mistake): the build only. Migrations never run there, and the database
@@ -25,11 +27,26 @@ import { spawnSync } from "node:child_process";
 
 import { checkProductionEnvironment } from "@/server/production-env";
 
-function run(command: string, args: string[]): void {
+const OPTIONAL_STEP_TIMEOUT_MS = 60_000;
+
+function run(
+  command: string,
+  args: string[],
+  { optional = false }: { optional?: boolean } = {},
+): void {
   console.log(`\n$ ${command} ${args.join(" ")}`);
-  const { status, error } = spawnSync(command, args, { stdio: "inherit" });
+  const { status, error } = spawnSync(command, args, {
+    stdio: "inherit",
+    // A step that can fail cannot hold the deployment back either.
+    timeout: optional ? OPTIONAL_STEP_TIMEOUT_MS : undefined,
+  });
+  if (error === undefined && status === 0) return;
+  if (optional) {
+    console.warn(`Warning: ${command} ${args.join(" ")} did not finish.`);
+    return;
+  }
   if (error !== undefined) throw error;
-  if (status !== 0) process.exit(status ?? 1);
+  process.exit(status ?? 1);
 }
 
 const versions = spawnSync("pnpm", ["--version"], { encoding: "utf8" });
@@ -64,6 +81,7 @@ if (production) {
   // database users differ and the application's cannot work (see
   // src/db/runtime-check.ts); only warns otherwise.
   run("pnpm", ["db:check-runtime"]);
+  run("pnpm", ["db:purge-journal"], { optional: true });
 } else {
   console.log("\nNot a production deployment: migrations are not applied.");
 }

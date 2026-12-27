@@ -29,6 +29,7 @@ export type RequestResult =
 export type VerifyResult =
   | ({ ok: true } & SignedIn)
   | { ok: false; reason: "invalidCode"; attemptsLeft: number }
+  | { ok: false; reason: "tooManyRequests"; retryAfter: number }
   | { ok: false; reason: "expired" | "otherAccount" | "unavailable" };
 
 /**
@@ -104,6 +105,12 @@ export async function verifySignIn(
         ok: false,
         reason: "invalidCode",
         attemptsLeft: error.attemptsLeft ?? 0,
+      };
+    case AUTH_ERRORS.tooManyRequests:
+      return {
+        ok: false,
+        reason: "tooManyRequests",
+        retryAfter: error.retryAfter ?? 60,
       };
     // A server of the previous version: a member taken out since the email.
     case AUTH_ERRORS.expired:

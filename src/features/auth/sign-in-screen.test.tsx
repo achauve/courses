@@ -217,6 +217,23 @@ describe("the code", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("says when to try again after too many failures, and the code can still be typed", async () => {
+    const user = renderScreen();
+    await askForCode(user);
+    answers["/api/auth/verify"] = json(429, {
+      error: "too_many_requests",
+      retryAfter: 125,
+    });
+
+    await user.click(screen.getByLabelText("Chiffre 1 sur 6"));
+    await user.keyboard("482916");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Trop de demandes pour le moment. Réessayez dans 3 min.",
+    );
+    expect(screen.getByLabelText("Chiffre 1 sur 6")).toBeEnabled();
+  });
+
   it("lets the address be changed", async () => {
     const user = renderScreen();
     await askForCode(user);
@@ -239,6 +256,19 @@ describe("the link of the email", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
     expect(bodyOf("/api/auth/verify")).toEqual({ token });
     expect(window.location.hash).toBe("");
+  });
+
+  it("says when to try again after too many failures", async () => {
+    window.history.replaceState(null, "", `/connexion#jeton=${"t".repeat(43)}`);
+    answers["/api/auth/verify"] = json(429, {
+      error: "too_many_requests",
+      retryAfter: 125,
+    });
+    renderScreen();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Trop de demandes pour le moment. Réessayez dans 3 min.",
+    );
   });
 
   it("asks for a new code when it expired", async () => {

@@ -16,6 +16,7 @@ import {
   type PushResponse,
 } from "@/lib/sync/protocol";
 import {
+  TooManyCallsError,
   UnauthenticatedError,
   refusedSession,
   renewedSessionCookie,
@@ -62,7 +63,10 @@ export const MAX_BODY_BYTES = { push: 2 * 1024 * 1024, pull: 4096 } as const;
 const versionSchema = z.object({ schemaVersion: z.number().int() });
 
 /** Who makes the request. Replaced in tests. */
-export type Guard = (request: Request) => Promise<Session>;
+export type Guard = (
+  request: Request,
+  step: "push" | "pull",
+) => Promise<Session>;
 
 /**
  * The numbers of a call for the log, from the request received and the answer
@@ -117,12 +121,22 @@ async function handle<Body, Result>(
 ): Promise<Response> {
   let session: Session;
   try {
-    session = await traceStep("sync session", () => guard(request), {
-      isExpected: (error) => error instanceof UnauthenticatedError,
+    session = await traceStep("sync session", () => guard(request, step), {
+      isExpected: (error) =>
+        error instanceof UnauthenticatedError ||
+        error instanceof TooManyCallsError,
     });
   } catch (error) {
     if (error instanceof UnauthenticatedError) {
       return refusedSession(error);
+    }
+    if (error instanceof TooManyCallsError) {
+      const { retryAfter } = error;
+      return answer(
+        429,
+        { error: SYNC_ERRORS.tooManyRequests, retryAfter },
+        { "Retry-After": String(retryAfter) },
+      );
     }
     noteFailure("Sync: the session cannot be checked", error);
     return answer(503, { error: SYNC_ERRORS.unavailable });
@@ -187,7 +201,7 @@ export interface SyncRoutes {
 
 export function createSyncRoutes(
   connect: Connect = connectToPool,
-  guard: Guard = (request) => requireSession(request),
+  guard: Guard = (request, step) => requireSession(request, { counts: step }),
 ): SyncRoutes {
   return {
     push: withApiLog("sync/push", (request) =>

@@ -120,6 +120,8 @@ class SyncStop extends Error {
     readonly failure: SyncFailure | null = null,
     /** Status of the answer that stopped it, when there was one. */
     readonly httpStatus?: number,
+    /** Seconds the server asks to wait before the same call. */
+    readonly retryAfter?: number,
   ) {
     super(`Sync stopped: ${status}`);
     this.name = "SyncStop";
@@ -202,6 +204,9 @@ async function nextBatch(db: LocalDb, size: number): Promise<Mutation[]> {
  */
 const TOO_MUCH_AT_ONCE = [413, 500, 504];
 
+/** The longest a server can have a device wait: it counts by the minute. */
+const MAX_RETRY_DELAY = 60_000;
+
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const { db } = options;
   const request = options.fetch ?? ((...args) => fetch(...args));
@@ -247,9 +252,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       throw new SyncStop("offline");
     }
     const payload: unknown = await response.json().catch(() => undefined);
-    const { error: code, wipe } = (payload ?? {}) as {
+    const {
+      error: code,
+      wipe,
+      retryAfter,
+    } = (payload ?? {}) as {
       error?: unknown;
       wipe?: unknown;
+      retryAfter?: unknown;
     };
     // Only the refusal of our own routes locks the device. A 401 of anything
     // else on the way (a proxy, the portal of a public network, a page of
@@ -264,6 +274,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         "error",
         code === SYNC_ERRORS.clientTooOld ? "outdated" : "server",
         response.status,
+        // Only when our own routes say so, as for a lock.
+        code === SYNC_ERRORS.tooManyRequests && typeof retryAfter === "number"
+          ? retryAfter
+          : undefined,
       );
     }
     const answer = schema.safeParse(payload);
@@ -406,7 +420,25 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Whatever the reason, the queue is left as it is: nothing written on
       // this device is thrown away because a sync failed.
       setState({ status: error.status, failure: error.failure });
+      if (error.retryAfter !== undefined) syncAfter(error.retryAfter);
     }
+  }
+
+  const isVisible = () =>
+    typeof document === "undefined" || document.visibilityState === "visible";
+
+  // The device made more calls than the server takes in a minute: it goes on
+  // by itself when it is told to, without waiting for a gesture. Only while
+  // someone is looking, like the regular checks: the return to the foreground
+  // syncs anyway.
+  let started = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function syncAfter(seconds: number): void {
+    clearTimeout(retryTimer);
+    if (!started || !isVisible()) return;
+    const delay = Math.min(MAX_RETRY_DELAY, Math.max(1, seconds) * 1000);
+    retryTimer = setTimeout(() => void sync(), delay);
   }
 
   let running: Promise<void> | null = null;
@@ -433,7 +465,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   function start(): () => void {
-    const stops: (() => void)[] = [];
+    started = true;
+    const stops: (() => void)[] = [
+      () => {
+        started = false;
+        clearTimeout(retryTimer);
+      },
+    ];
     const listen = (
       target: EventTarget,
       type: string,
@@ -447,8 +485,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // other member of the household changed, and stop when the application
     // is not used, so that nothing keeps the server awake.
     let timer: ReturnType<typeof setInterval> | undefined;
-    const isVisible = () =>
-      typeof document === "undefined" || document.visibilityState === "visible";
     const stopPolling = () => {
       clearInterval(timer);
       timer = undefined;
@@ -477,6 +513,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           void sync();
         } else {
           stopPolling();
+          clearTimeout(retryTimer);
         }
       });
     }

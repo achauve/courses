@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   TOO_LARGE,
   answer,
+  clientOrigin,
   readJson,
   readSmallJson,
   refuseForeignRequest,
@@ -50,6 +51,31 @@ describe("answer", () => {
 
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+  });
+});
+
+describe("clientOrigin", () => {
+  const of = (address?: string) =>
+    clientOrigin(
+      post(null, address === undefined ? {} : { "x-real-ip": address }),
+    );
+
+  it.each([
+    ["203.0.113.7", "203.0.113.7"],
+    [" 203.0.113.7 ", "203.0.113.7"],
+    ["::ffff:203.0.113.7", "203.0.113.7"],
+    ["2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"],
+    ["2001:0DB8:0001:0002::9", "2001:db8:1:2::/64"],
+    ["2001:db8::1", "2001:db8:0:0::/64"],
+    ["2001:db8::2:3:4:5:6", "2001:db8:0:2::/64"],
+    ["::1", "0:0:0:0::/64"],
+    ["fe80::1%eth0", "fe80:0:0:0::/64"],
+    ["64:ff9b::192.0.2.33", "64:ff9b:0:0::/64"],
+    ["not an address", "not an address"],
+    ["", "unknown"],
+    [undefined, "unknown"],
+  ])("gives of %j the origin %j", (address, origin) => {
+    expect(of(address)).toBe(origin);
   });
 });
 
