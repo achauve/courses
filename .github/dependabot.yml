@@ -12,6 +12,14 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # A version is proposed 3 days after its release (7 for a major one), the
+    # time for a compromised release to be found and removed. Security updates
+    # are not delayed: `cooldown` applies to version updates only. A security
+    # update of a version younger than `minimumReleaseAge` (pnpm-workspace.yaml)
+    # still needs the exception of docs/dependencies.md to pass the CI.
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
     # Minor and patch updates land in one weekly PR. Major updates are left out
     # of the group on purpose: each one gets its own PR, so a breaking major
     # never holds back the other updates.
@@ -41,6 +49,8 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+    cooldown:
+      default-days: 3
     groups:
       github-actions:
         patterns:
@@ -57,6 +67,8 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+    cooldown:
+      default-days: 3
     ignore:
       # A new major version of Postgres is a migration to plan with the choice
       # of hosting, not a routine update: stay on the current major.
