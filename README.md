@@ -71,6 +71,7 @@ L'application s'installe sur l'écran d'accueil (sur iPhone : Partager, puis « 
 - `pnpm build` génère le service worker `public/sw.js` (non versionné) à partir de `src/service-worker/sw.ts` : il met en cache, à l'installation, les documents des quatre écrans, le JavaScript, les styles, les polices et les icônes.
 - Le service worker n'est enregistré qu'en production. Pour essayer le mode hors ligne : `pnpm build && pnpm start`, pas `pnpm dev`.
 - Une nouvelle version déployée est détectée au chargement, au retour au premier plan et toutes les heures. Elle attend que la personne touche « Mettre à jour » (ou que l'application soit complètement fermée), puis la page se recharge.
+- Sur iPhone, le système peut arrêter le processus réseau de l'application en arrière-plan : la page perd alors son service worker sans le savoir. Au retour, elle compare ses fichiers à ceux du serveur et propose la mise à jour quand même, sans rien installer d'elle-même (`src/lib/pwa/service-worker.ts`).
 - Les icônes viennent de `node scripts/generate-icons.mjs`, à relancer si le logo change.
 
 ### Base de données

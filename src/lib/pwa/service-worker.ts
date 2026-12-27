@@ -1,7 +1,12 @@
 /** Built into public/ by scripts/build-service-worker.mjs. */
 export const SERVICE_WORKER_URL = "/sw.js";
 
+const SCOPE = "/";
+
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+
+/** One return to the app sends several events: they make one check. */
+const SAME_RETURN_MS = 1000;
 
 export type ServiceWorkerHandle = {
   /**
@@ -33,6 +38,14 @@ const NOOP_HANDLE: ServiceWorkerHandle = {
  * stays open: an installed app can live for days without a page load. The new
  * version then waits; it is activated by `applyUpdate`, or by the browser once
  * the app has been fully closed.
+ *
+ * Over such days iOS may end the network process of the app in the background
+ * (ticket #287). The page goes on, its requests too, but the registration it
+ * holds is dead: `update()` never settles, no event comes, and a message to
+ * the waiting worker is lost. The browser then gives another registration,
+ * which does not know this page: a version installed through it would not wait
+ * and would take control at once. So the page only compares its files with
+ * those of the server (`isPageOutdated`), and installs when asked to.
  */
 export function startServiceWorker({
   onUpdateReady,
@@ -61,7 +74,13 @@ export function startServiceWorker({
     }
   };
 
-  const onUpdateFound = () => {
+  /** The registration of the browser, when it is no longer the one held. */
+  const findNewRegistration = async () => {
+    const current = await container.getRegistration(SCOPE);
+    return current === registration ? undefined : current;
+  };
+
+  const followInstall = () => {
     const installing = registration?.installing;
     // Whether this install replaces a version is known now, not later:
     // WebKit can let the first worker take control of the page before it
@@ -81,40 +100,100 @@ export function startServiceWorker({
   // taking control of a page that had none is not an update.
   let controlled = container.controller !== null;
   let reloading = false;
-  const onControllerChange = () => {
-    if (controlled && !reloading) {
+  const reloadOnce = () => {
+    if (!disposed && !reloading) {
       reloading = true;
       reload();
+    }
+  };
+  const onControllerChange = () => {
+    if (controlled) {
+      reloadOnce();
     }
     controlled = true;
   };
 
-  const checkForUpdate = () => {
-    // Rejects when offline or when the server is unreachable: expected, the
-    // next check will do.
-    registration?.update().catch(() => {});
+  const checkNewRegistration = async () => {
+    if (
+      (await findNewRegistration()) &&
+      (await isPageOutdated()) &&
+      !disposed
+    ) {
+      onUpdateReady();
+    }
   };
 
-  const onVisibilityChange = () => {
-    if (document.visibilityState === "visible") {
+  const checkForUpdate = () => {
+    if (!registration) {
+      return;
+    }
+    // Both reject when offline or when the server is unreachable: expected,
+    // the next check will do.
+    registration.update().then(notifyIfWaiting, () => {});
+    checkNewRegistration().catch(() => {});
+  };
+
+  let lastReturn = -Infinity;
+  const onReturn = () => {
+    const now = Date.now();
+    if (
+      document.visibilityState === "visible" &&
+      now - lastReturn >= SAME_RETURN_MS
+    ) {
+      lastReturn = now;
       checkForUpdate();
     }
   };
 
+  const onPageShow = (event: PageTransitionEvent) => {
+    // A page just loaded is not a return: the browser checks by itself.
+    if (event.persisted) {
+      onReturn();
+    }
+  };
+
+  /** Installs and activates the new version when the registration was lost. */
+  const applyThroughNewRegistration = async () => {
+    const current = await findNewRegistration();
+    if (!current) {
+      return;
+    }
+    await current.update();
+    const next = current.installing ?? current.waiting;
+    if (!next) {
+      // The new version is active already: the page only has to load it.
+      reloadOnce();
+      return;
+    }
+    const advance = () => {
+      if (next.state === "installed") {
+        next.postMessage({ type: "SKIP_WAITING" });
+      } else if (next.state === "activated") {
+        reloadOnce();
+      }
+    };
+    next.addEventListener("statechange", advance);
+    advance();
+  };
+
   container.addEventListener("controllerchange", onControllerChange);
-  document.addEventListener("visibilitychange", onVisibilityChange);
+  document.addEventListener("visibilitychange", onReturn);
+  window.addEventListener("focus", onReturn);
+  window.addEventListener("pageshow", onPageShow);
   window.addEventListener("online", checkForUpdate);
   const interval = window.setInterval(checkForUpdate, UPDATE_CHECK_INTERVAL_MS);
 
   container
-    .register(SERVICE_WORKER_URL, { scope: "/" })
+    .register(SERVICE_WORKER_URL, { scope: SCOPE })
     .then((newRegistration) => {
       if (disposed) {
         return;
       }
       registration = newRegistration;
-      registration.addEventListener("updatefound", onUpdateFound);
-      // A version may already be waiting from a previous visit.
+      registration.addEventListener("updatefound", followInstall);
+      // The browser looks for a version by itself on a page load: it may be
+      // installing already, or waiting, from now or from a previous visit.
+      followInstall();
       notifyIfWaiting();
     })
     .catch((error: unknown) => {
@@ -124,16 +203,52 @@ export function startServiceWorker({
   return {
     applyUpdate: () => {
       registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
+      // Offline, nothing happens: the notice stays, to be pressed again.
+      applyThroughNewRegistration().catch(() => {});
     },
     dispose: () => {
       disposed = true;
       container.removeEventListener("controllerchange", onControllerChange);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("online", checkForUpdate);
       window.clearInterval(interval);
-      registration?.removeEventListener("updatefound", onUpdateFound);
+      registration?.removeEventListener("updatefound", followInstall);
     },
   };
+}
+
+const BUILD_FILES = "/_next/static/";
+
+/**
+ * Whether the server has another version than the one this page runs, found
+ * without installing anything: the worker script lists the files of its
+ * version, whose names change with their content or with the build. Another
+ * version either lists files this device does not have, or no longer lists
+ * those of the page (it was downloaded already, but never took over).
+ */
+async function isPageOutdated(): Promise<boolean> {
+  const response = await fetch(SERVICE_WORKER_URL, { cache: "no-store" });
+  if (!response.ok) {
+    return false;
+  }
+  const listed = new Set(
+    (await response.text()).match(/\/_next\/static\/[^"'`]+/g),
+  );
+  if (listed.size === 0) {
+    return false; // Not our script: the sign-in page of a public network.
+  }
+  const paths = Array.from(document.scripts, ({ src }) =>
+    src ? new URL(src).pathname : "",
+  );
+  if (paths.some((path) => path.startsWith(BUILD_FILES) && !listed.has(path))) {
+    return true;
+  }
+  const cached = await Promise.all(
+    Array.from(listed, (file) => caches.match(file)),
+  );
+  return cached.includes(undefined);
 }
 
 /**
