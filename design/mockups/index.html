@@ -44,7 +44,7 @@
   <body>
     <h1>Planche des maquettes</h1>
     <p>
-      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177 et #220. Chaque cadre affiche une maquette à sa largeur réelle :
+      Maquettes statiques des tickets #3, #13, #27, #52, #102, #137, #163, #177, #220 et #276. Chaque cadre affiche une maquette à sa largeur réelle :
       375&nbsp;px pour le mobile, 1280&nbsp;px pour le desktop. Ouvrez une maquette seule pour la manipuler ;
       le bouton «&nbsp;Maquette&nbsp;» en bas à droite y change le thème, l'état de synchronisation et l'écran affiché.
     </p>
@@ -60,6 +60,7 @@
       <a href="#ajout">Ajout à un repas</a>
       <a href="#courses">Liste de courses</a>
       <a href="#pas-urgent">Pas urgent et ordre</a>
+      <a href="#acces-magasin">Accès à un magasin</a>
       <a href="#reguliers">Articles réguliers</a>
       <a href="#magasins">Magasins</a>
       <a href="#historique">Historique</a>
@@ -704,6 +705,83 @@
       <figure class="desktop">
         <figcaption>Pas urgent déplié — desktop, sombre <a href="courses.html?theme=dark&amp;vue=pasurgent-ouvert">Ouvrir</a></figcaption>
         <iframe src="courses.html?theme=dark&amp;vue=pasurgent-ouvert" title="Liste de courses, Pas urgent déplié, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+
+    <h2 id="acces-magasin">Liste de courses — accès rapide à un magasin (ticket #276) : trois variantes à choisir</h2>
+    <p>En magasin, arriver tout de suite à sa liste. <strong>A</strong>&nbsp;: une barre de magasins sous le pouce, un appui y saute, la liste reste entière (recommandée). <strong>B</strong>&nbsp;: la même barre, mais l'écran n'affiche que le magasin choisi. <strong>C</strong>&nbsp;: chaque magasin se replie en une ligne. Les gestes de ces écrans sont jouables&nbsp;: les pastilles, les replis et «&nbsp;Tout replier&nbsp;» répondent. Le champ de recherche (#274) est au même endroit dans les trois.</p>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>A · À l'arrivée <a href="courses.html?theme=light&amp;vue=barre">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=barre" title="Variante A, barre des magasins, haut de la liste" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>A · Après un appui sur Boucherie <a href="courses.html?theme=light&amp;vue=barre#barre-boucherie-magasin">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=barre#barre-boucherie-magasin" title="Variante A, liste arrivée à la boucherie" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>A · Magasin bio (sombre) <a href="courses.html?theme=dark&amp;vue=barre#barre-bio-magasin">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=barre#barre-bio-magasin" title="Variante A, liste arrivée au magasin bio, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>B · Tous les magasins <a href="courses.html?theme=light&amp;vue=filtre">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=filtre" title="Variante B, tous les magasins" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>B · Boucherie seule <a href="courses.html?theme=light&amp;vue=filtre-boucherie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=filtre-boucherie" title="Variante B, la boucherie seule" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>B · Magasin fini <a href="courses.html?theme=light&amp;vue=filtre-fini">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=filtre-fini" title="Variante B, tout est pris à la boucherie, magasin suivant proposé" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>B · Supermarché seul (sombre) <a href="courses.html?theme=dark&amp;vue=filtre-supermarche">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=filtre-supermarche" title="Variante B, le supermarché seul, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>C · Boucherie ouverte, le reste replié <a href="courses.html?theme=light&amp;vue=replie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=replie" title="Variante C, un magasin ouvert" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>C · Tout replié <a href="courses.html?theme=light&amp;vue=replie-tout">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=replie-tout" title="Variante C, tous les magasins repliés" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>C · Boucherie ouverte (sombre) <a href="courses.html?theme=dark&amp;vue=replie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=replie" title="Variante C, un magasin ouvert, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="phone">
+        <figcaption>Les trois : pendant une recherche <a href="courses.html?theme=light&amp;vue=cherche">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=cherche" title="Recherche d'un article dans tous les magasins" loading="lazy"></iframe>
+      </figure>
+      <figure class="phone">
+        <figcaption>Les trois : un seul magasin <a href="courses.html?theme=light&amp;vue=seul">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=seul" title="Liste de courses avec un seul magasin" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>A — desktop, après un appui sur Boucherie <a href="courses.html?theme=light&amp;vue=barre#barre-boucherie-magasin">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=barre#barre-boucherie-magasin" title="Variante A, desktop" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>B — desktop, sombre <a href="courses.html?theme=dark&amp;vue=filtre-boucherie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=dark&amp;vue=filtre-boucherie" title="Variante B, desktop, thème sombre" loading="lazy"></iframe>
+      </figure>
+    </div>
+    <div class="row">
+      <figure class="desktop">
+        <figcaption>C — desktop <a href="courses.html?theme=light&amp;vue=replie">Ouvrir</a></figcaption>
+        <iframe src="courses.html?theme=light&amp;vue=replie" title="Variante C, desktop" loading="lazy"></iframe>
       </figure>
     </div>
 

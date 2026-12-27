@@ -752,7 +752,6 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
   width: 3.5rem;
   height: 1.875rem;
   border-radius: 999px;
-  transition: background var(--motion-base) var(--motion-ease);
 }
 
 .tab:hover .tab__icon {
@@ -3803,8 +3802,9 @@ html:not([data-etat="hors-ligne"]):not([data-etat="erreur"]):not([data-etat="rec
 
 .shopsection__order {
   flex: none;
+  gap: 0.375rem;
   margin-right: -0.5rem;
-  padding: 0 0.625rem;
+  padding: 0 0.5rem;
   font-family: var(--typeface-sans);
   color: var(--muted-foreground);
 }
@@ -4627,5 +4627,308 @@ button.mealnote:hover {
 
   .deviceall {
     width: auto;
+  }
+}
+
+/* ==========================================================================
+ * Ticket #276 : accès rapide à la liste d'un magasin
+ * ========================================================================== */
+
+/* Recherche d'un article (#274), au-dessus des réglages de la liste */
+.shopsearch {
+  margin-top: 0.25rem;
+}
+
+.shopsearch__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.shopfoldall {
+  flex: none;
+  margin-right: -0.5rem;
+  padding: 0 0.5rem;
+  color: var(--muted-foreground);
+}
+
+/* Une pastille par magasin, juste au-dessus des onglets, sous le pouce */
+.storebar {
+  position: fixed;
+  inset: auto 0 calc(4rem + 1px + env(safe-area-inset-bottom, 0px));
+  z-index: 29;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+
+.storebar__pills {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.25rem 1rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.storebar__pills::-webkit-scrollbar {
+  display: none;
+}
+
+/* Place de la barre au bas de la page, pour que la dernière ligne ne reste pas dessous */
+.storebar__space {
+  height: 3.25rem;
+}
+
+/* La réponse à un appui est immédiate : pas de transition */
+.storepill::before {
+  transition: none;
+}
+
+.storepill__count {
+  color: var(--primary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.storepill--done {
+  color: var(--muted-foreground);
+}
+
+.storepill--done .icon {
+  color: var(--primary);
+}
+
+.storepill[aria-current="true"],
+.storepill[aria-pressed="true"],
+.storepill[aria-current="true"] :is(.storepill__count, .icon),
+.storepill[aria-pressed="true"] :is(.storepill__count, .icon) {
+  color: var(--primary-foreground);
+}
+
+.storepill[aria-current="true"]::before,
+.storepill[aria-current="true"]:hover::before,
+.storepill[aria-pressed="true"]:hover::before {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.shoptaken__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.25rem;
+  margin-top: 0.25rem;
+}
+
+.shoptaken .shoptaken__head .sectionlabel {
+  margin: 0;
+}
+
+.shoptaken__head .btn {
+  margin-right: -0.5rem;
+  padding: 0 0.5rem;
+  color: var(--muted-foreground);
+}
+
+/* Le nom d'un magasin tient sur une ligne, comme dans l'application */
+.shopsection__heading {
+  gap: 0.5rem;
+}
+
+.shopsection__name {
+  white-space: nowrap;
+}
+
+.shopsection__title {
+  gap: 0.5rem;
+}
+
+/* Magasin repliable : tout l'en-tête est la cible */
+.shopfold {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
+.shopfold > .icon {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--muted-foreground);
+  transform: rotate(-90deg);
+}
+
+.shopfold[aria-expanded="true"] > .icon {
+  transform: none;
+}
+
+.shopfold[aria-expanded="false"] {
+  min-height: 3.5rem;
+}
+
+.shopfold__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.shopfold__preview {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-family: var(--typeface-sans);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shopfold[aria-expanded="true"] .shopfold__preview {
+  display: none;
+}
+
+.shopsection--done .shopfold__name {
+  color: var(--muted-foreground);
+}
+
+.shopsection--fold + .shopsection--fold {
+  margin-top: 0;
+}
+
+.shopsection--fold .shopfold__body:not([hidden]) {
+  padding-bottom: 0.75rem;
+}
+
+/* « Ordonner » : seulement quand le magasin est ouvert, et en icône à côté du repli */
+.shopsection__order--icon {
+  min-width: 2.75rem;
+}
+
+.shopsection__title:has(.shopfold[aria-expanded="false"]) .shopsection__order {
+  display: none;
+}
+
+/* Magasin du foyer sans aucun article dans la liste */
+.shopnone {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.shopnone .icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+/* Un seul magasin affiché : ce qui reste dans les autres */
+.shopelse {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.shopelse .btn {
+  flex: none;
+}
+
+.shopfinished {
+  padding-block: 2rem 1rem;
+}
+
+@media (min-width: 64rem) {
+  .shopsearch {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 0.75rem;
+  }
+
+  .shopsearch .toolbar__row {
+    flex: 0 1 22rem;
+    margin: 0;
+  }
+
+  .shopsearch .shoptools {
+    margin-top: 0;
+  }
+
+  /* La barre passe au-dessus des cartes et reste en haut de l'écran */
+  .storebar {
+    position: sticky;
+    inset: 0 auto auto;
+    z-index: 20;
+    margin-top: 0.5rem;
+    border-top: 0;
+    background: var(--background);
+  }
+
+  .storebar__pills {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    padding: 0.25rem 0;
+  }
+
+  .storebar__space {
+    display: none;
+  }
+
+  .shopsection[id] {
+    scroll-margin-top: 4rem;
+  }
+
+  /* Sur grand écran, le magasin touché est souvent déjà visible : son cadre le montre */
+  .shopsection:target {
+    border-color: var(--today-border);
+    box-shadow: 0 0 0 1px var(--today-border), var(--elevation-sm);
+  }
+
+  html:not([data-vue="filtre"]) .shopgrid--filter,
+  .shopgrid--one,
+  .shopelse {
+    columns: 1;
+    max-width: 36rem;
+  }
+
+  .shopsection--fold + .shopsection--fold {
+    margin-top: 0;
+  }
+
+  .shopsection--fold .shopsection__title:has(.shopfold[aria-expanded="false"]) {
+    border-bottom: 0;
+  }
+
+  .shopfinished {
+    max-width: 36rem;
+  }
+}
+
+/* Deux colonnes étroites : « Ordonner » se réduit à son icône pour laisser la place au nom */
+@media (min-width: 64rem) and (max-width: 74.99rem) {
+  .shopsection__orderlabel {
+    display: none;
+  }
+
+  .shopsection__order {
+    min-width: 2.75rem;
   }
 }
