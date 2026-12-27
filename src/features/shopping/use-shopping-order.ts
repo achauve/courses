@@ -51,7 +51,11 @@ interface Session {
  * written when it is made; « Terminé » only leaves the mode, with an
  * « Annuler » that takes back all the moves of that time.
  */
-export function useShoppingOrder(notify: Notify) {
+export function useShoppingOrder(
+  notify: Notify,
+  /** This line is put back to buy: its store may be folded (ticket #276). */
+  onBackToBuy: (line: ShoppingLineView) => void,
+) {
   const localStore = useLocalStore();
   const [openSetting, setOpenSetting] = useDeviceSetting(LATER_OPEN);
   const [ordering, setOrdering] = useState<string | null>(null);
@@ -91,6 +95,7 @@ export function useShoppingOrder(notify: Notify) {
   /** « Passer en pas urgent » or « Remettre à acheter », out of the mode. */
   const setNotUrgent = (line: ShoppingLineView, notUrgent: boolean) => {
     const ref = { sources: line.sources };
+    if (!notUrgent) onBackToBuy(line);
     localStore.shopping
       .setNotUrgent(ref, notUrgent)
       .then(() => {
@@ -100,6 +105,7 @@ export function useShoppingOrder(notify: Notify) {
         }
         // It may fall into a folded section: a message says where it went.
         notify(notUrgentMessage(line.label), () => {
+          onBackToBuy(line);
           localStore.shopping
             .setNotUrgent(ref, false)
             .then(() => flash(line.key))
@@ -229,6 +235,10 @@ export function useShoppingOrder(notify: Notify) {
   return {
     sectionProps,
     setNotUrgent,
+    /** A store is in the mode « Ordonner ». */
+    active: ordering !== null,
+    /** Leaves that mode, as « Terminé » does. */
+    done,
     /** Gives the line of this key its background a moment. */
     flash,
     /** Unfolds « Pas urgent » in these stores (« Voir les articles pas urgents »). */
@@ -243,7 +253,10 @@ export function useShoppingOrder(notify: Notify) {
   };
 }
 
-function parseKeys(value: string | null | undefined): ReadonlySet<string> {
+/** The stores of a device setting, none when it cannot be read. */
+export function parseKeys(
+  value: string | null | undefined,
+): ReadonlySet<string> {
   if (!value) return new Set();
   try {
     const keys: unknown = JSON.parse(value);

@@ -58,9 +58,11 @@ import type { RegularCheck } from "./regular-check";
 import { RegularPanel } from "./regular-panel";
 import { isSearch, nothingFoundTitle, searchSections } from "./search-list";
 import { ShoppingSearch } from "./shopping-search";
-import { sectionKey, ShoppingSection } from "./shopping-section";
+import { hasToBuy, sectionKey, ShoppingSection } from "./shopping-section";
 import {
   clearedMessage,
+  emptyStoresLabel,
+  FOLD_ALL_ACTION,
   importedMessage,
   listCountLabel,
   madeRegularMessage,
@@ -68,7 +70,9 @@ import {
   REGULAR_TITLE,
   regularAddedMessage,
   removedMessage,
+  UNFOLD_ALL_ACTION,
 } from "./shopping-text";
+import { useFoldedStores } from "./use-folded-stores";
 import { useShoppingOrder } from "./use-shopping-order";
 import {
   listCounts,
@@ -91,6 +95,8 @@ const RESTORE_FOCUS_MS = 1000;
 const HIDE_TAKEN = "shopping.hide-taken";
 
 const TITLE = "Liste de courses";
+
+const SETTING_FAILED = "Le réglage n’a pas pu être enregistré. Réessayez.";
 
 const REGULAR_FAILED =
   "L’article n’a pas pu être ajouté aux articles réguliers. Réessayez.";
@@ -191,8 +197,20 @@ function ShoppingList({ today }: { today: CivilDate }) {
     afterNotice.current = onClose ?? null;
     setNotice({ id: noticeCount.current, message, onUndo });
   };
+  // The stores folded by hand, kept on this device (ticket #276).
+  const { folded, fold, ready } = useFoldedStores(() => notify(SETTING_FAILED));
+  // What a gesture made here puts in a folded store shows up; what comes from
+  // the other phone only changes its count.
+  const unfold = (...storeIds: (string | null)[]) =>
+    fold(
+      storeIds.map((storeId) => storeId ?? "none"),
+      false,
+    );
   // « Pas urgent » and the order of the stores (ticket #138).
-  const order = useShoppingOrder((message, onUndo) => notify(message, onUndo));
+  const order = useShoppingOrder(
+    (message, onUndo) => notify(message, onUndo),
+    (line) => unfold(line.storeId),
+  );
 
   const total = list?.lines.length ?? 0;
   const remaining = list?.remainingCount ?? 0;
@@ -239,6 +257,9 @@ function ShoppingList({ today }: { today: CivilDate }) {
   }, [query]);
   // What is added may not match the search: it would not show up.
   const endSearch = () => setQuery("");
+  // Nothing left to search, the field goes away: what comes next is not
+  // filtered by a text nobody sees.
+  if (list !== undefined && total === 0 && query !== "") endSearch();
 
   const toggleSet = (set: ReadonlySet<string>, key: string, on: boolean) => {
     const next = new Set(set);
@@ -259,6 +280,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
       timers.current.add(timer);
     } else {
       setSettling((current) => toggleSet(current, line.key, false));
+      unfold(line.storeId);
     }
     localStore.shopping.setChecked(line, checked).catch((error: unknown) => {
       console.error(error);
@@ -289,8 +311,10 @@ function ShoppingList({ today }: { today: CivilDate }) {
       return;
     }
     openIfAllTaken(storeId);
+    unfold(storeId);
     const store = stores?.find((item) => item.id === storeId) ?? null;
     notify(movedMessage(line.label, store), () => {
+      unfold(from);
       localStore.shopping.moveToStore(ref, from).catch(() => {
         notify("L’article n’a pas pu être remis à sa place.");
       });
@@ -313,6 +337,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
     setImporting(false);
     endSearch();
     openIfAllTaken(store?.id ?? null);
+    unfold(store?.id ?? null);
     notify(
       importedMessage(ids.length, store),
       () => {
@@ -330,6 +355,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
   const regularAdded = (ids: string[], items: RegularCheck[]) => {
     setRegularOpen(false);
     endSearch();
+    unfold(...items.map(({ store }) => store?.id ?? null));
     for (const { label, store } of items) {
       openIfAllTaken(store?.id ?? null);
       order.flash(lineKey(label, store?.id ?? null));
@@ -401,6 +427,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
       removedMessage(line.label),
       () => {
         undone = true;
+        unfold(line.storeId);
         focusAfter({ key: line.key, wait: true });
         localStore.shopping.restoreLine(removed).catch(() => {
           focusTarget.current = null;
@@ -435,6 +462,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
       clearedMessage(cleared.count, store),
       () => {
         undone = true;
+        unfold(store?.id ?? null);
         focusAfter({ key: taken[0]!.key, wait: true });
         localStore.shopping.restoreLine(cleared).catch(() => {
           focusTarget.current = null;
@@ -511,9 +539,32 @@ function ShoppingList({ today }: { today: CivilDate }) {
     list !== undefined &&
     hideSetting !== undefined &&
     order.ready &&
+    ready &&
     total > 0 &&
     (searching || !allTaken || reviewing);
   const showEmpty = !searching && !reviewing && allTaken;
+
+  // Folding (ticket #276): with one store, there is nothing to skip. A store
+  // where everything is taken has folded by itself: opened again, it is until
+  // the next visit, and nothing of it is kept nor changed by « Tout replier ».
+  const sections = list?.sections ?? [];
+  const foldable = sections.length > 1;
+  const toFold = sections
+    .filter((section) => hasToBuy(section, settling))
+    .map(sectionKey);
+  const someOpen = order.active || toFold.some((key) => !folded.has(key));
+  const foldAll = () => {
+    // A store being sorted is folded too: its moves are written already.
+    if (order.active) order.done();
+    fold(toFold, someOpen);
+  };
+  const review = () => {
+    setOpened(new Set(sections.map(sectionKey)));
+    setReviewing(true);
+  };
+  const emptyStores = (stores ?? []).filter(
+    ({ id }) => !sections.some(({ store }) => store?.id === id),
+  );
 
   return (
     <>
@@ -536,7 +587,14 @@ function ShoppingList({ today }: { today: CivilDate }) {
 
       {list && stores ? (
         <>
-          <AddItem stores={stores} lines={list.lines} onAdd={endSearch} />
+          <AddItem
+            stores={stores}
+            lines={list.lines}
+            onAdd={(storeId) => {
+              endSearch();
+              unfold(storeId);
+            }}
+          />
           {/* Several articles at once: side by side from 375 px. */}
           <div className="-mt-1.5 -ml-1.5 flex flex-wrap lg:mt-1 lg:gap-1">
             <Button
@@ -559,38 +617,57 @@ function ShoppingList({ today }: { today: CivilDate }) {
           </div>
 
           {total > 0 ? (
-            <ShoppingSearch
-              value={query}
-              onChange={search}
-              found={
-                searching
-                  ? results.reduce((sum, { lines }) => sum + lines.length, 0)
-                  : null
-              }
-              className="mt-1 lg:mt-2 lg:max-w-xl"
-            />
-          ) : null}
+            <div className="mt-1 lg:mt-2 lg:flex lg:items-center lg:gap-4">
+              <div className="flex items-center gap-1 lg:flex-[0_1_22rem]">
+                <ShoppingSearch
+                  value={query}
+                  onChange={search}
+                  found={
+                    searching
+                      ? results.reduce(
+                          (sum, { lines }) => sum + lines.length,
+                          0,
+                        )
+                      : null
+                  }
+                  className="min-w-0 flex-1"
+                />
+                <Link
+                  href={STORES_PATH}
+                  aria-label="Gérer les magasins"
+                  className={cn(ICON_BUTTON, "-mr-1.5 lg:hidden")}
+                >
+                  <Store aria-hidden="true" />
+                </Link>
+              </div>
 
-          {showList && !searching ? (
-            <div className="mt-1 flex items-center justify-between gap-2 lg:mt-2">
-              <Chip
-                pressed={hideSetting === "1"}
-                onClick={() => {
-                  setHideSetting(hideSetting === "1" ? null : "1").catch(() =>
-                    notify("Le réglage n’a pas pu être enregistré. Réessayez."),
-                  );
-                }}
-              >
-                {hideSetting === "1" ? <Check aria-hidden="true" /> : null}
-                Masquer les articles pris
-              </Chip>
-              <Link
-                href={STORES_PATH}
-                aria-label="Gérer les magasins"
-                className={cn(ICON_BUTTON, "-mr-1.5 lg:hidden")}
-              >
-                <Store aria-hidden="true" />
-              </Link>
+              {showList && !searching ? (
+                <div className="flex flex-wrap items-center justify-between gap-x-2 lg:gap-x-4">
+                  <Chip
+                    pressed={hideSetting === "1"}
+                    onClick={() => {
+                      setHideSetting(hideSetting === "1" ? null : "1").catch(
+                        () => notify(SETTING_FAILED),
+                      );
+                    }}
+                  >
+                    {hideSetting === "1" ? <Check aria-hidden="true" /> : null}
+                    Masquer les articles pris
+                  </Chip>
+                  {foldable && toFold.length > 0 ? (
+                    <Button
+                      variant="ghost"
+                      className={cn(
+                        BUTTON,
+                        "-mr-2 px-2 text-muted-foreground hover:text-foreground max-lg:ml-auto",
+                      )}
+                      onClick={foldAll}
+                    >
+                      {someOpen ? FOLD_ALL_ACTION : UNFOLD_ALL_ACTION}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -605,12 +682,14 @@ function ShoppingList({ today }: { today: CivilDate }) {
                     searching={searching}
                     hideTaken={hideTaken}
                     settling={settling}
-                    open={reviewing || opened.has(key)}
-                    onToggle={() =>
-                      setOpened((current) =>
-                        toggleSet(current, key, !current.has(key)),
-                      )
-                    }
+                    foldable={foldable}
+                    folded={folded.has(key)}
+                    open={opened.has(key)}
+                    onFold={(on, done) => {
+                      if (done) {
+                        setOpened((current) => toggleSet(current, key, !on));
+                      } else fold([key], on);
+                    }}
                     onCheck={check}
                     onOptions={(line) => setSheet({ line, typed: null })}
                     onClear={(taken) => void clearTaken(section, taken)}
@@ -619,6 +698,13 @@ function ShoppingList({ today }: { today: CivilDate }) {
                 );
               })}
             </div>
+          ) : null}
+
+          {showList && !searching && foldable && emptyStores.length > 0 ? (
+            <p className="mt-4 flex items-start gap-2 text-sm text-muted-foreground">
+              <Store aria-hidden="true" className="mt-0.5 size-4 flex-none" />
+              <span>{emptyStoresLabel(emptyStores.map((s) => s.label))}</span>
+            </p>
           ) : null}
 
           {searching && results.length === 0 ? (
@@ -660,7 +746,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
                       .filter((item) => item.lines.some((l) => l.notUrgent))
                       .map(sectionKey),
                   );
-                  setReviewing(true);
+                  review();
                 }}
               >
                 {SHOW_NOT_URGENT}
@@ -681,7 +767,7 @@ function ShoppingList({ today }: { today: CivilDate }) {
               <Button
                 variant="outline"
                 className={cn(BUTTON_OUTLINE, "mt-3")}
-                onClick={() => setReviewing(true)}
+                onClick={review}
               >
                 Revoir les articles pris
               </Button>

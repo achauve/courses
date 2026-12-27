@@ -707,3 +707,59 @@ test("an article is searched in the whole list, checked, then the search is clea
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(60);
   await expect(cream).toBeChecked();
 });
+
+test("the stores fold, stay folded after a reload, and unfold to check, without network (ticket #276)", async ({
+  page,
+  context,
+}) => {
+  await visitAndWaitForServiceWorker(page);
+  await fillLocalDb(page, buildDemoData(today));
+  await context.setOffline(true);
+  await page.goto("/courses");
+
+  const header = (store: string) =>
+    page.getByRole("button", { name: new RegExp(`^${store}.*à acheter$`) });
+  const top = (store: string) =>
+    header(store).evaluate((element) => element.getBoundingClientRect().top);
+  const market = page.getByRole("list", { name: "À acheter · Marché" });
+  const lemon = market.getByRole("checkbox", { name: /^Citron/ });
+  await expect(lemon).toBeVisible();
+
+  // Folded from the middle of its articles, the store stays under the finger.
+  await lemon.evaluate((element) =>
+    element.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  const before = await top("Marché");
+  await press(header("Marché"));
+  await expect(header("Marché")).toHaveAttribute("aria-expanded", "false");
+  await expect(market).toBeHidden();
+  await expect(header("Marché")).toBeInViewport();
+  if (test.info().project.use.isMobile) {
+    expect(before).toBeLessThan(2);
+    expect(await top("Marché")).toBeGreaterThanOrEqual(before - 1);
+  }
+
+  await page.reload();
+  await expect(header("Marché")).toHaveAttribute("aria-expanded", "false");
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
+  const target = (await header("Marché").boundingBox())!;
+  expect(target.height).toBeGreaterThanOrEqual(44);
+
+  await press(page.getByRole("button", { name: "Tout replier" }));
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "false");
+  await press(header("Marché"));
+  await press(lemon);
+  await expect(
+    page
+      .getByRole("list", { name: "Pris · Marché" })
+      .getByRole("checkbox", { name: /^Citron/ }),
+  ).toBeChecked();
+  await expect(header("Marché")).toHaveText(/15 à acheter$/);
+
+  await page.reload();
+  await expect(header("Marché")).toHaveAttribute("aria-expanded", "true");
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "false");
+  await press(page.getByRole("button", { name: "Tout replier" }));
+  await press(page.getByRole("button", { name: "Tout déplier" }));
+  await expect(header("Supermarché")).toHaveAttribute("aria-expanded", "true");
+});

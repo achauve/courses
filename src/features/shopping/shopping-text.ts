@@ -128,6 +128,17 @@ export const MENU_KEPT_NOTE = "Le plat reste prévu dans le menu.";
 export const removedMessage = (label: string) =>
   `${quoted(label)} supprimé de la liste.`;
 
+/** Fold every store with something to buy, or unfold them (ticket #276). */
+export const FOLD_ALL_ACTION = "Tout replier";
+export const UNFOLD_ALL_ACTION = "Tout déplier";
+
+/**
+ * Under the list, the stores without any article in it: « Aucun article pour
+ * Boulangerie. », « … pour Boulangerie, Caviste et Primeur. »
+ */
+export const emptyStoresLabel = (names: readonly string[]) =>
+  `Aucun article pour ${new Intl.ListFormat("fr", { type: "conjunction" }).format(names)}.`;
+
 /** Empties the « Pris » of a store (ticket #162). */
 export const CLEAR_ACTION = "Vider";
 

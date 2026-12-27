@@ -11,8 +11,9 @@ const plural = (count: number, one: string, many: string) =>
 /** « Pas urgent · 3 », the heading of the section. */
 export const laterLabel = (count: number) => `Pas urgent · ${count}`;
 
-/** The names of a folded « Pas urgent », cut at the end of the line. */
-export const laterPreview = (labels: readonly string[]) => labels.join(", ");
+/** The names of what is folded, cut at the end of the line. */
+export const linesPreview = (lines: readonly { label: string }[]) =>
+  lines.map(({ label }) => label).join(", ");
 
 /** « 1 pas urgent », in a store where nothing else is left to buy. */
 export const notUrgentCountLabel = (count: number) =>
