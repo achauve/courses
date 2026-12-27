@@ -11,6 +11,7 @@ import {
   MailError,
   RESEND_ENDPOINT,
   captureTransport,
+  newSignInMessage,
   resendTransport,
   signInMessage,
 } from "./mail";
@@ -36,6 +37,83 @@ describe("sign-in email", () => {
     expect(message.html).toContain(
       'href="https://courses.example/connexion#jeton=abc"',
     );
+  });
+});
+
+describe("notice of a new sign-in (ticket #255)", () => {
+  const notice = {
+    to: "camille@example.test",
+    member: "Camille",
+    reader: null,
+    device: { browser: "safari", system: "iphone", installed: false },
+    at: new Date("2026-12-27T13:05:00.000Z"),
+  } as const;
+
+  it("tells the member the device and the time in Paris, and where to disconnect it", () => {
+    expect(newSignInMessage(notice)).toMatchObject({
+      to: "camille@example.test",
+      subject: `Nouvelle connexion à ${APP_NAME}`,
+      text: [
+        "Bonjour Camille,",
+        "Un appareil vient de se connecter à votre compte : Safari sur iPhone, le 27 décembre 2026 à 14:05 (heure de Paris).",
+        "C'était vous ? Il n'y a rien à faire.",
+        "Sinon, ouvrez l'application, puis la page Compte et l'écran «\u00a0Appareils connectés\u00a0», et déconnectez cet appareil.",
+      ].join("\n\n"),
+    });
+  });
+
+  it("tells the administrator whose account it is, and to see with them", () => {
+    const { text } = newSignInMessage({
+      ...notice,
+      to: "alex@example.test",
+      reader: "Alex",
+    });
+    expect(text).toBe(
+      [
+        "Bonjour Alex,",
+        "Un appareil vient de se connecter au compte de Camille : Safari sur iPhone, le 27 décembre 2026 à 14:05 (heure de Paris).",
+        "Si cette connexion vous surprend, voyez avec Camille : chacun déconnecte ses propres appareils, depuis la page Compte et l'écran «\u00a0Appareils connectés\u00a0».",
+      ].join("\n\n"),
+    );
+    expect(
+      newSignInMessage({ ...notice, member: "Élise", reader: "Alex" }).text,
+    ).toContain("au compte d'Élise :");
+  });
+
+  it.each([
+    [
+      { browser: "safari", system: "iphone", installed: true },
+      "application sur iPhone",
+    ],
+    [
+      { browser: "chrome", system: "windows", installed: null },
+      "Chrome sur Windows",
+    ],
+    [
+      { browser: "unknown", system: "unknown", installed: null },
+      "appareil inconnu",
+    ],
+  ] as const)("names the device %o", (device, name) => {
+    expect(newSignInMessage({ ...notice, device }).text).toContain(
+      `à votre compte : ${name}, le `,
+    );
+  });
+
+  it("follows summer time, and the day of Paris", () => {
+    expect(
+      newSignInMessage({ ...notice, at: new Date("2026-07-14T22:30:00.000Z") })
+        .text,
+    ).toContain("le 15 juillet 2026 à 00:30 (heure de Paris)");
+  });
+
+  it("holds no link, and writes a first name as text in the HTML", () => {
+    const { text, html } = newSignInMessage({
+      ...notice,
+      member: "<b>Camille",
+    });
+    for (const body of [text, html]) expect(body).not.toMatch(/https?:|href/);
+    expect(html).toContain("Bonjour &lt;b&gt;Camille,");
+    expect(html).toContain("C'était vous&nbsp;?");
   });
 });
 

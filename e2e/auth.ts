@@ -34,8 +34,16 @@ export function familyMemberOf(testInfo: TestInfo) {
   return { ...member, id: memberId(member.email, E2E_SECRET) };
 }
 
+/** What an email is about, by the start of its subject. */
+const CODE = "Votre code de connexion";
+const NOTICE = "Nouvelle connexion";
+
 /** Emails captured for an address since `since`, oldest first. */
-async function emailsTo(to: string, since: number): Promise<CapturedEmail[]> {
+async function emailsTo(
+  to: string,
+  since: number,
+  about: string,
+): Promise<CapturedEmail[]> {
   let names: string[];
   try {
     names = await readdir(E2E_OUTBOX);
@@ -47,30 +55,43 @@ async function emailsTo(to: string, since: number): Promise<CapturedEmail[]> {
     const email = JSON.parse(
       await readFile(path.join(E2E_OUTBOX, name), "utf8"),
     ) as CapturedEmail;
-    if (email.to === to && Date.parse(email.capturedAt) >= since) {
+    if (
+      email.to === to &&
+      email.subject.startsWith(about) &&
+      Date.parse(email.capturedAt) >= since
+    ) {
       emails.push(email);
     }
   }
   return emails.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
 }
 
-/** Waits for the email sent to `to` after `since`. */
-export async function waitForEmail(
+/** Waits for the email with a code, sent to `to` after `since`. */
+export const waitForEmail = (to: string, since: number) =>
+  waitFor(to, since, CODE);
+
+/** Waits for the notice of a new sign-in, sent to `to` after `since`. */
+export const waitForNotice = (to: string, since: number) =>
+  waitFor(to, since, NOTICE);
+
+async function waitFor(
   to: string,
   since: number,
+  about: string,
 ): Promise<CapturedEmail> {
   let found: CapturedEmail | undefined;
   await expect
     .poll(async () => {
-      found = (await emailsTo(to, since)).at(-1);
+      found = (await emailsTo(to, since, about)).at(-1);
       return found !== undefined;
     })
     .toBe(true);
   return found!;
 }
 
+/** How many emails with a code left for `to` since `since`. */
 export async function emailCount(to: string, since: number): Promise<number> {
-  return (await emailsTo(to, since)).length;
+  return (await emailsTo(to, since, CODE)).length;
 }
 
 export const codeOf = (email: CapturedEmail) =>

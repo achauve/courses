@@ -9,6 +9,7 @@ import {
   findMemberByEmail,
   memberId,
   objectKeysOf,
+  readAdmin,
   readAuthConfig,
   readMembersOnly,
 } from "./config";
@@ -286,6 +287,41 @@ describe("readAuthConfig", () => {
           AUTH_MEMBER_3_NAME: "Sam",
         }).members.map((member) => member.displayName),
       ).toEqual(["Camille", "Alex"]);
+    });
+  });
+
+  describe("the administrator, in AUTH_ADMIN (ticket #255)", () => {
+    const { members } = readAuthConfig(PRODUCTION);
+
+    it("is the member of that first name, or nobody without the variable", () => {
+      const adminOf = (value?: string) =>
+        readAuthConfig({ ...PRODUCTION, AUTH_ADMIN: value }).admin;
+      expect(adminOf(" Alex ")).toEqual(members[1]);
+      expect(adminOf()).toBeNull();
+      expect(adminOf("  ")).toBeNull();
+    });
+
+    it("is found however the accents are encoded", () => {
+      const zoe = { ...members[0]!, displayName: "Zoé" };
+      expect(
+        readAdmin({ AUTH_ADMIN: "Zoé".normalize("NFD") }, [zoe]).admin,
+      ).toEqual(zoe);
+    });
+
+    it("is nobody when no member, or several, have the name: said without it, and sign-in goes on", () => {
+      const twins = [members[0]!, { ...members[1]!, displayName: "Camille" }];
+      expect(readAdmin({ AUTH_ADMIN: "Sam" }, members)).toEqual({
+        admin: null,
+        problem: "AUTH_ADMIN is not the first name of a member of AUTH_MEMBERS",
+      });
+      expect(readAdmin({ AUTH_ADMIN: "Camille" }, twins)).toEqual({
+        admin: null,
+        problem:
+          "AUTH_ADMIN is the first name of several members of AUTH_MEMBERS",
+      });
+      expect(
+        readAuthConfig({ ...PRODUCTION, AUTH_ADMIN: "Sam" }).admin,
+      ).toBeNull();
     });
   });
 

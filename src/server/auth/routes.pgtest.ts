@@ -115,6 +115,7 @@ beforeEach(async () => {
       { id: idOf(CAMILLE), email: CAMILLE, displayName: "Camille" },
       { id: idOf(ALEX), email: ALEX, displayName: "Alex" },
     ],
+    admin: null,
     secret: SECRET,
     appUrl: "https://courses.example",
     transport: { kind: "capture", outbox: "unused" },
@@ -1465,6 +1466,151 @@ describe("an email that cannot leave", () => {
     // « Renvoyer » makes up for it: the next request sends.
     expect((await ask(CAMILLE)).status).toBe(200);
     expect(outbox).toHaveLength(1);
+  });
+});
+
+describe("the notice of a new sign-in (ticket #255)", () => {
+  const IPHONE = {
+    "user-agent":
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+  };
+  const notices = () =>
+    outbox.filter(({ subject }) => subject.startsWith("Nouvelle connexion"));
+  const settle = () => Promise.all(deferred.splice(0));
+  const withAdmin = (email: string) => {
+    config = {
+      ...config,
+      admin: config.members.find((member) => member.email === email)!,
+    };
+  };
+
+  it("goes to the member only without an administrator, by the code or by the link", async () => {
+    await signIn(IPHONE);
+    await settle();
+    expect(notices().map(({ to }) => to)).toEqual([CAMILLE]);
+    expect(notices()[0]!.text).toContain(
+      "à votre compte : Safari sur iPhone, le 20 décembre 2026 à 11:00 (heure de Paris).",
+    );
+
+    later(2 * MINUTE);
+    await ask(CAMILLE);
+    expect((await verify({ token: tokenOf(outbox.at(-1)!) })).status).toBe(200);
+    await settle();
+    expect(notices().map(({ to }) => to)).toEqual([CAMILLE, CAMILLE]);
+  });
+
+  it("goes to the administrator too, in a message of their own", async () => {
+    withAdmin(ALEX);
+    await signIn(IPHONE);
+    await settle();
+
+    const [toMember, toAdmin] = notices();
+    expect(notices()).toHaveLength(2);
+    expect(toMember!.to).toBe(CAMILLE);
+    expect(toAdmin!.to).toBe(ALEX);
+    expect(toAdmin!.text).toContain("au compte de Camille : Safari sur iPhone");
+    // Neither shows the address of the other, nor anything that signs in.
+    const texts = notices().map(({ text, html }) => text + html);
+    for (const text of texts) {
+      expect(text).not.toMatch(/@|https?:|\d{6}|198\.51/);
+    }
+  });
+
+  it("goes once when the administrator is the one who signs in", async () => {
+    withAdmin(CAMILLE);
+    await signIn();
+    await settle();
+    expect(notices().map(({ to }) => to)).toEqual([CAMILLE]);
+  });
+
+  it("does not go without a session: a wrong code, a code used twice, another account, an address without account", async () => {
+    withAdmin(ALEX);
+    const other = await ask(CAMILLE);
+    expect(
+      (
+        await verify({
+          challengeId: other.body.challengeId,
+          code: codeOf(outbox.at(-1)!),
+          account: ALEX,
+        })
+      ).status,
+    ).toBe(409);
+    later(61_000);
+    const { challengeId } = (await ask(CAMILLE)).body;
+    const code = codeOf(outbox.at(-1)!);
+    const wrong = code === "000000" ? "111111" : "000000";
+    expect((await verify({ challengeId, code: wrong })).status).toBe(400);
+    const unknown = await ask(INTRUDER);
+    expect(
+      (await verify({ challengeId: unknown.body.challengeId, code })).status,
+    ).toBe(400);
+    await settle();
+    expect(notices()).toEqual([]);
+
+    expect((await verify({ challengeId, code })).status).toBe(200);
+    expect((await verify({ challengeId, code })).status).toBe(410);
+    await settle();
+    expect(notices().map(({ to }) => to)).toEqual([CAMILLE, ALEX]);
+  });
+
+  it("does not go when the session could not be written", async () => {
+    const { body } = await ask(CAMILLE);
+    const code = codeOf(outbox[0]!);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const query = runtime.client.query.bind(runtime.client);
+    let commits = 0;
+    vi.spyOn(runtime.client, "query").mockImplementation(((
+      ...args: Parameters<typeof query>
+    ) => {
+      // The second commit is the one of the session.
+      if (String(args[0]) === "commit" && ++commits === 2) {
+        return Promise.reject(new Error("the connection was lost"));
+      }
+      return query(...args);
+    }) as typeof query);
+
+    expect((await verify({ challengeId: body.challengeId, code })).status).toBe(
+      503,
+    );
+    expect(commits).toBe(2);
+    vi.restoreAllMocks();
+    await settle();
+    expect(notices()).toEqual([]);
+    expect(await sessionCount()).toBe(0);
+  });
+
+  it("holds back neither the sign-in nor the other message when it fails, and the log names the failure only", async () => {
+    withAdmin(ALEX);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { body } = await ask(CAMILLE);
+    const code = codeOf(outbox[0]!);
+    const deliver = send;
+    send = async (message) => {
+      if (message.to === CAMILLE) throw new MailError("Resend answered 500");
+      await deliver(message);
+    };
+    const signedIn = await verify({ challengeId: body.challengeId, code });
+    await settle();
+
+    expect(signedIn.status).toBe(200);
+    expect((await pull(signedIn.cookie!.split(";")[0])).status).toBe(200);
+    expect(notices().map(({ to }) => to)).toEqual([ALEX]);
+    expect(error.mock.calls).toEqual([
+      [
+        "Sign-in: the notice of a new sign-in could not be sent (Resend answered 500)",
+      ],
+    ]);
+  });
+
+  it("does not hold the answer", async () => {
+    const { body } = await ask(CAMILLE);
+    const code = codeOf(outbox[0]!);
+    send = () => new Promise<void>(() => {});
+    expect((await verify({ challengeId: body.challengeId, code })).status).toBe(
+      200,
+    );
+    expect(deferred).toHaveLength(1);
+    deferred = [];
   });
 });
 

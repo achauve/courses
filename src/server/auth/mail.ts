@@ -1,5 +1,6 @@
 /**
- * The sign-in email and how it leaves: through the HTTP API of Resend in
+ * The emails of sign-in (the code, and the notice of a new sign-in) and how
+ * they leave: through the HTTP API of Resend in
  * production, into a local folder everywhere else. Development and tests
  * never send a real email: the tests read the folder.
  */
@@ -8,8 +9,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { APP_NAME } from "@/lib/app";
+import { deviceName } from "@/lib/auth/device-name";
+import { quoted } from "@/lib/quote";
 
 import type { MailTransportConfig } from "./config";
+import type { DeviceDescription } from "./device";
 
 export interface MailMessage {
   to: string;
@@ -22,7 +26,7 @@ export type SendMail = (message: MailMessage) => Promise<void>;
 
 /** The message could not be handed over; nothing about the address. */
 export class MailError extends Error {
-  constructor(reason: string) {
+  constructor(readonly reason: string) {
     super(`The sign-in email could not be sent: ${reason}`);
     this.name = "MailError";
   }
@@ -71,6 +75,79 @@ export function signInMessage(input: {
   return { to, subject, text, html };
 }
 
+const PARIS_DAY = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+const PARIS_TIME = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** « de Camille », « d'Alex ». */
+const of = (name: string) =>
+  /^[aeiouàâäéèêëîïôöùûüœæ]/i.test(name.normalize("NFC"))
+    ? `d'${name}`
+    : `de ${name}`;
+
+/**
+ * The notice of a new sign-in, for the member (`reader` is null) or for the
+ * administrator (`reader` is their first name). All its words are here.
+ *
+ * No link, no code, no network address: it says where to go, and the reader
+ * opens the application as usual. A member disconnects their own devices
+ * only, hence the other advice given to the administrator.
+ */
+export function newSignInMessage(input: {
+  to: string;
+  /** First name of the member who signed in. */
+  member: string;
+  /** First name of the administrator, when the message is for them. */
+  reader: string | null;
+  device: DeviceDescription;
+  at: Date;
+}): MailMessage {
+  const { to, member, reader, device, at } = input;
+  const name = deviceName({
+    browser: device.browser,
+    system: device.system,
+    isInstalled: device.installed === true,
+  });
+  // In the middle of a sentence: « application sur iPhone », « Safari sur… ».
+  const what = name.replace(/^App/, "app");
+  const when = `le ${PARIS_DAY.format(at)} à ${PARIS_TIME.format(at)} (heure de Paris)`;
+  const account =
+    reader === null ? "à votre compte" : `au compte ${of(member)}`;
+  const screen = `la page Compte et l'écran ${quoted("Appareils connectés")}`;
+  const paragraphs = [
+    `Bonjour ${reader ?? member},`,
+    `Un appareil vient de se connecter ${account} : ${what}, ${when}.`,
+    ...(reader === null
+      ? [
+          "C'était vous ? Il n'y a rien à faire.",
+          `Sinon, ouvrez l'application, puis ${screen}, et déconnectez cet appareil.`,
+        ]
+      : [
+          `Si cette connexion vous surprend, voyez avec ${member} : chacun déconnecte ses propres appareils, depuis ${screen}.`,
+        ]),
+  ];
+  const lines = paragraphs.map(
+    (text) =>
+      `    <p>${escapeHtml(text).replaceAll(/ (?=[:?])/g, "&nbsp;")}</p>`,
+  );
+  const subject = `Nouvelle connexion à ${APP_NAME}`;
+  const html = `<!doctype html>
+<html lang="fr">
+  <body style="font-family: system-ui, sans-serif; line-height: 1.5; color: #2b2420">
+${lines.join("\n")}
+  </body>
+</html>`;
+  return { to, subject, text: paragraphs.join("\n\n"), html };
+}
+
 /** Writes each message to a JSON file of the outbox folder. */
 export function captureTransport(outbox: string): SendMail {
   return async (message) => {
@@ -82,7 +159,7 @@ export function captureTransport(outbox: string): SendMail {
       { mode: 0o600 },
     );
     // The file, not its content: no address and no code in the logs.
-    console.info(`Sign-in email captured in ${path.join(outbox, name)}`);
+    console.info(`Email captured in ${path.join(outbox, name)}`);
   };
 }
 

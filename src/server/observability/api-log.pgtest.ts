@@ -69,6 +69,7 @@ beforeAll(async () => {
     ],
     secret: SECRET,
     appUrl: "https://courses.example.test",
+    admin: null,
     transport: { kind: "capture", outbox: "unused" },
   };
   auth = createAuthRoutes({
@@ -119,8 +120,15 @@ function post(path: string, body: unknown, cookie?: string): Request {
   });
 }
 
-/** Signs Camille in, through the routes; gives the cookie and what it holds. */
-async function signIn(): Promise<{ cookie: string; token: string }> {
+/**
+ * Signs Camille in, through the routes; gives the code, the cookie and what it
+ * holds.
+ */
+async function signIn(): Promise<{
+  code: string;
+  cookie: string;
+  token: string;
+}> {
   const asked = await auth.request(
     post("/api/auth/request", { email: CAMILLE }),
   );
@@ -131,13 +139,12 @@ async function signIn(): Promise<{ cookie: string; token: string }> {
   );
   expect(verified.status).toBe(200);
   const cookie = verified.headers.get("set-cookie")!.split(";")[0]!;
-  return { cookie, token: cookie.split("=")[1]! };
+  return { code, cookie, token: cookie.split("=")[1]! };
 }
 
 describe("the lines of the five routes, with a real database", () => {
   it("says what happened in each call, and nothing of what it carried", async () => {
-    const { cookie, token } = await signIn();
-    const code = / : (\d{6})$/m.exec(outbox.at(-1)!.text)![1]!;
+    const { code, cookie, token } = await signIn();
     const device = new TestDevice(database, ALICE);
     const dishId = newId();
     const create = device.create("dishes", dishId, fields.dish(DISH));
