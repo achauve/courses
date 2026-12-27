@@ -29,11 +29,15 @@ function Notice({
   );
 }
 
-/** Shown when a new version of the app is ready to replace this one. */
+/**
+ * Shown when a new version of the app is ready to replace this one, or when
+ * the server refuses this one: then even before the new version is found, as
+ * nothing is synced any more.
+ */
 export function UpdateNotice() {
-  const { updateReady, applyUpdate } = usePwa();
+  const { updateReady, updateRequired, updating, applyUpdate } = usePwa();
 
-  if (!updateReady) {
+  if (!updateReady && !updateRequired) {
     return null;
   }
 
@@ -43,16 +47,25 @@ export function UpdateNotice() {
       icon={<CircleArrowUp aria-hidden="true" className="size-5" />}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p>
-          <span className="font-semibold">Nouvelle version disponible.</span> La
-          page se rechargera pour l’appliquer.
-        </p>
+        {updateRequired ? (
+          <p>
+            <span className="font-semibold">Mise à jour requise.</span> La
+            synchronisation est arrêtée. Vos modifications sont gardées sur cet
+            appareil et partiront après la mise à jour.
+          </p>
+        ) : (
+          <p>
+            <span className="font-semibold">Nouvelle version disponible.</span>{" "}
+            La page se rechargera pour l’appliquer.
+          </p>
+        )}
         <Button
           variant="outline"
           className="h-11 border-input bg-card px-4 font-semibold"
+          disabled={updating}
           onClick={applyUpdate}
         >
-          Mettre à jour
+          {updating ? "Mise à jour…" : "Mettre à jour"}
         </Button>
       </div>
     </Notice>

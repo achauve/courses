@@ -22,6 +22,7 @@ import {
   unregisterServiceWorkers,
   type ServiceWorkerHandle,
 } from "@/lib/pwa/service-worker";
+import { useSyncEngineState } from "@/lib/sync/hooks";
 
 /**
  * How the app can be installed from here:
@@ -34,7 +35,11 @@ export type InstallMode = "ios" | "prompt" | "none";
 export type PwaContextValue = {
   /** A new version is installed and waiting to be activated. */
   updateReady: boolean;
-  /** Activates the waiting version and reloads the page. */
+  /** The server refuses to sync with this version: it is too old. */
+  updateRequired: boolean;
+  /** The new version was asked for; the page is about to reload. */
+  updating: boolean;
+  /** Activates the new version, fetched first if needed, and reloads. */
   applyUpdate: () => void;
   installMode: InstallMode;
   /** Opens the browser's install dialog (`prompt` mode only). */
@@ -43,6 +48,8 @@ export type PwaContextValue = {
 
 const DEFAULT_VALUE: PwaContextValue = {
   updateReady: false,
+  updateRequired: false,
+  updating: false,
   applyUpdate: () => {},
   installMode: "none",
   promptInstall: () => {},
@@ -70,6 +77,7 @@ type PwaProviderProps = {
 
 export function PwaProvider({ serviceWorker, children }: PwaProviderProps) {
   const [updateReady, setUpdateReady] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const serviceWorkerHandle = useRef<ServiceWorkerHandle | null>(null);
@@ -97,6 +105,21 @@ export function PwaProvider({ serviceWorker, children }: PwaProviderProps) {
     };
   }, [serviceWorker]);
 
+  // Kept through the next attempts, which clear the refusal while they last:
+  // the notice would blink at every change. Only a sync that succeeds ends it.
+  const { status, failure } = useSyncEngineState();
+  const [updateRequired, setUpdateRequired] = useState(false);
+  if (failure === "outdated" && !updateRequired) {
+    setUpdateRequired(true);
+  } else if (status === "synced" && updateRequired) {
+    setUpdateRequired(false);
+  }
+  useEffect(() => {
+    if (updateRequired) {
+      serviceWorkerHandle.current?.checkForUpdate();
+    }
+  }, [updateRequired]);
+
   useEffect(() => {
     void requestPersistentStorage();
   }, []);
@@ -118,7 +141,16 @@ export function PwaProvider({ serviceWorker, children }: PwaProviderProps) {
   }, []);
 
   const applyUpdate = useCallback(() => {
-    serviceWorkerHandle.current?.applyUpdate();
+    const handle = serviceWorkerHandle.current;
+    if (!handle) {
+      return;
+    }
+    setUpdating(true);
+    void handle.applyUpdate().then((applied) => {
+      if (!applied) {
+        setUpdating(false);
+      }
+    });
   }, []);
 
   const promptInstall = useCallback(() => {
@@ -137,8 +169,22 @@ export function PwaProvider({ serviceWorker, children }: PwaProviderProps) {
           : "none";
 
   const value = useMemo(
-    () => ({ updateReady, applyUpdate, installMode, promptInstall }),
-    [updateReady, applyUpdate, installMode, promptInstall],
+    () => ({
+      updateReady,
+      updateRequired,
+      updating,
+      applyUpdate,
+      installMode,
+      promptInstall,
+    }),
+    [
+      updateReady,
+      updateRequired,
+      updating,
+      applyUpdate,
+      installMode,
+      promptInstall,
+    ],
   );
 
   return <PwaContext.Provider value={value}>{children}</PwaContext.Provider>;

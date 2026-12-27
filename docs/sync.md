@@ -74,7 +74,7 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 | Code HTTP | `error` | Effet sur l'appareil |
 |---|---|---|
 | 401 | `unauthenticated` | L'appareil se verrouille (`sessionRefused`). File conservée. Avec `"wipe": true` en plus, il se vide : son membre l'a déconnecté depuis un autre appareil ([auth.md](auth.md)). Un `401` sans ce code est traité comme une panne. |
-| 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. |
+| 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. L'application cherche aussitôt une nouvelle version, et un encart avec « Mettre à jour » reste affiché jusqu'à une synchro réussie. |
 | 400 | `invalid_request` | État « erreur ». |
 | 403 | `forbidden_origin` | État « erreur ». |
 | 429 | `too_many_requests` | État « erreur ». File conservée, même lot. L'appareil réessaie seul après `retryAfter` secondes (aussi dans `Retry-After`), une minute au plus, seulement si la page est visible ; cachée, elle attend le retour au premier plan. Un `429` sans ce code est traité comme une panne. |
