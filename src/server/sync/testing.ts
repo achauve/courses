@@ -29,6 +29,15 @@ import { processPush } from "./push";
 import { readRows, type ServerRow } from "./rows";
 
 /** Clock of the server in the tests: later than every gesture, unless said. */
+/** The request a page of the application makes: a browser adds the origin. */
+export function browserRequest(path: string, init?: RequestInit): Request {
+  const origin = "http://localhost:3000";
+  const headers = new Headers(init?.headers);
+  headers.set("host", "localhost:3000");
+  headers.set("origin", origin);
+  return new Request(`${origin}${path}`, { ...init, headers });
+}
+
 export const SERVER_NOW = new Date("2026-12-20T20:00:00.000Z");
 
 export const ALICE: Session = {

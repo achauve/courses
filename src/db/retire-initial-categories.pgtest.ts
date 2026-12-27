@@ -32,6 +32,7 @@ import { createSyncEngine, type SyncEngine } from "@/lib/sync/engine";
 import { SYNC_PATHS } from "@/lib/sync/protocol";
 import type { Session } from "@/server/auth/session";
 import { createSyncRoutes } from "@/server/sync/http";
+import { browserRequest } from "@/server/sync/testing";
 
 const MEMBER: Session = {
   userId: "a11ce000-0000-4000-8000-000000000001",
@@ -80,7 +81,7 @@ class Device {
       fetch: (input, init) => {
         const target = String(input);
         return routes[target === SYNC_PATHS.push ? "push" : "pull"](
-          new Request(`http://localhost:3000${target}`, init),
+          browserRequest(target, init),
         );
       },
     });

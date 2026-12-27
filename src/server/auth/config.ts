@@ -58,7 +58,7 @@ export const AUTH_ENV = {
 } as const;
 
 export const DEFAULT_OUTBOX = ".mail-outbox";
-const MIN_SECRET_LENGTH = 32;
+export const MIN_SECRET_LENGTH = 32;
 
 /** The configuration is incomplete: the names of what is missing, no value. */
 export class AuthConfigError extends Error {

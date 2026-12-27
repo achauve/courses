@@ -38,7 +38,12 @@ test.describe.configure({ mode: "serial" });
 const indicator = (page: import("@playwright/test").Page) =>
   page.getByRole("status").and(page.locator("[data-sync-status]")).first();
 
-const pull = { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 };
+/** A sync asked with the cookies of the page; its origin, as a browser does. */
+const pullFrom = (page: import("@playwright/test").Page) =>
+  page.request.post("/api/sync/pull", {
+    data: { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 },
+    headers: { origin: new URL(page.url()).origin },
+  });
 
 test.beforeEach(async ({}, testInfo) => {
   await resetSignIn(memberOf(testInfo).id);
@@ -87,9 +92,7 @@ test("signs in with the code, sends what waited on the device, and signs out", a
       ),
     )
     .toBe(1);
-  expect(
-    (await page.request.post("/api/sync/pull", { data: pull })).status(),
-  ).toBe(200);
+  expect((await pullFrom(page)).status()).toBe(200);
 
   // The session cookie: HttpOnly, out of reach of the page.
   const cookies = await page.context().cookies();
@@ -119,9 +122,7 @@ test("signs in with the code, sends what waited on the device, and signs out", a
   expect({ ...counts, categories: 0, meta: 0 }).toEqual(
     Object.fromEntries(Object.keys(counts).map((name) => [name, 0])),
   );
-  expect(
-    (await page.request.post("/api/sync/pull", { data: pull })).status(),
-  ).toBe(401);
+  expect((await pullFrom(page)).status()).toBe(401);
   // Only the sign-in screen is left, with no address filled in.
   await page.goto("/plats");
   await expect(page).toHaveURL("/connexion");
@@ -203,9 +204,7 @@ test("offline, asks before losing the changes that could not leave", async ({
   await expect
     .poll(async () => (await readLocalDb(page)).meta)
     .toEqual([{ key: "signedOut", value: { revocationPending: false } }]);
-  expect(
-    (await page.request.post("/api/sync/pull", { data: pull })).status(),
-  ).toBe(401);
+  expect((await pullFrom(page)).status()).toBe(401);
 });
 
 test("signs in a third or fourth member of the family, who reads and writes as the first two (ticket #135)", async ({
@@ -227,7 +226,7 @@ test("signs in a third or fourth member of the family, who reads and writes as t
   await expect(
     page.getByRole("link", { name: `Compte de ${member.displayName}` }).first(),
   ).toBeVisible();
-  const pulled = await page.request.post("/api/sync/pull", { data: pull });
+  const pulled = await pullFrom(page);
   expect(pulled.status()).toBe(200);
   expect((await pulled.json()).members).toContainEqual({
     id: member.id,
@@ -271,9 +270,7 @@ test("signs in with the link of the email", async ({ page }, testInfo) => {
   await expect(
     page.getByRole("link", { name: `Compte de ${member.displayName}` }).first(),
   ).toBeVisible();
-  expect(
-    (await page.request.post("/api/sync/pull", { data: pull })).status(),
-  ).toBe(200);
+  expect((await pullFrom(page)).status()).toBe(200);
 });
 
 test("refuses a wrong code, then an expired one", async ({
@@ -303,9 +300,7 @@ test("refuses a wrong code, then an expired one", async ({
   await expect(
     page.getByRole("button", { name: "Recevoir un nouveau code" }),
   ).toBeVisible();
-  expect(
-    (await page.request.post("/api/sync/pull", { data: pull })).status(),
-  ).toBe(401);
+  expect((await pullFrom(page)).status()).toBe(401);
 });
 
 test("answers an address without account as any other, and sends it nothing", async ({

@@ -68,7 +68,7 @@ Une configuration incomplète ne plante pas le serveur. Les routes de connexion 
    - une adresse sans compte a un défi sans membre (`member_id` nul), dont le code et le lien sont tirés au hasard et jamais envoyés ; aucun e-mail ne part. Voir « Une réponse identique pour toute adresse » ci-dessous.
 2. **Code** (`POST /api/auth/verify`, `{ challengeId, code }`) : un code juste ouvre une session. Un code faux répond `400 invalid_code` avec les essais restants. Un code expiré, déjà utilisé, à court d'essais, ou dont le membre a été retiré de l'environnement depuis l'e-mail répond `410 expired`. Un défi sans membre suit le même chemin : son code tiré au hasard n'est jamais le bon, et `consumeChallenge` ne donne jamais de membre pour lui.
 3. **Lien** (`/connexion#jeton=…`) : la page lit le jeton dans le fragment, l'efface de l'adresse et l'envoie à `verify` (`{ token }`). Le fragment n'atteint jamais un serveur : le jeton n'apparaît dans aucun journal d'accès ni dans un `Referer`. Ouvrir le lien n'a d'effet qu'après exécution de la page, ce qui évite qu'un logiciel qui suit les liens d'un e-mail le consomme.
-4. **Session** : cookie `courses_session`, valable 90 jours. Chaque synchro réussie repousse l'échéance à 90 jours, en base et dans le navigateur (au plus une écriture par heure en base), sans jamais dépasser 6 mois après la connexion (#220).
+4. **Session** : cookie `__Host-courses_session`, valable 90 jours (voir « Le nom du cookie »). Chaque synchro réussie repousse l'échéance à 90 jours, en base et dans le navigateur (au plus une écriture par heure en base), sans jamais dépasser 6 mois après la connexion (#220).
 5. **Déconnexion** (`POST /api/auth/logout`) : la session est révoquée sur le serveur, et le cookie effacé.
 
 Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qui a ses propres cookies : le code est le chemin normal. Son champ déclare `autocomplete="one-time-code"`, et iOS propose le code reçu.
@@ -87,10 +87,11 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Rythme des demandes, par adresse | 1 par minute, 5 par heure, 10 par jour | `DEFAULT_LIMITS` |
 | Rythme des demandes, par origine | 20 par heure, toutes adresses confondues | `DEFAULT_LIMITS` |
 | Stockage | Jeton du lien et jeton de session : SHA-256 (256 bits aléatoires). Code, adresse, adresse réseau et compte d'un membre : HMAC-SHA-256 avec `AUTH_SECRET`, chacun dans son propre contexte. Rien en clair, et aucune empreinte sans clé d'une adresse. | `tokens.ts` |
-| Cookie | `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale, et toujours chez l'hébergeur (`VERCEL_ENV`) | `cookies.ts` |
+| Cookie | Préfixe `__Host-` : le navigateur ne l'accepte que de cet hôte, en HTTPS et pour tout le site (#254). `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale, et toujours chez l'hébergeur (`VERCEL_ENV`) | `cookies.ts` |
 | Taille des entrées | 4 096 octets de body au plus pour `request` et `verify` : au-delà, `400 invalid_request` sans lire la suite. `logout` ne lit aucun body. La longueur est vérifiée avant toute regex : adresse, 254 caractères au plus ; code, 6 ; identifiant de défi, 36 ; jeton, 43. La regex d'une adresse s'exécute en temps linéaire | `MAX_BODY_BYTES`, `readSmallJson`, `src/lib/auth/protocol.ts` |
 | Délais (#253) | Chaque requête SQL a 5 s au plus, attente d'un verrou comprise, et une route 60 s : au-delà, `503 unavailable`, ou l'arrêt de la fonction par l'hébergeur | `src/db/bounded.ts`, `maxDuration` des routes |
-| Origine | Les trois routes refusent une requête venue d'un autre site (`Origin` contre l'hôte) | `isSameOrigin` |
+| Requête | Toutes les routes, synchro comprise, ne prennent que ce que l'application envoie (#254) : un `Origin` égal à l'hôte, sinon `403 forbidden_origin` (absent compris), et un body annoncé en `application/json`, sinon `415 invalid_request`. Contrôlé avant de lire le body, et après le garde pour les routes qui en ont un. Jamais un `401` : un tel refus ne verrouille pas l'appareil et ne ferme pas la session | `refuseForeignRequest` (`src/server/http.ts`) |
+| Objet de l'e-mail | Ne contient jamais le code, qui n'est que dans le corps (décision du foyer, #254) | `signInMessage` |
 | Lien de l'e-mail | Construit sur `APP_URL`, obligatoire en production : jamais sur l'en-tête `Host` de la requête, sauf avec `capture` en développement | `readAppUrl` |
 | Journaux | Ni adresse, ni code, ni jeton : les erreurs nomment des variables, des statuts HTTP ou le nom de l'erreur. Un envoi raté se journalise « Sign-in: … », ce qui ne dit rien d'autre que l'échec d'un envoi | `routes.ts`, `mail.ts` |
 
@@ -120,6 +121,18 @@ L'origine d'une requête est l'adresse réseau que donne l'hébergeur dans `x-re
 Un code a six chiffres. Avec 3 essais par e-mail et 10 e-mails par jour et par adresse, quelqu'un qui connaît une adresse du foyer a 30 essais par jour sur un million de codes : environ 1 chance sur 400 en trois mois d'attaque continue. Chaque essai envoie un e-mail à la personne visée, qui voit l'attaque. Une adresse sans compte n'a aucun code à deviner.
 
 Limite connue : en épuisant le rythme d'une adresse (10 demandes), quelqu'un qui la connaît peut empêcher son titulaire de recevoir un code pendant un jour, sans pouvoir se connecter à sa place. Les sessions ouvertes, de 90 jours, ne sont pas touchées.
+
+### Le nom du cookie
+
+Le cookie s'appelle `__Host-courses_session` depuis #254, et `courses_session` en HTTP sur la machine locale, où le navigateur refuse ce préfixe (développement et tests de bout en bout).
+
+Une session ouverte avant ce changement reste ouverte :
+
+- le serveur lit encore l'ancien nom, **seulement en l'absence du nouveau** ;
+- la synchro suivante donne le nouveau nom à la même session ;
+- l'ancien cookie n'est pas effacé à ce moment-là, pour qu'un retour arrière vers la version précédente ne verrouille personne. Il n'est plus renouvelé et disparaît au plus tard 90 jours après la dernière synchro faite avec cette version. Une déconnexion ou une nouvelle connexion l'efface tout de suite.
+
+**À retirer** 90 jours après la mise en production de #254 : la lecture de l'ancien nom (`readSessionToken`) et `clearedPreviousCookie`.
 
 ### Quand une session prend fin
 
@@ -214,7 +227,7 @@ La base est vidée plutôt que supprimée : supprimer attend que les autres ongl
 
 Décision du foyer (#220) : un membre peut déconnecter un de ses appareils depuis un autre, et cet appareil se vide.
 
-**Les routes**, en `POST`, passent par `requireSession` avant de lire quoi que ce soit, puis contrôlent l'origine :
+**Les routes**, en `POST`, passent par `requireSession` avant de lire quoi que ce soit, puis contrôlent la requête (`refuseForeignRequest`) :
 
 | Route | Réponse |
 |---|---|
@@ -247,7 +260,7 @@ Ne vident **jamais** : une session inconnue, expirée ou remplacée, un secret c
 
 ## En développement et en test
 
-- `pnpm dev` : remplir `.env.local` d'après `.env.example`. Les e-mails sont écrits dans `.mail-outbox/`, un fichier JSON par e-mail ; le code est dans `subject`, le lien dans `text`. Rien n'est envoyé.
+- `pnpm dev` : remplir `.env.local` d'après `.env.example`. Les e-mails sont écrits dans `.mail-outbox/`, un fichier JSON par e-mail ; le code et le lien sont dans `text`. Rien n'est envoyé.
 - `pnpm test` et `pnpm test:db` n'envoient rien non plus : les routes reçoivent un transport en mémoire. `src/server/auth/routes.pgtest.ts` couvre chaque règle du tableau ci-dessus.
 - `pnpm test:e2e` démarre le build avec quatre membres factices dans `AUTH_MEMBERS`, un `AUTH_SECRET` tiré pour l'occasion et partagé avec les processus des tests, le transport `capture` dans `.mail-outbox/e2e` (`e2e/auth-env.ts`), et `APP_URL` sur la machine locale. Chaque navigateur a trois projets Playwright (`playwright.config.ts`) :
   - `<navigateur>-device` enregistre un appareil connecté (`e2e/device.setup.ts`) : le compte du membre dans `meta`, rien d'autre ;

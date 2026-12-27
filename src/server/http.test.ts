@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { TOO_LARGE, readJson, readSmallJson } from "./http";
+import {
+  TOO_LARGE,
+  answer,
+  readJson,
+  readSmallJson,
+  refuseForeignRequest,
+} from "./http";
 
 const LIMIT = 100;
 
@@ -34,6 +40,76 @@ function endless() {
   );
   return { state, stream };
 }
+
+describe("answer", () => {
+  it("is never stored, and sends a header given twice twice", () => {
+    const response = answer(200, {}, [
+      ["Set-Cookie", "a=1"],
+      ["Set-Cookie", "b=2"],
+    ]);
+
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+  });
+});
+
+describe("refuseForeignRequest", () => {
+  const ours = {
+    host: "courses.example",
+    origin: "https://courses.example",
+    "content-type": "application/json",
+  };
+  const without = (name: keyof typeof ours) => {
+    const headers: Record<string, string> = { ...ours };
+    delete headers[name];
+    return headers;
+  };
+
+  it("lets through what the application sends", () => {
+    for (const headers of [
+      ours,
+      { ...ours, "content-type": "Application/JSON; charset=utf-8" },
+      // Behind a proxy, which gives the host the browser asked for.
+      { ...ours, host: "internal", "x-forwarded-host": "courses.example" },
+    ]) {
+      expect(refuseForeignRequest(post("{}", headers))).toBeNull();
+    }
+  });
+
+  it.each([
+    ["of another site", { ...ours, origin: "https://other.example" }],
+    ["of another port", { ...ours, origin: "https://courses.example:8443" }],
+    ["of no site in particular", { ...ours, origin: "null" }],
+    ["without an origin", without("origin")],
+  ])("refuses a request %s", async (_name, headers) => {
+    const response = refuseForeignRequest(post("{}", headers))!;
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "forbidden_origin" });
+  });
+
+  it.each([
+    ["text", { ...ours, "content-type": "text/plain" }],
+    ["a form", { ...ours, "content-type": "multipart/form-data" }],
+    ["almost JSON", { ...ours, "content-type": "application/json-seq" }],
+    [
+      "JSON in a parameter",
+      { ...ours, "content-type": "text/plain; application/json" },
+    ],
+  ])("refuses a body announced as %s", async (_name, headers) => {
+    const response = refuseForeignRequest(post("{}", headers))!;
+
+    expect(response.status).toBe(415);
+    expect(await response.json()).toEqual({ error: "invalid_request" });
+  });
+
+  it("refuses a body that announces nothing", () => {
+    const bytes = new TextEncoder().encode("{}");
+    expect(
+      refuseForeignRequest(post(bytes, without("content-type")))!.status,
+    ).toBe(415);
+  });
+});
 
 describe("readSmallJson", () => {
   it("reads a body up to the limit, not one byte more", async () => {

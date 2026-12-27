@@ -22,7 +22,12 @@ import {
   requireSession,
   type Session,
 } from "@/server/auth/session";
-import { TOO_LARGE, answer, isSameOrigin, readJson } from "@/server/http";
+import {
+  TOO_LARGE,
+  answer,
+  readJson,
+  refuseForeignRequest,
+} from "@/server/http";
 import {
   note,
   noteFailure,
@@ -123,9 +128,8 @@ async function handle<Body, Result>(
     return answer(503, { error: SYNC_ERRORS.unavailable });
   }
   noteSession(request, session);
-  if (!isSameOrigin(request)) {
-    return answer(403, { error: SYNC_ERRORS.forbiddenOrigin });
-  }
+  const foreign = refuseForeignRequest(request);
+  if (foreign !== null) return foreign;
 
   const payload = await readJson(request, MAX_BODY_BYTES[step]);
   if (payload === TOO_LARGE) {

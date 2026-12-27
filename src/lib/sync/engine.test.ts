@@ -1573,6 +1573,7 @@ describe("when a sync cannot be done", () => {
   it.each([
     ["an error of the server", () => refusal(500, "unavailable")],
     ["a refused origin", () => refusal(403, "forbidden_origin")],
+    ["a refused type of body", () => refusal(415, "invalid_request")],
     [
       "an answer that is not JSON",
       () => new Response("<html>", { status: 502 }),
