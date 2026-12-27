@@ -62,3 +62,108 @@ describe("next.config (ticket #204)", () => {
     }
   });
 });
+
+describe("next.config, Content-Security-Policy (ticket #218)", () => {
+  async function everyPathHeaders(): Promise<Record<string, string>> {
+    const config = await load();
+    const rules = (await config.headers?.()) ?? [];
+    const rule = rules.find((entry) => entry.source === "/:path*");
+    return Object.fromEntries(
+      (rule?.headers ?? []).map(({ key, value }) => [key, value]),
+    );
+  }
+
+  it("sends the policy in report-only mode, on every path, in a production build", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "https://abc123@o1.ingest.example.test/42",
+    );
+
+    const headers = await everyPathHeaders();
+
+    expect(headers["Content-Security-Policy-Report-Only"]).toContain(
+      "connect-src 'self' https://o1.ingest.example.test;",
+    );
+    expect(headers["Content-Security-Policy-Report-Only"]).toContain(
+      "report-uri https://o1.ingest.example.test/api/42/security/?sentry_key=abc123",
+    );
+    // What is enforced apart, and only that.
+    expect(headers["Content-Security-Policy"]).toBe("frame-ancestors 'none'");
+  });
+
+  it("names the environment and the release of the build in the report address", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "https://abc123@o1.ingest.example.test/42",
+    );
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "0a1b2c3d");
+
+    const policy = (await everyPathHeaders())[
+      "Content-Security-Policy-Report-Only"
+    ];
+
+    expect(policy).toContain(
+      "report-uri https://o1.ingest.example.test/api/42/security/?sentry_key=abc123&sentry_environment=production&sentry_release=0a1b2c3d",
+    );
+  });
+
+  it("leaves the release out of the report address when the build has none", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "https://abc123@o1.ingest.example.test/42",
+    );
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "");
+
+    const policy = (await everyPathHeaders())[
+      "Content-Security-Policy-Report-Only"
+    ];
+
+    expect(policy).not.toContain("sentry_release");
+  });
+
+  it("has no report address and no Sentry origin without a project address", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+
+    const policy = (await everyPathHeaders())[
+      "Content-Security-Policy-Report-Only"
+    ];
+
+    expect(policy).toContain("connect-src 'self';");
+    expect(policy).not.toContain("report-uri");
+  });
+
+  it("goes on with a project address that cannot be read, without repeating it", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "http://secret-key@host.example.test/x",
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const policy = (await everyPathHeaders())[
+      "Content-Security-Policy-Report-Only"
+    ];
+
+    expect(policy).not.toContain("report-uri");
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-key");
+    warn.mockRestore();
+  });
+
+  it("is not sent by the development server, which needs eval and a websocket", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv(
+      "NEXT_PUBLIC_SENTRY_DSN",
+      "https://abc123@o1.ingest.example.test/42",
+    );
+
+    const headers = await everyPathHeaders();
+
+    expect(headers["Content-Security-Policy-Report-Only"]).toBeUndefined();
+    expect(headers["Content-Security-Policy"]).toBe("frame-ancestors 'none'");
+  });
+});

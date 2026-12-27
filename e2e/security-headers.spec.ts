@@ -33,6 +33,16 @@ test.describe("security headers", () => {
         );
       }
       expect(headers["x-powered-by"], `${name}: x-powered-by`).toBeUndefined();
+      // The policy of ticket #218, in report-only mode: without a project
+      // address (the CI has none), no Sentry origin and no report address.
+      const policy = headers["content-security-policy-report-only"] ?? "";
+      expect(policy, `${name}: report-only policy`).toContain(
+        "default-src 'self'",
+      );
+      expect(policy, `${name}: report-only policy`).toContain(
+        "connect-src 'self';",
+      );
+      expect(policy, `${name}: report-only policy`).not.toContain("report-uri");
     }
   });
 });
