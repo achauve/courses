@@ -226,7 +226,9 @@ export function SignInScreen() {
               ? VERIFY_UNAVAILABLE
               : result.reason === "otherAccount"
                 ? OTHER_ACCOUNT
-                : LINK_EXPIRED,
+                : result.reason === "tooManyRequests"
+                  ? tooManyRequestsMessage(result.retryAfter)
+                  : LINK_EXPIRED,
         });
       }
     })();
@@ -282,6 +284,11 @@ export function SignInScreen() {
       error = { kind: "invalid", attemptsLeft: result.attemptsLeft };
     } else if (result.reason === "unavailable") {
       error = { kind: "message", text: VERIFY_UNAVAILABLE };
+    } else if (result.reason === "tooManyRequests") {
+      error = {
+        kind: "message",
+        text: tooManyRequestsMessage(result.retryAfter),
+      };
     } else if (result.reason === "otherAccount") {
       error = { kind: "message", text: OTHER_ACCOUNT };
     } else {

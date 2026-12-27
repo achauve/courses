@@ -249,6 +249,8 @@ export const SYNC_ERRORS = {
   forbiddenOrigin: "forbidden_origin",
   invalidRequest: "invalid_request",
   tooLarge: "too_large",
+  /** With `retryAfter`, in seconds: the same call may go by then. */
+  tooManyRequests: "too_many_requests",
   clientTooOld: "client_too_old",
   unavailable: "unavailable",
 } as const;

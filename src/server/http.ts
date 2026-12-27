@@ -1,4 +1,6 @@
 /** What every route of the server answers with, and from where it accepts. */
+import { isIPv6 } from "node:net";
+
 import { AUTH_ERRORS } from "@/lib/auth/protocol";
 
 /**
@@ -58,11 +60,33 @@ function isSameOrigin(request: Request): boolean {
  * Network address the request comes from, as the hosting platform gives it
  * (Vercel sets `x-real-ip`, whatever the client sent). Without it, every
  * request counts as one origin. `x-forwarded-for` is not read: its first
- * entry is the client's to choose. Only used to limit the pace of requests,
- * never stored in clear.
+ * entry is the client's to choose.
+ *
+ * Of an IPv6 address, the network only (its first 64 bits): it is what an
+ * access provider gives to one customer, who picks the rest freely. Only used
+ * to limit the pace of requests, never stored in clear.
  */
-export function clientAddress(request: Request): string {
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
+export function clientOrigin(request: Request): string {
+  const address = request.headers.get("x-real-ip")?.trim();
+  if (!address) return "unknown";
+  if (!isIPv6(address)) return address;
+  // An IPv4 address written as an IPv6 one is the same origin as in IPv4.
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  if (mapped !== null) return mapped[1]!;
+  // Without the interface (`%eth0`), and the end written as IPv4 left out:
+  // neither is in the first four groups.
+  const [head, tail] = address.split("%")[0]!.split("::");
+  const groups = (part: string | undefined) => (part ? part.split(":") : []);
+  const before = groups(head);
+  const after = groups(tail);
+  const width = after.length + (after.at(-1)?.includes(".") ? 1 : 0);
+  const zeros = Math.max(0, 8 - before.length - width);
+  const all =
+    tail === undefined
+      ? before
+      : [...before, ...Array<string>(zeros).fill("0"), ...after];
+  const network = all.slice(0, 4).map((group) => parseInt(group, 16));
+  return `${network.map((group) => group.toString(16)).join(":")}::/64`;
 }
 
 /** What `readJson` gives of a body larger than its limit. */

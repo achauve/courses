@@ -286,6 +286,21 @@ describe("rejected mutations", () => {
     ).toBeUndefined();
   });
 
+  it("keeps of a refusal its reason only, nothing of what was written", async () => {
+    const refused = a.create("dishes", newId(), fields.dish("   "));
+    const kept = a.create("dishes", newId(), fields.dish("Aligot"));
+
+    await a.push([refused, kept]);
+
+    expect(await journalOf(refused.id)).toMatchObject([
+      { outcome: "rejected", reason: "invalid_row:name", fields: {} },
+    ]);
+    // The conflict rule reads the fields of the others.
+    expect(await journalOf(kept.id)).toMatchObject([
+      { outcome: "applied", fields: { name: "Aligot" } },
+    ]);
+  });
+
   it("answers a rejected mutation the same way when it comes back", async () => {
     const invalid = a.create("dishes", newId(), fields.dish(""));
     const first = await a.push([invalid]);

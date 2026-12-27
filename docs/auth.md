@@ -57,7 +57,7 @@ Le garde lit les membres et la clé, sans le reste de la configuration (`readMem
 
 **Passage aux comptes par adresse.** Avant #135, l'identité venait du numéro de la variable (`AUTH_MEMBER_1_…`). Au premier déploiement qui lit `AUTH_MEMBERS`, les sessions ouvertes sous l'ancienne identité sont refusées une fois : chaque appareil se verrouille sans rien vider, accepte la même adresse (il compare l'adresse du compte, pas son identifiant), et envoie ses modifications en attente sous la nouvelle identité. Elles ne sont ni refusées ni mises en conflit avec elles-mêmes : la règle de conflit compare les appareils, pas les comptes. Les conflits déjà enregistrés gardent le prénom de leur auteur, parce que `members` garde les lignes des anciens identifiants. Un test le prouve (`routes.pgtest.ts`, « the two accounts of before »).
 
-**Rythme des demandes.** Les limites par adresse ne dépendent pas du nombre de membres. La limite par origine (20 demandes par heure depuis une même adresse réseau) vaut pour toute la famille connectée au même réseau, alors qu'une session dure 90 jours : elle reste telle quelle.
+**Rythme des demandes.** Les limites par adresse e-mail ne dépendent pas du nombre de membres. La limite par origine (20 demandes par heure depuis une même adresse réseau) vaut pour toute la famille connectée au même réseau, alors qu'une session dure 90 jours : elle reste telle quelle.
 
 Une configuration incomplète ne plante pas le serveur. Les routes de connexion répondent `503`, et le journal donne le nom des variables en cause, jamais leur valeur. Sur un build de production, `capture` n'est accepté que si `APP_URL` désigne la machine locale (`localhost`, hors de tout hébergeur) : c'est le cas des tests de bout en bout.
 
@@ -84,8 +84,10 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Durée d'une session | 90 jours après la dernière synchro, et 6 mois calendaires au plus après la connexion, quelle que soit l'activité | `sessionEnd` |
 | Session impossible à ouvrir (#253) | Si la base échoue pendant l'ouverture de la session, le code ou le lien reste utilisable ; l'essai du code, lui, reste décompté : il a sa propre transaction | `verify` |
 | Usage unique | Le code et le lien d'un même e-mail se consomment ensemble, en une seule requête : deux vérifications simultanées n'ouvrent qu'une session | `consumeChallenge` |
-| Rythme des demandes, par adresse | 1 par minute, 5 par heure, 10 par jour | `DEFAULT_LIMITS` |
+| Rythme des demandes, par adresse et par origine | 1 par minute, 5 par heure, 10 par jour pour une même adresse demandée depuis une même origine | `DEFAULT_LIMITS` |
+| Rythme des demandes, par adresse (#253) | Un maximum par heure et par jour, toutes origines confondues | `DEFAULT_LIMITS` |
 | Rythme des demandes, par origine | 20 par heure, toutes adresses confondues | `DEFAULT_LIMITS` |
+| Échecs de `verify`, par origine (#253) | Un maximum par heure, codes et liens confondus. Au-delà, `429` avant de regarder le code : aucun essai n'est dépensé, et un code reste utilisable depuis une autre origine | `DEFAULT_LIMITS`, `failureWait` |
 | Stockage | Jeton du lien et jeton de session : SHA-256 (256 bits aléatoires). Code, adresse, adresse réseau et compte d'un membre : HMAC-SHA-256 avec `AUTH_SECRET`, chacun dans son propre contexte. Rien en clair, et aucune empreinte sans clé d'une adresse. | `tokens.ts` |
 | Cookie | Préfixe `__Host-` : le navigateur ne l'accepte que de cet hôte, en HTTPS et pour tout le site (#254). `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale, et toujours chez l'hébergeur (`VERCEL_ENV`) | `cookies.ts` |
 | Taille des entrées | 4 096 octets de body au plus pour `request` et `verify` : au-delà, `400 invalid_request` sans lire la suite. `logout` ne lit aucun body. La longueur est vérifiée avant toute regex : adresse, 254 caractères au plus ; code, 6 ; identifiant de défi, 36 ; jeton, 43. La regex d'une adresse s'exécute en temps linéaire | `MAX_BODY_BYTES`, `readSmallJson`, `src/lib/auth/protocol.ts` |
@@ -116,11 +118,11 @@ Pour qui se trompe d'adresse, l'écran du code rappelle l'adresse tapée et dit 
 
 La page de connexion est publique : ni la note sous le formulaire (« Application privée. Pas de mot de passe, pas d'inscription. »), ni aucun texte visible sans connexion (e-mail du code, description de l'application dans les balises `<meta>` et le manifest) ne dit qui utilise l'application ni combien d'adresses y ont accès.
 
-L'origine d'une requête est l'adresse réseau que donne l'hébergeur dans `x-real-ip` (Vercel le pose lui-même, quoi qu'envoie le client). `x-forwarded-for` n'est pas lu : sa première entrée est au choix du client. Sans `x-real-ip`, toutes les requêtes comptent comme une seule origine. Derrière un autre hébergeur, il faudra vérifier qu'il pose cet en-tête et écrase celui du client.
+L'origine d'une requête est l'adresse réseau que donne l'hébergeur dans `x-real-ip` (Vercel le pose lui-même, quoi qu'envoie le client). `x-forwarded-for` n'est pas lu : sa première entrée est au choix du client. D'une adresse IPv6, seul le réseau compte (ses 64 premiers bits, `clientOrigin`) : c'est ce qu'un fournisseur d'accès attribue à un client. Sans `x-real-ip`, toutes les requêtes comptent comme une seule origine. Derrière un autre hébergeur, il faudra vérifier qu'il pose cet en-tête et écrase celui du client.
 
-Un code a six chiffres. Avec 3 essais par e-mail et 10 e-mails par jour et par adresse, quelqu'un qui connaît une adresse du foyer a 30 essais par jour sur un million de codes : environ 1 chance sur 400 en trois mois d'attaque continue. Chaque essai envoie un e-mail à la personne visée, qui voit l'attaque. Une adresse sans compte n'a aucun code à deviner.
+Un code a six chiffres. Le nombre d'essais possibles est borné trois fois : par code, par le nombre de codes envoyés à une adresse, et par le nombre d'échecs d'une origine. Chaque code demandé envoie un e-mail à la personne concernée, qui le voit. Une adresse sans compte n'a aucun code à deviner.
 
-Limite connue : en épuisant le rythme d'une adresse (10 demandes), quelqu'un qui la connaît peut empêcher son titulaire de recevoir un code pendant un jour, sans pouvoir se connecter à sa place. Les sessions ouvertes, de 90 jours, ne sont pas touchées.
+Limite connue : quand le rythme d'une adresse e-mail est épuisé, son titulaire attend lui aussi avant de recevoir un code. Les sessions ouvertes, de 90 jours, ne sont pas touchées.
 
 ### Le nom du cookie
 

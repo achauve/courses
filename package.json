@@ -24,6 +24,7 @@
     "test:e2e": "playwright test",
     "db:migrate": "tsx --env-file-if-exists=.env.local src/db/cli/migrate.ts",
     "db:check-runtime": "tsx --env-file-if-exists=.env.local src/db/cli/check-runtime.ts",
+    "db:purge-journal": "tsx --env-file-if-exists=.env.local src/db/cli/purge-journal.ts",
     "db:seed": "tsx --env-file-if-exists=.env.local src/db/cli/seed.ts",
     "db:import-menus": "tsx --env-file-if-exists=.env.local src/db/cli/import-menus.ts"
   },

@@ -77,6 +77,7 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 | 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. |
 | 400 | `invalid_request` | État « erreur ». |
 | 403 | `forbidden_origin` | État « erreur ». |
+| 429 | `too_many_requests` | État « erreur ». File conservée, même lot. L'appareil réessaie seul après `retryAfter` secondes (aussi dans `Retry-After`), une minute au plus. Un `429` sans ce code est traité comme une panne. |
 | 413 | `too_large` | État « erreur ». File conservée ; le lot suivant est deux fois plus petit (voir « Un cycle »). |
 | 500 | `unavailable` | Comme `413`, et de même pour un `504` de l'hébergeur (fonction arrêtée au bout de son temps). |
 | 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant, avec le même lot. |
@@ -136,12 +137,16 @@ Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), 
 | Une requête SQL | 5 s | Transaction annulée, `500` | `STATEMENT_TIMEOUT_MS`, `src/db/bounded.ts` |
 | Attente du verrou des pushes | 15 s | idem | `PUSH_LOCK_TIMEOUT_MS`, idem |
 | Transaction ouverte sans rien faire | 10 s | Postgres ferme la connexion | `IDLE_TRANSACTION_TIMEOUT_MS`, idem |
+| Appels d'une session par minute | Un maximum pour `push`, un autre pour `pull` | `429` jusqu'à la fin de la minute | `CALLS_PER_MINUTE`, `src/server/auth/session.ts` |
 | Durée d'une route | 60 s | L'hébergeur arrête la fonction | `maxDuration` de chaque `route.ts` |
 
-**Une file ne doit jamais rester bloquée par une limite.** Deux garanties :
+**Une file ne doit jamais rester bloquée par une limite.** Trois garanties :
 
 - **Un lot valide passe.** Le plus gros possible (200 mutations avec les textes les plus longs qu'un écran accepte) tient dans le body, et aucune de ses requêtes n'approche 5 s : `http.pgtest.ts` l'envoie. Avant d'allonger un champ ou d'augmenter `PUSH_BATCH_SIZE`, vérifier ce test.
+- **Le rythme permis dépasse ce qu'un appareil peut demander** : une longue file hors ligne envoyée d'un coup, puis une synchro après chaque geste, ne reçoit jamais de `429`. `rate.pgtest.ts` le joue avec le vrai moteur.
 - **Un lot qui échoue rétrécit** (voir « Un cycle ») : ce qui ne passe pas en une fois passe en plusieurs.
+
+**Compter les appels.** Le compte est dans `auth_sessions` (migration `0024`), écrit par la requête qui lit la session : aucun aller-retour de plus, et deux appels simultanés comptent pour deux. La minute commence au premier appel et a une durée fixe ; un appel refusé ne la prolonge pas. Une session finie ou à vider répond toujours `401`, jamais `429`.
 
 **`statement_timeout` compte aussi l'attente d'un verrou.** `processPush` ouvre donc sa transaction avec 15 s, prend le verrou, puis passe à 5 s pour le reste. Les réglages sont posés par `set local` et finissent avec la transaction (voir [deployment.md](deployment.md), « Pour l'équipe »).
 
@@ -161,7 +166,9 @@ Ce qu'un client peut écrire : les champs métier ; `deletedAt: null` (restaurer
 
 ### Journal (`sync_journal`)
 
-Une ligne par mutation traitée : identifiant de mutation (unique), auteur, appareil, table et ligne visées, parent de la ligne (pour les ingrédients et les liens plat–catégorie), type, **champs réellement écrits** (un champ envoyé avec la valeur que le serveur a déjà n'est pas une écriture), version de base, version connue, résultat, ligne en conflit, ligne réellement écrite et version qu'elle a reçue, heure de l'action, date de réception ; avec la suppression d'un plat déplacé, la ligne où il est allé (`moved_to`, migration `0021`).
+Une ligne par mutation traitée : identifiant de mutation (unique), auteur, appareil, table et ligne visées, parent de la ligne (pour les ingrédients et les liens plat–catégorie), type, **champs réellement écrits** (un champ envoyé avec la valeur que le serveur a déjà n'est pas une écriture), version de base, version connue, résultat, ligne en conflit, ligne réellement écrite et version qu'elle a reçue, heure de l'action, date de réception ; avec la suppression d'un plat déplacé, la ligne où il est allé (`moved_to`, migration `0021`). D'une mutation refusée, seule la raison est gardée, pas les champs.
+
+**Purge (#253).** À chaque déploiement, `pnpm db:purge-journal` supprime les mutations **refusées** de plus de 90 jours (`src/db/purge-journal.ts`). Les mutations appliquées et les conflits ne sont jamais purgés : la règle de conflit les lit, aussi vieux soient-ils. Une mutation refusée qui reviendrait après sa purge serait simplement jugée de nouveau.
 
 ### Règle de conflit
 
