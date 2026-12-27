@@ -28,14 +28,42 @@ const TOKEN = "[token]";
 const SECRET = "[removed]";
 
 /**
+ * How much of a text is read at all. Every function below that rewrites a text
+ * applies it before its patterns, so that the time it takes has a limit
+ * whatever it is given.
+ */
+const MAX_INPUT = 2000;
+
+/**
+ * The start of a text too long to be read whole, without its last word: cut
+ * in two, an address or a token would no longer be recognised.
+ */
+function boundedText(text: string): string {
+  if (text.length <= MAX_INPUT) return text;
+  const start = text.slice(0, MAX_INPUT);
+  let end = start.length;
+  while (end > 0 && !/\s/.test(start.charAt(end - 1))) end -= 1;
+  return start.slice(0, end);
+}
+
+/** The same for an address: without its parameters, then its last segment. */
+function boundedUrl(url: string): string {
+  if (url.length <= MAX_INPUT) return url;
+  const path = scrubScriptUrl(url);
+  if (path.length <= MAX_INPUT) return path;
+  return path.slice(0, path.lastIndexOf("/", MAX_INPUT - 1) + 1);
+}
+
+/**
  * An address reduced to its path: no origin, no `?` and no `#`; an address
  * that is not an `http(s)` one is `/`. What cannot be read as an address is
  * cut at the first `?` or `#`.
  */
 export function scrubUrl(url: string): string {
   if (typeof url !== "string") return "/";
+  const read = boundedUrl(url);
   try {
-    const parsed = new URL(url, "http://path.invalid");
+    const parsed = new URL(read, "http://path.invalid");
     // `data:`, `mailto:`, `blob:`, `javascript:`: what follows the scheme is
     // not a path, and may be the content itself.
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "/";
@@ -43,15 +71,40 @@ export function scrubUrl(url: string): string {
   } catch {
     // What cannot be read as an address is cut at its parameters; one that
     // carries a user or a scheme is not a path at all.
-    const path = url.split(/[?#]/)[0] ?? "";
+    const path = scrubScriptUrl(read);
     if (path === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return "/";
     return withoutAddresses(path);
   }
 }
 
-/** An e-mail address written in a path, plainly or as `%40`. */
-function withoutAddresses(path: string): string {
-  return path.replace(EMAIL_IN_TEXT, EMAIL);
+/**
+ * The e-mail addresses written in a text, plainly (`@`) or as in an address of
+ * a page (`%40`), replaced. Each run of characters an address may hold is read
+ * once, part by part between its `@`: one pattern for the whole address would
+ * try again from every character of a long run.
+ */
+function withoutAddresses(text: string): string {
+  return text.replace(ADDRESS_CHARACTERS, (run) => {
+    const parts = run.split("@");
+    const kept: string[] = [];
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index] ?? "";
+      if (part !== "" && isDomain(parts[index + 1] ?? "")) {
+        kept.push(EMAIL);
+        index += 1;
+        continue;
+      }
+      // Something comes before the `%40`, and a domain after it.
+      const at = part.indexOf("%40", 1);
+      kept.push(at !== -1 && isDomain(part.slice(at + 3)) ? EMAIL : part);
+    }
+    return kept.join("@");
+  });
+}
+
+/** Whether a dot stands between two characters: `example.test`. */
+function isDomain(part: string): boolean {
+  return part.slice(1, -1).includes(".");
 }
 
 /**
@@ -67,9 +120,8 @@ export function scrubScriptUrl(url: string): string {
 // An address or a path with parameters runs to the next space or quote: a
 // closing bracket may belong to the parameters (`?q=(maison)%20pommes`).
 const ADDRESS_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
-// An address written plainly (`@`) or as in an address of a page (`%40`).
-const EMAIL_IN_TEXT =
-  /[^\s@<>"'()[\]]+(?:@|%40)[^\s@<>"'()[\]]+\.[^\s@<>"'()[\]]+/gi;
+// What an e-mail address is made of, its `@` included.
+const ADDRESS_CHARACTERS = /[^\s<>"'()[\]]+/g;
 const PATH_WITH_QUERY = /(\/[\w\-./%~]*)[?#][^\s"'<>]+/g;
 const NAMED_SECRET =
   /\b(token|jeton|secret|password|cookie|authorization|apikey|api_key)(=|:\s*)[^\s"'&;,]+/gi;
@@ -84,10 +136,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export function scrubText(text: string): string {
   if (typeof text !== "string") return "";
-  return text
+  const addressesCut = boundedText(text)
     .replace(ADDRESS_IN_TEXT, (address) => scrubUrl(address))
-    .replace(PATH_WITH_QUERY, "$1")
-    .replace(EMAIL_IN_TEXT, EMAIL)
+    .replace(PATH_WITH_QUERY, "$1");
+  return withoutAddresses(addressesCut)
     .replace(NAMED_SECRET, (_match, name: string) => `${name}=${SECRET}`)
     .replace(LONG_RUN, (run) => (UUID.test(run) ? run : TOKEN));
 }
@@ -99,11 +151,40 @@ export function scrubText(text: string): string {
  * character a selector made of tags and classes does not need.
  */
 export function selectorOnly(text: string): string {
-  return text
-    .replace(/\[(?:"[^"]*"|'[^']*'|[^\]])*\]/g, "")
+  return withoutBrackets(text.slice(0, MAX_INPUT))
     .replace(/#[^\s.>:]*/g, "")
     .replace(/[^\w.:\-/> ]/g, "")
     .slice(0, 300);
+}
+
+/**
+ * The text without what stands between brackets, brackets included, read once
+ * from start to end. A bracket between quotes closes nothing; a quote that is
+ * never closed is an ordinary character. What follows a bracket that is never
+ * closed goes too: it is an attribute cut short.
+ */
+function withoutBrackets(text: string): string {
+  let kept = "";
+  let start = 0;
+  for (;;) {
+    const open = text.indexOf("[", start);
+    if (open === -1) return kept + text.slice(start);
+    kept += text.slice(start, open);
+    start = afterBracket(text, open + 1);
+  }
+}
+
+/** Where the text goes on after the bracket opened just before `from`. */
+function afterBracket(text: string, from: number): number {
+  for (let index = from; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (character === "]") return index + 1;
+    if (character === '"' || character === "'") {
+      const close = text.indexOf(character, index + 1);
+      if (close !== -1) index = close;
+    }
+  }
+  return text.length;
 }
 
 const NUMBER_KEYS = ["status_code", "request_body_size", "response_body_size"];
