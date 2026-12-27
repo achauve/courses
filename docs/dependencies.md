@@ -1,6 +1,6 @@
-# Dépendances : délai de maturité, audit, OpenTelemetry et scripts d'installation
+# Dépendances : délai de maturité, audit, OpenTelemetry, peer dependencies et scripts d'installation
 
-Ce que le dépôt fait pour qu'une version de dépendance **fraîchement publiée** n'entre pas dans l'application avant d'avoir été éprouvée, pour que les dépendances qui ont un avis de sécurité connu se voient, pour que les paquets OpenTelemetry restent dans ce que `@vercel/otel` supporte, et pour qu'aucun code d'une dépendance ne s'exécute à l'installation. Tout est dans le dépôt : aucun réglage de GitHub ni de compte externe n'est en jeu.
+Ce que le dépôt fait pour qu'une version de dépendance **fraîchement publiée** n'entre pas dans l'application avant d'avoir été éprouvée, pour que les dépendances qui ont un avis de sécurité connu se voient, pour que les paquets OpenTelemetry restent dans ce que `@vercel/otel` supporte, pour qu'aucun paquet ne soit installé hors des versions que ses dépendants déclarent supporter, et pour qu'aucun code d'une dépendance ne s'exécute à l'installation. Tout est dans le dépôt : aucun réglage de GitHub ni de compte externe n'est en jeu.
 
 ## Le délai de maturité : 3 jours
 
@@ -89,6 +89,55 @@ Le moment : une version de `@vercel/otel` dont les `peerDependencies` couvrent l
 3. Mettre à jour le tableau de bornes de cette section.
 
 **Cas urgent** (correctif de sécurité hors bornes) : le dire au chef de projet. Choix possibles, du plus prudent au moins prudent : attendre la version de `@vercel/otel` qui suit, mesurer la télémétrie sur une version précise avant de décider, ou accepter l'écart pour une version précise. Le contrôle de la CI n'a pas d'exception volontaire : l'écart se décide dans une PR visible qui modifie le script ou le test, jamais par un contournement silencieux.
+
+## Peer dependencies : aucun écart non décidé
+
+**La règle** : un paquet déclare, en `peerDependencies`, avec quelles versions d'un autre paquet il fonctionne (`eslint-plugin-react` : ESLint 3 à 9). Le fichier de verrouillage ne contient aucun paquet installé **hors** de ces bornes, sauf écart **accepté, justifié et daté** dans `scripts/peer-exceptions.json`.
+
+**Pourquoi** : hors des bornes, pnpm installe quand même et n'écrit qu'un avertissement que la CI ne lit pas. Une PR de mise à jour (Dependabot ou non) peut donc être verte alors qu'elle installe un ensemble que ses propres paquets ne déclarent pas supporter, et ce qui casse ne se voit qu'à l'exécution. C'est ce qui s'est passé avec OpenTelemetry (section précédente).
+
+**Le contrôle** : `scripts/check-peers.mjs`, joué par `pnpm test` (donc par `Quality checks`, sans étape ni contrôle obligatoire de plus). Il lance `pnpm peers check --lockfile-only --json`, qui lit le fichier de verrouillage seul (sans réseau, sans installation, sans rien changer) et lit les bornes écrites à la façon de npm (`^2 || ^3`, `>=1.3.0 <1.10.0`…), puis compare ce qu'il trouve à la liste d'exceptions :
+
+| Cas                                                                   | Résultat                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Un écart (version installée hors de la borne) qui n'est pas listé     | **Échec**, avec le message ci-dessous.                                          |
+| Une exception listée dont l'écart n'existe plus                       | **Échec** : retirer l'entrée (la liste ne doit pas vieillir).                   |
+| Un peer **obligatoire** absent, ou un conflit entre peers             | **Échec**, sans exception possible : corriger les dépendances.                  |
+| Une exception utilisée dont la date de revue est passée               | **Avertissement** seulement (texte « Warning: … » dans la sortie), pas d'échec. |
+| Un peer **optionnel** absent                                          | Rien (pnpm ne le signale pas). Un peer optionnel installé hors borne échoue.    |
+
+**Lire un échec** : le message dit, pour chaque écart, le paquet qui déclare la borne, sa version, le paquet concerné, la borne et la version installée :
+
+```text
+1. eslint-plugin-example@1.2.3 supports "eslint" ^9, and the lockfile installs 10.17.0.
+```
+
+Ici, `eslint-plugin-example` 1.2.3 ne supporte qu'ESLint 9, et le fichier de verrouillage installe ESLint 10.17.0. Les écarts viennent le plus souvent d'une PR de Dependabot qui monte une version majeure d'un côté seulement. Dans l'ordre : (1) une version **dans** la borne existe-t-elle ? la demander à la main plutôt que la version majeure ; (2) le dépendant a-t-il une version plus récente qui supporte la nouvelle (`pnpm view <dépendant> peerDependencies`) ? la mettre à jour dans la même PR ; (3) sinon, attendre, ou accepter l'écart (ci-dessous). Pour jouer le contrôle à la main : `node scripts/check-peers.mjs` lit le fichier de verrouillage du dépôt ; pour en contrôler un autre (celui d'une PR, par exemple, lu avec `git show <commit>:pnpm-lock.yaml`), le donner sur l'entrée standard : `node scripts/check-peers.mjs --stdin < autre-pnpm-lock.yaml`. Le script ne prend aucun chemin en argument. Codes de sortie : 0 (rien à dire), 1 (échec du contrôle), 2 (le contrôle n'a pas pu tourner : pnpm absent, sortie illisible, liste d'exceptions mal formée ; jamais un faux « vert »).
+
+**Accepter un écart** : ajouter une entrée à `scripts/peer-exceptions.json`, dans la PR qui crée l'écart (le chef de projet décide) :
+
+```json
+{
+  "dependent": "eslint-plugin-example",
+  "peer": "eslint",
+  "installedMajor": 10,
+  "reason": "Pourquoi l'écart est sans danger, et ce qui permettra de le retirer.",
+  "reviewBy": "2027-03-27"
+}
+```
+
+- `dependent` : le paquet qui déclare la borne (celui du message, avant le `@`) ; `peer` : le paquet installé hors borne ; `installedMajor` : la version **majeure** installée. L'exception ne couvre pas la majeure suivante : ESLint 11 sera un nouvel écart à décider. Une montée mineure ou corrective (10.17 → 10.18) ne change rien. La version du dépendant n'est pas dans la clé : une nouvelle version qui a le même écart reste couverte ; dès qu'elle le supprime, l'entrée devient inutile et le contrôle échoue (voir le tableau).
+- `reason` : en une ou deux phrases, pourquoi l'écart est accepté (qu'est-ce qui a été constaté) et la condition pour retirer l'entrée. Elle est reprise dans le message quand l'entrée devient inutile.
+- `reviewBy` : une date `AAAA-MM-JJ`, **trois mois** au plus après l'ajout. Passée, le contrôle avertit sans échouer : relire l'écart (le dépendant a-t-il suivi ?), puis repousser la date ou retirer l'entrée.
+- Le fichier est vérifié à chaque exécution : une entrée sans raison, sans date ou mal datée fait échouer le contrôle avec le numéro de l'entrée.
+
+**Départ** : les trois écarts de `main` au 27 décembre 2026. Le projet utilise ESLint 10 ; `eslint-config-next` 16.5.3 amène `eslint-plugin-import`, `eslint-plugin-jsx-a11y` et `eslint-plugin-react`, qui déclarent ESLint 9 au plus. `pnpm lint` passe avec cet ensemble ; revue au 27 mars 2027.
+
+**À ne pas faire** : régler `allowedVersions` ou `peerDependencyRules` dans `pnpm-workspace.yaml` pour faire taire un écart. Cela cache l'écart au contrôle sans trace de la raison ni de la date ; l'exception, elle, est visible, justifiée et datée.
+
+**Ce que cela coûte** : une PR qui monte une version majeure d'un côté seulement (Dependabot, par exemple) échoue tant que le dépendant ne suit pas ; il faut une petite PR (une exception, ou une mise à jour groupée), ou attendre. C'est voulu : c'était déjà un écart, mais invisible. Un changement de la **forme** de la sortie JSON de pnpm (non documentée à ce jour : la page de `pnpm peers` dit seulement « Print the issues in JSON format ») fait échouer le test sur le fichier d'exemple lors d'une montée de pnpm : la PR de pnpm doit alors adapter `collectIssues` dans le script.
+
+**Rapport avec le contrôle d'OpenTelemetry** : ce contrôle général aurait arrêté chacune des quatre PR de Dependabot #260 à #263 (vérifié sur leurs fichiers de verrouillage : il nomme les paquets `@opentelemetry/*` hors borne), et la PR #260 aussi pour `@opentelemetry/api` 1.10, que celui d'OpenTelemetry ne voit pas. Il ne le remplace pourtant pas tout à fait : `scripts/check-otel-peers.mjs` (section précédente) refuse **toute** version installée hors des bornes de `@vercel/otel`, même une seconde copie qui ne sert pas de peer à `@vercel/otel`, et n'a pas de liste d'exceptions ni besoin de pnpm. Les deux sont gardés ; le second pourra être retiré si le premier suffit, sur décision du chef de projet.
 
 ## Les scripts d'installation : aucune dépendance n'a le droit d'en exécuter
 
