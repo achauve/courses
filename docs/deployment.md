@@ -146,6 +146,27 @@ Une variable ajoutée ou modifiée **n'agit que sur les prochains déploiements*
 
 Si une variable manque ou est mal formée, le journal de build la nomme (jamais sa valeur) et **le déploiement échoue avant d'avoir rien construit** : la version en ligne n'est pas touchée.
 
+### Quelles variables le build lit réellement
+
+Le build de production (`pnpm build:vercel`, `scripts/vercel-build.ts`) fait tourner du code qui n'est pas le nôtre (Next.js, le plugin de Sentry, les dépendances) : **toute variable donnée au build est lisible par ce code**. Moins le build en reçoit, moins il y a à protéger. Ce qui suit est tiré du code ; à chaque ligne, « lit » veut dire que le code du build ou de la migration y accède.
+
+| Variable                                                                                                           | Ce que le build en fait                                                                                                                                      | L'application en marche la lit-elle ? |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| `VERCEL_ENV`, `VERCEL`, `VERCEL_GIT_COMMIT_SHA`, `NODE_ENV` (fournies par Vercel ou par Next.js)                    | Production ou non (migrations, contrôle) ; nom de la _release_ de Sentry (le commit) ; `VERCEL` et `VERCEL_ENV` règlent le tunnel du SDK de Sentry.        | Non, sauf `VERCEL_ENV` (cookies).     |
+| `NEXT_PUBLIC_SENTRY_DSN`                                                                                           | **Écrite dans le code** envoyé aux téléphones.                                                                                                              | Oui (serveur et navigateur).          |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`                                                                | **Seulement le build** : envoi des _source maps_ à Sentry. Le jeton est le seul secret qui ne sert qu'au build.                                              | Non.                                  |
+| `DATABASE_URL_UNPOOLED`                                                                                            | **Seulement le build** : `pnpm db:migrate` à la fin (et l'import de menus, à la main). Contrôlée avant le build.                                             | Non.                                  |
+| `DATABASE_URL`                                                                                                     | **Contrôlée seulement** (présente, bien formée, avec `-pooler`) ; le build n'ouvre pas la base avec elle.                                                    | Oui (chaque requête).                 |
+| `AUTH_MEMBERS`, `AUTH_SECRET`, `AUTH_MAIL_FROM`, `RESEND_API_KEY`, `APP_URL`, `AUTH_MAIL_TRANSPORT`, `AUTH_MAIL_OUTBOX` | **Contrôlées seulement** (`checkProductionEnvironment` lit la configuration de connexion avec les règles de la production) ; le build ne s'en sert pour rien. | Oui (connexion, e-mails).             |
+| `ENABLE_EXPERIMENTAL_COREPACK`                                                                                     | Lue par Vercel pour installer pnpm.                                                                                                                          | Non.                                  |
+
+Ce que cela dit :
+
+- **Aujourd'hui, aucune variable ne peut être retirée du build sans changer le code** : celles de la connexion et de la base sont lues par le contrôle, qui sert justement à faire échouer un déploiement incomplet avant de construire. Les retirer du build ferait échouer ce contrôle.
+- **Les variables qui ne servent qu'au build** (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `DATABASE_URL_UNPOOLED`) sont, à l'inverse, **données aussi à l'application en marche**, qui n'en a pas besoin. `DATABASE_URL_UNPOOLED` et `SENTRY_AUTH_TOKEN` sont les deux à surveiller : l'une ouvre la base en connexion directe, l'autre peut écrire dans le projet Sentry.
+- **Ce que Vercel permet de régler** : **à constater** dans votre compte (Settings → Environment Variables, et la page d'une variable). Je ne connais pas de réglage qui réserve une variable au seul build ou au seul fonctionnement ; s'il en existe un, il se règle là, **dans votre compte, après lecture de cette section** : cette PR ne règle rien. Rien n'est à changer tant que ce n'est pas constaté.
+- **Pistes, pour le chef de projet (rien n'est fait ici)** : que le contrôle de production ne lise que la _présence_ des variables d'exécution (sans leur valeur), ou le déplacer à l'exécution ; faire envoyer les _source maps_ par une étape séparée avec son propre jeton.
+
 ## Étape 6 : réglages de Vercel à contrôler
 
 **Settings** du projet, un coup d'œil à chaque point :
@@ -674,6 +695,7 @@ curl -sI https://courses.example.test | grep -i strict-transport-security
 
 - **Connexion obligatoire** pour tout ce qui touche aux données : seules les adresses des membres du foyer, déclarées dans la variable d'environnement `AUTH_MEMBERS`, peuvent recevoir un code (voir [`auth.md`](auth.md)). La page de connexion est publique ; le reste de l'application n'affiche que ce que contient l'appareil, et la synchronisation refuse tout sans session.
 - **Headers de sécurité** : voir la section précédente (pas de type deviné, pas d'affichage dans le cadre d'un autre site, fonctions du navigateur non utilisées fermées).
+- **Dépendances** : une version n'est installée que 3 jours après sa publication (pnpm) et proposée que 3 jours après (Dependabot), aucune dépendance n'exécute de script à l'installation, et un audit en CI signale les avis de sécurité connus : voir `docs/dependencies.md`.
 - **Pas d'indexation** : `robots.txt` interdit tous les robots et chaque réponse porte `X-Robots-Tag: noindex, nofollow, noarchive`. Aucune page n'apparaît dans un moteur de recherche (contrôle à l'étape 7).
 - **Un secret qui a pu fuir, un membre à retirer, un appareil perdu** : [`incident.md`](incident.md) dit quoi faire, dans quel ordre, et ce qu'on doit voir.
 - **Refus de démarrer sans configuration** : la configuration de connexion est contrôlée à chaque requête (les routes de connexion répondent alors une erreur d'indisponibilité, journal à l'appui) **et**, depuis ce guide, **au build** : un déploiement de production auquel il manque une variable échoue avant d'avoir rien construit. `AUTH_SECRET` et `APP_URL` sont obligatoires, le transport `capture` est refusé.
