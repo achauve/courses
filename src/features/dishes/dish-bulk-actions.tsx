@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
 import {
   useLocalStore,
   useUpcomingMealsOf,
@@ -33,12 +32,15 @@ type DishBulkActionsProps = {
   categories: readonly Category[];
   today: CivilDate;
   onClear: () => void;
+  onMerge: () => void;
+  /** Shows a message, with « Annuler » when there is something to undo. */
+  notify: (message: string, onUndo?: () => void) => void;
 };
 
 /**
  * The bulk actions of the table (ticket #107): the bar while dishes are
- * checked, the confirmation of a deletion, and the message that offers to
- * undo what was done. Each action is one gesture of the local store; the
+ * checked, the confirmation of a deletion, and what the message that offers
+ * to undo says. Each action is one gesture of the local store; the
  * selection stays.
  */
 export function DishBulkActions({
@@ -46,15 +48,10 @@ export function DishBulkActions({
   categories,
   today,
   onClear,
+  onMerge,
+  notify,
 }: DishBulkActionsProps) {
   const store = useLocalStore();
-  const [notice, setNotice] = useState<UndoNotice | null>(null);
-  const noticeCount = useRef(0);
-  const show = useCallback((message: string, onUndo?: () => void) => {
-    noticeCount.current += 1;
-    setNotice({ id: noticeCount.current, message, onUndo });
-  }, []);
-  const dismissNotice = useCallback(() => setNotice(null), []);
 
   // The dishes asked about, as they were when « Supprimer » was pressed:
   // kept while the dialog closes, so that its text stays.
@@ -75,19 +72,19 @@ export function DishBulkActions({
     action(ids).then(
       ({ count, changes }) => {
         if (count === 0) {
-          show(NOTHING_CHANGED);
+          notify(NOTHING_CHANGED);
           return;
         }
-        show(message(count), () => {
+        notify(message(count), () => {
           store.dishes.undo(changes).catch((error: unknown) => {
             console.error(error);
-            show(BULK_FAILED);
+            notify(BULK_FAILED);
           });
         });
       },
       (error: unknown) => {
         console.error(error);
-        show(BULK_FAILED);
+        notify(BULK_FAILED);
       },
     );
   };
@@ -126,6 +123,7 @@ export function DishBulkActions({
               (count) => courseSetMessage(course, count),
             )
           }
+          onMerge={onMerge}
           onDelete={() => {
             setDeleting(dishes);
             setAsking(true);
@@ -141,13 +139,6 @@ export function DishBulkActions({
         description={bulkDeletionText(deletingNames, upcoming ?? [])}
         confirmLabel={deletionConfirmLabel(deleting.length)}
         destructive
-      />
-
-      <UndoToast
-        notice={notice}
-        onDismiss={dismissNotice}
-        // Above the bar while it is there: two lines, then one from 1280 px.
-        className={dishes.length > 0 ? "lg:bottom-36 xl:bottom-24" : undefined}
       />
     </>
   );

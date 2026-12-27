@@ -655,6 +655,7 @@ export function useHistory(
 export { countPlannedMeals, NO_MEAL_USE } from "./queries";
 export type { History, HistoryWeek } from "./history";
 export type { BulkChange, BulkResult } from "./bulk";
+export type { DishMerge } from "./merge";
 export type {
   CategoryView,
   DayMeals,

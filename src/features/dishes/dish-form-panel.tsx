@@ -14,6 +14,8 @@ export type DishFormPanelProps = {
   onOpenDish: (dishId: string) => void;
   /** After a save, with the id of the dish; `onClose` by default. */
   onSaved?: (dishId: string) => void;
+  /** Merges the dish with another one; not offered without it. */
+  onMerge?: (dish: DishView) => void;
   subtitle?: string;
   submitLabel?: string;
   /** From 1024 px, on the right of the screen: from the table of dishes. */
@@ -27,6 +29,7 @@ export function DishFormPanel({
   onClose,
   onOpenDish,
   onSaved = onClose,
+  onMerge,
   subtitle,
   submitLabel,
   side,
@@ -52,6 +55,7 @@ export function DishFormPanel({
       onClose={onClose}
       onSaved={onSaved}
       onDeleted={onClose}
+      onMerge={onMerge}
       onOpenDish={onOpenDish}
       subtitle={subtitle}
       submitLabel={submitLabel}
