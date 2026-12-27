@@ -7,7 +7,7 @@
  */
 import type { ClientBase } from "pg";
 
-import { getPool } from "@/db/pool";
+import { oneByOne, poolOneByOne } from "@/db/bounded";
 import {
   AUTH_ERRORS,
   disconnectRequestSchema,
@@ -32,7 +32,7 @@ import { hashToken } from "./tokens";
 type Db = Pick<ClientBase, "query">;
 
 export interface DeviceRoutesOptions {
-  /** Runs one statement at a time: no transaction, so no connection held. */
+  /** Runs one statement at a time: no connection held between two. */
   db?: () => Db;
   guard?: (request: Request) => Promise<Session>;
   now?: () => Date;
@@ -48,7 +48,8 @@ const MAX_BODY_BYTES = 1024;
 export function createDeviceRoutes(
   options: DeviceRoutesOptions = {},
 ): DeviceRoutes {
-  const db = options.db ?? getPool;
+  const { db: given } = options;
+  const db = given === undefined ? poolOneByOne : () => oneByOne(given());
   const guard = options.guard ?? ((request) => requireSession(request));
   const now = options.now ?? (() => new Date());
 

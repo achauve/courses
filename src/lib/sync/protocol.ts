@@ -248,6 +248,7 @@ export const SYNC_ERRORS = {
   unauthenticated: "unauthenticated",
   forbiddenOrigin: "forbidden_origin",
   invalidRequest: "invalid_request",
+  tooLarge: "too_large",
   clientTooOld: "client_too_old",
   unavailable: "unavailable",
 } as const;

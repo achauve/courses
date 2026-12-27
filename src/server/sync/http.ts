@@ -5,6 +5,7 @@
 import type { ClientBase } from "pg";
 import { z } from "zod";
 
+import { oneByOne } from "@/db/bounded";
 import { getPool } from "@/db/pool";
 import {
   MIN_CLIENT_SCHEMA_VERSION,
@@ -21,7 +22,7 @@ import {
   requireSession,
   type Session,
 } from "@/server/auth/session";
-import { answer, isSameOrigin } from "@/server/http";
+import { TOO_LARGE, answer, isSameOrigin, readJson } from "@/server/http";
 import {
   note,
   noteFailure,
@@ -46,6 +47,12 @@ const connectToPool: Connect = async () => {
   const client = await getPool().connect();
   return { client, release: () => client.release() };
 };
+
+/**
+ * The largest body read. A full push of the longest mutations a screen can
+ * write fits in it (`http.pgtest.ts`): a queue must never be stopped by it.
+ */
+export const MAX_BODY_BYTES = { push: 2 * 1024 * 1024, pull: 4096 } as const;
 
 const versionSchema = z.object({ schemaVersion: z.number().int() });
 
@@ -120,11 +127,9 @@ async function handle<Body, Result>(
     return answer(403, { error: SYNC_ERRORS.forbiddenOrigin });
   }
 
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return answer(400, { error: SYNC_ERRORS.invalidRequest });
+  const payload = await readJson(request, MAX_BODY_BYTES[step]);
+  if (payload === TOO_LARGE) {
+    return answer(413, { error: SYNC_ERRORS.tooLarge });
   }
   // The version is read first: a client that is too old may send a request
   // this server no longer understands, and must be told why.
@@ -205,7 +210,7 @@ export function createSyncRoutes(
         connect,
         guard,
         async ({ client }, session, body) => {
-          await recordMember(client, session);
+          await recordMember(oneByOne(client), session);
           return readChanges(client, body.cursor);
         },
         pullFacts,

@@ -15,6 +15,7 @@ import { after } from "next/server";
 
 import type { ClientBase } from "pg";
 
+import { beginBounded, oneByOne } from "@/db/bounded";
 import { getPool } from "@/db/pool";
 import {
   AUTH_ERRORS,
@@ -190,7 +191,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       const code = member === undefined ? newToken() : newCode();
       const expiresAt = new Date(at.getTime() + CODE_VALIDITY_MINUTES * 60_000);
 
-      await db.query("begin");
+      await beginBounded(db);
       let wait: number;
       try {
         await db.query("select pg_advisory_xact_lock($1)", [AUTH_REQUEST_LOCK]);
@@ -275,7 +276,8 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       return answer(410, { error: AUTH_ERRORS.expired });
     };
 
-    return withConnection(async (db) => {
+    return withConnection(async (connection) => {
+      const db = oneByOne(connection);
       const at = now();
       let memberId: string | null;
       if ("code" in body.data) {
@@ -359,7 +361,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       // The configuration cannot be read: no device, and the call goes on.
     }
     return withConnection(async (db) => {
-      await revokeSession(db, hashToken(token), now());
+      await revokeSession(oneByOne(db), hashToken(token), now());
       return answer(200, {}, cleared);
     });
   }

@@ -118,6 +118,8 @@ class SyncStop extends Error {
   constructor(
     readonly status: Exclude<SyncStatus, "synced" | "syncing" | "locked">,
     readonly failure: SyncFailure | null = null,
+    /** Status of the answer that stopped it, when there was one. */
+    readonly httpStatus?: number,
   ) {
     super(`Sync stopped: ${status}`);
     this.name = "SyncStop";
@@ -174,17 +176,25 @@ function reportUnreadable(noted: UnreadableRow[]): void {
  * of one while the move takes them out of the other. One gesture gives one
  * time to all its mutations. A move larger than a push is cut all the same.
  */
-async function nextBatch(db: LocalDb): Promise<Mutation[]> {
-  const pending = await listPendingMutations(db, 2 * PUSH_BATCH_SIZE);
-  const batch = pending.slice(0, PUSH_BATCH_SIZE);
+async function nextBatch(db: LocalDb, size: number): Promise<Mutation[]> {
+  const pending = await listPendingMutations(db, 2 * size);
+  const batch = pending.slice(0, size);
   const { actedAt } = batch.at(-1) ?? {};
-  if (pending[PUSH_BATCH_SIZE]?.actedAt !== actedAt) return batch;
+  if (pending[size]?.actedAt !== actedAt) return batch;
   const others = batch.findLastIndex((entry) => entry.actedAt !== actedAt) + 1;
   const isMove = pending
     .slice(others)
     .some((entry) => entry.actedAt === actedAt && entry.movedTo !== undefined);
   return isMove && others > 0 ? batch.slice(0, others) : batch;
 }
+
+/**
+ * Answers that may be about the size of a push: too large a body (413), a
+ * failure or a limit of time reached while processing it (500, and 504 when
+ * the host stopped the function). A server that cannot be reached, or is not
+ * available at all (503), says nothing of it.
+ */
+const TOO_MUCH_AT_ONCE = [413, 500, 504];
 
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const { db } = options;
@@ -247,6 +257,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       throw new SyncStop(
         "error",
         code === SYNC_ERRORS.clientTooOld ? "outdated" : "server",
+        response.status,
       );
     }
     const answer = schema.safeParse(payload);
@@ -257,11 +268,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return answer.data;
   }
 
+  // How many mutations go in the next push. Halved when a push fails in a way
+  // that may come from its size: sent again as it was, it could fail forever,
+  // and hold back the whole queue. Doubled when one goes through.
+  let batchSize = PUSH_BATCH_SIZE;
+
   /** Sends the queue, oldest first, until it is empty. */
   async function push(): Promise<void> {
     const deviceId = await readDeviceId(db);
     for (;;) {
-      const batch = await nextBatch(db);
+      const batch = await nextBatch(db, batchSize);
       if (batch.length === 0) return;
       const response = await post(
         SYNC_PATHS.push,
@@ -271,7 +287,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           mutations: batch.map(toPushed),
         },
         receivedPushSchema,
-      );
+      ).catch((error: unknown) => {
+        const status = error instanceof SyncStop ? error.httpStatus : undefined;
+        if (status !== undefined && TOO_MUCH_AT_ONCE.includes(status)) {
+          batchSize = Math.max(1, Math.floor(batch.length / 2));
+        }
+        throw error;
+      });
+      batchSize = Math.min(PUSH_BATCH_SIZE, 2 * batchSize);
       const { rows, unreadable } = readRows(response.rows);
       const { processed, noted } = await applyPushResponse(
         db,

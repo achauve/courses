@@ -10,7 +10,7 @@
  */
 import type { ClientBase } from "pg";
 
-import { getPool } from "@/db/pool";
+import { oneByOne, poolOneByOne } from "@/db/bounded";
 import { SYNC_ERRORS } from "@/lib/sync/protocol";
 import { answer } from "@/server/http";
 
@@ -94,7 +94,7 @@ export async function requireSession(
   const token = readSessionToken(request);
   if (token === null) throw new UnauthenticatedError();
 
-  const db = options.db ?? getPool();
+  const db = options.db === undefined ? poolOneByOne() : oneByOne(options.db);
   const now = options.now ?? new Date();
   const session = await findSession(db, hashToken(token), now);
   if (session === null) throw new UnauthenticatedError();

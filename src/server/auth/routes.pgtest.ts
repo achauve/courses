@@ -1670,3 +1670,32 @@ describe("the two accounts of before, at the switch to AUTH_MEMBERS (ticket #135
     );
   });
 });
+
+describe("how long the database may work for a request (ticket #253)", () => {
+  it("bounds every statement of the sign-in, the session and the devices", async () => {
+    const asked = vi.spyOn(database.client, "query");
+
+    const cookie = await signIn();
+    expect((await pull(cookie)).status).toBe(200);
+    const list = await devices.list(post("/api/auth/devices", {}, { cookie }));
+    expect(list.status).toBe(200);
+    await auth.signOut(post("/api/auth/logout", {}, { cookie }));
+
+    let bounded = false;
+    const unbounded: string[] = [];
+    let statements = 0;
+    for (const [query] of asked.mock.calls as unknown as [string][]) {
+      const sql = query.trim();
+      if (sql.startsWith("begin")) {
+        bounded = sql.includes("set local statement_timeout = 5000");
+      } else if (/^(commit|rollback)$/.test(sql)) {
+        bounded = false;
+      } else {
+        statements += 1;
+        if (!bounded) unbounded.push(sql);
+      }
+    }
+    expect(unbounded).toEqual([]);
+    expect(statements).toBeGreaterThan(10);
+  });
+});

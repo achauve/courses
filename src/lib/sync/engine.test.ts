@@ -1623,6 +1623,81 @@ describe("when a sync cannot be done", () => {
     expect(await listPendingMutations(db)).toHaveLength(1);
   });
 
+  /** Changes waiting, each a gesture of its own; gives their order. */
+  async function withPendingChanges(count: number): Promise<string[]> {
+    for (let index = 0; index < count; index += 1) {
+      await store.categories.create({ label: `Catégorie ${index}` });
+    }
+    return (await listPendingMutations(db)).map(({ id }) => id);
+  }
+
+  const sizes = () => server.pushes.map(({ mutations }) => mutations.length);
+
+  it.each([
+    [413, "too_large"],
+    [500, "unavailable"],
+    [504, "FUNCTION_INVOCATION_TIMEOUT"],
+  ])(
+    "sends less at once after a %i, so that the queue always ends up leaving",
+    async (status, error) => {
+      const queued = await withPendingChanges(20);
+      const process = server.onPush;
+      const applied: string[] = [];
+      // A server that never manages more than three at once.
+      server.onPush = (body) => {
+        if (body.mutations.length > 3) return refusal(status, error);
+        applied.push(...body.mutations.map(({ id }) => id));
+        return process(body);
+      };
+
+      let syncs = 0;
+      while ((await listPendingMutations(db)).length > 0 && syncs < 50) {
+        await engine.sync();
+        syncs += 1;
+      }
+
+      expect(sizes().slice(0, 4)).toEqual([20, 10, 5, 2]);
+      expect(await listPendingMutations(db)).toEqual([]);
+      // Nothing lost, nothing sent twice once applied, and still in order.
+      expect(applied).toEqual(queued);
+      expect(syncs).toBeLessThan(15);
+    },
+  );
+
+  it("sends as much as before once the server is well again", async () => {
+    await withPendingChanges(20);
+    const process = server.onPush;
+    let failures = 2;
+    server.onPush = (body) => {
+      failures -= 1;
+      return failures >= 0 ? refusal(500, "unavailable") : process(body);
+    };
+
+    await engine.sync();
+    await engine.sync();
+    await engine.sync();
+
+    expect(sizes()).toEqual([20, 10, 5, 10, 5]);
+    expect(await listPendingMutations(db)).toEqual([]);
+  });
+
+  it("does not send less after a failure that says nothing of the size", async () => {
+    await withPendingChanges(8);
+    for (const answer of [
+      () => refusal(503, "unavailable"),
+      () => refusal(429, "too_many_requests"),
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ]) {
+      server.onPush = answer;
+      await engine.sync();
+    }
+
+    expect(sizes()).toEqual([8, 8, 8]);
+    expect(await listPendingMutations(db)).toHaveLength(8);
+  });
+
   it("recovers at the next sync", async () => {
     online = false;
     await engine.sync();

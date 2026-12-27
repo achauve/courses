@@ -4,6 +4,7 @@
  */
 import type { ClientBase } from "pg";
 
+import { beginBounded } from "@/db/bounded";
 import type { Dataset } from "@/lib/model/schema";
 import { TABLES, TABLE_NAMES, type TableName } from "@/lib/model/tables";
 import {
@@ -22,7 +23,9 @@ export async function readChanges(
 ): Promise<PullResponse> {
   // One snapshot for every table: a push that commits in the middle is
   // either entirely in the answer or entirely above the new cursor.
-  await client.query("begin isolation level repeatable read read only");
+  await beginBounded(client, {
+    mode: "isolation level repeatable read read only",
+  });
   try {
     const changed: { table: TableName; row: ServerRow }[] = [];
     for (const table of TABLE_NAMES) {
