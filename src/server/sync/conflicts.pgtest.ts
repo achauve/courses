@@ -6,7 +6,11 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { TestDatabase } from "@/db/testing";
+import {
+  openRuntimeDatabase,
+  type RuntimeDatabase,
+  type TestDatabase,
+} from "@/db/testing";
 import {
   conflictCopyId,
   mealRemarkId,
@@ -43,20 +47,28 @@ import {
 } from "./testing";
 
 let database: TestDatabase;
+/**
+ * Every push goes through this connection, as in production: a database user
+ * that only reads and writes the data (ticket #252). A case that asks for
+ * more fails here. The test reads the server's state through `database`.
+ */
+let runtime: RuntimeDatabase;
 let a: TestDevice;
 let b: TestDevice;
 
 beforeAll(async () => {
   database = await openSyncDatabase();
+  runtime = await openRuntimeDatabase(database);
 });
 
 afterAll(async () => {
+  await runtime.close();
   await database.close();
 });
 
 beforeEach(() => {
-  a = new TestDevice(database, ALICE);
-  b = new TestDevice(database, BOB);
+  a = new TestDevice(database, ALICE, runtime.client);
+  b = new TestDevice(database, BOB, runtime.client);
 });
 
 /** Both devices have received everything the server has. */
@@ -1374,7 +1386,7 @@ describe("a gesture that follows a version set aside, its answer lost (ticket #1
   }
 
   beforeAll(async () => {
-    const device = new TestDevice(database, ALICE);
+    const device = new TestDevice(database, ALICE, runtime.client);
     await device.apply(
       ...storeIds.map((id, index) =>
         device.create("stores", id, fields.store(`Magasin ${index}`)),

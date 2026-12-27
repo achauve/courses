@@ -1,4 +1,6 @@
 /** Helpers of the sync tests that run against a real Postgres. */
+import type { Client } from "pg";
+
 import { migrate } from "@/db/migrate";
 import { openTestDatabase, type TestDatabase } from "@/db/testing";
 import {
@@ -70,9 +72,16 @@ export class TestDevice {
   private known = 0;
   private readonly bases = new Map<string, number>();
 
+  /**
+   * `application` is the connection that pushes go through: by default the
+   * one of the test, which owns the schema; a test of the rights of the
+   * application gives the connection of its database user (ticket #252).
+   * The state of the server is always read through the test's own connection.
+   */
   constructor(
     private readonly database: TestDatabase,
     readonly session: Session,
+    private readonly application: Client = database.client,
   ) {}
 
   /** Receives the whole state of the server, like a pull does. */
@@ -140,7 +149,7 @@ export class TestDevice {
     mutations: { id: string }[],
     now: Date = SERVER_NOW,
   ): Promise<PushResponse> {
-    return processPush(this.database.client, {
+    return processPush(this.application, {
       session: this.session,
       deviceId: this.id,
       mutations,

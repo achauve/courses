@@ -1,7 +1,11 @@
 /** The sync routes, from the request to Postgres. */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { TestDatabase } from "@/db/testing";
+import {
+  openRuntimeDatabase,
+  type RuntimeDatabase,
+  type TestDatabase,
+} from "@/db/testing";
 import { newId } from "@/lib/model/ids";
 import {
   MIN_CLIENT_SCHEMA_VERSION,
@@ -15,13 +19,20 @@ import { createSyncRoutes, type Connect, type SyncRoutes } from "./http";
 import { TestDevice, fields, openSyncDatabase, readRow } from "./testing";
 
 let database: TestDatabase;
+/**
+ * The routes work through this connection, as the application does in
+ * production: a database user that only reads and writes the data (ticket
+ * #252). The test prepares and reads the data through `database`.
+ */
+let runtime: RuntimeDatabase;
 let routes: SyncRoutes;
 let device: TestDevice;
 
 beforeAll(async () => {
   database = await openSyncDatabase();
+  runtime = await openRuntimeDatabase(database);
   routes = createSyncRoutes(
-    async () => ({ client: database.client, release: () => {} }),
+    async () => ({ client: runtime.client, release: () => {} }),
     // Signing in is tested with the auth routes: here, one known identity.
     async () => DEV_SESSION,
   );
@@ -29,6 +40,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await runtime.close();
   await database.close();
 });
 
