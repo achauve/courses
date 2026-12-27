@@ -134,7 +134,13 @@ Limites connues :
 
 ### Un plat fusionné dans un autre
 
-`dishes.merged_into` (#275, migration `0025_dish_merged_into.sql`), facultatif : le plat qui remplace celui-ci. Une fusion est **deux écritures sur une seule ligne**, quel que soit le nombre de repas : le plat abandonné nomme le plat gardé, puis il est supprimé. Aucun repas n'est réécrit. L'écran qui fusionne n'existe pas encore : cette version sait seulement lire une fusion.
+`dishes.merged_into` (#275, migration `0025_dish_merged_into.sql`), facultatif : le plat qui remplace celui-ci. Une fusion est **deux écritures sur une seule ligne**, quel que soit le nombre de repas : le plat abandonné nomme le plat gardé, puis il est supprimé. Aucun repas n'est réécrit.
+
+**Où on fusionne** (`src/features/dishes/merge-dishes.tsx`) : « Fusionner avec un autre plat » dans le formulaire d'un plat ouvert depuis Plats, ou « Fusionner » dans la barre du tableau avec un ou deux plats cochés. On choisit l'autre plat, puis celui qu'on garde. La confirmation dit ce qui est abandonné et combien de repas changent. Le plat gardé n'est jamais modifié : rien de l'autre n'y est repris.
+
+**« Annuler » est complet** : il retire `merged_into` et la suppression, en une écriture. Le plat revient avec ses repas, ses ingrédients et l'état de ses articles, qui n'avaient pas bougé. Le message reste 5 secondes ; après, plus aucun écran ne défait une fusion.
+
+**Un plat en conflit ne se fusionne pas** : il faut d'abord trier son conflit. Une fusion confirmée alors qu'un des deux plats vient d'être supprimé n'écrit rien, et l'écran le dit.
 
 - **Une seule fonction dit quel plat un repas montre** : `shownDishOf` (`src/lib/model/merged-dishes.ts`), et `shownMealDishes`, qui l'applique aux lignes des repas. Menus, Historique, liste de courses, nombre de repas, « Dernière fois », conflits et import de menus passent par elle. Le test `src/lib/model/meal-reads.test.ts` liste toutes les fonctions qui nomment `mealDishes` : une nouvelle lecture le fait échouer tant qu'elle n'y est pas déclarée, et une lecture déclarée « montre un plat » échoue si elle ne passe plus par cette fonction. Il ne voit pas le code qui parcourt toutes les tables sans les nommer (synchro) : celui-là transporte les lignes sans rien montrer.
 - **`mergedInto` ne compte que sur un plat supprimé.** Un plat revenu montre de nouveau ses repas.
@@ -149,7 +155,7 @@ Limites connues :
 
 - **Deux fusions croisées** (A dans B sur un téléphone, B dans A sur l'autre, avant de se synchroniser) : les deux plats disparaissent de Plats. Leurs repas montrent chacun le plat pour lequel ils ont été écrits, supprimé, et ses ingrédients ne sont plus à acheter. Rien n'est perdu en base, mais l'application n'a pas d'écran pour rétablir un plat supprimé : il faut recréer le plat et l'ajouter aux repas à venir.
 - **Le plat gardé ajouté par l'autre téléphone au même repas pendant la fusion** : sa ligne passe devant, et ce qui avait été pris pour le plat fusionné est à racheter.
-- **Téléphone resté sur la version précédente** : voir [sync.md](sync.md), « Protocole ».
+- **Téléphone resté sur une version qui ne connaît pas la fusion** : il ne synchronise plus tant qu'il n'est pas à jour (voir [sync.md](sync.md), « Protocole »).
 
 ### La note d'un repas
 
@@ -368,6 +374,7 @@ Règles communes aux lectures :
 | `store.dishes.remove(id, { today?, opened? })` | Supprime le plat et le retire des repas à partir d'aujourd'hui ; les repas passés le gardent. Avec `opened`, comme pour `save` : un plat changé entre-temps sur l'autre appareil est gardé, marqué. |
 | `store.dishes.addCategory(dishIds, categoryId)`, `.removeCategory(dishIds, categoryId)`, `.setCourse(dishIds, course)`, `.removeMany(dishIds, { today })` | Actions en lot du mode Tableau (voir plus bas). Un seul geste pour tous les plats ; un plat qui ne changerait pas n'est pas écrit, un plat supprimé entre-temps est laissé de côté. Renvoient `{ count, changes }` : le nombre de plats vraiment changés et de quoi annuler. `removeMany` suit la règle de `remove`, plat par plat. |
 | `store.dishes.undo(changes)` | « Annuler » d'une action en lot, en un geste (voir plus bas). |
+| `store.dishes.merge(dishId, keptId, opened?)`, `.undoMerge(merge)` | Fusionne le premier plat dans le second (#275, « Un plat fusionné dans un autre »), et l'annule. Renvoie ce que « Annuler » reprend, ou `null` si l'un des deux n'est plus là ou attend d'être trié : rien n'est alors écrit. Avec `opened`, comme pour `remove` : un plat changé entre-temps sur l'autre appareil revient, marqué. |
 | `store.categories.create({ label, color?, icon? })`, `.rename(id, label)`, `.update(id, { label?, color?, icon? }, opened?)`, `.remove(id, opened?)` | Sans `color`, une nouvelle catégorie reçoit la teinte la moins utilisée par les catégories vivantes (la première de la palette à égalité) ; sans `icon`, aucun pictogramme. Supprimer une catégorie ne supprime aucun plat. |
 | `store.stores.create({ label })`, `.rename(id, label, opened?)`, `.move(id, index)`, `.remove(id, opened?)` | Un magasin créé se place en dernier ; `move` le met à l'indice voulu de la liste de `useStores()` en n'écrivant que lui. |
 | `store.regularItems.create({ label, storeId })`, `.update(id, { label?, storeId? }, opened?)`, `.move(id, index)`, `.remove(id)`, `.restore(id)` | Articles réguliers (#164). `create` place l'article en dernier et rétablit un nom supprimé ; il renvoie l'identifiant, ou `null` si le nom est pris. `update` renvoie `false` si le nouveau nom est pris ; garder son propre nom n'est jamais refusé, même si un autre article le porte. `move` met l'article à l'indice voulu de `useRegularItems()`. `restore` est le « Annuler » d'une suppression : même place, même magasin ; il renvoie `false`, sans rien écrire, si un autre article a pris le nom entre-temps. |
@@ -396,7 +403,7 @@ Règles communes aux écritures :
 
 ### Actions en lot du mode Tableau
 
-Cocher des plats dans le tableau ouvre une barre d'actions : ajouter ou retirer une catégorie, définir le type, supprimer (`src/features/dishes/dish-bulk-actions.tsx`, écritures dans `src/lib/local-db/bulk.ts`).
+Cocher des plats dans le tableau ouvre une barre d'actions : ajouter ou retirer une catégorie, définir le type, fusionner (deux plats au plus, voir « Un plat fusionné dans un autre »), supprimer (`src/features/dishes/dish-bulk-actions.tsx`, écritures dans `src/lib/local-db/bulk.ts`).
 
 - **Une action, une transaction** : les écritures ordinaires du formulaire (lien plat–catégorie créé, restauré ou supprimé ; champ `course` ; suppression du plat et retrait des repas à venir), toutes dans la même transaction et le même `batchId`. Tout ou rien : un plat ou une catégorie inconnus, ou une catégorie supprimée entre-temps, et rien n'est écrit. Un plat qui ne changerait pas n'est pas écrit.
 - **Ce qui est coché** : seuls les plats affichés restent cochés. Un plat supprimé (ici ou par l'autre appareil), ou masqué par la recherche ou un filtre, sort de la sélection et n'y revient pas quand le filtre est retiré : une action n'atteint jamais un plat hors de vue, et le nombre affiché (« 3 plats sélectionnés ») est celui des plats atteints. Changer le tri garde la sélection ; une fenêtre qui passe sous 1024 px, où la liste remplace le tableau, la vide. La case d'en-tête coche ou décoche tout le résultat filtré.

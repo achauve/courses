@@ -1,8 +1,8 @@
 "use client";
 
 import { cn } from "cn";
-import { Trash2, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { Merge, Trash2, X } from "lucide-react";
+import { useId, type ReactNode } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -18,6 +18,7 @@ import { COURSE_LABELS, COURSES, type Course } from "@/lib/model/courses";
 import { CategoryMark } from "@/features/categories/category-tag";
 
 import { categoryUseNote, selectedCountLabel } from "./bulk-text";
+import { mergeRefusal } from "./merge-text";
 
 type BulkBarProps = {
   /** The checked dishes, all shown in the table. */
@@ -27,6 +28,7 @@ type BulkBarProps = {
   onAddCategory: (category: Category) => void;
   onRemoveCategory: (category: Category) => void;
   onSetCourse: (course: Course) => void;
+  onMerge: () => void;
   onDelete: () => void;
 };
 
@@ -37,7 +39,8 @@ const NOTE = "ml-auto pl-4 text-xs font-normal text-muted-foreground";
 /**
  * The actions on the checked dishes (`.bulkbar`), held at the bottom of the
  * screen while the table scrolls. Each menu says on how many of them each
- * choice already is. No « Fusionner »: a later ticket.
+ * choice already is. « Fusionner » takes one dish, whose other is then chosen,
+ * or two.
  */
 export function BulkBar({
   dishes,
@@ -46,6 +49,7 @@ export function BulkBar({
   onAddCategory,
   onRemoveCategory,
   onSetCourse,
+  onMerge,
   onDelete,
 }: BulkBarProps) {
   const count = dishes.length;
@@ -57,6 +61,8 @@ export function BulkBar({
   }
   const present = categories.filter((category) => uses.has(category.id));
   const label = selectedCountLabel(count);
+  const refusal = mergeRefusal(dishes);
+  const refusalId = useId();
 
   return (
     <div
@@ -146,11 +152,31 @@ export function BulkBar({
           })}
         </BulkMenu>
         <Button
+          variant="outline"
+          // Still reached by the keyboard, which says why it does nothing.
+          aria-disabled={refusal !== null}
+          aria-describedby={refusal === null ? undefined : refusalId}
+          title={refusal ?? undefined}
+          onClick={refusal === null ? onMerge : undefined}
+          className={cn(
+            BUTTON_OUTLINE,
+            "gap-1.5 px-2.5 aria-disabled:cursor-default aria-disabled:text-muted-foreground aria-disabled:opacity-60 aria-disabled:hover:bg-background xl:px-3 [&_svg:not([class*='size-'])]:size-4",
+          )}
+        >
+          <Merge aria-hidden="true" />
+          Fusionner
+        </Button>
+        {refusal === null ? null : (
+          <span id={refusalId} hidden>
+            {refusal}
+          </span>
+        )}
+        <Button
           variant="ghost"
           onClick={onDelete}
           className={cn(
             BUTTON,
-            "gap-1.5 px-3 text-destructive hover:bg-destructive/10 hover:text-destructive [&_svg:not([class*='size-'])]:size-4",
+            "gap-1.5 px-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive xl:px-3 [&_svg:not([class*='size-'])]:size-4",
           )}
         >
           <Trash2 aria-hidden="true" />
@@ -169,7 +195,7 @@ function BulkMenu({ label, children }: { label: string; children: ReactNode }) {
         className={cn(
           buttonVariants({ variant: "outline" }),
           BUTTON_OUTLINE,
-          "px-3 data-popup-open:bg-accent",
+          "px-2.5 data-popup-open:bg-accent xl:px-3",
         )}
       >
         {label}

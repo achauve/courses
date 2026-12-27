@@ -55,6 +55,7 @@ import {
 } from "./bulk";
 import type { LocalDb } from "./db";
 import { changeDish, createDish, linkCategory } from "./dish-save";
+import { mergeDishes, undoMerge, type DishMerge } from "./merge";
 import {
   addDishToMeal,
   moveMeal,
@@ -296,6 +297,20 @@ export interface LocalStore {
      * they have not changed since.
      */
     undo(changes: BulkChange[]): Promise<void>;
+    /**
+     * Merges a dish into another, kept as it is: the meals of the first, past
+     * and to come, become meals of the second (ticket #275). `opened`: the
+     * dish given up as the household saw it; changed by the other device
+     * since, it comes back with a conflict to sort. `null` when one of them
+     * is no longer there: nothing is written.
+     */
+    merge(
+      dishId: string,
+      keptId: string,
+      opened?: DishView,
+    ): Promise<DishMerge | null>;
+    /** « Annuler » of a merge: everything is back as it was. */
+    undoMerge(merge: DishMerge): Promise<void>;
   };
   meals: {
     /**
@@ -1139,6 +1154,12 @@ export function createLocalStore(
       removeMany: (dishIds, { today = toCivilDate(new Date()) } = {}) =>
         run((tx) => removeDishes(tx, dishIds, today)),
       undo: (changes) => run((tx) => undoBulk(tx, changes)),
+      merge: (dishId, keptId, opened) =>
+        run(
+          (tx) => mergeDishes(tx, dishId, keptId),
+          opened && { seen: opened.seen },
+        ),
+      undoMerge: (merge) => run((tx) => undoMerge(tx, merge)),
     },
 
     meals: {

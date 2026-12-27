@@ -42,9 +42,12 @@ export const SYNC_SCHEMA_VERSION = 5;
  * (`readPullFrom`) to find the links it missed.
  *
  * Version 5 knows that a deleted dish may be replaced by another one (ticket
- * #275). Version 4 is still accepted while no screen merges dishes.
+ * #275). Version 4 is no longer accepted since a screen merges dishes: it
+ * would see the dish given up as deleted, and leave the ingredients of its
+ * meals out of the shopping list without a word. It is told to update
+ * instead (`426`), and keeps its queue.
  */
-export const MIN_CLIENT_SCHEMA_VERSION = 4;
+export const MIN_CLIENT_SCHEMA_VERSION = 5;
 
 export const SYNC_PATHS = {
   push: "/api/sync/push",

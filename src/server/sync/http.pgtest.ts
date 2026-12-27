@@ -140,6 +140,9 @@ describe("POST /api/sync/push and /api/sync/pull", () => {
       // Version 3 refuses a whole pull holding a pictogram it does not know
       // (ticket #95): it is told to update rather than stopped by an error.
       post("/api/sync/pull", { schemaVersion: 3, cursor: 0 }),
+      // Version 4 would see a merged dish as deleted, and leave what its
+      // meals need out of the shopping list (ticket #275).
+      post("/api/sync/pull", { schemaVersion: 4, cursor: 0 }),
       // An old client may send a request of another shape altogether.
       post("/api/sync/push", { schemaVersion: 0, changes: "legacy" }),
       post("/api/sync/pull", { schemaVersion: 0, since: "legacy" }),
