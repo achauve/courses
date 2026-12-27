@@ -77,7 +77,7 @@ Les lignes dont `serverVersion` dépasse le curseur, suppressions comprises, par
 | 426 | `client_too_old` | État « erreur », motif `outdated` (« Mise à jour requise »). File conservée, renvoyée telle quelle après la mise à jour. |
 | 400 | `invalid_request` | État « erreur ». |
 | 403 | `forbidden_origin` | État « erreur ». |
-| 429 | `too_many_requests` | État « erreur ». File conservée, même lot. L'appareil réessaie seul après `retryAfter` secondes (aussi dans `Retry-After`), une minute au plus. Un `429` sans ce code est traité comme une panne. |
+| 429 | `too_many_requests` | État « erreur ». File conservée, même lot. L'appareil réessaie seul après `retryAfter` secondes (aussi dans `Retry-After`), une minute au plus, seulement si la page est visible ; cachée, elle attend le retour au premier plan. Un `429` sans ce code est traité comme une panne. |
 | 413 | `too_large` | État « erreur ». File conservée ; le lot suivant est deux fois plus petit (voir « Un cycle »). |
 | 500 | `unavailable` | Comme `413`, et de même pour un `504` de l'hébergeur (fonction arrêtée au bout de son temps). |
 | 503 | `unavailable` | État « erreur ». Nouvel essai au déclencheur suivant, avec le même lot. |

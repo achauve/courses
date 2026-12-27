@@ -424,14 +424,19 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
   }
 
+  const isVisible = () =>
+    typeof document === "undefined" || document.visibilityState === "visible";
+
   // The device made more calls than the server takes in a minute: it goes on
-  // by itself when it is told to, without waiting for a gesture.
+  // by itself when it is told to, without waiting for a gesture. Only while
+  // someone is looking, like the regular checks: the return to the foreground
+  // syncs anyway.
   let started = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   function syncAfter(seconds: number): void {
-    if (!started) return;
     clearTimeout(retryTimer);
+    if (!started || !isVisible()) return;
     const delay = Math.min(MAX_RETRY_DELAY, Math.max(1, seconds) * 1000);
     retryTimer = setTimeout(() => void sync(), delay);
   }
@@ -480,8 +485,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // other member of the household changed, and stop when the application
     // is not used, so that nothing keeps the server awake.
     let timer: ReturnType<typeof setInterval> | undefined;
-    const isVisible = () =>
-      typeof document === "undefined" || document.visibilityState === "visible";
     const stopPolling = () => {
       clearInterval(timer);
       timer = undefined;
@@ -510,6 +513,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           void sync();
         } else {
           stopPolling();
+          clearTimeout(retryTimer);
         }
       });
     }
