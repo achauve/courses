@@ -1,6 +1,6 @@
-# Dépendances : délai de maturité, audit et scripts d'installation
+# Dépendances : délai de maturité, audit, OpenTelemetry et scripts d'installation
 
-Ce que le dépôt fait pour qu'une version de dépendance **fraîchement publiée** n'entre pas dans l'application avant d'avoir été éprouvée, pour que les dépendances qui ont un avis de sécurité connu se voient, et pour qu'aucun code d'une dépendance ne s'exécute à l'installation. Tout est dans le dépôt : aucun réglage de GitHub ni de compte externe n'est en jeu.
+Ce que le dépôt fait pour qu'une version de dépendance **fraîchement publiée** n'entre pas dans l'application avant d'avoir été éprouvée, pour que les dépendances qui ont un avis de sécurité connu se voient, pour que les paquets OpenTelemetry restent dans ce que `@vercel/otel` supporte, et pour qu'aucun code d'une dépendance ne s'exécute à l'installation. Tout est dans le dépôt : aucun réglage de GitHub ni de compte externe n'est en jeu.
 
 ## Le délai de maturité : 3 jours
 
@@ -45,6 +45,50 @@ Le _workflow_ **Dependency audit** (`.github/workflows/audit.yml`) regarde chaqu
 - **Ce que ça envoie** : les noms et les versions du fichier de verrouillage, au registre que l'installation utilise déjà. Pas de secret, pas de compte, pas de code du dépôt ni des dépendances (le _workflow_ n'installe rien).
 - **Premier audit** (26 décembre 2026, sur `main` à `18b282c`) : 857 dépendances (330 de production, 388 de développement, 198 optionnelles), **aucun avis connu**.
 - **Que faire d'un avis** : le dire au chef de projet. Une version corrigée existe-t-elle (« Fixed in ») ? Est-ce du code de production ou seulement de développement ? Les mises à jour de sécurité de Dependabot (activées sur le dépôt) ouvrent d'elles-mêmes une PR quand un correctif existe ; si la version corrigée est plus jeune que 3 jours, voir la section précédente.
+
+## OpenTelemetry : rester dans ce que `@vercel/otel` supporte
+
+**La règle** : les versions des paquets `@opentelemetry/*` du fichier de verrouillage restent dans les bornes que `@vercel/otel` déclare en `peerDependencies`. Pour `@vercel/otel` 2.3.0 (sa dernière version au 27 décembre 2026) :
+
+| Paquet                                                               | Versions supportées |
+| -------------------------------------------------------------------- | ------------------- |
+| `@opentelemetry/api`                                                 | `>=1.9.0 <2.0.0`    |
+| `@opentelemetry/api-logs`, `instrumentation`, `sdk-logs`             | `>=0.200.0 <0.300.0` |
+| `@opentelemetry/resources`, `sdk-metrics`, `sdk-trace-base`          | `>=2.0.0 <3.0.0`    |
+
+**Pourquoi** : en dehors de ces bornes, pnpm ne fait qu'avertir, et aucun test de la CI n'envoie de vrais _logs_ ni de vraies _traces_ : une mise à jour au-delà (par exemple `@opentelemetry/resources` 3.x) passe toute la CI au vert, puis casse la télémétrie en production sans bruit. C'est ce qui s'est passé sur quatre PR de Dependabot (#260 à #263), toutes vertes, toutes hors bornes. Le propriétaire a décidé de laisser OpenTelemetry de côté tant que `@vercel/otel` ne suit pas.
+
+**Ce qui l'impose** (trois pièces, qui disent la même chose) :
+
+| Pièce                                                    | Rôle                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ignore` de `.github/dependabot.yml`, une règle par paquet | Dependabot ne propose plus les versions **au-dessus** de la borne (`versions: [">=3.0.0"]` pour `resources`, etc.). Les versions dans les bornes restent proposées : seules celles que `@vercel/otel` ne supporte pas sont cachées.                                                          |
+| Groupe `opentelemetry` du même fichier                   | Les paquets `@opentelemetry/*` et `@vercel/otel` sont mis à jour **dans une seule PR**, quel que soit le type de mise à jour, et non dans le groupe `minor-and-patch`. Le jour où `@vercel/otel` élargit ses bornes, une PR apporte les deux.                                                |
+| `scripts/check-otel-peers.mjs`, joué par `pnpm test`     | **Le filet de la CI.** Il lit le fichier de verrouillage seul (sans réseau, sans installation) : les bornes viennent de l'entrée `@vercel/otel` du fichier, et chaque version installée d'un paquet que cette entrée nomme doit y rester. Sinon `Quality checks` échoue et le test nomme le paquet. |
+
+Le contrôle ne dépend donc pas de la liste de `dependabot.yml` : une PR qui n'est pas de Dependabot (une mise à jour à la main, un `pnpm add`) est arrêtée de la même façon. Il échoue aussi, par prudence, si `@vercel/otel` n'est plus dans le fichier, s'il y est en deux versions ou s'il ne déclare plus de paquet OpenTelemetry : dans ces cas il n'a plus de borne à tenir, et il faut le revoir. Pour le jouer à la main : `node scripts/check-otel-peers.mjs` lit le fichier de verrouillage du dépôt ; pour en contrôler un autre (celui d'une PR, par exemple, lu avec `git show <commit>:pnpm-lock.yaml`), le donner sur l'entrée standard : `node scripts/check-otel-peers.mjs --stdin < autre-pnpm-lock.yaml`. Le script ne prend aucun chemin en argument. Code de sortie 1 en cas d'écart.
+
+**Mises à jour de sécurité** : la documentation de Dependabot dit que les règles `ignore` valent pour les mises à jour de version **et** de sécurité ; elle ne précise pas si une règle `versions` s'applique aussi aux mises à jour de sécurité (à constater sur un cas réel). Les règles ci-dessus ne cachent que les versions hors bornes : un correctif de sécurité **dans** les bornes (par exemple `@opentelemetry/resources` 2.12.3) n'est pas visé. Un correctif qui n'existerait qu'au-delà des bornes ne serait de toute façon pas installable sans casser `@vercel/otel` : voir le cas urgent ci-dessous. L'audit (section précédente) montre l'avis dans les deux cas.
+
+**Si une PR échoue sur ce contrôle** : ne pas la fusionner. Une version dans les bornes existe-t-elle ? La demander à la main (`pnpm update` d'une version précise). Éviter la commande `@dependabot ignore` dans un commentaire de PR : elle enregistre un réglage hors du dépôt, qu'aucun fichier ne montre et que « lever la règle » ci-dessous ne retire pas.
+
+### Un plafond plus bas pour `@opentelemetry/api`
+
+Une règle `ignore` de plus que celles de `@vercel/otel` : `@opentelemetry/api` **`>=1.10.0`**, alors que `@vercel/otel` accepte jusqu'à `<2.0.0`. Le plafond ne vient pas de `@vercel/otel` mais des paquets du SDK installés (`core`, `resources`, `sdk-logs`, `sdk-metrics`, `sdk-trace`, `sdk-trace-base`), qui déclarent tous en peer `@opentelemetry/api` **`<1.10.0`** (de `>=1.0.0` à `>=1.9.0` selon le paquet). Une `api` 1.10 directe serait liée à eux, hors de leur borne : sur la PR #260 (qui la proposait), `pnpm peers check --lockfile-only` nomme les six paquets. Ce que cela casserait à l'exécution n'est pas mesuré ; la CI, elle, ne le verrait pas, comme pour les PR #260 à #263. Le contrôle de la CI de la section précédente ne le voit pas non plus : `api` 1.10 est dans les bornes de `@vercel/otel`. Seule la règle `ignore` retient donc Dependabot ; une mise à jour à la main passerait.
+
+**Pour savoir si le plafond a été levé** : lire les peers du SDK installé, sans réseau. Dans `pnpm-lock.yaml`, l'entrée de `@opentelemetry/sdk-trace-base@<version>` (section `packages:`) donne `peerDependencies`, et `pnpm view @opentelemetry/sdk-trace-base@<version-plus-récente> peerDependencies` (lecture du registre public) dit ce que dit la version suivante. Une montée de version du SDK n'est utile que si ses peers acceptent `api` 1.10 ou plus. Une fois levé : retirer ou relever `>=1.10.0` dans `.github/dependabot.yml`, et mettre à jour cette section.
+
+**Une seconde copie d'`api` (1.10.0) est déjà dans le fichier de verrouillage, et ce n'est un écart pour personne.** Les paquets `@opentelemetry/api-logs` 0.223.0 et 0.223.3 déclarent `@opentelemetry/api` comme dépendance **propre** (`^1.3.0`, pas un peer) ; pnpm l'a résolue à la version la plus haute au moment de l'installation (1.10.0) au lieu de réutiliser notre 1.9.1. Dans la section `snapshots:`, tous les paquets du SDK, `@vercel/otel` et `@sentry/opentelemetry` sont liés à la 1.9.1 : aucun peer n'est hors borne, et `pnpm peers check` ne signale rien d'OpenTelemetry sur `main`. Deux copies de `api` dans l'arbre sont donc normales ici ; que les deux cohabitent proprement à l'exécution n'a pas été mesuré (à constater : les traces et les _logs_ arrivent toujours dans Sentry).
+
+### Lever la règle
+
+Le moment : une version de `@vercel/otel` dont les `peerDependencies` couvrent les versions voulues (à lire sur la page du paquet, ou dans `pnpm view @vercel/otel peerDependencies`).
+
+1. Fusionner la PR de Dependabot qui monte `@vercel/otel` (le groupe `opentelemetry` la propose seule tant que les `ignore` cachent le reste). Le contrôle de la CI suit : il lit les nouvelles bornes dans le fichier de verrouillage, sans rien à changer.
+2. Dans `.github/dependabot.yml`, remonter les seuils des règles `ignore` d'OpenTelemetry aux nouvelles bornes, ou les **retirer** si `@vercel/otel` supporte désormais tout. Dependabot propose alors, dans une seule PR du groupe `opentelemetry`, les versions devenues supportées.
+3. Mettre à jour le tableau de bornes de cette section.
+
+**Cas urgent** (correctif de sécurité hors bornes) : le dire au chef de projet. Choix possibles, du plus prudent au moins prudent : attendre la version de `@vercel/otel` qui suit, mesurer la télémétrie sur une version précise avant de décider, ou accepter l'écart pour une version précise. Le contrôle de la CI n'a pas d'exception volontaire : l'écart se décide dans une PR visible qui modifie le script ou le test, jamais par un contournement silencieux.
 
 ## Les scripts d'installation : aucune dépendance n'a le droit d'en exécuter
 

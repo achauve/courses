@@ -28,6 +28,7 @@ Légende de la colonne « Ce que le remplacement change pour les appareils » : 
 |---|---|---|---|
 | `AUTH_SECRET` | La clé des empreintes des codes, des adresses et des comptes des membres. | **Oui.** | **Verrou** pour tout le monde (voir ci-dessous). |
 | `AUTH_MEMBERS` | Les adresses qui peuvent se connecter, et leur prénom. | Pas un secret de chiffrement, mais **personnelle** (les adresses du foyer). | Retirer une adresse : **verrou** pour cette personne (voir « 2. Retirer un membre »). |
+| `AUTH_ADMIN` | Le prénom du membre prévenu de chaque nouvelle connexion (facultative). | Non, mais **personnelle**. | Rien. |
 | `RESEND_API_KEY` | La clé de l'envoi des e-mails de connexion. | **Oui.** | **Rien.** Entre le remplacement et le déploiement, aucun code ne part. |
 | `AUTH_MAIL_FROM` | L'expéditeur des e-mails. | Non. | Rien. |
 | `APP_URL` | L'adresse de l'application, dans le lien de l'e-mail. | Non. | Rien. |
@@ -102,7 +103,7 @@ Les adresses des membres ne sont pas chiffrées dans la variable (une variable d
 
 **Avant**, si c'est possible et que la personne est de confiance : demandez-lui de **se déconnecter** sur chacun de ses appareils (avatar, puis « Se déconnecter » : cela **efface** l'application de l'appareil). C'est le seul moyen d'effacer ce qui est sur un appareil que vous ne tenez pas : voir les limites plus bas.
 
-1. Vercel : **Environment Variables**, `AUTH_MEMBERS`, **⋯ → Edit** : supprimez l'entrée de la personne (et la virgule qui la précède ou la suit : pas de virgule en trop). **Il doit rester au moins un membre.** Enregistrez.
+1. Vercel : **Environment Variables**, `AUTH_MEMBERS`, **⋯ → Edit** : supprimez l'entrée de la personne (et la virgule qui la précède ou la suit : pas de virgule en trop). **Il doit rester au moins un membre.** Si `AUTH_ADMIN` porte son prénom, changez-la ou supprimez-la aussi : sinon le déploiement échoue. Enregistrez.
 2. **Redeploy** (le retrait n'agit qu'au déploiement suivant). Si la valeur est mal formée, le déploiement échoue et la version en ligne reste : le journal de build dit à quelle position (« entry 3 »), jamais l'adresse.
 3. **Ce que vous devez voir** : déploiement **Ready**. Puis, sur l'appareil de la personne retirée (si elle accepte d'essayer ; sinon vous ne le verrez pas) : à sa synchro suivante, il se **verrouille** (l'écran de connexion). Sa demande de code par e-mail **ne reçoit aucun e-mail**, avec la même réponse que n'importe quelle adresse inconnue : l'écran ne dit rien de plus.
 
@@ -146,5 +147,5 @@ Une étape impossible, incomplète ou fragile aujourd'hui. Rien n'est corrigé d
 7. **Pas de journal de connexion consultable.** On ne peut pas dire qui s'est connecté quand (la liste des appareils ne montre que les sessions encore ouvertes, avec leur dernière activité à une heure près), ni si une session volée a servi : l'étape « comprendre » reste pauvre.
 8. **Le mot de passe de la base** : le changer demande une brève coupure de l'application en ligne, et la même identité sert à l'exécution et aux migrations. L'identité à droits réduits pour l'exécution (étape 12 de [`deployment.md`](deployment.md)) y répond en partie : une fois en place, seul le rôle de l'application est exposé à l'exécution, mais les variables du propriétaire restent dans l'environnement du serveur.
 9. **Les remplacements dans les comptes tiers sont « à constater »** : Neon (réinitialisation du mot de passe, synchronisation de l'intégration avec Vercel), Resend, Sentry, SonarCloud, GitHub. Aucun écran n'a été consulté pour écrire ce guide ; un premier exercice réel (ou à blanc) du propriétaire devrait corriger les libellés.
-10. **Aucune alerte automatique** à part celles de GitHub (analyse des secrets du dépôt, alertes Dependabot) : rien ne prévient d'une connexion inhabituelle ni d'une clé utilisée de façon anormale.
+10. **Peu d'alertes automatiques** : celles de GitHub (analyse des secrets du dépôt, alertes Dependabot), l'e-mail « nouvelle connexion » (#255), et les alertes de connexion que vous créez dans Sentry ([`deployment.md`](deployment.md), « Être alerté d'une connexion anormale »). Rien ne prévient d'une clé utilisée de façon anormale.
 11. **La clé de signature des commits** et les comptes personnels du propriétaire ne sont pas gérés par le dépôt : leur plan de remplacement dépend de l'outil de gestion des mots de passe, non décrit ici.

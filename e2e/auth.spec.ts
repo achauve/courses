@@ -9,6 +9,7 @@ import {
   memberOf,
   resetSignIn,
   typeCode,
+  waitForNotice,
   withDatabase,
 } from "./auth";
 import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
@@ -60,11 +61,15 @@ test("signs in with the code, sends what waited on the device, and signs out", a
   await expect(page).toHaveURL("/connexion");
   const email = await askForCode(page, member.email);
   expect(email.text).toContain(`${codeOf(email)}`);
+  const typedAt = Date.now();
   await typeCode(page, codeOf(email));
 
   // Signed in: the application opens, and syncs at once.
   await expect(page).toHaveURL("/");
   await expect(indicator(page)).toHaveAttribute("data-sync-status", "synced");
+  // The member is told of it (ticket #255).
+  const notice = await waitForNotice(member.email, typedAt);
+  expect(notice.text).toContain("vient de se connecter à votre compte");
   await page.goto("/plats");
   await press(
     page

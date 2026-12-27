@@ -1,18 +1,15 @@
 "use client";
 
 import { cn } from "cn";
-import { Search, X } from "lucide-react";
 
 import { Chip } from "@/components/ui/chip";
-import { Input } from "@/components/ui/input";
-import { FIELD, ICON_BUTTON } from "@/components/ui/styles";
+import { SearchField } from "@/components/ui/search-field";
 import type { CategoryView } from "@/lib/local-db/hooks";
 import {
   COURSE_FILTER_LABELS,
   COURSES,
   type Course,
 } from "@/lib/model/courses";
-import { LABEL_MAX_LENGTH } from "@/lib/model/schema";
 
 import { CategoryMark } from "@/features/categories/category-tag";
 
@@ -27,34 +24,12 @@ export function DishSearchField({
   className?: string;
 }) {
   return (
-    <div className={cn("relative", className)}>
-      <Search
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="Rechercher un plat"
-        aria-label="Rechercher un plat"
-        autoComplete="off"
-        enterKeyHint="search"
-        maxLength={LABEL_MAX_LENGTH}
-        className={`${FIELD} pr-11 pl-10.5 [&::-webkit-search-cancel-button]:hidden`}
-      />
-      {value !== "" ? (
-        <button
-          type="button"
-          aria-label="Effacer la recherche"
-          onClick={() => onChange("")}
-          // cn drops the `relative` of ICON_BUTTON: the button sits over the field.
-          className={cn(ICON_BUTTON, "absolute top-0 right-0")}
-        >
-          <X aria-hidden="true" />
-        </button>
-      ) : null}
-    </div>
+    <SearchField
+      label="Rechercher un plat"
+      value={value}
+      onChange={onChange}
+      className={className}
+    />
   );
 }
 

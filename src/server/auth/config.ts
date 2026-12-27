@@ -25,6 +25,8 @@ export type MailTransportConfig =
 
 export interface AuthConfig {
   members: Member[];
+  /** The member told of every new sign-in (`AUTH_ADMIN`); null: nobody. */
+  admin: Member | null;
   /** Key of the hashes of codes, addresses, origins and accounts. */
   secret: string;
   /** Origin the link of the email points to; null: the origin of the request. */
@@ -49,6 +51,7 @@ export const LEGACY_MEMBER_VARIABLE = /^AUTH_MEMBER_.+_(EMAIL|NAME)$/;
 /** Names of the environment variables, as `.env.example` documents them. */
 export const AUTH_ENV = {
   members: "AUTH_MEMBERS",
+  admin: "AUTH_ADMIN",
   secret: "AUTH_SECRET",
   appUrl: "APP_URL",
   transport: "AUTH_MAIL_TRANSPORT",
@@ -221,6 +224,29 @@ function readMembers(env: Env, secret: string, problems: string[]): Member[] {
   return members;
 }
 
+/**
+ * `AUTH_ADMIN`: the first name of a member, as `AUTH_MEMBERS` writes it. It
+ * must name one member and one only; `problem` says so without quoting it.
+ */
+export function readAdmin(
+  env: Env,
+  members: Member[],
+): { admin: Member | null; problem?: string } {
+  const wanted = env[AUTH_ENV.admin]?.trim().normalize("NFC") ?? "";
+  if (wanted === "") return { admin: null };
+  const named = members.filter(
+    ({ displayName }) => displayName.normalize("NFC") === wanted,
+  );
+  if (named.length === 1) return { admin: named[0]! };
+  return {
+    admin: null,
+    problem:
+      named.length === 0
+        ? `${AUTH_ENV.admin} is not the first name of a member of ${AUTH_ENV.members}`
+        : `${AUTH_ENV.admin} is the first name of several members of ${AUTH_ENV.members}`,
+  };
+}
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** A production build serving this machine only: the end-to-end tests. */
@@ -295,7 +321,10 @@ export function readAuthConfig(env: Env = process.env): AuthConfig {
   const transport = readTransport(env, problems);
   const appUrl = readAppUrl(env, transport, problems);
   if (problems.length > 0) throw new AuthConfigError(problems);
-  return { members, secret, appUrl, transport };
+  // A wrong AUTH_ADMIN stops a deployment (`production-env.ts`), never a
+  // sign-in: it only decides who else gets an email.
+  const { admin } = readAdmin(env, members);
+  return { members, admin, secret, appUrl, transport };
 }
 
 /**

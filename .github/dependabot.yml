@@ -24,11 +24,57 @@ updates:
     # of the group on purpose: each one gets its own PR, so a breaking major
     # never holds back the other updates.
     groups:
+      # OpenTelemetry moves together with @vercel/otel, whichever the update
+      # type: the day @vercel/otel widens its supported ranges, one PR brings
+      # both. A dependency joins the first group it matches, so this group
+      # comes before minor-and-patch. See the `ignore` rules below.
+      opentelemetry:
+        patterns:
+          - "@opentelemetry/*"
+          - "@vercel/otel"
       minor-and-patch:
         update-types:
           - minor
           - patch
     ignore:
+      # @vercel/otel declares the @opentelemetry/* versions it supports as peer
+      # dependencies; @vercel/otel 2.3.0, its latest version on 27 December
+      # 2026, stops at these bounds. No test of the CI sends real logs or
+      # traces, so an update beyond them goes green and breaks the telemetry
+      # in production. Each rule hides only the versions above the bound:
+      # updates inside it are still proposed. The same bounds are checked in
+      # the CI (scripts/check-otel-peers.mjs, run by `pnpm test`).
+      # Remove these rules, and raise the bounds if needed, once @vercel/otel
+      # supports the newer versions: docs/dependencies.md, "OpenTelemetry".
+      # The bound of `@opentelemetry/api` is not @vercel/otel's (`<2.0.0`) but
+      # lower: the SDK packages installed (core, resources, sdk-logs,
+      # sdk-metrics, sdk-trace, sdk-trace-base, 2.x and 0.223.x) declare the
+      # peer range `<1.10.0`, and the CI does not see an `api` 1.10 linked to
+      # them (checked on PR #260 with `pnpm peers check --lockfile-only`).
+      # Raise it, or remove it, once the SDK version installed declares a
+      # wider range: see docs/dependencies.md, "Un plafond plus bas pour
+      # `@opentelemetry/api`", for the command that tells.
+      - dependency-name: "@opentelemetry/api"
+        versions:
+          - ">=1.10.0"
+      - dependency-name: "@opentelemetry/api-logs"
+        versions:
+          - ">=0.300.0"
+      - dependency-name: "@opentelemetry/instrumentation"
+        versions:
+          - ">=0.300.0"
+      - dependency-name: "@opentelemetry/sdk-logs"
+        versions:
+          - ">=0.300.0"
+      - dependency-name: "@opentelemetry/resources"
+        versions:
+          - ">=3.0.0"
+      - dependency-name: "@opentelemetry/sdk-metrics"
+        versions:
+          - ">=3.0.0"
+      - dependency-name: "@opentelemetry/sdk-trace-base"
+        versions:
+          - ">=3.0.0"
       # typescript-eslint (pulled in by eslint-config-next) refuses to start
       # with TypeScript 7 and declares the peer range ">=4.8.4 <6.1.0", so
       # `pnpm lint` fails on any TypeScript 7 update (see PR #23).

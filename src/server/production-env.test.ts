@@ -110,6 +110,24 @@ describe("checkProductionEnvironment", () => {
     ]);
   });
 
+  it("accepts an administrator among the members, and refuses any other name without quoting it", () => {
+    const problemsWith = (more: Record<string, string>) =>
+      checkProductionEnvironment({ ...complete, ...more }).problems;
+
+    expect(problemsWith({ AUTH_ADMIN: "Alex" })).toEqual([]);
+    expect(problemsWith({ AUTH_ADMIN: "alex@example.test" })).toEqual([
+      "AUTH_ADMIN is not the first name of a member of AUTH_MEMBERS",
+    ]);
+    expect(
+      problemsWith({
+        AUTH_ADMIN: "Alex",
+        AUTH_MEMBERS: '{"alex@example.test":"Alex","sam@example.test":"Alex"}',
+      }),
+    ).toEqual([
+      "AUTH_ADMIN is the first name of several members of AUTH_MEMBERS",
+    ]);
+  });
+
   it.each([
     ["base64", "f7Qm2xV9sLk4Tz0RbYc8NwJ1hGdP6uEoXa3iKvS5rBM="],
     ["hexadecimal", "9f2c61e07ab84d53c6e1f09b27d8a435"],
