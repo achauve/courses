@@ -462,6 +462,15 @@ Le dépôt n'a besoin d'aucun compte pour être construit ni testé : **créer l
 
 ## Étape 12 : donner à l'application une identité de base à droits réduits
 
+> **À lire avant tout : un build qui échoue ici est voulu.** Dès que `DATABASE_URL` et `DATABASE_URL_UNPOOLED` portent deux utilisateurs différents, le build vérifie que l'application peut vraiment se servir de la base avec `DATABASE_URL`. Si ce n'est pas le cas, **le déploiement échoue et la version précédente reste en ligne**, intacte : mieux vaut un déploiement refusé qu'une application en ligne qui ne peut plus lire sa base. Vous le voyez dans **Deployments** (état **Error**) et, dans **Build Logs**, par l'une de ces lignes, vers la fin :
+>
+> - `The application's database user (DATABASE_URL) cannot connect: check its address and password. The previous version stays online.`
+> - `The application lacks rights it needs: … The previous version stays online.`
+> - `The application cannot use the schema: it cannot work. The previous version stays online.`
+> - `The database user of DATABASE_URL does not exist: create it first … The previous version stays online.`
+>
+> **Que faire** : rien n'est cassé en ligne. Remettez l'ancienne `DATABASE_URL` (l'adresse **avec pooler** du rôle propriétaire : Neon, **Connect**, rôle propriétaire, **Connection pooling**), puis **Redeploy** : le déploiement repasse et l'application est exactement comme avant cette étape. Copiez ensuite la ligne du journal, telle quelle, au chef de projet. Tant que les deux utilisateurs sont identiques (avant cette étape, ou après ce retour arrière), le build ne fait qu'avertir.
+
 **À quoi ça sert.** Par défaut, Neon donne à l'application le rôle propriétaire de la base : celui qui peut créer, modifier, vider et supprimer n'importe quelle table. Si une faille de l'application ou une fuite de `DATABASE_URL` arrivait un jour, tout serait à la portée de l'attaquant. Avec un rôle à droits réduits, l'application ne peut que **lire et écrire les données** : pas de `drop table`, de `alter table`, de `truncate`, ni de `create`, pas d'accès à la table `schema_migrations`, et pas de suppression de lignes hors des tables de connexion. Les migrations, elles, gardent le rôle propriétaire (`DATABASE_URL_UNPOOLED`).
 
 **Ce que cela ne couvre pas.** Les variables de Production sont aussi données aux fonctions de l'application à l'exécution, `DATABASE_URL_UNPOOLED` comprise (et les autres variables de Neon : `POSTGRES_URL`, `PG*`…). Une faille qui lirait tout l'environnement du serveur ou y exécuterait du code obtiendrait donc aussi le rôle propriétaire. Cette étape protège contre une injection SQL, une faille de lecture de la base et une fuite de `DATABASE_URL` seule. Retirer cette limite demanderait de lancer les migrations ailleurs que dans le build de Vercel : c'est une décision à part, pas encore prise.
