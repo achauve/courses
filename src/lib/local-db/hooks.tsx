@@ -32,8 +32,8 @@ import type { TableName } from "@/lib/model/tables";
 
 import {
   countConflicts,
-  listConflictKeys,
   listConflicts,
+  selectConflictKeys,
   selectConflicts,
   type Conflict,
 } from "./conflicts";
@@ -195,7 +195,6 @@ function householdQuery<Result>(
 
 const SNAPSHOT = householdQuery("snapshot", readSnapshot);
 const UNREADABLE_ROWS = householdQuery("unreadableRows", readUnreadableRows);
-const CONFLICT_KEYS = householdQuery("conflictKeys", listConflictKeys);
 const MEMBER_NAMES = householdQuery("memberNames", readMemberNames);
 const DEVICE_SETTINGS = householdQuery("deviceSettings", readDeviceSettings);
 
@@ -437,9 +436,14 @@ export function useUnreadableRowCount(): number | undefined {
   return useSharedQuery(UNREADABLE_ROWS)?.length;
 }
 
-/** The keys of the conflicts left to sort (`conflictKey`). */
+/**
+ * The keys of the conflicts left to sort (`conflictKey`). Taken from the same
+ * read as the cards (`useConflictBoard`), so that both change together: read
+ * apart, the keys came first, and the card of a conflict just sorted showed
+ * again until the rows followed (ticket #249).
+ */
 export function useConflictKeys(): string[] | undefined {
-  return useSharedQuery(CONFLICT_KEYS);
+  return useSnapshotQuery(selectConflictKeys);
 }
 
 export function useConflictCount(): number | undefined {
