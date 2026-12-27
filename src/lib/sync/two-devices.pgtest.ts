@@ -6327,6 +6327,37 @@ describe("a dish merged into another (ticket #275)", () => {
     }
   });
 
+  it("comes back, to be sorted, when the other's change arrived while the household was asked", async () => {
+    const opened = selectDish(await readSnapshot(a.db), old)!;
+    await b.store.dishes.change(old, { name: "Gratin savoyard" });
+    await b.sync();
+    await a.sync();
+
+    await a.store.dishes.merge(old, kept, opened);
+    await converge();
+    for (const device of [a, b]) {
+      expect(await shown(device, DINNER)).toEqual(["Gratin savoyard"]);
+      expect(await countConflicts(device.db)).toBe(1);
+    }
+  });
+
+  it("is undone after it was sent: both phones are back as before", async () => {
+    b.time = "2026-12-18T11:00:00.000Z";
+    await b.store.shopping.setChecked((await lineOf(b, "Muscade"))!, true);
+    await converge();
+    const merged = await a.store.dishes.merge(old, kept);
+    await converge();
+    expect(await shown(b, DINNER)).toEqual(["Gratin"]);
+
+    await a.store.dishes.undoMerge(merged!);
+    await converge();
+    for (const device of [a, b]) {
+      expect(await shown(device, DINNER)).toEqual(["Gratin dauphinois"]);
+      expect(await lineOf(device, "Muscade")).toMatchObject({ checked: true });
+      expect(await countConflicts(device.db)).toBe(0);
+    }
+  });
+
   it("is seen by a device of the previous version once it is updated", async () => {
     await merge(a, old, kept);
     await converge();

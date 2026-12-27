@@ -3,7 +3,14 @@
 import { cn } from "cn";
 import { CookingPot, Plus, Search, Tags } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -12,10 +19,12 @@ import {
   BUTTON_PRIMARY,
   ICON_BUTTON,
 } from "@/components/ui/styles";
+import { UndoToast, type UndoNotice } from "@/components/ui/undo-toast";
 import {
   useCategories,
   useDish,
   useDishes,
+  useLocalStore,
   useMealUses,
   type DishView,
 } from "@/lib/local-db/hooks";
@@ -34,6 +43,8 @@ import { DishFormPanel } from "./dish-form-panel";
 import { DishList } from "./dish-list";
 import { DishTable, type EditingCell } from "./dish-table";
 import { DEFAULT_SORT, type DishSort } from "./dish-table-sort";
+import { MergeDishes } from "./merge-dishes";
+import { MERGE_UNDO_FAILED } from "./merge-text";
 import {
   capitalize,
   noDishTitle,
@@ -65,6 +76,19 @@ export function DishesScreen() {
   const [course, setCourse] = useState<Course | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sort, setSort] = useState<DishSort>(DEFAULT_SORT);
+  /** The dish, or the two dishes, being merged. */
+  const [merging, setMerging] = useState<
+    ComponentProps<typeof MergeDishes>["dishes"] | null
+  >(null);
+  const store = useLocalStore();
+
+  const [notice, setNotice] = useState<UndoNotice | null>(null);
+  const noticeCount = useRef(0);
+  const notify = useCallback((message: string, onUndo?: () => void) => {
+    noticeCount.current += 1;
+    setNotice({ id: noticeCount.current, message, onUndo });
+  }, []);
+  const dismissNotice = useCallback(() => setNotice(null), []);
 
   // From 1024 px, where the table has its room; `false` until the width is
   // known, while the dishes are not shown yet.
@@ -308,6 +332,11 @@ export function DishesScreen() {
             categories={categories}
             today={today}
             onClear={clearSelection}
+            onMerge={() => {
+              const [first, second] = selected;
+              setMerging(second === undefined ? [first] : [first, second]);
+            }}
+            notify={notify}
           />
           <p aria-live="polite" className="sr-only">
             {selected.length > 0 ? selectedCountLabel(selected.length) : ""}
@@ -323,10 +352,44 @@ export function DishesScreen() {
           onClose={closePanel}
           // From the table, on the right: the table stays in sight.
           side={tableMode}
+          onMerge={(dish) => {
+            closePanel();
+            setMerging([dish]);
+          }}
           // The original of a conflict copy opens in its form too.
           onOpenDish={(dishId) => setPanel({ dishId })}
         />
       ) : null}
+
+      {merging && today !== null ? (
+        <MergeDishes
+          dishes={merging}
+          today={today}
+          onClose={() => setMerging(null)}
+          onMerged={(message, merge) => {
+            setMerging(null);
+            notify(message, () => {
+              store.dishes.undoMerge(merge).catch((error: unknown) => {
+                console.error(error);
+                notify(MERGE_UNDO_FAILED);
+              });
+            });
+          }}
+          onFailed={(message) => {
+            setMerging(null);
+            notify(message);
+          }}
+        />
+      ) : null}
+
+      <UndoToast
+        notice={notice}
+        onDismiss={dismissNotice}
+        // Above the bar while it is there: two lines, then one from 1280 px.
+        className={
+          selected.length > 0 ? "lg:bottom-36 xl:bottom-24" : undefined
+        }
+      />
     </>
   );
 }

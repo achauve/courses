@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
+  Merge,
   Store as StoreIcon,
   Trash2,
 } from "lucide-react";
@@ -60,6 +61,7 @@ import {
   type IngredientLinesHandle,
   type StoreTarget,
 } from "./ingredient-lines";
+import { MERGE_WITH_OTHER } from "./merge-text";
 import { NewCategory } from "./new-category";
 import { StorePicker } from "./store-picker";
 
@@ -77,6 +79,11 @@ type DishFormProps = {
   onClose: () => void;
   onSaved: (dishId: string) => void;
   onDeleted: () => void;
+  /**
+   * Leaves the form to merge the dish with another one (ticket #275); not
+   * offered without it.
+   */
+  onMerge?: (dish: DishView) => void;
   /** Leaves the form for another dish: the original of a conflict copy. */
   onOpenDish: (dishId: string) => void;
   /** Under the title: what happens to the dish once saved. */
@@ -112,6 +119,7 @@ export function DishForm({
   onClose,
   onSaved,
   onDeleted,
+  onMerge,
   onOpenDish,
   subtitle,
   submitLabel = "Enregistrer",
@@ -551,7 +559,17 @@ export function DishForm({
             ) : null}
 
             {dish ? (
-              <div className="border-t border-border pt-4">
+              <div className="flex flex-col items-start border-t border-border pt-4">
+                {onMerge && dish.conflictKind === null ? (
+                  <Button
+                    variant="ghost"
+                    className="-ml-3 h-11 gap-2 rounded-lg px-3 text-sm font-semibold"
+                    onClick={() => leave(() => onMerge(dish))}
+                  >
+                    <Merge aria-hidden="true" />
+                    {MERGE_WITH_OTHER}
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   className="-ml-3 h-11 gap-2 rounded-lg px-3 text-sm font-semibold text-destructive hover:bg-destructive-soft hover:text-destructive dark:hover:bg-destructive-soft"
