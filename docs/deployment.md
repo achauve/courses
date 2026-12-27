@@ -485,15 +485,17 @@ Le dépôt n'a besoin d'aucun compte pour être construit ni testé : **créer l
 
 Sentry peut vous écrire quand la page de connexion est utilisée de façon inhabituelle (#255). **Il n'y a rien à changer dans le code** : chaque vérification d'un code ou d'un lien envoie déjà une ligne de log, avec `route` (`auth/verify`) et `result`. Vous créez deux _Monitors_ qui comptent ces lignes.
 
-Les libellés ci-dessous viennent de la documentation de Sentry (décembre 2026) ; aucun n'a été vérifié dans un compte. **À constater d'abord : que votre offre propose les logs dans les Monitors.** Si ce n'est pas le cas, arrêtez-vous et dites-le au chef de projet.
+Les libellés ci-dessous viennent de la documentation de Sentry (décembre 2026) et de ce que vous avez vu dans votre compte : les logs y sont proposés. Un écran peut changer : ceux qui restent incertains sont marqués « à constater ».
 
 1. **Essayer la recherche.** _Explore → Logs_, période d'une semaine, collez `route:auth/verify`. Vous devez voir vos dernières connexions, avec `result` à `accepted`. Si la liste est vide, ne continuez pas : le Monitor ne compterait rien.
-2. **Créer le premier Monitor.** Page _Monitors_, **Create Monitor**, type **Metric** (_à constater_ : depuis _Explore → Logs_, le menu **Save as** propose aussi un Monitor, avec la recherche déjà remplie).
-   - Projet : le vôtre. Environnement : `production`.
-   - Données (_dataset_) : **Logs**. Mesure : le **nombre** de lignes (`count`).
-   - Filtre : `route:auth/verify result:[too_many_attempts, throttled]`
-   - Intervalle : **1 heure**. Seuil fixe : **au-dessus de 0**.
-   - Nom, par exemple : « Connexion : essais épuisés ou limités ».
+2. **Créer le premier Monitor.** Page _Monitors_, **Create Monitor**. La création se fait en deux étapes (_à constater_) :
+   - **Étape 1, le type : choisissez Metric.** « Logs » **n'apparaît pas** dans cette liste, c'est normal : seule la description de _Metric_ cite les logs. Ils se choisissent à l'étape suivante.
+   - **Étape 2, les réglages** :
+     - Projet : le vôtre. Environnement : `production`.
+     - Données (_dataset_) : **Logs**. Mesure : le **nombre** de lignes (`count`).
+     - Filtre : `route:auth/verify result:[too_many_attempts, throttled]`
+     - Intervalle : **1 heure**. Seuil fixe : **au-dessus de 0**.
+     - Nom, par exemple : « Connexion : essais épuisés ou limités ».
 3. **Créer le second**, avec les mêmes réglages, sauf :
    - Filtre : `route:auth/verify result:[refused, expired]`
    - Seuil fixe : **au-dessus de 9** (donc à partir de dix en une heure).
