@@ -5,10 +5,21 @@
  */
 import "fake-indexeddb/auto";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 
-import { migrate } from "@/db/migrate";
-import { openTestDatabase, type TestDatabase } from "@/db/testing";
+import {
+  prepareReusableDatabase,
+  type ReusableTestDatabase,
+  type TestDatabase,
+} from "@/db/testing";
 import { countConflicts, listConflicts } from "@/lib/local-db/conflicts";
 import type { LocalDb } from "@/lib/local-db/db";
 import { addInitialCategories } from "@/lib/local-db/init";
@@ -75,6 +86,7 @@ const BOB: Session = {
 const WEEK = "2026-12-21";
 const DINNER = { date: WEEK, slot: "dinner" } as const;
 
+let prepared: ReusableTestDatabase;
 let database: TestDatabase;
 
 class Device {
@@ -162,11 +174,18 @@ class Device {
 let a: Device;
 let b: Device;
 
-// A database of its own for each test: a device receives everything the
-// server has.
+beforeAll(async () => {
+  prepared = await prepareReusableDatabase();
+});
+
+afterAll(async () => {
+  await prepared.drop();
+});
+
+// Each test finds the database as the migrations left it, with nothing of the
+// tests before: a device receives everything the server has.
 beforeEach(async () => {
-  database = await openTestDatabase();
-  await migrate(database.client);
+  database = await prepared.open();
   a = new Device(ALICE);
   b = new Device(BOB);
   await a.install();
