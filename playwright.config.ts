@@ -6,6 +6,7 @@ import {
   signedInDevice,
   type E2EBrowser,
 } from "./e2e/auth-env";
+import { leftToTheOther } from "./e2e/one-browser";
 import { E2E_GLOBAL_TIMEOUT, E2E_MAX_FAILURES } from "./e2e/run-limits";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -52,22 +53,26 @@ export default defineConfig({
   // - `<browser>-sign-in` runs the tests that sign in for real, one at a
   //   time, so that the pace of sign-in requests is never reached (see
   //   e2e/auth.spec.ts).
-  // The household uses iPhones: the same tests run on a phone-sized WebKit.
+  // The household uses iPhones: the same tests run on a phone-sized WebKit,
+  // but those marked for one browser only (`onlyOn`, e2e/one-browser.ts).
   projects: BROWSERS.flatMap(({ name, device }) => [
     {
       name: `${name}-device`,
       testMatch: /device\.setup\.ts$/,
+      grepInvert: leftToTheOther(name),
       use: { ...device },
     },
     {
       name,
       testIgnore: SIGN_IN_SPECS,
+      grepInvert: leftToTheOther(name),
       dependencies: [`${name}-device`],
       use: { ...device, storageState: signedInDevice(name) },
     },
     {
       name: `${name}-sign-in`,
       testMatch: SIGN_IN_SPECS,
+      grepInvert: leftToTheOther(name),
       workers: 1,
       use: { ...device },
     },

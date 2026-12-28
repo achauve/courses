@@ -12,6 +12,7 @@ import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb } from "./local-db";
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -263,76 +264,81 @@ test("a meal moves to a free slot, two meals swap, and « Annuler » puts them b
   expect((await dishes(tomorrow)).sort()).toEqual([...next].sort());
 });
 
-test("a longer period is chosen without network, and a shorter one keeps the meals (ticket #127)", async ({
-  page,
-  context,
-}) => {
-  await visitAndWaitForServiceWorker(page);
-  // The demo meals, and those of the week after (its days only).
-  const data = buildDemoData(today);
-  const week2 = addDays(today, 7);
-  const next = buildDemoData(week2).mealDishes.filter(
-    (row) => row.date >= week2,
-  );
-  await fillLocalDb(page, {
-    ...data,
-    mealDishes: [...data.mealDishes, ...next],
-  });
-  await page.reload();
-  await context.setOffline(true);
-  await expect(page.getByText("9 repas prévus", { exact: true })).toBeVisible();
-
-  await press(
-    page.getByRole("button", { name: "Durée de la période : 7 jours" }),
-  );
-  await press(
-    page
-      .getByRole("dialog", { name: "Durée prévue" })
-      .getByRole("radio", { name: /^14 jours/ }),
-  );
-
-  await expect(
-    page.getByRole("heading", { level: 2, name: dayTitle(13) }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { level: 2, name: dayTitle(14) }),
-  ).toHaveCount(0);
-  await expect(page.getByText(/^1\d repas prévus$/)).toBeVisible();
-  if (!isDesktop(page)) {
-    // The strip scrolls to its last day, and that day's pill leads to it.
-    const strip = page.getByRole("navigation", { name: "Jours prévus" });
-    await expect(strip.getByRole("link")).toHaveCount(14);
-    await press(strip.getByRole("link").nth(13));
+test(
+  "a longer period is chosen without network, and a shorter one keeps the meals (ticket #127)",
+  onlyOn("webkit", "the strip of days is on the phone only"),
+  async ({ page, context }) => {
+    await visitAndWaitForServiceWorker(page);
+    // The demo meals, and those of the week after (its days only).
+    const data = buildDemoData(today);
+    const week2 = addDays(today, 7);
+    const next = buildDemoData(week2).mealDishes.filter(
+      (row) => row.date >= week2,
+    );
+    await fillLocalDb(page, {
+      ...data,
+      mealDishes: [...data.mealDishes, ...next],
+    });
+    await page.reload();
+    await context.setOffline(true);
     await expect(
-      page.getByRole("region", { name: dayTitle(13) }),
-    ).toBeInViewport();
-    await expect(strip.getByRole("link").nth(13)).toBeInViewport();
-  }
+      page.getByText("9 repas prévus", { exact: true }),
+    ).toBeVisible();
 
-  // The list covers the same days.
-  await page.goto("/courses");
-  await expect(
-    page.getByText(periodLabel(today, addDays(today, 13))),
-  ).toBeVisible();
+    await press(
+      page.getByRole("button", { name: "Durée de la période : 7 jours" }),
+    );
+    await press(
+      page
+        .getByRole("dialog", { name: "Durée prévue" })
+        .getByRole("radio", { name: /^14 jours/ }),
+    );
 
-  // Back to seven: the meals beyond are kept, and said to be.
-  await page.goto("/");
-  await press(
-    page.getByRole("button", { name: "Durée de la période : 14 jours" }),
-  );
-  const seven = page
-    .getByRole("dialog", { name: "Durée prévue" })
-    .getByRole("radio", { name: /^7 jours/ });
-  await expect(seven).toHaveAccessibleDescription(/restent enregistrés\.$/);
-  await press(seven);
-  await expect(
-    page.getByRole("status").filter({ hasText: "restent enregistrés" }),
-  ).toBeVisible();
-  await expect(page.getByText("9 repas prévus", { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("heading", { level: 2, name: dayTitle(7) }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Durée de la période : 7 jours" }),
-  ).toBeVisible();
-});
+    await expect(
+      page.getByRole("heading", { level: 2, name: dayTitle(13) }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: dayTitle(14) }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/^1\d repas prévus$/)).toBeVisible();
+    if (!isDesktop(page)) {
+      // The strip scrolls to its last day, and that day's pill leads to it.
+      const strip = page.getByRole("navigation", { name: "Jours prévus" });
+      await expect(strip.getByRole("link")).toHaveCount(14);
+      await press(strip.getByRole("link").nth(13));
+      await expect(
+        page.getByRole("region", { name: dayTitle(13) }),
+      ).toBeInViewport();
+      await expect(strip.getByRole("link").nth(13)).toBeInViewport();
+    }
+
+    // The list covers the same days.
+    await page.goto("/courses");
+    await expect(
+      page.getByText(periodLabel(today, addDays(today, 13))),
+    ).toBeVisible();
+
+    // Back to seven: the meals beyond are kept, and said to be.
+    await page.goto("/");
+    await press(
+      page.getByRole("button", { name: "Durée de la période : 14 jours" }),
+    );
+    const seven = page
+      .getByRole("dialog", { name: "Durée prévue" })
+      .getByRole("radio", { name: /^7 jours/ });
+    await expect(seven).toHaveAccessibleDescription(/restent enregistrés\.$/);
+    await press(seven);
+    await expect(
+      page.getByRole("status").filter({ hasText: "restent enregistrés" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("9 repas prévus", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: dayTitle(7) }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Durée de la période : 7 jours" }),
+    ).toBeVisible();
+  },
+);

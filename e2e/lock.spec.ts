@@ -11,6 +11,7 @@ import {
 } from "./auth";
 import { dishLine } from "./dish-line";
 import { readLocalDb } from "./local-db";
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -348,30 +349,31 @@ test("a server that cannot answer never locks the device: no network, a 503, a 4
   ).not.toContain("sessionRefused");
 });
 
-test("a lock closes the other tabs at once, and signing in again in one opens them", async ({
-  page,
-  context,
-}, testInfo) => {
-  const member = memberOf(testInfo);
-  await signIn(page, member.email);
-  const other = await context.newPage();
-  await other.goto("/courses");
-  await expect(
-    other.getByRole("heading", { name: "Liste de courses" }),
-  ).toBeVisible();
+test(
+  "a lock closes the other tabs at once, and signing in again in one opens them",
+  onlyOn("chromium", "an application installed on an iPhone has one window"),
+  async ({ page, context }, testInfo) => {
+    const member = memberOf(testInfo);
+    await signIn(page, member.email);
+    const other = await context.newPage();
+    await other.goto("/courses");
+    await expect(
+      other.getByRole("heading", { name: "Liste de courses" }),
+    ).toBeVisible();
 
-  await revokeSessions(member.id);
-  // A sync in the first tab meets the refusal.
-  await page.goto("/plats");
-  await expect(page).toHaveURL("/connexion");
-  // The other one closes without being reloaded.
-  await expect(other).toHaveURL("/connexion");
-  await expect(
-    other.getByRole("heading", { name: "Reconnectez-vous" }),
-  ).toBeVisible();
+    await revokeSessions(member.id);
+    // A sync in the first tab meets the refusal.
+    await page.goto("/plats");
+    await expect(page).toHaveURL("/connexion");
+    // The other one closes without being reloaded.
+    await expect(other).toHaveURL("/connexion");
+    await expect(
+      other.getByRole("heading", { name: "Reconnectez-vous" }),
+    ).toBeVisible();
 
-  await resetSignIn(member.id);
-  await signInAgain(page, member.email);
-  await expect(page).toHaveURL("/");
-  await expect(other).toHaveURL("/");
-});
+    await resetSignIn(member.id);
+    await signInAgain(page, member.email);
+    await expect(page).toHaveURL("/");
+    await expect(other).toHaveURL("/");
+  },
+);

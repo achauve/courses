@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -129,46 +130,53 @@ test.describe("offline", () => {
 });
 
 test.describe("installation", () => {
-  test("exposes a web app manifest with icons", async ({ page, request }) => {
-    await page.goto("/");
-    const href = await page
-      .locator('link[rel="manifest"]')
-      .getAttribute("href");
-    expect(href).toBeTruthy();
+  test(
+    "exposes a web app manifest with icons",
+    onlyOn("webkit", "read by the iPhone, when the application is installed"),
+    async ({ page, request }) => {
+      await page.goto("/");
+      const href = await page
+        .locator('link[rel="manifest"]')
+        .getAttribute("href");
+      expect(href).toBeTruthy();
 
-    const response = await request.get(href!);
-    expect(response.ok()).toBe(true);
-    const manifest = await response.json();
+      const response = await request.get(href!);
+      expect(response.ok()).toBe(true);
+      const manifest = await response.json();
 
-    expect(manifest).toMatchObject({
-      name: "Menus & courses",
-      start_url: "/",
-      display: "standalone",
-      lang: "fr",
-    });
-    const sizes = manifest.icons.map((icon: { sizes: string }) => icon.sizes);
-    expect(sizes).toEqual(expect.arrayContaining(["192x192", "512x512"]));
-    for (const icon of manifest.icons) {
-      const iconResponse = await request.get(icon.src);
-      expect(iconResponse.ok(), icon.src).toBe(true);
-      expect(iconResponse.headers()["content-type"]).toBe(icon.type);
-    }
-  });
+      expect(manifest).toMatchObject({
+        name: "Menus & courses",
+        start_url: "/",
+        display: "standalone",
+        lang: "fr",
+      });
+      const sizes = manifest.icons.map((icon: { sizes: string }) => icon.sizes);
+      expect(sizes).toEqual(expect.arrayContaining(["192x192", "512x512"]));
+      for (const icon of manifest.icons) {
+        const iconResponse = await request.get(icon.src);
+        expect(iconResponse.ok(), icon.src).toBe(true);
+        expect(iconResponse.headers()["content-type"]).toBe(icon.type);
+      }
+    },
+  );
 
-  test("declares the iOS home screen tags", async ({ page }) => {
-    await page.goto("/");
+  test(
+    "declares the iOS home screen tags",
+    onlyOn("webkit", "read by the iPhone, when the application is installed"),
+    async ({ page }) => {
+      await page.goto("/");
 
-    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
-      "sizes",
-      "180x180",
-    );
-    await expect(
-      page.locator('meta[name="apple-mobile-web-app-title"]'),
-    ).toHaveAttribute("content", "Menus");
-    await expect(
-      page.locator('meta[name="mobile-web-app-capable"]'),
-    ).toHaveAttribute("content", "yes");
-  });
+      await expect(
+        page.locator('link[rel="apple-touch-icon"]'),
+      ).toHaveAttribute("sizes", "180x180");
+      await expect(
+        page.locator('meta[name="apple-mobile-web-app-title"]'),
+      ).toHaveAttribute("content", "Menus");
+      await expect(
+        page.locator('meta[name="mobile-web-app-capable"]'),
+      ).toHaveAttribute("content", "yes");
+    },
+  );
 
   test("explains how to install the app, on iPhone only", async ({
     page,
@@ -189,13 +197,15 @@ test.describe("installation", () => {
     }
   });
 
-  test("the service worker script is never cached by the browser", async ({
-    request,
-  }) => {
-    const response = await request.get("/sw.js");
+  test(
+    "the service worker script is never cached by the browser",
+    onlyOn("chromium", "an answer of the server"),
+    async ({ request }) => {
+      const response = await request.get("/sw.js");
 
-    expect(response.ok()).toBe(true);
-    expect(response.headers()["content-type"]).toContain("javascript");
-    expect(response.headers()["cache-control"]).toContain("no-cache");
-  });
+      expect(response.ok()).toBe(true);
+      expect(response.headers()["content-type"]).toContain("javascript");
+      expect(response.headers()["cache-control"]).toContain("no-cache");
+    },
+  );
 });

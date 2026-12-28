@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { onlyOn } from "./one-browser";
 
 import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
 
@@ -36,13 +37,17 @@ const requests = [
 ];
 
 for (const { path, body } of requests) {
-  test(`${path} refuses a request without a session`, async ({ request }) => {
-    const response = await request.post(path, { data: body });
+  test(
+    `${path} refuses a request without a session`,
+    onlyOn("chromium", "an answer of the server"),
+    async ({ request }) => {
+      const response = await request.post(path, { data: body });
 
-    expect(response.status()).toBe(401);
-    expect(await response.json()).toEqual({ error: "unauthenticated" });
-    expect(response.headers()["cache-control"]).toBe("no-store");
-  });
+      expect(response.status()).toBe(401);
+      expect(await response.json()).toEqual({ error: "unauthenticated" });
+      expect(response.headers()["cache-control"]).toBe("no-store");
+    },
+  );
 
   test(`${path} is not fooled by forged credentials`, async ({ request }) => {
     const response = await request.post(path, {
@@ -57,9 +62,13 @@ for (const { path, body } of requests) {
     expect(response.status()).toBe(401);
   });
 
-  test(`${path} only answers to POST`, async ({ request }) => {
-    expect((await request.get(path)).status()).toBe(405);
-  });
+  test(
+    `${path} only answers to POST`,
+    onlyOn("chromium", "an answer of the server"),
+    async ({ request }) => {
+      expect((await request.get(path)).status()).toBe(405);
+    },
+  );
 }
 
 test.describe(() => {
