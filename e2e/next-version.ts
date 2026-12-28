@@ -13,8 +13,14 @@
  * the requests of a service worker itself on WebKit.
  */
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage } from "node:http";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+} from "node:http";
 import type { AddressInfo } from "node:net";
+import { buffer, text } from "node:stream/consumers";
 
 import { test as base, type Page } from "./fixtures";
 
@@ -24,70 +30,82 @@ const VERSION = "e2e-version";
 export const SECOND_VERSION = `meta[name="${VERSION}"]`;
 export const secondVersion = (page: Page) => page.locator(SECOND_VERSION);
 
-/** Which would belong to the other connection, or let it answer « 304 ». */
-const NOT_PASSED_ON = [
+/**
+ * Left out both ways: they belong to one connection, let the application
+ * answer « 304 », or say the length of a body that may change here.
+ */
+const LEFT_OUT = [
   "accept-encoding",
   "connection",
+  "content-length",
+  "etag",
   "host",
   "if-modified-since",
   "if-none-match",
-];
-/** `fetch` has decoded the body, and its length may change here. */
-const NOT_PASSED_BACK = [
-  "connection",
-  "content-encoding",
-  "content-length",
-  "etag",
   "keep-alive",
   "transfer-encoding",
 ];
 
-function passOn(request: IncomingMessage, application: string) {
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(request.headers)) {
-    if (value !== undefined && !NOT_PASSED_ON.includes(name)) {
-      headers.set(name, String(value));
-    }
-  }
-  return fetch(new URL(request.url!, application), {
-    method: request.method,
-    headers,
-    redirect: "manual",
+const headersOf = (message: IncomingMessage): IncomingHttpHeaders =>
+  Object.fromEntries(
+    Object.entries(message.headers).filter(
+      ([name]) => !LEFT_OUT.includes(name),
+    ),
+  );
+
+/** Always to the application, whatever address the request asks for. */
+function passOn(request: IncomingMessage, application: URL) {
+  return new Promise<IncomingMessage>((resolve, reject) => {
+    const passed = httpRequest(
+      {
+        host: application.hostname,
+        port: application.port,
+        path: request.url,
+        method: request.method,
+        headers: headersOf(request),
+      },
+      resolve,
+    );
+    passed.on("error", reject);
+    request.pipe(passed);
   });
 }
 
 /** What the second version changes in a file of the first one. */
-function change(path: string, type: string, text: string): string {
-  if (path === "/sw.js") {
-    const changed = text.replace(/(revision:"[0-9a-f]{64})"/g, '$1-2"');
-    if (changed === text) throw new Error("No revision found in sw.js");
+function change(content: string, isWorker: boolean): string {
+  if (isWorker) {
+    const changed = content.replace(/(revision:"[0-9a-f]{64})"/g, '$1-2"');
+    if (changed === content) throw new Error("No revision found in sw.js");
     return changed;
   }
-  return type.startsWith("text/html")
-    ? text.replace("<head>", `<head><meta name="${VERSION}" content="2"/>`)
-    : text;
+  return content.replace(
+    "<head>",
+    `<head><meta name="${VERSION}" content="2"/>`,
+  );
 }
 
-async function startServer(application: string) {
+async function startServer(application: URL) {
   let released = false;
   const server = createServer((request, response) => {
+    // A path only: a full address would name a server of its own.
+    if (!request.url?.startsWith("/")) {
+      response.writeHead(400).end();
+      return;
+    }
     const answer = async () => {
       const source = await passOn(request, application);
-      const type = source.headers.get("content-type") ?? "";
-      const path = new URL(request.url!, application).pathname;
-      const changes =
-        released && (path === "/sw.js" || type.startsWith("text/html"));
-      const body = changes
-        ? change(path, type, await source.text())
-        : Buffer.from(await source.arrayBuffer());
-      for (const [name, value] of source.headers) {
-        if (!NOT_PASSED_BACK.includes(name)) response.setHeader(name, value);
-      }
-      response.writeHead(source.status).end(body);
+      const isWorker = request.url === "/sw.js";
+      const isDocument =
+        source.headers["content-type"]?.startsWith("text/html") ?? false;
+      const body =
+        released && (isWorker || isDocument)
+          ? change(await text(source), isWorker)
+          : await buffer(source);
+      response.writeHead(source.statusCode!, headersOf(source)).end(body);
     };
     // Seen by the page as a network failure, and said in the report.
     answer().catch((error: unknown) => {
-      console.error(`[next-version] ${request.url}:`, error);
+      console.error("[next-version] %s:", request.url, error);
       response.destroy();
     });
   });
@@ -113,7 +131,9 @@ type Deployment = Awaited<ReturnType<typeof startServer>>;
 
 export const test = base.extend<{ deployment: Deployment }>({
   deployment: async ({}, provide, testInfo) => {
-    const deployment = await startServer(testInfo.project.use.baseURL!);
+    const deployment = await startServer(
+      new URL(testInfo.project.use.baseURL!),
+    );
     try {
       await provide(deployment);
     } finally {
