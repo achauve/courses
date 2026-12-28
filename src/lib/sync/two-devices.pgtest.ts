@@ -63,13 +63,13 @@ import {
 } from "@/lib/model/ids";
 import { newRowDefaults, type Dataset } from "@/lib/model/schema";
 import { isNotUrgent, isRemoved } from "@/lib/model/shopping-list";
-import { TABLE_NAMES } from "@/lib/model/tables";
+import { TABLES, TABLE_NAMES } from "@/lib/model/tables";
 import type { Session } from "@/server/auth/session";
 import { createSyncRoutes } from "@/server/sync/http";
 import { browserRequest, readRow } from "@/server/sync/testing";
 
 import { createSyncEngine, type SyncEngine } from "./engine";
-import { SYNC_PATHS } from "./protocol";
+import { SYNC_PATHS, type PushResponse } from "./protocol";
 
 // Signing in is tested with the auth routes: here each device is given the
 // session of its member directly.
@@ -102,6 +102,8 @@ class Device {
   readonly engine: SyncEngine;
   /** How many pushes still reach the server before the network goes. */
   pushesBeforeFailure: number | null = null;
+  /** How many of its mutations the server told it were refused. */
+  refused = 0;
   /** The pushes arrive, the pulls do not. */
   pullsFail = false;
   /**
@@ -111,6 +113,11 @@ class Device {
   beforePushAnswer: (() => Promise<void>) | null = null;
   /** The same for the next pull. */
   beforePullAnswer: (() => Promise<void>) | null = null;
+  /** Takes the next push instead of the server, which may still get it. */
+  private holdPush: {
+    take: (deliver: () => Promise<Response>) => void;
+    answer: Response | null;
+  } | null = null;
 
   constructor(readonly session: Session) {
     const routes = createSyncRoutes(
@@ -131,9 +138,22 @@ class Device {
           throw new TypeError("Failed to fetch");
         }
         const push = path === SYNC_PATHS.push;
+        const hold = this.holdPush;
+        if (push && hold !== null) {
+          this.holdPush = null;
+          hold.take(() => routes.push(browserRequest(path, init)));
+          if (hold.answer !== null) return hold.answer;
+          throw new TypeError("Failed to fetch");
+        }
         const answer = await routes[push ? "push" : "pull"](
           browserRequest(path, init),
         );
+        if (push && answer.ok) {
+          const { results } = (await answer.clone().json()) as PushResponse;
+          this.refused += results.filter(
+            ({ status }) => status === "rejected",
+          ).length;
+        }
         const before = push ? this.beforePushAnswer : this.beforePullAnswer;
         if (push) this.beforePushAnswer = null;
         else this.beforePullAnswer = null;
@@ -149,6 +169,24 @@ class Device {
       Promise.reject(new TypeError("Failed to fetch"));
     await this.engine.sync();
     this.beforePushAnswer = null;
+  }
+
+  /**
+   * Synchronises, and gives up on the push (ticket #322). Returns how it
+   * reaches the server, which takes it whenever it arrives. `answer`: what
+   * the device got instead of the answer of the server, if anything.
+   */
+  async syncAndGiveUp(
+    answer: Response | null = null,
+  ): Promise<() => Promise<Response>> {
+    let deliver: (() => Promise<Response>) | undefined;
+    const take = (held: () => Promise<Response>) => {
+      deliver = held;
+    };
+    this.holdPush = { take, answer };
+    await this.engine.sync();
+    expect(this.engine.getState().status).not.toBe("synced");
+    return deliver!;
   }
 
   /** Opens the application for the first time. */
@@ -6387,5 +6425,269 @@ describe("a dish merged into another (ticket #275)", () => {
     await b.db.meta.put({ key: REREAD_FROM, value: 0 });
     await b.sync();
     expect(await shown(b, DINNER)).toEqual(["Gratin"]);
+  });
+});
+
+/**
+ * A device gives up on a push that has no answer (ticket #322), and sends the
+ * same mutations again. The server may have applied it, or receive it later:
+ * whenever it does, nothing is written twice, nor written over.
+ */
+describe("a push the device gave up on, and sent again (ticket #322)", () => {
+  // In the week shown: an article typed by hand and taken before it is hidden.
+  const at = (time: string) => `${WEEK}T${time}:00.000Z`;
+  const THURSDAY = { date: "2026-12-24", slot: "lunch" } as const;
+  const FRIDAY = { date: "2026-12-25", slot: "lunch" } as const;
+
+  const lineOf = async (device: Device, label: string) =>
+    selectShoppingList(await readSnapshot(device.db), WEEK).lines.find(
+      (line) => line.label === label,
+    )!;
+  const setChecked = async (device: Device, label: string, checked: boolean) =>
+    device.store.shopping.setChecked(await lineOf(device, label), checked);
+  const namesOf = async (device: Device) =>
+    selectDishes(await readSnapshot(device.db))
+      .map(({ name }) => name)
+      .sort();
+
+  /** Everything the server holds, its journal included. */
+  async function serverState(): Promise<Record<string, unknown[]>> {
+    const state: Record<string, unknown[]> = {};
+    const tables = TABLE_NAMES.map((table) => TABLES[table].sqlName);
+    for (const table of [...tables, "sync_journal"]) {
+      const { rows } = await database.client.query(
+        `select to_jsonb(content) as row from ${table} as content order by 1`,
+      );
+      state[table] = rows;
+    }
+    return state;
+  }
+
+  /**
+   * The push arrives, and leaves the server exactly as it was. It is given the
+   * answer of the first time: the device drops what it is told is refused.
+   */
+  async function arrivesForNothing(deliver: () => Promise<Response>) {
+    const before = await serverState();
+    const answer = await deliver();
+    expect(answer.status).toBe(200);
+    expect(await serverState()).toEqual(before);
+    const { results } = (await answer.json()) as PushResponse;
+    const { rows } = await database.client.query<{
+      id: string;
+      status: string;
+    }>("select mutation_id as id, outcome as status from sync_journal");
+    const outcomes = new Map(rows.map(({ id, status }) => [id, status]));
+    expect(results.length).toBeGreaterThan(0);
+    for (const { id, status } of results) {
+      expect(status).toBe(outcomes.get(id));
+    }
+  }
+
+  interface Scenario {
+    what: string;
+    /** What A does before the push it gives up on. */
+    first: () => Promise<unknown>;
+    /** What A goes on with, before it sends again. */
+    then: () => Promise<unknown>;
+    /** What B does meanwhile, without knowing. */
+    other: () => Promise<unknown>;
+    /** What both show in the end. */
+    outcome: (device: Device) => Promise<void>;
+    conflicts: number;
+  }
+
+  let gratin: string;
+  let coffee: string;
+  beforeEach(async () => {
+    gratin = await a.store.dishes.save({
+      name: "Gratin",
+      categoryIds: [],
+      ingredients: ["Crème", "Sel"].map((label) => ({
+        label,
+        defaultStoreId: null,
+      })),
+    });
+    await a.store.meals.addDishes(THURSDAY, [gratin]);
+    coffee = await a.store.shopping.addItem({ label: "Café", storeId: null });
+    await converge();
+    a.time = at("10:00");
+    b.time = at("11:00");
+  });
+
+  const SCENARIOS: Scenario[] = [
+    {
+      what: "ticks, one taken back since",
+      first: async () => {
+        await setChecked(a, "Crème", true);
+        await setChecked(a, "Café", true);
+      },
+      then: async () => {
+        a.time = at("10:30");
+        await setChecked(a, "Crème", false);
+      },
+      other: () => setChecked(b, "Sel", true),
+      outcome: async (device) => {
+        expect(await lineOf(device, "Crème")).toMatchObject({ checked: false });
+        expect(await lineOf(device, "Café")).toMatchObject({ checked: true });
+        expect(await lineOf(device, "Sel")).toMatchObject({ checked: true });
+      },
+      conflicts: 0,
+    },
+    {
+      what: "a tick the other takes back later",
+      first: () => setChecked(a, "Café", true),
+      then: () => a.store.shopping.addItem({ label: "Thé", storeId: null }),
+      other: async () => {
+        await setChecked(b, "Café", true);
+        b.time = at("11:30");
+        await setChecked(b, "Café", false);
+      },
+      outcome: async (device) => {
+        expect(await lineOf(device, "Café")).toMatchObject({ checked: false });
+        const { lines } = selectShoppingList(
+          await readSnapshot(device.db),
+          WEEK,
+        );
+        expect(lines.map(({ label }) => label).sort()).toEqual([
+          "Café",
+          "Crème",
+          "Sel",
+          "Thé",
+        ]);
+      },
+      conflicts: 0,
+    },
+    {
+      what: "a meal moved, then an article ticked there",
+      first: () => a.store.meals.move(THURSDAY, FRIDAY),
+      then: () => setChecked(a, "Crème", true),
+      other: () => setChecked(b, "Sel", true),
+      outcome: async (device) => {
+        for (const label of ["Crème", "Sel"]) {
+          const line = await lineOf(device, label);
+          expect(line).toMatchObject({ checked: true });
+          expect(line.sources).toMatchObject([FRIDAY]);
+        }
+      },
+      conflicts: 0,
+    },
+    {
+      what: "a meal moved, then moved back",
+      first: () => a.store.meals.move(THURSDAY, FRIDAY),
+      then: () => a.store.meals.move(FRIDAY, THURSDAY),
+      other: () => setChecked(b, "Sel", true),
+      outcome: async (device) => {
+        const line = await lineOf(device, "Sel");
+        expect(line).toMatchObject({ checked: true });
+        expect(line.sources).toMatchObject([THURSDAY]);
+      },
+      conflicts: 0,
+    },
+    {
+      what: "a dish renamed twice, and once by the other",
+      first: () => a.store.dishes.change(gratin, { name: "Gratin de A" }),
+      then: () =>
+        a.store.dishes.change(gratin, { name: "Gratin de A, corrigé" }),
+      other: () => b.store.dishes.change(gratin, { name: "Gratin de B" }),
+      outcome: async (device) => {
+        expect(await namesOf(device)).toEqual([
+          "Gratin de A, corrigé",
+          "Gratin de B",
+        ]);
+      },
+      conflicts: 1,
+    },
+    {
+      what: "an article deleted, that the other renames",
+      first: () => a.store.shopping.removeItem(coffee),
+      then: () => a.store.shopping.addItem({ label: "Thé", storeId: null }),
+      other: () => b.store.shopping.updateItem(coffee, { label: "Café moulu" }),
+      outcome: async (device) => {
+        expect(await lineOf(device, "Café moulu")).toBeDefined();
+        expect(await lineOf(device, "Thé")).toBeDefined();
+      },
+      conflicts: 1,
+    },
+  ];
+
+  describe.each(SCENARIOS)(
+    "$what",
+    ({ first, then, other, outcome, conflicts }) => {
+      it.each([
+        { arrives: "before A gives up", otherIs: "before A sends again" },
+        { arrives: "before A gives up", otherIs: "after A sent again" },
+        { arrives: "once sent again", otherIs: "before A sends again" },
+        { arrives: "once sent again", otherIs: "after A sent again" },
+        { arrives: "long after", otherIs: "before A sends again" },
+        { arrives: "long after", otherIs: "after A sent again" },
+      ])(
+        "the push arrives $arrives, and B syncs $otherIs",
+        async ({ arrives, otherIs }) => {
+          await first();
+          const deliver = await a.syncAndGiveUp();
+          const pending = await countPendingMutations(a.db);
+          expect(pending).toBeGreaterThan(0);
+          if (arrives === "before A gives up") {
+            expect((await deliver()).status).toBe(200);
+            await arrivesForNothing(deliver);
+          }
+          await then();
+          await other();
+          if (otherIs === "before A sends again") await b.sync();
+          await a.sync();
+          if (arrives === "once sent again") await arrivesForNothing(deliver);
+          if (otherIs === "after A sent again") await b.sync();
+          await converge();
+          if (arrives === "long after") await arrivesForNothing(deliver);
+          await converge();
+
+          for (const device of [a, b]) {
+            await outcome(device);
+            expect(await countConflicts(device.db)).toBe(conflicts);
+            expect(device.refused).toBe(0);
+          }
+          expect(await journalOutcomes()).not.toHaveProperty("rejected");
+        },
+      );
+    },
+  );
+
+  it("sent again in smaller pushes, the first one arriving between two of them", async () => {
+    for (const label of ["Thé", "Riz", "Miel", "Ail"]) {
+      await a.store.shopping.addItem({ label, storeId: null });
+    }
+    await a.store.dishes.change(gratin, { name: "Gratin de A" });
+    await a.store.dishes.change(gratin, { name: "Gratin de A, corrigé" });
+    // Too long for the host, twice: the next pushes are smaller.
+    const tooLong = () => new Response(null, { status: 504 });
+    const deliver = await a.syncAndGiveUp(tooLong());
+    await b.store.dishes.change(gratin, { name: "Gratin de B" });
+    await b.sync();
+    await a.syncAndGiveUp(tooLong());
+    // One of them goes through, then the network goes.
+    a.pushesBeforeFailure = 1;
+    await a.engine.sync();
+    a.pushesBeforeFailure = null;
+    const left = await countPendingMutations(a.db);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(6);
+    // It holds more than what was processed since: the rest, in its order.
+    expect((await deliver()).status).toBe(200);
+
+    await converge();
+    await arrivesForNothing(deliver);
+    for (const device of [a, b]) {
+      expect(await namesOf(device)).toEqual([
+        "Gratin de A, corrigé",
+        "Gratin de B",
+      ]);
+      expect(await countConflicts(device.db)).toBe(1);
+      for (const label of ["Thé", "Riz", "Miel", "Ail"]) {
+        expect(await lineOf(device, label)).toBeDefined();
+      }
+      expect(device.refused).toBe(0);
+    }
+    expect(await journalOutcomes()).not.toHaveProperty("rejected");
   });
 });

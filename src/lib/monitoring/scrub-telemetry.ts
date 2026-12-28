@@ -28,6 +28,9 @@ import {
 /** The attribute that tells which sign-out a span or a log was made after. */
 export const GENERATION_ATTRIBUTE = "app.gen";
 
+/** The attribute of a request the device gave up on (ticket #322). */
+export const TIMED_OUT_ATTRIBUTE = "app.timed_out";
+
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g;
 
 /** A text of a name or a category: short, on one line. */
@@ -187,6 +190,8 @@ const BROWSER_SPAN_TEXT: Record<string, Rule> = {
   // How the request travelled: `http` and `1.1`, `2`, `3`.
   "network.protocol.name": matching(/^[a-z]{1,10}$/),
   "network.protocol.version": matching(/^[\w.]{1,10}$/),
+  // A request of the sync given up on for lack of an answer (ticket #322).
+  [TIMED_OUT_ATTRIBUTE]: boolean,
 };
 
 /** A value as the SDK holds it: bare, or with its type (`{ value, type }`). */

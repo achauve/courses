@@ -1,5 +1,13 @@
 /** Mechanics of a push: order, idempotence, rejections, one transaction. */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { STATEMENT_TIMEOUT_MS } from "@/db/bounded";
 import { connect } from "@/db/connection";
@@ -190,6 +198,52 @@ describe("idempotence", () => {
       id: dishId,
       name: "Cassoulet de Castelnaudary",
     });
+  });
+
+  // A device that gave up on a push sends it again while the server may still
+  // be at it (ticket #322).
+  it("sent again while it is being processed, waits for it and applies nothing twice", async () => {
+    const dishId = newId();
+    const mutations = [
+      a.create("dishes", dishId, fields.dish("Gratin")),
+      a.update("dishes", dishId, { name: "Gratin dauphinois" }),
+    ];
+    const push = (client: Pick<ClientBase, "query">) =>
+      processPush(client, {
+        session: ALICE,
+        deviceId: a.id,
+        mutations,
+        now: SERVER_NOW,
+      });
+    const other = await connect();
+    try {
+      await other.query(`set search_path to ${database.schema}`);
+      let again: Promise<unknown> | undefined;
+      // The second push begins once the first one has written, not yet
+      // committed.
+      const first = await push({
+        query: (async (...args: Parameters<ClientBase["query"]>) => {
+          if (args[0] === "commit") {
+            again = push(other);
+            await vi.waitFor(async () => {
+              const { rows } = await database.client.query(
+                "select 1 from pg_locks where locktype = 'advisory' and not granted",
+              );
+              expect(rows).toHaveLength(1);
+            });
+          }
+          return database.client.query(...args);
+        }) as unknown as ClientBase["query"],
+      });
+
+      expect(statuses(first)).toEqual(["applied", "applied"]);
+      expect(await again).toEqual(first);
+      for (const { id } of mutations) {
+        expect(await journalOf(id)).toHaveLength(1);
+      }
+    } finally {
+      await other.end();
+    }
   });
 
   it("gives the same conflict answer when a set-aside mutation comes back", async () => {

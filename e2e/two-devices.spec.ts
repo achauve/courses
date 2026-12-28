@@ -3,7 +3,10 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { mealDishId, newId } from "../src/lib/model/ids";
 import type { TableName } from "../src/lib/model/tables";
-import { DEFAULT_POLL_INTERVAL } from "../src/lib/sync/engine";
+import {
+  DEFAULT_POLL_INTERVAL,
+  SYNC_REQUEST_TIMEOUT,
+} from "../src/lib/sync/engine";
 import {
   SYNC_PATHS,
   SYNC_SCHEMA_VERSION,
@@ -19,6 +22,8 @@ import {
   typeCode,
   withDatabase,
 } from "./auth";
+import { startServer } from "./next-version";
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -136,6 +141,22 @@ async function expectList(
   }
 }
 
+/** None of these articles carries a conflict, on the server. */
+async function expectNothingToSort(labels: string[]) {
+  const conflicts = await withDatabase((client) =>
+    client.query(
+      `select item.id
+         from shopping_items item
+         left join dish_ingredients ingredient
+           on ingredient.id = item.dish_ingredient_id
+        where item.conflict_kind is not null
+          and coalesce(item.label, ingredient.label) = any($1)`,
+      [labels],
+    ),
+  );
+  expect(conflicts.rowCount).toBe(0);
+}
+
 test("what is ticked without network reaches the other phone, its list open, and each keeps the ticks of the other", async ({
   page: phone,
   context,
@@ -224,20 +245,101 @@ test("what is ticked without network reaches the other phone, its list open, and
     await expectList(reopened, after);
     await expect(indicator(home)).toHaveAttribute("data-pending-changes", "0");
 
-    // Nothing to sort.
-    const conflicts = await withDatabase((client) =>
-      client.query(
-        `select item.id
-           from shopping_items item
-           left join dish_ingredients ingredient
-             on ingredient.id = item.dish_ingredient_id
-          where item.conflict_kind is not null
-            and coalesce(item.label, ingredient.label) = any($1)`,
-        [[tomatoes, basil, coffee, soap, bread]],
-      ),
-    );
-    expect(conflicts.rowCount).toBe(0);
+    await expectNothingToSort([tomatoes, basil, coffee, soap, bread]);
   } finally {
     await elsewhere.close();
   }
 });
+
+/**
+ * A network that the phone shows, but where no answer comes (ticket #322). The
+ * ticks reach the server and the phone cannot know: it gives up, keeps them,
+ * and sends them again.
+ */
+test(
+  "what is ticked while the server does not answer is sent again, and reaches the other phone once",
+  onlyOn(
+    "webkit",
+    "the limit of a request is tested in engine.test.ts, a push sent again in two-devices.pgtest.ts",
+  ),
+  async ({ browser, page: home, baseURL }, testInfo) => {
+    const server = await startServer(new URL(baseURL!));
+    const inTheShop = await browser.newContext({ baseURL: server.origin });
+    try {
+      const phone = await inTheShop.newPage();
+      await phone.clock.install();
+      await signIn(phone, memberOf(testInfo).email);
+      const articles = await addArticles(phone, testInfo);
+      const { tomatoes, basil, coffee, soap, bread } = articles;
+      await phone.goto("/courses");
+      await expectList(phone, {
+        taken: [bread],
+        toBuy: [tomatoes, basil, coffee, soap],
+      });
+      await expect(indicator(phone)).toHaveAttribute(
+        "data-sync-status",
+        "synced",
+      );
+      await signIn(home, familyMemberOf(testInfo).email);
+      await home.clock.install();
+      await home.goto("/courses");
+
+      server.fallSilent({ delivers: true });
+      await press(article(phone, tomatoes));
+      // The server has it, and the phone still waits for the answer.
+      await expect(async () => {
+        await home.clock.fastForward(DEFAULT_POLL_INTERVAL);
+        await expect(article(home, tomatoes)).toBeChecked({ timeout: 500 });
+      }).toPass();
+      await expect(indicator(phone)).toHaveAttribute(
+        "data-sync-status",
+        "syncing",
+      );
+      await press(article(phone, coffee));
+      await press(article(phone, bread));
+      const after = {
+        taken: [tomatoes, coffee],
+        toBuy: [basil, soap, bread],
+      };
+
+      // The delays are moved forward, not waited for. One sync runs at a time:
+      // a second push leaves only once the first one is given up on.
+      expect(server.unansweredPushes()).toBe(1);
+      await expect(async () => {
+        await phone.clock.fastForward(SYNC_REQUEST_TIMEOUT);
+        await expect
+          .poll(server.unansweredPushes, { timeout: 500 })
+          .toBeGreaterThan(1);
+      }).toPass();
+      await expect(indicator(phone)).toHaveAttribute(
+        "data-pending-changes",
+        "3",
+      );
+      await expectList(phone, after);
+
+      // The push that waits is given up on in its turn, and the next one is
+      // answered.
+      server.answerAgain();
+      await expect(async () => {
+        await phone.clock.fastForward(SYNC_REQUEST_TIMEOUT);
+        await expect(indicator(phone)).toHaveAttribute(
+          "data-pending-changes",
+          "0",
+          { timeout: 500 },
+        );
+      }).toPass();
+      await expect(indicator(phone)).toHaveAttribute(
+        "data-sync-status",
+        "synced",
+      );
+      await expectList(phone, after);
+
+      await home.clock.fastForward(DEFAULT_POLL_INTERVAL);
+      await expectList(home, after);
+      await expectNothingToSort(Object.values(articles));
+    } finally {
+      await inTheShop.close();
+      await server.stop();
+    }
+  },
+);

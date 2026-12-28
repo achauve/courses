@@ -31,6 +31,7 @@ const sentry = vi.hoisted(() => ({
   startNewTrace: vi.fn(<T>(work: () => T) => work()),
   captureRouterTransitionStart: vi.fn(),
   captureMessage: vi.fn(),
+  getClient: vi.fn((): object | undefined => undefined),
 }));
 vi.mock("@sentry/nextjs", () => sentry);
 
@@ -95,6 +96,47 @@ afterEach(() => {
   sent.send.mockClear();
   vi.useRealTimers();
   window.history.replaceState(null, "", "/");
+});
+
+describe("a request given up on for lack of an answer (ticket #322)", () => {
+  type Hook = (span: object, hint: { input: unknown }) => void;
+
+  /** What the SDK calls when a request leaves, with its span. */
+  async function hook(): Promise<Hook> {
+    const on = vi.fn<(name: string, listener: Hook) => void>();
+    sentry.getClient.mockReturnValue({ on });
+    await start();
+    const [name, listener] = on.mock.calls[0]!;
+    expect(name).toBe("beforeOutgoingRequestSpan");
+    return listener;
+  }
+
+  it("is said on its span, as soon as it is", async () => {
+    const leaves = await hook();
+    const span = { setAttribute: vi.fn() };
+    const controller = new AbortController();
+    leaves(span, {
+      input: ["/api/sync/push", { signal: controller.signal }],
+    });
+    expect(span.setAttribute).not.toHaveBeenCalled();
+
+    controller.abort(new DOMException("No answer in time", "TimeoutError"));
+
+    expect(span.setAttribute.mock.calls).toEqual([["app.timed_out", true]]);
+  });
+
+  it("is not confused with one stopped for another reason, or that has no signal", async () => {
+    const leaves = await hook();
+    const span = { setAttribute: vi.fn() };
+    const controller = new AbortController();
+    leaves(span, { input: ["/plats", { signal: controller.signal }] });
+    leaves(span, { input: ["/plats"] });
+    leaves(span, { input: undefined });
+
+    controller.abort();
+
+    expect(span.setAttribute).not.toHaveBeenCalled();
+  });
 });
 
 describe("startBrowserMonitoring", () => {

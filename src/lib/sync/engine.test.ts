@@ -31,7 +31,12 @@ import { newRowDefaults, type Dish } from "@/lib/model/schema";
 import { compareLines } from "@/lib/model/shopping-list";
 
 import { attachMonitor } from "@/lib/monitoring/identity";
-import { createSyncEngine, type SyncEngine, type SyncStatus } from "./engine";
+import {
+  SYNC_REQUEST_TIMEOUT,
+  createSyncEngine,
+  type SyncEngine,
+  type SyncStatus,
+} from "./engine";
 import {
   PUSH_BATCH_SIZE,
   SYNC_PATHS,
@@ -118,7 +123,11 @@ let engine: SyncEngine;
 let stop: (() => void) | undefined;
 
 function createEngine(
-  options: { pollInterval?: number; db?: LocalDb } = {},
+  options: {
+    pollInterval?: number;
+    requestTimeout?: number;
+    db?: LocalDb;
+  } = {},
 ): SyncEngine {
   return createSyncEngine({
     db: options.db ?? db,
@@ -127,6 +136,7 @@ function createEngine(
     now: () => new Date(NOW),
     writeDelay: 5,
     pollInterval: options.pollInterval ?? 60_000,
+    requestTimeout: options.requestTimeout,
   });
 }
 
@@ -1785,6 +1795,198 @@ describe("when a sync cannot be done", () => {
     await engine.sync();
 
     expect(statuses).toEqual(["syncing", "synced"]);
+  });
+});
+
+describe("a server that does not answer (ticket #322)", () => {
+  /** Never answers, until the test does it. */
+  const silence = <Answer>() => {
+    let answer!: (value: Answer | Response) => void;
+    const promise = new Promise<Answer | Response>((resolve) => {
+      answer = resolve;
+    });
+    return { promise, answer };
+  };
+  const signals = () =>
+    server.fetch.mock.calls.map(([, init]) => init!.signal!.aborted);
+  /** Leaves what is late the time to do harm. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+  it("has thirty seconds, for a push as for a pull", async () => {
+    expect(SYNC_REQUEST_TIMEOUT).toBe(30_000);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    await store.categories.create({ label: "En attente" });
+
+    await engine.sync();
+
+    expect(
+      timers.mock.calls.filter(([, delay]) => delay === SYNC_REQUEST_TIMEOUT),
+    ).toHaveLength(server.requests.length);
+    expect(server.requests).toHaveLength(2);
+    expect(signals()).toEqual([false, false]);
+  });
+
+  it("is given up on: nothing is lost nor locked, and the next sync sends the same", async () => {
+    engine = createEngine({ requestTimeout: 40 });
+    await store.categories.create({ label: "En attente" });
+    const queue = await listPendingMutations(db);
+    const accept = server.onPush;
+    server.onPush = () => silence<PushResponse>().promise;
+
+    await engine.sync();
+
+    expect(engine.getState()).toMatchObject({
+      status: "offline",
+      failure: null,
+    });
+    expect(signals()).toEqual([true]);
+    expect(await listPendingMutations(db)).toEqual(queue);
+    expect(await readDeviceLock(db)).toBe("open");
+
+    server.onPush = accept;
+    await engine.sync();
+
+    expect(engine.getState().status).toBe("synced");
+    expect(server.pushes).toHaveLength(2);
+    expect(server.pushes[1]).toEqual(server.pushes[0]);
+    expect(await listPendingMutations(db)).toEqual([]);
+  });
+
+  it("is given up on when it stops in the middle of its answer", async () => {
+    engine = createEngine({ requestTimeout: 40 });
+    server.onPull = () =>
+      new Response(
+        new ReadableStream({
+          start: (stream) => stream.enqueue(new TextEncoder().encode("{")),
+        }),
+      );
+
+    await engine.sync();
+
+    expect(engine.getState()).toMatchObject({
+      status: "offline",
+      failure: null,
+    });
+  });
+
+  it("changes nothing by answering a pull too late", async () => {
+    engine = createEngine({ requestTimeout: 40 });
+    const late = silence<PullResponse>();
+    server.onPull = () => late.promise;
+    await engine.sync();
+
+    const dish = serverDish(newId(), "Arrivé trop tard", 12);
+    late.answer({ rows: { dishes: [dish] }, cursor: 12, hasMore: false });
+    await settle();
+
+    expect(await db.dishes.get(dish.id)).toBeUndefined();
+    expect(await readCursor(db)).toBe(0);
+    expect(engine.getState().status).toBe("offline");
+  });
+
+  it("changes nothing by answering a push too late: what it held is sent again", async () => {
+    engine = createEngine({ requestTimeout: 40 });
+    await store.categories.create({ label: "En attente" });
+    const queue = await listPendingMutations(db);
+    const late = silence<PushResponse>();
+    server.onPush = () => late.promise;
+    await engine.sync();
+
+    late.answer({
+      results: queue.map(({ id }) => ({ id, status: "applied" })),
+      rows: {},
+      missing: queue.map(({ table, rowId }) => ({ table, id: rowId })),
+    });
+    await settle();
+
+    expect(await listPendingMutations(db)).toEqual(queue);
+    expect(await db.categories.get(queue[0]!.rowId)).toBeDefined();
+  });
+
+  it.each([{ wipe: undefined }, { wipe: true }])(
+    "neither locks nor empties the device by refusing the session too late ($wipe)",
+    async ({ wipe }) => {
+      engine = createEngine({ requestTimeout: 40 });
+      await store.categories.create({ label: "En attente" });
+      const late = silence<PushResponse>();
+      server.onPush = () => late.promise;
+      await engine.sync();
+
+      late.answer(
+        Response.json({ error: "unauthenticated", wipe }, { status: 401 }),
+      );
+      await settle();
+
+      expect(await readDeviceLock(db)).toBe("open");
+      expect(await listPendingMutations(db)).toHaveLength(1);
+      expect(engine.getState().status).toBe("offline");
+    },
+  );
+
+  // Sent again whole, a push too large for the network would never arrive.
+  it("is sent less at once, then as much as before", async () => {
+    engine = createEngine({ requestTimeout: 40 });
+    for (let index = 0; index < 8; index += 1) {
+      await store.categories.create({ label: `En attente ${index}` });
+    }
+    const accept = server.onPush;
+    server.onPush = (body) =>
+      body.mutations.length > 2
+        ? silence<PushResponse>().promise
+        : accept(body);
+    await engine.sync();
+    await engine.sync();
+    server.onPush = accept;
+    await engine.sync();
+
+    expect(server.pushes.map(({ mutations }) => mutations.length)).toEqual([
+      8, 4, 2, 4, 2,
+    ]);
+    expect(await listPendingMutations(db)).toEqual([]);
+  });
+
+  describe("while the phone had put the application to sleep", () => {
+    function setVisibility(state: "visible" | "hidden"): void {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+    /** The clock goes on while the timers of the page stand still. */
+    function sleep(ms: number): void {
+      const wakeUp = Date.now() + ms;
+      vi.spyOn(Date, "now").mockReturnValue(wakeUp);
+    }
+
+    async function asleepDuringAPull(ms: number) {
+      const accept = server.onPull;
+      const late = silence<PullResponse>();
+      server.onPull = () => late.promise;
+      stop = engine.start();
+      await vi.waitFor(() => expect(server.pulls).toBe(1));
+      setVisibility("hidden");
+      sleep(ms);
+      server.onPull = accept;
+      setVisibility("visible");
+      return late;
+    }
+
+    it("is given up on at once if it is older than the limit, and asked again", async () => {
+      await asleepDuringAPull(SYNC_REQUEST_TIMEOUT);
+
+      await vi.waitFor(() => expect(engine.getState().status).toBe("synced"));
+      expect(signals()).toEqual([true, false]);
+    });
+
+    it("keeps the time it has left otherwise", async () => {
+      const late = await asleepDuringAPull(SYNC_REQUEST_TIMEOUT - 1000);
+      await settle();
+
+      expect(engine.getState().status).toBe("syncing");
+      expect(signals()).toEqual([false]);
+
+      late.answer({ rows: {}, cursor: 7, hasMore: false });
+      await vi.waitFor(() => expect(engine.getState().status).toBe("synced"));
+      expect(await readCursor(db)).toBe(7);
+    });
   });
 });
 
