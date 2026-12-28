@@ -1,7 +1,8 @@
 /**
  * What a test about a new version of the application imports instead of
  * `./fixtures` (ticket #301): the same device signed in, on an address of its
- * own where a second version can be put online during the test.
+ * own where a second version can be put online during the test, and where the
+ * server can stop answering (`fallSilent`).
  *
  * The build of the tests makes one version. A small server, started by the
  * test, passes every request on to it. Once `release()` is called, it serves
@@ -86,10 +87,17 @@ function change(content: string, isWorker: boolean): string {
 
 async function startServer(application: URL) {
   let released = false;
+  let silent = false;
+  const routerRequests: string[] = [];
   const server = createServer((request, response) => {
     // A path only: a full address would name a server of its own.
     if (!request.url?.startsWith("/")) {
       response.writeHead(400).end();
+      return;
+    }
+    // Neither refused nor answered: the request waits, as on a weak connection.
+    if (silent) {
+      if (request.headers.rsc === "1") routerRequests.push(request.url);
       return;
     }
     const answer = async () => {
@@ -119,6 +127,15 @@ async function startServer(application: URL) {
     release: () => {
       released = true;
     },
+    /**
+     * From now on, takes every request and never answers (ticket #318): what
+     * a phone gets from a network it shows, but where nothing gets through.
+     */
+    fallSilent: () => {
+      silent = true;
+    },
+    /** What the router has asked of the server since then, and waits for. */
+    routerRequests,
     stop: async () => {
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeAllConnections();

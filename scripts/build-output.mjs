@@ -1,7 +1,7 @@
 // Where `next build` leaves what the service worker needs, and where the
 // worker must go for the deployment to serve it. Used by
 // scripts/build-service-worker.mjs; see docs/deployment.md.
-import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -54,6 +54,71 @@ export async function findPrerenderedDocument(serverDir, prerendered) {
     if (await isFile(file)) found.push(file);
   }
   return found.length === 1 ? { file: found[0], found } : { found };
+}
+
+/**
+ * What the router asks for to move to a screen without loading its document.
+ *
+ * @typedef {object} ScreenPayload
+ * @property {string} navigation the whole screen
+ * @property {Record<string, string>} segments its parts, asked for ahead of a
+ *   navigation, by the name the router gives them (`/_tree`)
+ * @property {string} [staleTime] seconds the router keeps the whole screen
+ *
+ * @typedef {object} ScreenPayloads
+ * @property {Record<string, ScreenPayload>} screens by path of the screen
+ * @property {string} [deploymentId] the identifier the host gave the build
+ */
+
+/** The text of a payload: what cannot be sent back to the byte is refused. */
+async function readPayload(file) {
+  const bytes = await readFile(file);
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes)) {
+    throw new Error(`${file} is not text`);
+  }
+  return text;
+}
+
+/**
+ * The navigation payloads that `next build` writes next to the document of a
+ * screen, in both layouts: `<page>.rsc`, `<page>.segments/<name>.segment.rsc`,
+ * and `<page>.meta`, which names the segments and gives the headers.
+ *
+ * @param {string} documentFile the file found by `findPrerenderedDocument`
+ * @returns {Promise<ScreenPayload>}
+ */
+export async function readScreenPayload(documentFile) {
+  const page = documentFile.slice(0, -".html".length);
+  const { headers, segmentPaths } = JSON.parse(
+    await readFile(`${page}.meta`, "utf8"),
+  );
+  // Without them, the router would load a document at every navigation.
+  if (!segmentPaths?.length) throw new Error(`${page}.meta names no segment`);
+  return {
+    navigation: await readPayload(`${page}.rsc`),
+    segments: Object.fromEntries(
+      await Promise.all(
+        segmentPaths.map(async (name) => [
+          name,
+          await readPayload(`${page}.segments${name}.segment.rsc`),
+        ]),
+      ),
+    ),
+    staleTime: headers?.["x-nextjs-stale-time"],
+  };
+}
+
+/**
+ * The deployment identifier of a document (Vercel's Skew Protection), which
+ * its page compares with the one of each payload; none without a host that
+ * gives one.
+ *
+ * @param {string} html
+ * @returns {string | undefined}
+ */
+export function readDeploymentId(html) {
+  return /<html[^>]*\sdata-dpl-id="([^"]+)"/.exec(html)?.[1];
 }
 
 /** Every file under `dir` whose name ends with `extension`, relative to `dir`. */

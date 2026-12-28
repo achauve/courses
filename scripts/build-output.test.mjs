@@ -9,6 +9,8 @@ import {
   copyToVercelOutput,
   describeServerDir,
   findPrerenderedDocument,
+  readDeploymentId,
+  readScreenPayload,
 } from "./build-output.mjs";
 
 // A hash of a source route, as Next.js names the folders of route-cache/.
@@ -86,6 +88,68 @@ describe("findPrerenderedDocument", () => {
     expect(await findPrerenderedDocument(serverDir, "plats.html")).toEqual({
       found: [first, second],
     });
+  });
+});
+
+describe("readScreenPayload", () => {
+  const page = () => path.join(serverDir, "app", "courses");
+  const meta = (content) => put(`${page()}.meta`, JSON.stringify(content));
+
+  it("reads the whole screen and each segment that Next.js names", async () => {
+    await meta({
+      headers: { "x-nextjs-stale-time": "300" },
+      segmentPaths: ["/_tree", "/!KGFwcCk/courses/__PAGE__"],
+    });
+    await put(`${page()}.rsc`, "0:l’écran");
+    await put(`${page()}.segments/_tree.segment.rsc`, "0:tree");
+    await put(
+      `${page()}.segments/!KGFwcCk/courses/__PAGE__.segment.rsc`,
+      "0:page",
+    );
+
+    expect(await readScreenPayload(`${page()}.html`)).toEqual({
+      navigation: "0:l’écran",
+      segments: { "/_tree": "0:tree", "/!KGFwcCk/courses/__PAGE__": "0:page" },
+      staleTime: "300",
+    });
+  });
+
+  it("fails when a payload is missing: the screen would wait for the network", async () => {
+    await meta({ segmentPaths: ["/_tree"] });
+    await put(`${page()}.rsc`, "0:");
+
+    await expect(readScreenPayload(`${page()}.html`)).rejects.toThrow(
+      "_tree.segment.rsc",
+    );
+  });
+
+  it("fails when Next.js names no segment", async () => {
+    await meta({ headers: {} });
+
+    await expect(readScreenPayload(`${page()}.html`)).rejects.toThrow(
+      "names no segment",
+    );
+  });
+
+  it("refuses a payload that is not text", async () => {
+    await meta({ segmentPaths: ["/_tree"] });
+    await put(`${page()}.rsc`, Buffer.from([0x30, 0xff]));
+
+    await expect(readScreenPayload(`${page()}.html`)).rejects.toThrow(
+      "is not text",
+    );
+  });
+});
+
+describe("readDeploymentId", () => {
+  it("reads the identifier the host gave the build", () => {
+    expect(
+      readDeploymentId('<!DOCTYPE html><html lang="fr" data-dpl-id="dpl_1">'),
+    ).toBe("dpl_1");
+  });
+
+  it("finds none in a build without one", () => {
+    expect(readDeploymentId('<!DOCTYPE html><html lang="fr">')).toBeUndefined();
   });
 });
 
