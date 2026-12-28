@@ -7,6 +7,7 @@ import {
   dropOutdatedTelemetry,
   holdsAnError,
   scrubBrowserLog,
+  TIMED_OUT_ATTRIBUTE,
   scrubBrowserSpan,
   scrubServerLog,
   spanName,
@@ -76,6 +77,19 @@ describe("spanName", () => {
 });
 
 describe("scrubBrowserSpan", () => {
+  it("says that a request was given up on, and only whether it was (ticket #322)", () => {
+    const said = (value: unknown) =>
+      scrubBrowserSpan(streamed({ [TIMED_OUT_ATTRIBUTE]: value }), {
+        generation: 0,
+      }).attributes;
+
+    expect(said(true)).toEqual({
+      [TIMED_OUT_ATTRIBUTE]: true,
+      [GENERATION_ATTRIBUTE]: 0,
+    });
+    expect(said(EMAIL)).toEqual({ [GENERATION_ATTRIBUTE]: 0 });
+  });
+
   it("rebuilds the span from a closed list and drops every other field", () => {
     const span = streamed({
       "sentry.op": "pageload",

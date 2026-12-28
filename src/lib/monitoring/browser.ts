@@ -28,6 +28,7 @@ import {
   scrubUrl,
 } from "./scrub";
 import {
+  TIMED_OUT_ATTRIBUTE,
   dropOutdatedTelemetry,
   holdsAnError,
   scrubBrowserLog,
@@ -127,6 +128,28 @@ export function captureNavigation(url: string, navigationType: string): void {
   }
 }
 
+/**
+ * Says on the span of a request that the device gave up on it for lack of an
+ * answer (ticket #322): that fact alone, on the span the SDK makes anyway, so
+ * that these requests can be counted. The reason of the abort tells it from
+ * any other. The SDK ends the span as soon as the request fails: it is said
+ * when the signal is aborted, just before.
+ */
+function markTimedOutRequests(): void {
+  Sentry.getClient()?.on("beforeOutgoingRequestSpan", (span, { input }) => {
+    try {
+      const { signal } = ((input as unknown[])[1] ?? {}) as RequestInit;
+      signal?.addEventListener("abort", () => {
+        if ((signal.reason as Error | undefined)?.name === "TimeoutError") {
+          span.setAttribute(TIMED_OUT_ATTRIBUTE, true);
+        }
+      });
+    } catch {
+      // Sentry never gets in the way of a request.
+    }
+  });
+}
+
 /** Starts Sentry. Does nothing without a project address. */
 export function startBrowserMonitoring(): void {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
@@ -217,6 +240,7 @@ export function startBrowserMonitoring(): void {
         }),
       transport: makeTransport,
     });
+    markTimedOutRequests();
     attachMonitor({
       identify: ({ member, device }) => {
         Sentry.setUser({ id: device, username: member });

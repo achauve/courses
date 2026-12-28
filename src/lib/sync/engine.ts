@@ -93,6 +93,8 @@ export interface SyncEngineOptions {
   pollInterval?: number;
   /** Time left to a burst of writes before they are sent together. */
   writeDelay?: number;
+  /** Time left to the server to answer a request. */
+  requestTimeout?: number;
 }
 
 export interface SyncEngine {
@@ -109,6 +111,13 @@ export interface SyncEngine {
 
 export const DEFAULT_POLL_INTERVAL = 30_000;
 export const DEFAULT_WRITE_DELAY = 800;
+/**
+ * How long a request waits for the whole answer of the server before the
+ * device gives up on it (ticket #322), as if there were no network: a phone may
+ * show one where nothing gets through. Above the slowest sync that succeeded
+ * in a week of production (27 s), and below the longest a route may run (60 s).
+ */
+export const SYNC_REQUEST_TIMEOUT = 30_000;
 
 /** Lock shared by the tabs of the browser: one sync at a time per device. */
 const SYNC_LOCK_NAME = "courses-sync";
@@ -122,6 +131,8 @@ class SyncStop extends Error {
     readonly httpStatus?: number,
     /** Seconds the server asks to wait before the same call. */
     readonly retryAfter?: number,
+    /** The device gave up on a request that had no answer in time. */
+    readonly timedOut = false,
   ) {
     super(`Sync stopped: ${status}`);
     this.name = "SyncStop";
@@ -199,8 +210,10 @@ async function nextBatch(db: LocalDb, size: number): Promise<Mutation[]> {
 /**
  * Answers that may be about the size of a push: too large a body (413), a
  * failure or a limit of time reached while processing it (500, and 504 when
- * the host stopped the function). A server that cannot be reached, or is not
- * available at all (503), says nothing of it.
+ * the host stopped the function). So may a push given up on for lack of an
+ * answer (`timedOut`): on a slow network, a large one takes longer than the
+ * device waits. A server that cannot be reached, or is not available at all
+ * (503), says nothing of it.
  */
 const TOO_MUCH_AT_ONCE = [413, 500, 504];
 
@@ -216,6 +229,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const now = options.now ?? (() => new Date());
   const pollInterval = options.pollInterval ?? DEFAULT_POLL_INTERVAL;
   const writeDelay = options.writeDelay ?? DEFAULT_WRITE_DELAY;
+  const requestTimeout = options.requestTimeout ?? SYNC_REQUEST_TIMEOUT;
 
   let state = INITIAL_SYNC_STATE;
   const listeners = new Set<() => void>();
@@ -233,25 +247,72 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     for (const listener of listeners) listener();
   }
 
-  async function post<Answer>(
+  /** The request that waits for its answer: one at a time. */
+  let waiting: { since: number; giveUp: () => void } | null = null;
+
+  /**
+   * Asks the server, and reads its whole answer, for `requestTimeout` at most.
+   * Past it, the request is given up on, and what may still come of it is never
+   * read: an answer that arrives late changes nothing.
+   */
+  async function ask(
     path: string,
     body: unknown,
-    schema: z.ZodType<Answer>,
-  ): Promise<Answer> {
-    let response: Response;
-    try {
-      response = await request(path, {
+  ): Promise<{ response: Response; payload: unknown }> {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const givenUp = new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+    // The name of the reason is how the trace of the request says it
+    // (`src/lib/monitoring/browser.ts`).
+    const giveUp = () =>
+      controller.abort(new DOMException("No answer in time", "TimeoutError"));
+    const timer = setTimeout(giveUp, requestTimeout);
+    waiting = { since: Date.now(), giveUp };
+    const receive = async () => {
+      const response = await request(path, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...displayHeader() },
         body: JSON.stringify(body),
         cache: "no-store",
         credentials: "same-origin",
+        signal,
       });
+      const payload: unknown = await response.json().catch(() => undefined);
+      return { response, payload };
+    };
+    try {
+      return await Promise.race([receive(), givenUp]);
     } catch {
-      // No answer at all: no network, or a server that cannot be reached.
-      throw new SyncStop("offline");
+      // No answer at all: no network, a server that cannot be reached, or
+      // that did not answer in time.
+      throw new SyncStop("offline", null, undefined, undefined, signal.aborted);
+    } finally {
+      clearTimeout(timer);
+      waiting = null;
     }
-    const payload: unknown = await response.json().catch(() => undefined);
+  }
+
+  /**
+   * Gives up on a request older than `requestTimeout`, by the clock of the
+   * device. A phone that puts the page to sleep stops its timers, which may count
+   * on from where they were when it wakes up. Returns whether there was one.
+   */
+  function giveUpIfLate(): boolean {
+    if (waiting === null || Date.now() - waiting.since < requestTimeout) {
+      return false;
+    }
+    waiting.giveUp();
+    return true;
+  }
+
+  async function post<Answer>(
+    path: string,
+    body: unknown,
+    schema: z.ZodType<Answer>,
+  ): Promise<Answer> {
+    const { response, payload } = await ask(path, body);
     const {
       error: code,
       wipe,
@@ -308,8 +369,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         },
         receivedPushSchema,
       ).catch((error: unknown) => {
-        const status = error instanceof SyncStop ? error.httpStatus : undefined;
-        if (status !== undefined && TOO_MUCH_AT_ONCE.includes(status)) {
+        const { httpStatus: status, timedOut = false } =
+          error instanceof SyncStop ? error : {};
+        if (
+          timedOut ||
+          (status !== undefined && TOO_MUCH_AT_ONCE.includes(status))
+        ) {
           const sent = Math.min(batch.length, batchSize);
           batchSize = Math.max(1, Math.floor(sent / 2));
         }
@@ -464,6 +529,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return running;
   }
 
+  /** The application is looked at again: what has waited too long is left. */
+  async function syncOnReturn(): Promise<void> {
+    if (giveUpIfLate()) await running;
+    await sync();
+  }
+
   function start(): () => void {
     started = true;
     const stops: (() => void)[] = [
@@ -510,7 +581,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       listen(document, "visibilitychange", () => {
         if (isVisible()) {
           startPolling();
-          void sync();
+          void syncOnReturn();
         } else {
           stopPolling();
           clearTimeout(retryTimer);

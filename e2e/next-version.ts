@@ -63,7 +63,12 @@ function passOn(request: IncomingMessage, application: URL) {
         port: application.port,
         path: request.url,
         method: request.method,
-        headers: headersOf(request),
+        // The application takes a `POST` from its own pages only: it is told
+        // the address they are served from, as a host does.
+        headers: {
+          ...headersOf(request),
+          "x-forwarded-host": request.headers.host,
+        },
       },
       resolve,
     );
@@ -85,9 +90,11 @@ function change(content: string, isWorker: boolean): string {
   );
 }
 
-async function startServer(application: URL) {
+export async function startServer(application: URL) {
   let released = false;
   let silent = false;
+  let deliversInSilence = false;
+  let unansweredPushes = 0;
   const routerRequests: string[] = [];
   const server = createServer((request, response) => {
     // A path only: a full address would name a server of its own.
@@ -98,6 +105,13 @@ async function startServer(application: URL) {
     // Neither refused nor answered: the request waits, as on a weak connection.
     if (silent) {
       if (request.headers.rsc === "1") routerRequests.push(request.url);
+      if (request.url === "/api/sync/push") unansweredPushes += 1;
+      if (deliversInSilence) {
+        passOn(request, application).then(
+          (answer) => answer.resume(),
+          () => {},
+        );
+      }
       return;
     }
     const answer = async () => {
@@ -130,9 +144,18 @@ async function startServer(application: URL) {
     /**
      * From now on, takes every request and never answers (ticket #318): what
      * a phone gets from a network it shows, but where nothing gets through.
+     * `delivers`: the application receives them all the same, and only its
+     * answers are lost (ticket #322).
      */
-    fallSilent: () => {
+    fallSilent: ({ delivers = false } = {}) => {
       silent = true;
+      deliversInSilence = delivers;
+    },
+    /** How many pushes of the sync were left without an answer. */
+    unansweredPushes: () => unansweredPushes,
+    /** Answers the requests that arrive from now on, not those that wait. */
+    answerAgain: () => {
+      silent = false;
     },
     /** What the router has asked of the server since then, and waits for. */
     routerRequests,

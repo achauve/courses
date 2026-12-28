@@ -142,6 +142,7 @@ Pendant le décalage (durée de 14 jours, un téléphone à jour, l'autre non), 
 | Attente du verrou des pushes | 15 s | idem | `PUSH_LOCK_TIMEOUT_MS`, idem |
 | Transaction ouverte sans rien faire | 10 s | Postgres ferme la connexion | `IDLE_TRANSACTION_TIMEOUT_MS`, idem |
 | Appels d'une session par minute | Un maximum pour `push`, un autre pour `pull` | `429` jusqu'à la fin de la minute | `CALLS_PER_MINUTE`, `src/server/auth/session.ts` |
+| Attente d'une réponse par l'appareil | 30 s | Requête abandonnée, comme sans réseau (#322) | `SYNC_REQUEST_TIMEOUT`, `src/lib/sync/engine.ts` |
 | Durée d'une route | 60 s | L'hébergeur arrête la fonction | `maxDuration` de chaque `route.ts` |
 
 **Une file ne doit jamais rester bloquée par une limite.** Trois garanties :
@@ -400,7 +401,14 @@ L'état local est donc toujours « l'état du serveur, plus les mutations en att
 
 Un cycle à la fois par appareil, tous onglets confondus (Web Locks). Un échec, quel qu'il soit, laisse la file intacte.
 
-**Taille d'un lot (#253).** Après un `413`, un `500` ou un `504`, qui peuvent venir de la taille du lot, le lot suivant est deux fois plus petit, jusqu'à une mutation ; après chaque lot accepté, il double, jusqu'à 200. Un `503`, un `429` ou une panne de réseau ne changent rien. La taille n'est gardée qu'en mémoire : au lancement, elle repart de 200. Un déplacement de repas part toujours entier, même quand il dépasse le lot réduit : seul un déplacement de plus de 200 mutations est coupé.
+**Taille d'un lot (#253).** Après un `413`, un `500` ou un `504`, qui peuvent venir de la taille du lot, le lot suivant est deux fois plus petit, jusqu'à une mutation ; après chaque lot accepté, il double, jusqu'à 200. Il rétrécit aussi après un envoi abandonné faute de réponse : sur un réseau lent, un gros lot peut demander plus que la limite, et repartirait sinon pareil sans jamais arriver. Un `503`, un `429` ou une panne de réseau ne changent rien. La taille n'est gardée qu'en mémoire : au lancement, elle repart de 200. Un déplacement de repas part toujours entier, même quand il dépasse le lot réduit : seul un déplacement de plus de 200 mutations est coupé.
+
+**Requête sans réponse (#322).** Une requête, push ou pull, qui n'a pas reçu toute sa réponse au bout de **30 secondes** est abandonnée (`SYNC_REQUEST_TIMEOUT`, `engine.ts`) : un téléphone peut afficher un réseau où rien ne passe. C'est une panne de réseau comme une autre : état « hors ligne », rien n'est vidé ni verrouillé, et la synchro repart au déclencheur suivant.
+
+- **Le serveur a pu appliquer l'envoi, ou le recevoir plus tard.** Le renvoyer est sans effet : chaque mutation est reconnue à son identifiant dans le journal, sous le verrou des pushes, et un envoi est toujours le début de la file, dans l'ordre. `two-devices.pgtest.ts` le joue pour des coches, un repas déplacé, un plat modifié et un article supprimé.
+- **Une réponse tardive n'est jamais lue** : ni ses lignes, ni un refus de session.
+- **Au réveil du téléphone.** Une page mise en veille n'exécute rien, et un minuteur peut reprendre là où il s'était arrêté, sans compter la veille. Au retour au premier plan, le moteur compare donc l'heure de départ de la requête à celle de l'appareil : trop vieille, elle est abandonnée et une nouvelle synchro part aussitôt.
+- **Dans les traces**, le span de l'appel porte `app.timed_out` quand aucune réponse n'a commencé à arriver. Une réponse interrompue en route est abandonnée aussi, mais son span était déjà fini : elle n'est pas comptée.
 
 ### Ligne illisible
 
@@ -428,7 +436,7 @@ Au lancement ; au retour du réseau (`online`) ; au retour au premier plan (`vis
 |---|---|---|
 | `syncing` | Un cycle est en cours ; c'est aussi l'état avant la fin du premier. | « Synchronisation… » |
 | `synced` | Le dernier cycle a réussi. | « À jour », « n modifications en attente » si la file n'est pas vide, ou « À jour, sauf n éléments » s'il reste des lignes illisibles |
-| `offline` | Pas de réseau, ou serveur injoignable. | « Hors ligne » |
+| `offline` | Pas de réseau, serveur injoignable, ou sans réponse au bout de 30 secondes. | « Hors ligne » |
 | `error` | Le serveur a répondu qu'il ne peut pas synchroniser. `failure` vaut `outdated` (application trop ancienne) ou `server`. | « Synchronisation impossible », ou « Mise à jour requise » |
 | `locked` | L'appareil est verrouillé (jamais connecté, déconnecté, ou session refusée) : rien n'est demandé au serveur. | Aucun : la coque se ferme aussitôt |
 
@@ -467,7 +475,7 @@ Deux appareils qui trient le même conflit différemment hors ligne ne perdent r
 
 - `pnpm test:db` (Postgres réel) : `src/server/sync/conflicts.pgtest.ts` couvre chaque ligne du tableau de cas de l'ADR § 6.2 ; `push.pgtest.ts` l'ordre, l'idempotence, les rejets et la transaction unique ; `pull.pgtest.ts` le curseur et la pagination ; `http.pgtest.ts` les routes et leurs limites ; `src/db/bounded.pgtest.ts` les délais SQL et leur fin avec la transaction ; `src/lib/sync/two-devices.pgtest.ts` deux appareils de bout en bout (store local, moteur, routes, Postgres).
 - `pnpm test` : le moteur avec un serveur simulé (`src/lib/sync/engine.test.ts`), le garde (`src/server/auth/session.test.ts`), les conflits à trier et leur tri (`resolve.test.ts`, `src/features/conflicts/`), l'indicateur.
-- `pnpm test:e2e` (build de production) : `e2e/conflicts.spec.ts` suit le compteur jusqu'à l'écran et trie un conflit ; sans session, les routes refusent tout ; le service worker ne met rien de l'API en cache. `e2e/two-devices.spec.ts` suit des coches faites sans réseau sur un téléphone jusqu'à la liste ouverte sur l'autre. Ce test, la connexion, la synchro qui la suit et le verrou (`e2e/auth.spec.ts`, `e2e/lock.spec.ts`) ont besoin de `DATABASE_URL` ; les autres tests partent d'un appareil connecté dont la synchro est coupée (voir [auth.md](auth.md), « En développement et en test »).
+- `pnpm test:e2e` (build de production) : `e2e/conflicts.spec.ts` suit le compteur jusqu'à l'écran et trie un conflit ; sans session, les routes refusent tout ; le service worker ne met rien de l'API en cache. `e2e/two-devices.spec.ts` suit des coches faites sans réseau sur un téléphone jusqu'à la liste ouverte sur l'autre, puis d'autres faites pendant que le serveur ne répond plus. Ces tests, la connexion, la synchro qui la suit et le verrou (`e2e/auth.spec.ts`, `e2e/lock.spec.ts`) ont besoin de `DATABASE_URL` ; les autres tests partent d'un appareil connecté dont la synchro est coupée (voir [auth.md](auth.md), « En développement et en test »).
 
 ## En développement
 
