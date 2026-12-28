@@ -137,6 +137,29 @@ describe("ConflictsScreen", () => {
     ).toBeInTheDocument();
   });
 
+  it("leads to the stores screen from the card of a store", async () => {
+    const store = { ...synced(3), id: newId(), label: "Marché", position: 1 };
+    await db.stores.bulkAdd([
+      store,
+      {
+        ...store,
+        id: newId(),
+        label: "Halles",
+        conflictOf: store.id,
+        conflictKind: "edit",
+        conflictBy: BOB,
+        conflictAt: AT,
+      },
+    ]);
+    renderScreen();
+
+    expect(
+      within(await card("Marché")).getByRole("link", {
+        name: "Voir les magasins",
+      }),
+    ).toHaveAttribute("href", "/courses/magasins");
+  });
+
   it("writes a choice only once its « Annuler » has gone", async () => {
     const { dish, copy } = await renamedDish();
     const user = renderScreen();

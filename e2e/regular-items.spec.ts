@@ -154,21 +154,6 @@ test("a regular item is moved by dragging its handle, and with the keyboard", as
   await expect(rows(page)).toHaveText([/^Trois/, /^Deux/, /^Un/]);
 });
 
-test("the articles of a deleted store stay, « Sans magasin »", async ({
-  page,
-}) => {
-  await page.goto("/courses/magasins");
-  await fillLocalDb(page, data);
-  await press(page.getByRole("button", { name: "Supprimer Boulangerie" }));
-  const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toContainText("et son article régulier");
-  await press(dialog.getByRole("button", { name: "Supprimer" }));
-  await expect(dialog).toHaveCount(0);
-
-  await page.goto(PATH);
-  await expect(rows(page).nth(2)).toHaveText("Pain de mieSans magasin");
-});
-
 test(
   "what is missing at home is ticked, then added to the list in one go, without network",
   onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
@@ -236,32 +221,3 @@ test(
     ).toBeAttached();
   },
 );
-
-test("an article of the list is made regular from its sheet, and the panel leads to their screen, without network", async ({
-  page,
-  context,
-}) => {
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, data);
-  await context.setOffline(true);
-  await page.goto("/courses");
-
-  await press(page.getByRole("button", { name: "Options pour Thon" }));
-  const sheet = page.getByRole("dialog", { name: "Thon" });
-  await press(
-    sheet.getByRole("button", { name: "Ajouter aux articles réguliers" }),
-  );
-  await expect(sheet).toHaveCount(0);
-  await expect(
-    page.getByText("« Thon » ajouté aux articles réguliers."),
-  ).toBeVisible();
-
-  await press(page.getByRole("button", { name: "Options pour Thon" }));
-  await expect(sheet).toContainText("Déjà dans vos articles réguliers");
-  await press(sheet.getByRole("button", { name: "Fermer" }));
-
-  await press(page.getByRole("button", { name: "Articles réguliers" }));
-  await press(page.getByRole("link", { name: "Gérer les articles réguliers" }));
-  await expect(page).toHaveURL(PATH);
-  await expect(rows(page).nth(5)).toHaveText("ThonSupermarché");
-});

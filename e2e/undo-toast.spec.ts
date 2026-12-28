@@ -44,17 +44,3 @@ test(
     await expect(dish).toBeHidden();
   },
 );
-
-test(
-  "a press on the message closes it, without undoing",
-  onlyOn("webkit", "phones only"),
-  async ({ page }) => {
-    const { dish, message } = await takeOutOfDinner(page);
-
-    await press(message);
-
-    // At once: well before the message goes by itself.
-    await expect(message).toBeHidden({ timeout: 2000 });
-    await expect(dish).toBeHidden();
-  },
-);

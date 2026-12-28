@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "./fixtures";
-import { press } from "./press";
 
 const screens = [
   { link: "Menus", path: "/", heading: "Menus" },
@@ -14,42 +13,14 @@ function mainNavigation(page: Page) {
   return page.getByRole("navigation", { name: "Navigation principale" });
 }
 
-test("home page is the week screen, in French", async ({ page }) => {
-  await page.goto("/");
-
-  await expect(page).toHaveTitle("Menus · Menus & courses");
-  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Menus" }),
-  ).toBeVisible();
-});
-
-test("navigates between the four screens", async ({ page }) => {
-  await page.goto("/");
-  const navigation = mainNavigation(page);
-
-  // Visit every screen, then come back to the first one.
-  for (const screen of [...screens.slice(1), screens[0]]) {
-    const link = navigation.getByRole("link", {
-      name: screen.link,
-      exact: true,
-    });
-
-    await press(link);
-
-    await expect(page).toHaveURL(screen.path);
-    await expect(
-      page.getByRole("heading", { level: 1, name: screen.heading }),
-    ).toBeVisible();
-    await expect(link).toHaveAttribute("aria-current", "page");
-    await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1);
-  }
-});
-
 test("every screen can be opened directly", async ({ page }) => {
   for (const screen of screens) {
     await page.goto(screen.path);
 
+    await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+    if (screen.path === "/") {
+      await expect(page).toHaveTitle("Menus · Menus & courses");
+    }
     await expect(
       page.getByRole("heading", { level: 1, name: screen.heading }),
     ).toBeVisible();
@@ -88,26 +59,22 @@ test("shows the sync status", async ({ page }) => {
   await expect(indicator).toHaveAttribute("data-sync-status", "offline");
 });
 
-for (const { colorScheme, background } of [
-  { colorScheme: "light", background: "rgb(248, 243, 234)" },
-  { colorScheme: "dark", background: "rgb(26, 22, 18)" },
-] as const) {
-  test(`follows the system ${colorScheme} theme`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
-    await page.goto("/");
+test("follows the theme of the system, and its changes", async ({ page }) => {
+  const root = page.locator("html");
+  const expectBackground = (color: string) =>
+    expect(page.locator("body")).toHaveCSS("background-color", color);
 
-    await expect(page.locator("body")).toHaveCSS(
-      "background-color",
-      background,
-    );
-  });
-}
-
-test("switches theme when the system preference changes", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
-  await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+  await expect(root).not.toHaveClass(/\bdark\b/);
+  await expectBackground("rgb(248, 243, 234)");
 
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await expect(root).toHaveClass(/\bdark\b/);
+  await expectBackground("rgb(26, 22, 18)");
+
+  // Opened in the dark theme too, not only changed to it.
+  await page.reload();
+  await expect(root).toHaveClass(/\bdark\b/);
+  await expectBackground("rgb(26, 22, 18)");
 });

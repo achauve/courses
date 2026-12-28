@@ -136,46 +136,47 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
   expect(measured).toEqual({ scrollX: 0, tooWide: 0 });
 }
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test.describe(colorScheme, () => {
-    test.use({ colorScheme });
+test(
+  "no screen scrolls sideways on a phone",
+  onlyOn("webkit", "phones only"),
+  async ({ page }) => {
+    await page.goto("/");
+    await fillLocalDb(page, wideData());
 
-    test(
-      "no screen scrolls sideways on a phone",
-      onlyOn("webkit", "phones only"),
-      async ({ page }) => {
-        await page.goto("/");
-        await fillLocalDb(page, wideData());
-
-        for (const { path, heading } of SCREENS) {
-          await page.goto(path);
-          await expect(
-            page.getByRole("heading", { level: 1, name: heading }),
-          ).toBeVisible();
-          if (path === "/") {
-            await expect(
-              page.getByRole("navigation", { name: "Jours prévus" }),
-            ).toBeVisible();
-          }
-          if (path === "/historique" || path === "/conflits") {
-            await expect(
-              page
-                .getByRole("main")
-                .getByText(/Unmotsansespace/)
-                .first(),
-            ).toBeVisible();
-          }
-          for (const width of WIDTHS) {
-            await test.step(`${path}, ${width} px`, async () => {
-              await page.setViewportSize({ width, height: 700 });
-              await expectNoSidewaysScroll(page);
-            });
-          }
+    for (const { path, heading } of SCREENS) {
+      await page.goto(path);
+      await expect(
+        page.getByRole("heading", { level: 1, name: heading }),
+      ).toBeVisible();
+      if (path === "/") {
+        await expect(
+          page.getByRole("navigation", { name: "Jours prévus" }),
+        ).toBeVisible();
+      }
+      if (path === "/historique" || path === "/conflits") {
+        await expect(
+          page
+            .getByRole("main")
+            .getByText(/Unmotsansespace/)
+            .first(),
+        ).toBeVisible();
+      }
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        const root = expect(page.locator("html"));
+        await (colorScheme === "dark" ? root : root.not).toHaveClass(
+          /\bdark\b/,
+        );
+        for (const width of WIDTHS) {
+          await test.step(`${path}, ${width} px, ${colorScheme}`, async () => {
+            await page.setViewportSize({ width, height: 700 });
+            await expectNoSidewaysScroll(page);
+          });
         }
-      },
-    );
-  });
-}
+      }
+    }
+  },
+);
 
 test.describe("signed out", () => {
   test.use({ storageState: { cookies: [], origins: [] } });

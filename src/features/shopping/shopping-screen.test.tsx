@@ -1403,6 +1403,7 @@ describe("ShoppingScreen", () => {
       expect(
         await screen.findByText("« Thon » ajouté aux articles réguliers."),
       ).toBeInTheDocument();
+      await waitFor(() => expect(sheet).not.toBeInTheDocument());
       const data = await readDataset(db);
       expect(
         data.stores.find(

@@ -89,11 +89,6 @@ async function waitFor(
   return found!;
 }
 
-/** How many emails with a code left for `to` since `since`. */
-export async function emailCount(to: string, since: number): Promise<number> {
-  return (await emailsTo(to, since, CODE)).length;
-}
-
 export const codeOf = (email: CapturedEmail) =>
   / : (\d{6})$/m.exec(email.text)![1]!;
 
