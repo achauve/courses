@@ -8,8 +8,8 @@
  * the tests would share their data on the server. A device signed in that
  * cannot reach the server is a state of its own, which never locks: it is
  * the one of a phone in a shop without network. The sync itself is tested
- * against the server by e2e/auth.spec.ts, e2e/lock.spec.ts and
- * src/lib/sync/two-devices.pgtest.ts.
+ * against the server by e2e/auth.spec.ts, e2e/lock.spec.ts,
+ * e2e/two-devices.spec.ts and src/lib/sync/two-devices.pgtest.ts.
  */
 import { readFile } from "node:fs/promises";
 

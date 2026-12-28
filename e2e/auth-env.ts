@@ -41,7 +41,7 @@ export const signedInDevice = (browser: E2EBrowser) =>
   `e2e/.auth/${browser}.json`;
 
 /** The tests that sign in for real: one at a time per browser. */
-export const SIGN_IN_SPECS = /\/(auth|lock)\.spec\.ts$/;
+export const SIGN_IN_SPECS = /\/(auth|lock|two-devices)\.spec\.ts$/;
 
 /**
  * A secret drawn for this run only. Drawn once, by the process that reads
