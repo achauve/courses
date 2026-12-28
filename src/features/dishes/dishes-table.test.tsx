@@ -373,7 +373,9 @@ describe("the table of dishes", () => {
       </SyncEngineProvider>,
     );
 
-    await user.click(await cell("Ratatouille", "Ingrédients"));
+    const ingredients = await cell("Ratatouille", "Ingrédients");
+    const dish = screen.getByRole("rowheader", { name: "Ratatouille" });
+    await user.click(ingredients);
     const form = await screen.findByRole("dialog", {
       name: "Modifier le plat",
     });
@@ -382,11 +384,17 @@ describe("the table of dishes", () => {
     await user.type(name, "Ratatouille niçoise");
     await user.click(within(form).getByRole("button", { name: "Enregistrer" }));
 
+    // The panel closes, then the table reads the dish again. Its cell is read
+    // while waiting, not looked for by role: on a slow machine, that search
+    // takes the time the table needs to change (#310).
     await waitFor(() =>
-      expect(
-        screen.getByRole("rowheader", { name: /^Ratatouille niçoise/ }),
-      ).toHaveTextContent("Modification en attente d’envoi"),
+      expect(dish).toHaveTextContent(
+        /^Ratatouille niçoise.*Modification en attente d’envoi/,
+      ),
     );
+    expect(
+      screen.getByRole("rowheader", { name: /^Ratatouille niçoise/ }),
+    ).toBe(dish);
   });
 });
 
