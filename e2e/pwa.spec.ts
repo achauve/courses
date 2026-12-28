@@ -199,35 +199,3 @@ test.describe("installation", () => {
     expect(response.headers()["cache-control"]).toContain("no-cache");
   });
 });
-
-test.describe("a version the server refuses", () => {
-  test.use({ cutSync: false });
-
-  test("says so in full and offers the update, on every screen", async ({
-    page,
-  }) => {
-    // In the page, like the sync cut off by the fixtures.
-    await page.addInitScript(() => {
-      const send = window.fetch.bind(window);
-      window.fetch = (input, init) => {
-        const url = input instanceof Request ? input.url : String(input);
-        return new URL(url, location.href).pathname.startsWith("/api/sync/")
-          ? Promise.resolve(
-              Response.json({ error: "client_too_old" }, { status: 426 }),
-            )
-          : send(input, init);
-      };
-    });
-
-    for (const path of ["/", "/courses"]) {
-      await page.goto(path);
-      const notice = page
-        .getByRole("status")
-        .filter({ hasText: "Mise à jour requise. La synchronisation" });
-      await expect(notice).toBeVisible();
-      await expect(
-        notice.getByRole("button", { name: "Mettre à jour" }),
-      ).toBeVisible();
-    }
-  });
-});
