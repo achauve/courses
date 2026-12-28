@@ -66,12 +66,12 @@ Les tests tournent sur Chromium (desktop) et sur WebKit avec le gabarit d'un iPh
 
 ### Installation sur l'appareil et mode hors ligne
 
-L'application s'installe sur l'écran d'accueil (sur iPhone : Partager, puis « Sur l'écran d'accueil ») ; un encart l'explique tant qu'elle n'est pas installée. Après une première visite, ses quatre écrans s'ouvrent sans réseau.
+L'application s'installe sur l'écran d'accueil (sur iPhone : Partager, puis « Sur l'écran d'accueil ») ; un encart l'explique tant qu'elle n'est pas installée. Après une première visite, ses écrans s'ouvrent sans réseau, et sans attendre un réseau affiché où rien ne passe.
 
-- `pnpm build` génère le service worker `public/sw.js` (non versionné) à partir de `src/service-worker/sw.ts` : il met en cache, à l'installation, les documents des quatre écrans, le JavaScript, les styles, les polices et les icônes.
+- `pnpm build` génère le service worker `public/sw.js` (non versionné) à partir de `src/service-worker/sw.ts` : il met en cache, à l'installation, les documents des écrans, le JavaScript, les styles, les polices et les icônes. Il contient aussi les charges RSC que le routeur demande pour passer d'un écran à l'autre : changer d'écran ne demande rien au serveur, et une version ne sert jamais les charges d'une autre.
 - Le service worker n'est enregistré qu'en production. Pour essayer le mode hors ligne : `pnpm build && pnpm start`, pas `pnpm dev`.
 - Une nouvelle version déployée est détectée au chargement, au retour au premier plan et toutes les heures. Elle attend que la personne touche « Mettre à jour » (ou que l'application soit complètement fermée), puis la page se recharge.
-- Sur iPhone, le système peut arrêter le processus réseau de l'application en arrière-plan : la page perd alors son service worker sans le savoir. Au retour, elle compare ses fichiers à ceux du serveur et propose la mise à jour quand même, sans rien installer d'elle-même (`src/lib/pwa/service-worker.ts`).
+- Sur iPhone, le système peut arrêter le processus réseau de l'application en arrière-plan : la page perd alors son service worker sans le savoir. Au retour, elle compare ses fichiers à ceux du serveur et propose la mise à jour quand même, sans rien installer d'elle-même (`src/lib/pwa/service-worker.ts`). React ne peut plus non plus afficher un autre écran : au premier changement d'écran, la page s'en aperçoit et charge le document de l'écran demandé, qui vient de l'appareil (`src/lib/pwa/frozen-navigation.ts`).
 - Les icônes viennent de `node scripts/generate-icons.mjs`, à relancer si le logo change.
 
 ### Base de données

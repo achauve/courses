@@ -17,6 +17,8 @@ import {
   copyToVercelOutput,
   describeServerDir,
   findPrerenderedDocument,
+  readDeploymentId,
+  readScreenPayload,
 } from "./build-output.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,7 +28,9 @@ const serverDir = path.join(distDir, "server");
 // The screens that must open without network: every route of the navigation
 // (src/components/app-shell/navigation.ts). Each one is a static document,
 // prerendered by `next build`: `prerendered` is its file, found under
-// .next/server/ in one of the layouts of scripts/build-output.mjs.
+// .next/server/ in one of the layouts of scripts/build-output.mjs. The payloads
+// that the router asks for to move between the screens are next to it, and go
+// into the worker itself.
 const SCREENS = [
   { url: "/", prerendered: "index.html" },
   { url: "/plats", prerendered: "plats.html" },
@@ -58,6 +62,8 @@ async function screenEntry({ url, prerendered }) {
   return {
     entry: { url, revision: createHash("sha256").update(html).digest("hex") },
     source: path.relative(serverDir, file),
+    payload: [url, await readScreenPayload(file)],
+    deploymentId: readDeploymentId(html.toString("utf8")),
   };
 }
 
@@ -108,6 +114,12 @@ for (const warning of warnings) {
   console.warn(`Service worker: ${warning}`);
 }
 
+/** @type {import("./build-output.mjs").ScreenPayloads} */
+const screenPayloads = {
+  screens: Object.fromEntries(screens.map(({ payload }) => payload)),
+  deploymentId: screens[0].deploymentId,
+};
+
 await build({
   entryPoints: [path.join(root, "src/service-worker/sw.ts")],
   outfile: path.join(root, "public/sw.js"),
@@ -121,6 +133,7 @@ await build({
   target: "es2022",
   define: {
     "self.__SW_MANIFEST": JSON.stringify(manifestEntries),
+    "self.__SCREEN_PAYLOADS": JSON.stringify(screenPayloads),
     "process.env.NODE_ENV": '"production"',
   },
   logLevel: "warning",
