@@ -5,6 +5,7 @@ import { buildDemoData } from "../src/lib/model/demo-data";
 import type { Dataset } from "../src/lib/model/schema";
 
 import { fillLocalDb } from "./local-db";
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -139,53 +140,58 @@ test("an article waits « pas urgent » and the order of a store is kept, withou
   await expect.poll(() => orderOf(page, "Supermarché")).toEqual(ranked);
 });
 
-test("the articles typed by hand come in the order they were added, the new ones at the end, without network (ticket #158)", async ({
-  page,
-  context,
-}) => {
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, syncedDemoData());
-  await context.setOffline(true);
-  await page.goto("/courses");
-  const noStore = section(page, "Sans magasin");
-  const field = page.getByRole("combobox", { name: "Nouvel article" });
-  const add = async (label: string) => {
-    await field.fill(label);
-    await field.press("Enter");
+test(
+  "the articles typed by hand come in the order they were added, the new ones at the end, without network (ticket #158)",
+  onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
+  async ({ page, context }) => {
+    await visitAndWaitForServiceWorker(page);
+    await fillLocalDb(page, syncedDemoData());
+    await context.setOffline(true);
+    await page.goto("/courses");
+    const noStore = section(page, "Sans magasin");
+    const field = page.getByRole("combobox", { name: "Nouvel article" });
+    const add = async (label: string) => {
+      await field.fill(label);
+      await field.press("Enter");
+      await expect(
+        noStore.getByRole("checkbox", { name: new RegExp(`^${label}`) }),
+      ).toBeVisible();
+    };
+    const ordering = () =>
+      press(
+        page.getByRole("button", {
+          name: "Ordonner les articles, Sans magasin",
+        }),
+      );
+
+    // Not from A to Z: in the order they were added, after what was there.
+    await add("Muscade");
+    await add("Bougies");
+    await add("Zestes");
+    await ordering();
+    const before = await orderOf(page, "Sans magasin");
+    expect(before.slice(-3)).toEqual(["Muscade", "Bougies", "Zestes"]);
+    expect(before.length).toBeGreaterThan(3);
+
+    // Arranged by hand: the last one first.
+    const grip = page
+      .getByRole("list", { name: "Ordre · Sans magasin" })
+      .getByRole("button", { name: "Déplacer Zestes", exact: true });
+    await grip.focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Space");
+    await press(noStore.getByRole("button", { name: "Terminé" }));
     await expect(
-      noStore.getByRole("checkbox", { name: new RegExp(`^${label}`) }),
+      page.getByText("Ordre retenu pour Sans magasin."),
     ).toBeVisible();
-  };
-  const ordering = () =>
-    press(
-      page.getByRole("button", { name: "Ordonner les articles, Sans magasin" }),
-    );
 
-  // Not from A to Z: in the order they were added, after what was there.
-  await add("Muscade");
-  await add("Bougies");
-  await add("Zestes");
-  await ordering();
-  const before = await orderOf(page, "Sans magasin");
-  expect(before.slice(-3)).toEqual(["Muscade", "Bougies", "Zestes"]);
-  expect(before.length).toBeGreaterThan(3);
-
-  // Arranged by hand: the last one first.
-  const grip = page
-    .getByRole("list", { name: "Ordre · Sans magasin" })
-    .getByRole("button", { name: "Déplacer Zestes", exact: true });
-  await grip.focus();
-  await page.keyboard.press("Space");
-  await page.keyboard.press("Home");
-  await page.keyboard.press("Space");
-  await press(noStore.getByRole("button", { name: "Terminé" }));
-  await expect(page.getByText("Ordre retenu pour Sans magasin.")).toBeVisible();
-
-  // A new article goes at the end; the one arranged by hand keeps its place.
-  await add("Cannelle");
-  await page.reload();
-  await ordering();
-  await expect
-    .poll(() => orderOf(page, "Sans magasin"))
-    .toEqual(["Zestes", ...before.slice(0, -1), "Cannelle"]);
-});
+    // A new article goes at the end; the one arranged by hand keeps its place.
+    await add("Cannelle");
+    await page.reload();
+    await ordering();
+    await expect
+      .poll(() => orderOf(page, "Sans magasin"))
+      .toEqual(["Zestes", ...before.slice(0, -1), "Cannelle"]);
+  },
+);

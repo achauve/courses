@@ -13,6 +13,7 @@ import { newRowDefaults, type Dataset } from "../src/lib/model/schema";
 import { dayDate, dayName } from "../src/features/week/week-text";
 
 import { fillLocalDb } from "./local-db";
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 
 /**
@@ -20,7 +21,6 @@ import { press } from "./press";
  * the strip of days and the filters of the dishes do, inside the page.
  */
 const today = toCivilDate(new Date());
-const isDesktop = (page: Page) => page.viewportSize()!.width >= 1024;
 
 /** The screens of `SCREENS` in scripts/build-service-worker.mjs. */
 const SCREENS = [
@@ -140,74 +140,79 @@ for (const colorScheme of ["light", "dark"] as const) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme });
 
-    test("no screen scrolls sideways on a phone", async ({ page }) => {
-      test.skip(isDesktop(page), "phones only");
-      await page.goto("/");
-      await fillLocalDb(page, wideData());
+    test(
+      "no screen scrolls sideways on a phone",
+      onlyOn("webkit", "phones only"),
+      async ({ page }) => {
+        await page.goto("/");
+        await fillLocalDb(page, wideData());
 
-      for (const { path, heading } of SCREENS) {
-        await page.goto(path);
-        await expect(
-          page.getByRole("heading", { level: 1, name: heading }),
-        ).toBeVisible();
-        if (path === "/") {
+        for (const { path, heading } of SCREENS) {
+          await page.goto(path);
           await expect(
-            page.getByRole("navigation", { name: "Jours prévus" }),
+            page.getByRole("heading", { level: 1, name: heading }),
           ).toBeVisible();
+          if (path === "/") {
+            await expect(
+              page.getByRole("navigation", { name: "Jours prévus" }),
+            ).toBeVisible();
+          }
+          if (path === "/historique" || path === "/conflits") {
+            await expect(
+              page
+                .getByRole("main")
+                .getByText(/Unmotsansespace/)
+                .first(),
+            ).toBeVisible();
+          }
+          for (const width of WIDTHS) {
+            await test.step(`${path}, ${width} px`, async () => {
+              await page.setViewportSize({ width, height: 700 });
+              await expectNoSidewaysScroll(page);
+            });
+          }
         }
-        if (path === "/historique" || path === "/conflits") {
-          await expect(
-            page
-              .getByRole("main")
-              .getByText(/Unmotsansespace/)
-              .first(),
-          ).toBeVisible();
-        }
-        for (const width of WIDTHS) {
-          await test.step(`${path}, ${width} px`, async () => {
-            await page.setViewportSize({ width, height: 700 });
-            await expectNoSidewaysScroll(page);
-          });
-        }
-      }
-    });
+      },
+    );
   });
 }
 
 test.describe("signed out", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("the sign-in page does not scroll sideways on a phone", async ({
-    page,
-  }) => {
-    test.skip(isDesktop(page), "phones only");
-    await page.goto("/connexion");
-    await expect(page.getByRole("textbox")).toBeVisible();
-    for (const width of WIDTHS) {
-      await page.setViewportSize({ width, height: 700 });
-      await expectNoSidewaysScroll(page);
-    }
-  });
+  test(
+    "the sign-in page does not scroll sideways on a phone",
+    onlyOn("webkit", "phones only"),
+    async ({ page }) => {
+      await page.goto("/connexion");
+      await expect(page.getByRole("textbox")).toBeVisible();
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 700 });
+        await expectNoSidewaysScroll(page);
+      }
+    },
+  );
 });
 
-test("the strip of 14 days scrolls alone, and a day still comes to the top", async ({
-  page,
-}) => {
-  test.skip(isDesktop(page), "phones only");
-  await page.goto("/");
-  await fillLocalDb(page, wideData());
-  const strip = page.getByRole("navigation", { name: "Jours prévus" });
-  const last = strip.getByRole("link").nth(13);
+test(
+  "the strip of 14 days scrolls alone, and a day still comes to the top",
+  onlyOn("webkit", "phones only"),
+  async ({ page }) => {
+    await page.goto("/");
+    await fillLocalDb(page, wideData());
+    const strip = page.getByRole("navigation", { name: "Jours prévus" });
+    const last = strip.getByRole("link").nth(13);
 
-  await expect(last).not.toBeInViewport();
-  await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport();
-  await expectNoSidewaysScroll(page);
+    await expect(last).not.toBeInViewport();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    await expectNoSidewaysScroll(page);
 
-  await press(last);
-  const date = addDays(today, 13);
-  await expect(
-    page.getByRole("region", { name: `${dayName(date)} ${dayDate(date)}` }),
-  ).toBeInViewport();
-  await expectNoSidewaysScroll(page);
-});
+    await press(last);
+    const date = addDays(today, 13);
+    await expect(
+      page.getByRole("region", { name: `${dayName(date)} ${dayDate(date)}` }),
+    ).toBeInViewport();
+    await expectNoSidewaysScroll(page);
+  },
+);

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "./fixtures";
 
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -383,45 +384,51 @@ test("the link of a recipe opens in a new tab, out of the application", async ({
   await expect(edit).toBeVisible();
 });
 
-test("the form requires a name and keeps what was typed", async ({ page }) => {
-  await page.goto("/plats");
-  const form = await openNewDishForm(page, "Ajouter un premier plat");
-  await addIngredient(form, "Potiron");
+test(
+  "the form requires a name and keeps what was typed",
+  onlyOn("chromium", "a matter of keyboard: the computer"),
+  async ({ page }) => {
+    await page.goto("/plats");
+    const form = await openNewDishForm(page, "Ajouter un premier plat");
+    await addIngredient(form, "Potiron");
 
-  await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
+    await press(form.getByRole("button", { name: "Enregistrer", exact: true }));
 
-  await expect(form.getByRole("alert")).toHaveText("Donnez un nom au plat.");
-  await expect(form.getByRole("textbox", { name: "Nom" })).toBeFocused();
-  expect(await ingredientLabels(form)).toEqual(["Potiron"]);
+    await expect(form.getByRole("alert")).toHaveText("Donnez un nom au plat.");
+    await expect(form.getByRole("textbox", { name: "Nom" })).toBeFocused();
+    expect(await ingredientLabels(form)).toEqual(["Potiron"]);
 
-  // Escape closes what is on top, one thing at a time: the store picker…
-  await press(form.getByRole("button", { name: "Magasin de Potiron :" }));
-  // The picker is ready once the focus is on the store of the line.
-  await expect(page.getByRole("radio", { name: "Sans magasin" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("radio", { name: "Sans magasin" })).toHaveCount(
-    0,
-  );
-  await expect(form).toBeVisible();
-  // …or the move of a line started with the keyboard.
-  const handle = form.getByRole("button", { name: "Déplacer Potiron" });
-  await takeLine(page, handle);
-  await page.keyboard.press("Escape");
-  await expect(handle).not.toHaveAttribute("aria-pressed", "true");
-  await expect(form).toBeVisible();
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await nextTick(page);
+    // Escape closes what is on top, one thing at a time: the store picker…
+    await press(form.getByRole("button", { name: "Magasin de Potiron :" }));
+    // The picker is ready once the focus is on the store of the line.
+    await expect(
+      page.getByRole("radio", { name: "Sans magasin" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("radio", { name: "Sans magasin" })).toHaveCount(
+      0,
+    );
+    await expect(form).toBeVisible();
+    // …or the move of a line started with the keyboard.
+    const handle = form.getByRole("button", { name: "Déplacer Potiron" });
+    await takeLine(page, handle);
+    await page.keyboard.press("Escape");
+    await expect(handle).not.toHaveAttribute("aria-pressed", "true");
+    await expect(form).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await nextTick(page);
 
-  // On the form itself, Escape asks before losing the ingredient.
-  await page.keyboard.press("Escape");
-  await press(
-    page
-      .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
-      .getByRole("button", { name: "Continuer la saisie" }),
-  );
-  await expect(form).toBeVisible();
-  expect(await ingredientLabels(form)).toEqual(["Potiron"]);
-});
+    // On the form itself, Escape asks before losing the ingredient.
+    await page.keyboard.press("Escape");
+    await press(
+      page
+        .getByRole("alertdialog", { name: "Quitter sans enregistrer ?" })
+        .getByRole("button", { name: "Continuer la saisie" }),
+    );
+    await expect(form).toBeVisible();
+    expect(await ingredientLabels(form)).toEqual(["Potiron"]);
+  },
+);
 
 test("ingredients are chained with the « + », which stays under the finger", async ({
   page,

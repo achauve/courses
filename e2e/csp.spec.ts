@@ -16,6 +16,7 @@ const SCREENS = [
   "/courses/reguliers",
   "/historique",
   "/conflits",
+  "/appareils",
   "/connexion",
 ];
 

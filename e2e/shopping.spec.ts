@@ -7,6 +7,7 @@ import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb, readLocalDb } from "./local-db";
 import { readRows } from "./local-rows";
+import { onlyOn } from "./one-browser";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -122,350 +123,365 @@ test("the list is checked, completed and sorted in the shop, without network", a
   ).toBeVisible();
 });
 
-test("an article typed by hand is deleted at once, and « Annuler » puts it back, without network", async ({
-  page,
-  context,
-}) => {
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, buildDemoData(today));
-  await context.setOffline(true);
-  await page.goto("/courses");
+test(
+  "an article typed by hand is deleted at once, and « Annuler » puts it back, without network",
+  onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
+  async ({ page, context }) => {
+    await visitAndWaitForServiceWorker(page);
+    await fillLocalDb(page, buildDemoData(today));
+    await context.setOffline(true);
+    await page.goto("/courses");
 
-  const toBuy = page.getByRole("list", { name: "À acheter · Supermarché" });
-  const article = toBuy.getByRole("checkbox", { name: /^Papier toilette/ });
-  await expect(article).toBeVisible();
+    const toBuy = page.getByRole("list", { name: "À acheter · Supermarché" });
+    const article = toBuy.getByRole("checkbox", { name: /^Papier toilette/ });
+    await expect(article).toBeVisible();
 
-  // No confirmation (#123).
-  await press(
-    page.getByRole("button", { name: "Options pour Papier toilette" }),
-  );
-  await press(page.getByRole("button", { name: "Supprimer l’article" }));
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(article).toHaveCount(0);
-  await expect(
-    page.getByText("« Papier toilette » supprimé de la liste."),
-  ).toBeVisible();
+    // No confirmation (#123).
+    await press(
+      page.getByRole("button", { name: "Options pour Papier toilette" }),
+    );
+    await press(page.getByRole("button", { name: "Supprimer l’article" }));
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(article).toHaveCount(0);
+    await expect(
+      page.getByText("« Papier toilette » supprimé de la liste."),
+    ).toBeVisible();
 
-  await press(page.getByRole("button", { name: "Annuler" }));
-  await expect(article).toBeVisible();
-  await expect(article).not.toBeChecked();
-  await expect(article).toBeFocused();
+    await press(page.getByRole("button", { name: "Annuler" }));
+    await expect(article).toBeVisible();
+    await expect(article).not.toBeChecked();
+    await expect(article).toBeFocused();
 
-  // Kept on the device: a reload shows it.
-  await page.reload();
-  await expect(article).toBeVisible();
-});
+    // Kept on the device: a reload shows it.
+    await page.reload();
+    await expect(article).toBeVisible();
+  },
+);
 
-test("an article of the menu is taken out of the list, the menu keeps its dish, without network (ticket #159)", async ({
-  page,
-  context,
-}) => {
-  // In the demo week, tomorrow has a dinner and no lunch.
-  const tomorrow = addDays(today, 1);
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, buildDemoData(today));
-  await context.setOffline(true);
-  await page.reload();
+test(
+  "an article of the menu is taken out of the list, the menu keeps its dish, without network (ticket #159)",
+  onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
+  async ({ page, context }) => {
+    // In the demo week, tomorrow has a dinner and no lunch.
+    const tomorrow = addDays(today, 1);
+    await visitAndWaitForServiceWorker(page);
+    await fillLocalDb(page, buildDemoData(today));
+    await context.setOffline(true);
+    await page.reload();
 
-  // A dish without ingredient, planned for tomorrow's lunch.
-  await press(
-    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
-  );
-  const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
-  await picker
-    .getByRole("searchbox", { name: "Rechercher un plat" })
-    .fill("velouté de saison");
-  await press(
-    picker.getByRole("button", {
-      name: /^Créer le plat « Velouté de saison »/,
-    }),
-  );
-  const form = page.getByRole("dialog", { name: "Nouveau plat" });
-  await press(form.getByRole("button", { name: "Créer et ajouter" }));
-  await expect(form).toBeHidden();
-  await expect(
-    picker.getByRole("checkbox", { name: /^Velouté de saison/ }),
-  ).toContainText("Déjà au déjeuner");
-  await press(picker.getByRole("button", { name: "Fermer" }));
+    // A dish without ingredient, planned for tomorrow's lunch.
+    await press(
+      page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
+    );
+    const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
+    await picker
+      .getByRole("searchbox", { name: "Rechercher un plat" })
+      .fill("velouté de saison");
+    await press(
+      picker.getByRole("button", {
+        name: /^Créer le plat « Velouté de saison »/,
+      }),
+    );
+    const form = page.getByRole("dialog", { name: "Nouveau plat" });
+    await press(form.getByRole("button", { name: "Créer et ajouter" }));
+    await expect(form).toBeHidden();
+    await expect(
+      picker.getByRole("checkbox", { name: /^Velouté de saison/ }),
+    ).toContainText("Déjà au déjeuner");
+    await press(picker.getByRole("button", { name: "Fermer" }));
 
-  await page.goto("/courses");
-  const navigation = page.getByRole("navigation", {
-    name: "Navigation principale",
-  });
-  const badge = (count: number) =>
-    navigation.getByRole("link", {
-      name: new RegExp(`^Courses\\s+${count} articles à acheter$`),
+    await page.goto("/courses");
+    const navigation = page.getByRole("navigation", {
+      name: "Navigation principale",
     });
-  // The 32 articles of the demo, and the dish just planned.
-  await expect(badge(33)).toBeVisible();
-  const thyme = page.getByRole("checkbox", { name: /^Thym/ });
-  const velvet = page.getByRole("checkbox", { name: /^Velouté de saison/ });
-  await expect(thyme).toBeVisible();
-  await expect(velvet).toBeVisible();
+    const badge = (count: number) =>
+      navigation.getByRole("link", {
+        name: new RegExp(`^Courses\\s+${count} articles à acheter$`),
+      });
+    // The 32 articles of the demo, and the dish just planned.
+    await expect(badge(33)).toBeVisible();
+    const thyme = page.getByRole("checkbox", { name: /^Thym/ });
+    const velvet = page.getByRole("checkbox", { name: /^Velouté de saison/ });
+    await expect(thyme).toBeVisible();
+    await expect(velvet).toBeVisible();
 
-  // An ingredient of a planned dish: the same command as an article typed
-  // by hand, at once, with « Annuler ».
-  await press(page.getByRole("button", { name: "Options pour Thym" }));
-  const sheet = page.getByRole("dialog", { name: "Thym" });
-  await expect(
-    sheet.getByText("Le plat reste prévu dans le menu."),
-  ).toBeVisible();
-  await press(sheet.getByRole("button", { name: "Supprimer l’article" }));
-  await expect(thyme).toHaveCount(0);
-  await expect(page.getByText("« Thym » supprimé de la liste.")).toBeVisible();
-  await press(page.getByRole("button", { name: "Annuler" }));
-  await expect(thyme).toBeVisible();
-  await expect(thyme).toBeFocused();
+    // An ingredient of a planned dish: the same command as an article typed
+    // by hand, at once, with « Annuler ».
+    await press(page.getByRole("button", { name: "Options pour Thym" }));
+    const sheet = page.getByRole("dialog", { name: "Thym" });
+    await expect(
+      sheet.getByText("Le plat reste prévu dans le menu."),
+    ).toBeVisible();
+    await press(sheet.getByRole("button", { name: "Supprimer l’article" }));
+    await expect(thyme).toHaveCount(0);
+    await expect(
+      page.getByText("« Thym » supprimé de la liste."),
+    ).toBeVisible();
+    await press(page.getByRole("button", { name: "Annuler" }));
+    await expect(thyme).toBeVisible();
+    await expect(thyme).toBeFocused();
 
-  // For good this time, and the dish without ingredient too.
-  await press(page.getByRole("button", { name: "Options pour Thym" }));
-  await press(sheet.getByRole("button", { name: "Supprimer l’article" }));
-  await expect(thyme).toHaveCount(0);
-  await press(
-    page.getByRole("button", { name: "Options pour Velouté de saison" }),
-  );
-  await press(
-    page
-      .getByRole("dialog", { name: "Velouté de saison" })
-      .getByRole("button", { name: "Supprimer l’article" }),
-  );
-  await expect(velvet).toHaveCount(0);
-  await expect(badge(31)).toBeVisible();
+    // For good this time, and the dish without ingredient too.
+    await press(page.getByRole("button", { name: "Options pour Thym" }));
+    await press(sheet.getByRole("button", { name: "Supprimer l’article" }));
+    await expect(thyme).toHaveCount(0);
+    await press(
+      page.getByRole("button", { name: "Options pour Velouté de saison" }),
+    );
+    await press(
+      page
+        .getByRole("dialog", { name: "Velouté de saison" })
+        .getByRole("button", { name: "Supprimer l’article" }),
+    );
+    await expect(velvet).toHaveCount(0);
+    await expect(badge(31)).toBeVisible();
 
-  // Kept on the device.
-  await page.reload();
-  await expect(
-    page.getByRole("checkbox", { name: /^Papier toilette/ }),
-  ).toBeVisible();
-  await expect(thyme).toHaveCount(0);
-  await expect(velvet).toHaveCount(0);
+    // Kept on the device.
+    await page.reload();
+    await expect(
+      page.getByRole("checkbox", { name: /^Papier toilette/ }),
+    ).toBeVisible();
+    await expect(thyme).toHaveCount(0);
+    await expect(velvet).toHaveCount(0);
 
-  // The menu keeps both dishes.
-  await page.goto("/");
-  await expect(
-    page.getByRole("button", { name: /Velouté de saison/ }).first(),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /Poulet rôti et légumes/ }).first(),
-  ).toBeVisible();
-});
+    // The menu keeps both dishes.
+    await page.goto("/");
+    await expect(
+      page.getByRole("button", { name: /Velouté de saison/ }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Poulet rôti et légumes/ }).first(),
+    ).toBeVisible();
+  },
+);
 
-test("the taken articles of one store are cleared, « Annuler » puts them back, the menu keeps its dish, without network (ticket #162)", async ({
-  page,
-  context,
-}) => {
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, buildDemoData(today));
-  await context.setOffline(true);
-  await page.goto("/courses");
+test(
+  "the taken articles of one store are cleared, « Annuler » puts them back, the menu keeps its dish, without network (ticket #162)",
+  onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
+  async ({ page, context }) => {
+    await visitAndWaitForServiceWorker(page);
+    await fillLocalDb(page, buildDemoData(today));
+    await context.setOffline(true);
+    await page.goto("/courses");
 
-  const toBuy = page.getByRole("list", { name: "À acheter · Marché" });
-  const taken = page.getByRole("list", { name: "Pris · Marché" });
-  const bakery = page.getByRole("list", { name: "Pris · Boulangerie" });
-  const clear = page.getByRole("button", {
-    name: "Vider les articles pris de Marché",
-  });
-  await expect(toBuy).toBeVisible();
-  // Nothing taken in this store: no command.
-  await expect(clear).toHaveCount(0);
+    const toBuy = page.getByRole("list", { name: "À acheter · Marché" });
+    const taken = page.getByRole("list", { name: "Pris · Marché" });
+    const bakery = page.getByRole("list", { name: "Pris · Boulangerie" });
+    const clear = page.getByRole("button", {
+      name: "Vider les articles pris de Marché",
+    });
+    await expect(toBuy).toBeVisible();
+    // Nothing taken in this store: no command.
+    await expect(clear).toHaveCount(0);
 
-  for (const label of [/^Citron/, /^Carottes/]) {
-    await press(toBuy.getByRole("checkbox", { name: label }));
-    await expect(taken.getByRole("checkbox", { name: label })).toBeChecked();
-  }
+    for (const label of [/^Citron/, /^Carottes/]) {
+      await press(toBuy.getByRole("checkbox", { name: label }));
+      await expect(taken.getByRole("checkbox", { name: label })).toBeChecked();
+    }
 
-  await press(clear);
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await expect(
-    page.getByText("2 articles pris retirés de Marché."),
-  ).toBeVisible();
-  await expect(taken).toHaveCount(0);
-  await expect(clear).toHaveCount(0);
-  await expect(
-    bakery.getByRole("checkbox", { name: /^Baguette/ }),
-  ).toBeChecked();
-  await expect(toBuy).toBeVisible();
+    await press(clear);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(
+      page.getByText("2 articles pris retirés de Marché."),
+    ).toBeVisible();
+    await expect(taken).toHaveCount(0);
+    await expect(clear).toHaveCount(0);
+    await expect(
+      bakery.getByRole("checkbox", { name: /^Baguette/ }),
+    ).toBeChecked();
+    await expect(toBuy).toBeVisible();
 
-  await press(page.getByRole("button", { name: "Annuler" }));
-  await expect(taken.getByRole("checkbox")).toHaveCount(2);
-  await expect(taken.getByRole("checkbox", { name: /^Citron/ })).toBeChecked();
-  await expect(
-    taken.getByRole("checkbox", { name: /^Carottes/ }),
-  ).toBeChecked();
+    await press(page.getByRole("button", { name: "Annuler" }));
+    await expect(taken.getByRole("checkbox")).toHaveCount(2);
+    await expect(
+      taken.getByRole("checkbox", { name: /^Citron/ }),
+    ).toBeChecked();
+    await expect(
+      taken.getByRole("checkbox", { name: /^Carottes/ }),
+    ).toBeChecked();
 
-  // For good this time: kept on the device.
-  await press(clear);
-  await expect(taken).toHaveCount(0);
-  await page.reload();
-  await expect(bakery).toBeVisible();
-  await expect(taken).toHaveCount(0);
-  await expect(page.getByRole("checkbox", { name: /^Carottes/ })).toHaveCount(
-    0,
-  );
+    // For good this time: kept on the device.
+    await press(clear);
+    await expect(taken).toHaveCount(0);
+    await page.reload();
+    await expect(bakery).toBeVisible();
+    await expect(taken).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /^Carottes/ })).toHaveCount(
+      0,
+    );
 
-  // The menu keeps the dish of the carrots.
-  await page.goto("/");
-  await expect(
-    page.getByRole("button", { name: /Poulet rôti et légumes/ }).first(),
-  ).toBeVisible();
-});
+    // The menu keeps the dish of the carrots.
+    await page.goto("/");
+    await expect(
+      page.getByRole("button", { name: /Poulet rôti et légumes/ }).first(),
+    ).toBeVisible();
+  },
+);
 
-test("a dish without ingredient is on the list under its name while it is planned, without network", async ({
-  page,
-  context,
-}) => {
-  // In the demo week, tomorrow has a dinner and no lunch.
-  const tomorrow = addDays(today, 1);
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, buildDemoData(today));
-  await context.setOffline(true);
-  await page.reload();
+test(
+  "a dish without ingredient is on the list under its name while it is planned, without network",
+  onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
+  async ({ page, context }) => {
+    // In the demo week, tomorrow has a dinner and no lunch.
+    const tomorrow = addDays(today, 1);
+    await visitAndWaitForServiceWorker(page);
+    await fillLocalDb(page, buildDemoData(today));
+    await context.setOffline(true);
+    await page.reload();
 
-  // Created from the meal, without any ingredient.
-  await press(
-    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
-  );
-  const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
-  await picker
-    .getByRole("searchbox", { name: "Rechercher un plat" })
-    .fill("tajine de poulet");
-  await press(
-    picker.getByRole("button", { name: /^Créer le plat « Tajine de poulet »/ }),
-  );
-  const form = page.getByRole("dialog", { name: "Nouveau plat" });
-  await press(form.getByRole("button", { name: "Créer et ajouter" }));
-  // The form closes once the dish is saved, before it is added to the meal:
-  // leaving the page then would cancel that write.
-  await expect(form).toBeHidden();
-  await expect(
-    picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
-  ).toContainText("Déjà au déjeuner");
-  await press(picker.getByRole("button", { name: "Fermer" }));
+    // Created from the meal, without any ingredient.
+    await press(
+      page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
+    );
+    const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
+    await picker
+      .getByRole("searchbox", { name: "Rechercher un plat" })
+      .fill("tajine de poulet");
+    await press(
+      picker.getByRole("button", {
+        name: /^Créer le plat « Tajine de poulet »/,
+      }),
+    );
+    const form = page.getByRole("dialog", { name: "Nouveau plat" });
+    await press(form.getByRole("button", { name: "Créer et ajouter" }));
+    // The form closes once the dish is saved, before it is added to the meal:
+    // leaving the page then would cancel that write.
+    await expect(form).toBeHidden();
+    await expect(
+      picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
+    ).toContainText("Déjà au déjeuner");
+    await press(picker.getByRole("button", { name: "Fermer" }));
 
-  await page.goto("/courses");
-  const toBuy = (store: string) =>
-    page.getByRole("list", { name: `À acheter · ${store}` });
-  const taken = (store: string) =>
-    page.getByRole("list", { name: `Pris · ${store}` });
-  const dish = toBuy("Sans magasin").getByRole("checkbox", {
-    name: /^Tajine de poulet/,
-  });
-  await expect(dish).toContainText(
-    `Plat à prévoir · ${mealLabel(tomorrow, "lunch")}`,
-  );
+    await page.goto("/courses");
+    const toBuy = (store: string) =>
+      page.getByRole("list", { name: `À acheter · ${store}` });
+    const taken = (store: string) =>
+      page.getByRole("list", { name: `Pris · ${store}` });
+    const dish = toBuy("Sans magasin").getByRole("checkbox", {
+      name: /^Tajine de poulet/,
+    });
+    await expect(dish).toContainText(
+      `Plat à prévoir · ${mealLabel(tomorrow, "lunch")}`,
+    );
 
-  // Checked, then moved for this time, like any article.
-  await press(dish);
-  await expect(
-    taken("Sans magasin").getByRole("checkbox", { name: /^Tajine de poulet/ }),
-  ).toBeChecked();
-  await press(
-    page
-      .getByRole("region", { name: /^Sans magasin/ })
-      .getByRole("button", { name: "Options pour Tajine de poulet" }),
-  );
-  await press(
-    page
-      .getByRole("dialog", { name: "Tajine de poulet" })
-      .getByRole("radio", { name: "Marché", exact: true }),
-  );
-  const moved = taken("Marché").getByRole("checkbox", {
-    name: /^Tajine de poulet/,
-  });
-  await expect(moved).toContainText("Déplacé, d’habitude sans magasin");
-  await page.reload();
-  await expect(moved).toBeChecked();
+    // Checked, then moved for this time, like any article.
+    await press(dish);
+    await expect(
+      taken("Sans magasin").getByRole("checkbox", {
+        name: /^Tajine de poulet/,
+      }),
+    ).toBeChecked();
+    await press(
+      page
+        .getByRole("region", { name: /^Sans magasin/ })
+        .getByRole("button", { name: "Options pour Tajine de poulet" }),
+    );
+    await press(
+      page
+        .getByRole("dialog", { name: "Tajine de poulet" })
+        .getByRole("radio", { name: "Marché", exact: true }),
+    );
+    const moved = taken("Marché").getByRole("checkbox", {
+      name: /^Tajine de poulet/,
+    });
+    await expect(moved).toContainText("Déplacé, d’habitude sans magasin");
+    await page.reload();
+    await expect(moved).toBeChecked();
 
-  // Taken out of the meal, it leaves the list.
-  await page.goto("/");
-  await press(page.getByRole("button", { name: /Tajine de poulet/ }).first());
-  await press(
-    page
-      .getByRole("dialog", { name: "Tajine de poulet" })
-      .getByRole("button", { name: "Retirer du déjeuner" }),
-  );
-  await expect(
-    page.getByText(/^Tajine de poulet retiré du déjeuner de/),
-  ).toBeVisible();
-  await page.goto("/courses");
-  await expect(
-    toBuy("Marché").getByRole("checkbox", { name: /^Citron/ }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("checkbox", { name: /^Tajine de poulet/ }),
-  ).toHaveCount(0);
-});
+    // Taken out of the meal, it leaves the list.
+    await page.goto("/");
+    await press(page.getByRole("button", { name: /Tajine de poulet/ }).first());
+    await press(
+      page
+        .getByRole("dialog", { name: "Tajine de poulet" })
+        .getByRole("button", { name: "Retirer du déjeuner" }),
+    );
+    await expect(
+      page.getByText(/^Tajine de poulet retiré du déjeuner de/),
+    ).toBeVisible();
+    await page.goto("/courses");
+    await expect(
+      toBuy("Marché").getByRole("checkbox", { name: /^Citron/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: /^Tajine de poulet/ }),
+    ).toHaveCount(0);
+  },
+);
 
-test("a dish without ingredient goes to the default store, unless put elsewhere by hand, without network", async ({
-  page,
-  context,
-}) => {
-  const tomorrow = addDays(today, 1);
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, buildDemoData(today));
-  await context.setOffline(true);
-  await page.reload();
+test(
+  "a dish without ingredient goes to the default store, unless put elsewhere by hand, without network",
+  onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
+  async ({ page, context }) => {
+    const tomorrow = addDays(today, 1);
+    await visitAndWaitForServiceWorker(page);
+    await fillLocalDb(page, buildDemoData(today));
+    await context.setOffline(true);
+    await page.reload();
 
-  await press(
-    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
-  );
-  const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
-  await picker
-    .getByRole("searchbox", { name: "Rechercher un plat" })
-    .fill("tajine de poulet");
-  await press(
-    picker.getByRole("button", { name: /^Créer le plat « Tajine de poulet »/ }),
-  );
-  await press(
-    page
-      .getByRole("dialog", { name: "Nouveau plat" })
-      .getByRole("button", { name: "Créer et ajouter" }),
-  );
-  // Added to the meal once the picker says so (#98).
-  await expect(
-    picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
-  ).toContainText("Déjà au déjeuner");
-  await press(picker.getByRole("button", { name: "Fermer" }));
+    await press(
+      page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
+    );
+    const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
+    await picker
+      .getByRole("searchbox", { name: "Rechercher un plat" })
+      .fill("tajine de poulet");
+    await press(
+      picker.getByRole("button", {
+        name: /^Créer le plat « Tajine de poulet »/,
+      }),
+    );
+    await press(
+      page
+        .getByRole("dialog", { name: "Nouveau plat" })
+        .getByRole("button", { name: "Créer et ajouter" }),
+    );
+    // Added to the meal once the picker says so (#98).
+    await expect(
+      picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
+    ).toContainText("Déjà au déjeuner");
+    await press(picker.getByRole("button", { name: "Fermer" }));
 
-  // The default store, chosen once for the household.
-  await page.goto("/courses/magasins");
-  const choice = page.getByRole("radiogroup", { name: "Magasin par défaut" });
-  await press(choice.getByRole("radio", { name: "Marché", exact: true }));
-  await expect(
-    choice.getByRole("radio", { name: "Marché", exact: true }),
-  ).toBeChecked();
+    // The default store, chosen once for the household.
+    await page.goto("/courses/magasins");
+    const choice = page.getByRole("radiogroup", { name: "Magasin par défaut" });
+    await press(choice.getByRole("radio", { name: "Marché", exact: true }));
+    await expect(
+      choice.getByRole("radio", { name: "Marché", exact: true }),
+    ).toBeChecked();
 
-  await page.goto("/courses");
-  const toBuy = (store: string) =>
-    page.getByRole("list", { name: `À acheter · ${store}` });
-  await expect(
-    toBuy("Marché").getByRole("checkbox", { name: /^Tajine de poulet/ }),
-  ).toBeVisible();
+    await page.goto("/courses");
+    const toBuy = (store: string) =>
+      page.getByRole("list", { name: `À acheter · ${store}` });
+    await expect(
+      toBuy("Marché").getByRole("checkbox", { name: /^Tajine de poulet/ }),
+    ).toBeVisible();
 
-  // Put in « Sans magasin » by hand: it stays there, whatever the default.
-  await press(
-    page
-      .getByRole("region", { name: /^Marché/ })
-      .getByRole("button", { name: "Options pour Tajine de poulet" }),
-  );
-  await press(
-    page
-      .getByRole("dialog", { name: "Tajine de poulet" })
-      .getByRole("radio", { name: "Sans magasin" }),
-  );
-  const aside = toBuy("Sans magasin").getByRole("checkbox", {
-    name: /^Tajine de poulet/,
-  });
-  await expect(aside).toContainText("Déplacé depuis Marché");
+    // Put in « Sans magasin » by hand: it stays there, whatever the default.
+    await press(
+      page
+        .getByRole("region", { name: /^Marché/ })
+        .getByRole("button", { name: "Options pour Tajine de poulet" }),
+    );
+    await press(
+      page
+        .getByRole("dialog", { name: "Tajine de poulet" })
+        .getByRole("radio", { name: "Sans magasin" }),
+    );
+    const aside = toBuy("Sans magasin").getByRole("checkbox", {
+      name: /^Tajine de poulet/,
+    });
+    await expect(aside).toContainText("Déplacé depuis Marché");
 
-  await page.goto("/courses/magasins");
-  await press(choice.getByRole("radio", { name: "Supermarché" }));
-  await expect(
-    choice.getByRole("radio", { name: "Supermarché" }),
-  ).toBeChecked();
-  await page.goto("/courses");
-  await expect(aside).toContainText("Déplacé depuis Supermarché");
-});
+    await page.goto("/courses/magasins");
+    await press(choice.getByRole("radio", { name: "Supermarché" }));
+    await expect(
+      choice.getByRole("radio", { name: "Supermarché" }),
+    ).toBeChecked();
+    await page.goto("/courses");
+    await expect(aside).toContainText("Déplacé depuis Supermarché");
+  },
+);
 
 test("a dish without ingredient goes to its own store before the default one, without network (ticket #124)", async ({
   page,
@@ -619,75 +635,80 @@ test("a list pasted as text goes to the store chosen, and « Annuler » takes it
   await expectImported();
 });
 
-test("an article bought long ago is offered again while typing, and added to its store, without network (ticket #139)", async ({
-  page,
-  context,
-}) => {
-  const data = buildDemoData(today);
-  const supermarket = data.stores.find(
-    (store) => store.label === "Supermarché",
-  )!;
-  const long = addDays(today, -60);
-  const bought = (label: string, deletedAt: string | null = null) => ({
-    ...data.shoppingItems.find((item) => item.kind === "manual")!,
-    id: crypto.randomUUID(),
-    label,
-    storeId: supermarket.id,
-    checked: true,
-    checkedAt: `${long}T18:00:00.000Z`,
-    createdAt: `${long}T09:00:00.000Z`,
-    updatedAt: `${long}T18:00:00.000Z`,
-    deletedAt,
-    serverVersion: 1,
-  });
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, {
-    ...data,
-    shoppingItems: [
-      ...data.shoppingItems,
-      bought("Lessive"),
-      {
-        ...bought("Lesive", `${long}T09:01:00.000Z`),
-        checked: false,
-        checkedAt: null,
-      },
-    ],
-  });
-  await context.setOffline(true);
-  await page.goto("/courses");
+test(
+  "an article bought long ago is offered again while typing, and added to its store, without network (ticket #139)",
+  onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
+  async ({ page, context }) => {
+    const data = buildDemoData(today);
+    const supermarket = data.stores.find(
+      (store) => store.label === "Supermarché",
+    )!;
+    const long = addDays(today, -60);
+    const bought = (label: string, deletedAt: string | null = null) => ({
+      ...data.shoppingItems.find((item) => item.kind === "manual")!,
+      id: crypto.randomUUID(),
+      label,
+      storeId: supermarket.id,
+      checked: true,
+      checkedAt: `${long}T18:00:00.000Z`,
+      createdAt: `${long}T09:00:00.000Z`,
+      updatedAt: `${long}T18:00:00.000Z`,
+      deletedAt,
+      serverVersion: 1,
+    });
+    await visitAndWaitForServiceWorker(page);
+    await fillLocalDb(page, {
+      ...data,
+      shoppingItems: [
+        ...data.shoppingItems,
+        bought("Lessive"),
+        {
+          ...bought("Lesive", `${long}T09:01:00.000Z`),
+          checked: false,
+          checkedAt: null,
+        },
+      ],
+    });
+    await context.setOffline(true);
+    await page.goto("/courses");
 
-  const field = page.getByRole("combobox", { name: "Nouvel article" });
-  const suggestions = page.getByRole("listbox", {
-    name: "Articles déjà ajoutés",
-  });
-  // Bought two months ago: out of the list.
-  await expect(page.getByRole("checkbox", { name: /^Lessive/ })).toHaveCount(0);
+    const field = page.getByRole("combobox", { name: "Nouvel article" });
+    const suggestions = page.getByRole("listbox", {
+      name: "Articles déjà ajoutés",
+    });
+    // Bought two months ago: out of the list.
+    await expect(page.getByRole("checkbox", { name: /^Lessive/ })).toHaveCount(
+      0,
+    );
 
-  await press(field);
-  await field.fill("les");
-  // The article deleted by hand is not offered.
-  await expect(suggestions.getByRole("option")).toHaveText([
-    /^Lessive\s*Supermarché$/,
-  ]);
-  await press(
-    suggestions.getByRole("option", { name: "Lessive, Supermarché" }),
-  );
+    await press(field);
+    await field.fill("les");
+    // The article deleted by hand is not offered.
+    await expect(suggestions.getByRole("option")).toHaveText([
+      /^Lessive\s*Supermarché$/,
+    ]);
+    await press(
+      suggestions.getByRole("option", { name: "Lessive, Supermarché" }),
+    );
 
-  await expect(field).toHaveValue("");
-  await expect(field).toBeFocused();
-  await expect(suggestions).toHaveCount(0);
-  const toBuy = page.getByRole("list", { name: "À acheter · Supermarché" });
-  await expect(toBuy.getByRole("checkbox", { name: /^Lessive/ })).toHaveText(
-    /Ajouté à la main/,
-  );
+    await expect(field).toHaveValue("");
+    await expect(field).toBeFocused();
+    await expect(suggestions).toHaveCount(0);
+    const toBuy = page.getByRole("list", { name: "À acheter · Supermarché" });
+    await expect(toBuy.getByRole("checkbox", { name: /^Lessive/ })).toHaveText(
+      /Ajouté à la main/,
+    );
 
-  // Now on the list: no longer offered.
-  await field.fill("les");
-  await expect(suggestions).toHaveCount(0);
+    // Now on the list: no longer offered.
+    await field.fill("les");
+    await expect(suggestions).toHaveCount(0);
 
-  await page.reload();
-  await expect(toBuy.getByRole("checkbox", { name: /^Lessive/ })).toBeVisible();
-});
+    await page.reload();
+    await expect(
+      toBuy.getByRole("checkbox", { name: /^Lessive/ }),
+    ).toBeVisible();
+  },
+);
 
 test("an article is searched in the whole list, checked, then the search is cleared (ticket #274)", async ({
   page,
