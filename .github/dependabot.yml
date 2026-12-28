@@ -102,9 +102,12 @@ updates:
         patterns:
           - "*"
 
-  # Postgres image of the CI jobs, pinned by digest in .github/postgres/Dockerfile
+  # Postgres image of the CI jobs, pinned by digest in ci/postgres/Dockerfile.
+  # Keep that folder outside .github/: from there, Dependabot found the update
+  # and then failed to create its pull request ("invalid or unauthorized
+  # changes", ticket #304; see docs/dependencies.md).
   - package-ecosystem: docker
-    directory: /.github/postgres
+    directory: /ci/postgres
     schedule:
       interval: weekly
       day: monday

@@ -15,8 +15,8 @@ readonly password="postgres" # not a secret: local, throwaway database
 readonly database="courses_test"
 readonly port="5432"
 
-# The image and its digest are declared in .github/postgres/Dockerfile.
-docker build --quiet --tag "$image" "$(dirname "$0")/../postgres" >/dev/null
+# The image and its digest are declared in ci/postgres/Dockerfile.
+docker build --quiet --tag "$image" "$(dirname "$0")/../../ci/postgres" >/dev/null
 
 # The health check goes through TCP: while the image initialises the database,
 # a temporary server answers on the Unix socket only, and must not count.
