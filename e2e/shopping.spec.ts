@@ -6,6 +6,7 @@ import { addDays, toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb, readLocalDb } from "./local-db";
+import { readRows } from "./local-rows";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -526,8 +527,9 @@ test("a list pasted as text goes to the store chosen, and « Annuler » takes it
   page,
   context,
 }) => {
+  const data = buildDemoData(today);
   await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, buildDemoData(today));
+  await fillLocalDb(page, data);
   await context.setOffline(true);
   await page.goto("/courses");
 
@@ -538,22 +540,27 @@ test("a list pasted as text goes to the store chosen, and « Annuler » takes it
   await press(page.getByRole("button", { name: "Importer une liste" }));
   const dialog = page.getByRole("dialog", { name: "Importer une liste" });
   // What the household pastes: the field is filled as a paste would.
-  await dialog
-    .getByRole("textbox", { name: "Liste à importer" })
-    .fill(
-      [
-        "- [ ] Farine",
-        "- [x] Sucre",
-        "Œufs",
-        "",
-        "* [ ] Beurre doux",
-        "✓ Lait",
-        "1. Yaourts nature",
-        "- [ ] farine",
-        "2 brioches",
-        "- [ ] Confiture d’abricots",
-      ].join("\n"),
-    );
+  const pasted = [
+    "- [ ] Farine",
+    "- [x] Sucre",
+    "Œufs",
+    "",
+    "* [ ] Beurre doux",
+    "✓ Lait",
+    "1. Yaourts nature",
+    "- [ ] farine",
+    "2 brioches",
+    "- [ ] Confiture d’abricots",
+  ].join("\n");
+  const imported = [
+    "Farine",
+    "Œufs",
+    "Beurre doux",
+    "Yaourts nature",
+    "2 brioches",
+    "Confiture d’abricots",
+  ];
+  await dialog.getByRole("textbox", { name: "Liste à importer" }).fill(pasted);
   await expect(dialog.getByRole("status")).toContainText(
     "6 articles à importer",
   );
@@ -572,39 +579,44 @@ test("a list pasted as text goes to the store chosen, and « Annuler » takes it
   await expect(
     page.getByText("6 articles ajoutés à Boulangerie."),
   ).toBeVisible();
-  for (const label of [
-    "Farine",
-    "Œufs",
-    "Beurre doux",
-    "Yaourts nature",
-    "2 brioches",
-    "Confiture d’abricots",
-  ]) {
-    await expect(article(label)).toHaveText(/Ajouté à la main/);
-  }
-  await expect(article("Sucre")).toHaveCount(0);
-  await expect(article("Lait")).toHaveCount(0);
-
+  // At once: the message goes after 5 seconds. The articles are looked at one
+  // by one once they are imported again, below.
   await press(page.getByRole("button", { name: "Annuler" }));
-  await expect(article("Farine")).toHaveCount(0);
-  await expect(article("Confiture d’abricots")).toHaveCount(0);
+  // Written by the import, then taken back, exactly: a list that has not
+  // shown the articles yet would look the same.
+  const bakery = data.stores.find((store) => store.label === "Boulangerie")!;
+  await expect
+    .poll(async () =>
+      (await readRows(page, "shoppingItems"))
+        .filter((row) => row.deletedAt !== null && row.storeId === bakery.id)
+        .map((row) => row.label)
+        .sort(),
+    )
+    .toEqual([...imported].sort());
+  for (const label of imported) {
+    await expect(article(label)).toHaveCount(0);
+  }
 
   // Imported again: kept on the device, waiting for the network.
   await press(page.getByRole("button", { name: "Importer une liste" }));
-  await dialog
-    .getByRole("textbox", { name: "Liste à importer" })
-    .fill("- [ ] Farine\n- [ ] Œufs");
+  await dialog.getByRole("textbox", { name: "Liste à importer" }).fill(pasted);
   // The store chosen last time is offered.
   await expect(
     dialog.getByRole("button", {
       name: "Magasin des articles importés : Boulangerie",
     }),
   ).toBeVisible();
-  await press(dialog.getByRole("button", { name: "Importer 2 articles" }));
-  await expect(article("Œufs")).toBeVisible();
+  await press(dialog.getByRole("button", { name: "Importer 6 articles" }));
+  const expectImported = async () => {
+    for (const label of imported) {
+      await expect(article(label)).toHaveText(/Ajouté à la main/);
+    }
+    await expect(article("Sucre")).toHaveCount(0);
+    await expect(article("Lait")).toHaveCount(0);
+  };
+  await expectImported();
   await page.reload();
-  await expect(article("Farine")).toBeVisible();
-  await expect(article("Œufs")).toBeVisible();
+  await expectImported();
 });
 
 test("an article bought long ago is offered again while typing, and added to its store, without network (ticket #139)", async ({

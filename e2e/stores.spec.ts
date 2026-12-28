@@ -5,6 +5,7 @@ import { buildDemoData } from "../src/lib/model/demo-data";
 import { newId } from "../src/lib/model/ids";
 
 import { fillLocalDb } from "./local-db";
+import { expectOrderSaved } from "./local-rows";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -107,7 +108,9 @@ test("stores are created, renamed, sorted and deleted from the shopping list, wi
   ]);
 });
 
-test("a store is moved by dragging its handle", async ({ page }) => {
+test("a store is moved by dragging its handle, and with the keyboard", async ({
+  page,
+}) => {
   await page.goto("/courses/magasins");
   const field = page.getByRole("textbox", { name: "Nouveau magasin" });
   for (const label of ["Un", "Deux", "Trois"]) {
@@ -144,6 +147,7 @@ test("a store is moved by dragging its handle", async ({ page }) => {
     /^Sans magasin/,
   ]);
   await expect(page.getByRole("menu")).toHaveCount(0);
+  await expectOrderSaved(page, "stores", ["Deux", "Trois", "Un"]);
 
   // …and with the keyboard: Space takes the store, the arrows move it.
   const handle = page.getByRole("button", { name: "Déplacer Deux" });
@@ -165,6 +169,16 @@ test("a store is moved by dragging its handle", async ({ page }) => {
   ]);
   await expect(handle).toBeFocused();
   await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // Everything is on the device: the order survives a reload.
+  await expectOrderSaved(page, "stores", ["Trois", "Deux", "Un"]);
+  await page.reload();
+  await expect(storeRows(page)).toHaveText([
+    /^Trois/,
+    /^Deux/,
+    /^Un/,
+    /^Sans magasin/,
+  ]);
 });
 
 test("a store in conflict is flagged, and the conflicts lead to it", async ({

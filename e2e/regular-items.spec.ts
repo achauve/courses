@@ -4,6 +4,7 @@ import { toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
 
 import { fillLocalDb } from "./local-db";
+import { expectOrderSaved } from "./local-rows";
 import { press } from "./press";
 import { visitAndWaitForServiceWorker } from "./service-worker";
 
@@ -130,6 +131,7 @@ test("a regular item is moved by dragging its handle, and with the keyboard", as
   ).toBeAttached();
   await page.mouse.up();
   await expect(rows(page)).toHaveText([/^Deux/, /^Trois/, /^Un/]);
+  await expectOrderSaved(page, "regularItems", ["Deux", "Trois", "Un"]);
 
   const handle = page.getByRole("button", { name: "Déplacer Deux" });
   await handle.focus();
@@ -144,6 +146,11 @@ test("a regular item is moved by dragging its handle, and with the keyboard", as
   await page.keyboard.press("Space");
   await expect(rows(page)).toHaveText([/^Trois/, /^Deux/, /^Un/]);
   await expect(handle).toBeFocused();
+
+  // Everything is on the device: the order survives a reload.
+  await expectOrderSaved(page, "regularItems", ["Trois", "Deux", "Un"]);
+  await page.reload();
+  await expect(rows(page)).toHaveText([/^Trois/, /^Deux/, /^Un/]);
 });
 
 test("the articles of a deleted store stay, « Sans magasin »", async ({

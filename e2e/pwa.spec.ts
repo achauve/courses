@@ -37,6 +37,7 @@ test.describe("offline", () => {
   }) => {
     const pageErrors: Error[] = [];
     page.on("pageerror", (error) => pageErrors.push(error));
+    // Only the home page is ever visited online.
     await visitAndWaitForServiceWorker(page);
     await context.setOffline(true);
 
@@ -124,18 +125,6 @@ test.describe("offline", () => {
     }, chunk);
 
     expect(status).toBe(200);
-  });
-
-  test("a screen opened for the first time offline still loads", async ({
-    page,
-    context,
-  }) => {
-    // Only the home page is ever visited online.
-    await visitAndWaitForServiceWorker(page);
-    await context.setOffline(true);
-
-    await page.goto("/historique");
-    await expectScreen(page, screens[3]);
   });
 });
 
