@@ -43,61 +43,69 @@ const RECIPE = /^Voir la recette/;
  */
 const TOUCH_TARGET = 44 - 0.01;
 
-for (const { from, path, dish, open, buttons, recipe } of [
+for (const { from, path, buttons, dishes } of [
   {
-    from: "Menus, with a recipe",
+    from: "Menus",
     path: "/",
-    dish: "Gratin dauphinois",
-    open: openFromMenus("Gratin dauphinois"),
     buttons: [EDIT, /^Retirer d/],
-    recipe: true,
+    dishes: [
+      {
+        dish: "Gratin dauphinois",
+        open: openFromMenus("Gratin dauphinois"),
+        recipe: true,
+      },
+      {
+        dish: "Ratatouille",
+        open: openFromMenus("Ratatouille"),
+        recipe: false,
+      },
+    ],
   },
   {
-    from: "Menus, without a recipe",
-    path: "/",
-    dish: "Ratatouille",
-    open: openFromMenus("Ratatouille"),
-    buttons: [EDIT, /^Retirer d/],
-    recipe: false,
-  },
-  {
-    from: "the history, with a recipe",
+    from: "the history",
     path: "/historique",
-    dish: "Quiche lorraine",
-    open: openFromHistory("Dîner Quiche lorraine", "Quiche lorraine"),
     buttons: [EDIT],
-    recipe: true,
-  },
-  {
-    from: "the history, without a recipe",
-    path: "/historique",
-    dish: "Omelette aux champignons",
-    open: openFromHistory(
-      "Déjeuner Omelette aux champignons",
-      "Omelette aux champignons",
-    ),
-    buttons: [EDIT],
-    recipe: false,
+    dishes: [
+      {
+        dish: "Quiche lorraine",
+        open: openFromHistory("Dîner Quiche lorraine", "Quiche lorraine"),
+        recipe: true,
+      },
+      {
+        dish: "Omelette aux champignons",
+        open: openFromHistory(
+          "Déjeuner Omelette aux champignons",
+          "Omelette aux champignons",
+        ),
+        recipe: false,
+      },
+    ],
   },
 ]) {
-  test(`every button under a dish opened from ${from} is at least 44 px high (ticket #191)`, async ({
+  test(`every button under a dish opened from ${from}, with a recipe or without, is at least 44 px high (ticket #191)`, async ({
     page,
   }) => {
     await page.goto(path);
     await fillLocalDb(page, withRecipes());
-    await open(page);
-    const sheet = page.getByRole("dialog", { name: dish });
-    const link = sheet.getByRole("link", { name: RECIPE });
-    await expect(link).toHaveCount(recipe ? 1 : 0);
 
-    const targets = buttons.map((name) => sheet.getByRole("button", { name }));
-    if (recipe) targets.push(link);
-    for (const target of targets) {
-      await expect(target).toBeVisible();
-      const { height } = (await target.boundingBox())!;
-      expect
-        .soft(height, await target.innerText())
-        .toBeGreaterThanOrEqual(TOUCH_TARGET);
+    for (const { dish, open, recipe } of dishes) {
+      await page.goto(path);
+      await open(page);
+      const sheet = page.getByRole("dialog", { name: dish });
+      const link = sheet.getByRole("link", { name: RECIPE });
+      await expect(link).toHaveCount(recipe ? 1 : 0);
+
+      const targets = buttons.map((name) =>
+        sheet.getByRole("button", { name }),
+      );
+      if (recipe) targets.push(link);
+      for (const target of targets) {
+        await expect(target).toBeVisible();
+        const { height } = (await target.boundingBox())!;
+        expect
+          .soft(height, `${dish}: ${await target.innerText()}`)
+          .toBeGreaterThanOrEqual(TOUCH_TARGET);
+      }
     }
   });
 }

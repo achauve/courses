@@ -204,6 +204,23 @@ describe("StoresScreen", () => {
     expect(dishes.every((dish) => dish.deletedAt === null)).toBe(true);
   });
 
+  it("counts the regular items of the store it asks to delete (ticket #164)", async () => {
+    const data = demo();
+    const bakery = data.stores.find((store) => store.label === "Boulangerie")!;
+    expect(
+      data.regularItems.filter((item) => item.storeId === bakery.id),
+    ).toHaveLength(1);
+    const user = await renderScreen(data);
+
+    await user.click(
+      screen.getByRole("button", { name: "Supprimer Boulangerie" }),
+    );
+
+    expect(await screen.findByRole("alertdialog")).toHaveAccessibleDescription(
+      / et son article régulier passeront /,
+    );
+  });
+
   it("chooses, changes and takes back the default store, marked on its row", async () => {
     const user = await renderScreen();
     const choice = screen.getByRole("radiogroup", {

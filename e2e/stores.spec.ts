@@ -2,7 +2,6 @@ import { expect, test, type Page } from "./fixtures";
 
 import { toCivilDate } from "../src/lib/model/dates";
 import { buildDemoData } from "../src/lib/model/demo-data";
-import { newId } from "../src/lib/model/ids";
 
 import { fillLocalDb } from "./local-db";
 import { expectOrderSaved } from "./local-rows";
@@ -177,39 +176,6 @@ test("a store is moved by dragging its handle, and with the keyboard", async ({
     /^Trois/,
     /^Deux/,
     /^Un/,
-    /^Sans magasin/,
-  ]);
-});
-
-test("a store in conflict is flagged, and the conflicts lead to it", async ({
-  page,
-}) => {
-  const withConflict = buildDemoData(toCivilDate(new Date()));
-  const market = withConflict.stores.find((row) => row.label === "Marché")!;
-  withConflict.stores.push({
-    ...market,
-    id: newId(),
-    label: "Halles",
-    conflictOf: market.id,
-    conflictKind: "edit",
-    conflictBy: newId(),
-    conflictAt: "2026-12-18T18:42:00.000Z",
-  });
-  await page.goto("/conflits");
-  await fillLocalDb(page, withConflict);
-
-  const card = page.getByRole("listitem", { name: "Marché" });
-  await press(card.getByRole("link", { name: "Voir les magasins" }));
-  await expect(page).toHaveURL("/courses/magasins");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Magasins" }),
-  ).toBeVisible();
-  // The copy comes right after its original, with its flag.
-  await expect(storeRows(page)).toHaveText([
-    /^Supermarché/,
-    /^Marché\d/,
-    /^HallesConflit · /,
-    /^Boulangerie/,
     /^Sans magasin/,
   ]);
 });

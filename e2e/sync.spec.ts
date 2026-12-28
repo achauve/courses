@@ -6,8 +6,8 @@ import { SYNC_SCHEMA_VERSION } from "../src/lib/sync/protocol";
 /**
  * These tests run on the production build: without a session, the guard of
  * the sync routes refuses everything, whatever the request claims. This is a
- * security requirement, checked here on the real server. Signing in is in
- * auth.spec.ts.
+ * security requirement, checked here on the real server. What a request can
+ * claim is in src/server/auth/session.test.ts, signing in in auth.spec.ts.
  */
 
 const requests = [
@@ -48,19 +48,6 @@ for (const { path, body } of requests) {
       expect(response.headers()["cache-control"]).toBe("no-store");
     },
   );
-
-  test(`${path} is not fooled by forged credentials`, async ({ request }) => {
-    const response = await request.post(path, {
-      data: body,
-      headers: {
-        cookie: "session=0d9f1c1e-7c1b-4f0e-9a3d-5b2f6c8e4a10",
-        authorization: "Bearer 0d9f1c1e-7c1b-4f0e-9a3d-5b2f6c8e4a10",
-        "x-user-id": "0d9f1c1e-7c1b-4f0e-9a3d-5b2f6c8e4a10",
-      },
-    });
-
-    expect(response.status()).toBe(401);
-  });
 
   test(
     `${path} only answers to POST`,

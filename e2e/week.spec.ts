@@ -301,16 +301,14 @@ test(
       page.getByRole("heading", { level: 2, name: dayTitle(14) }),
     ).toHaveCount(0);
     await expect(page.getByText(/^1\d repas prévus$/)).toBeVisible();
-    if (!isDesktop(page)) {
-      // The strip scrolls to its last day, and that day's pill leads to it.
-      const strip = page.getByRole("navigation", { name: "Jours prévus" });
-      await expect(strip.getByRole("link")).toHaveCount(14);
-      await press(strip.getByRole("link").nth(13));
-      await expect(
-        page.getByRole("region", { name: dayTitle(13) }),
-      ).toBeInViewport();
-      await expect(strip.getByRole("link").nth(13)).toBeInViewport();
-    }
+    // The strip scrolls to its last day, and that day's pill leads to it.
+    const strip = page.getByRole("navigation", { name: "Jours prévus" });
+    await expect(strip.getByRole("link")).toHaveCount(14);
+    await press(strip.getByRole("link").nth(13));
+    await expect(
+      page.getByRole("region", { name: dayTitle(13) }),
+    ).toBeInViewport();
+    await expect(strip.getByRole("link").nth(13)).toBeInViewport();
 
     // The list covers the same days.
     await page.goto("/courses");

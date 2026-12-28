@@ -19,11 +19,13 @@ const subScreens = [
   { path: "/conflits", heading: "Conflits à trier" },
   // Reached from the account.
   { path: "/appareils", heading: "Appareils connectés" },
+  // Signed in: the page shows the account.
+  { path: "/connexion", heading: /^Bonjour / },
 ];
 
 async function expectScreen(
   page: Page,
-  screen: { path: string; heading: string },
+  screen: { path: string; heading: string | RegExp },
 ) {
   await expect(page).toHaveURL(screen.path);
   await expect(
@@ -70,21 +72,6 @@ test.describe("offline", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("the sign-in page opens without network too", async ({
-    page,
-    context,
-  }) => {
-    await visitAndWaitForServiceWorker(page);
-    await context.setOffline(true);
-
-    await page.goto("/connexion");
-
-    // Signed in: the page shows the account.
-    await expect(
-      page.getByRole("heading", { level: 1, name: /^Bonjour / }),
-    ).toBeVisible();
-  });
-
   test("navigation between the screens works without network", async ({
     page,
     context,
@@ -96,10 +83,14 @@ test.describe("offline", () => {
     });
 
     for (const screen of [...screens.slice(1), screens[0]]) {
-      await press(
-        navigation.getByRole("link", { name: screen.link, exact: true }),
-      );
+      const link = navigation.getByRole("link", {
+        name: screen.link,
+        exact: true,
+      });
+      await press(link);
       await expectScreen(page, screen);
+      await expect(link).toHaveAttribute("aria-current", "page");
+      await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1);
     }
   });
 

@@ -410,7 +410,7 @@ test(
 );
 
 test(
-  "a dish without ingredient goes to the default store, unless put elsewhere by hand, without network",
+  "a dish without ingredient goes to its own store, else to the default one, unless put elsewhere by hand, without network (ticket #124)",
   onlyOn("webkit", "its rule is tested lower down; the household uses iPhones"),
   async ({ page, context }) => {
     const tomorrow = addDays(today, 1);
@@ -440,6 +440,29 @@ test(
     await expect(
       picker.getByRole("checkbox", { name: /^Tajine de poulet/ }),
     ).toContainText("Déjà au déjeuner");
+
+    // Another one, whose store is chosen in the form while it has no
+    // ingredient.
+    await picker
+      .getByRole("searchbox", { name: "Rechercher un plat" })
+      .fill("pizza");
+    await press(
+      picker.getByRole("button", { name: /^Créer le plat « Pizza »/ }),
+    );
+    const form = page.getByRole("dialog", { name: "Nouveau plat" });
+    await press(form.getByRole("button", { name: "Magasin du plat : aucun" }));
+    await press(
+      page
+        .getByRole("radiogroup", { name: "Magasin de Pizza" })
+        .getByRole("radio", { name: "Boulangerie", exact: true }),
+    );
+    await expect(
+      form.getByRole("button", { name: "Magasin du plat : Boulangerie" }),
+    ).toBeVisible();
+    await press(form.getByRole("button", { name: "Créer et ajouter" }));
+    await expect(
+      picker.getByRole("checkbox", { name: /^Pizza/ }),
+    ).toContainText("Déjà au déjeuner");
     await press(picker.getByRole("button", { name: "Fermer" }));
 
     // The default store, chosen once for the household.
@@ -456,6 +479,13 @@ test(
     await expect(
       toBuy("Marché").getByRole("checkbox", { name: /^Tajine de poulet/ }),
     ).toBeVisible();
+    // The store of the dish comes before the default one.
+    await expect(
+      toBuy("Boulangerie").getByRole("checkbox", { name: /^Pizza/ }),
+    ).toBeVisible();
+    await expect(
+      toBuy("Marché").getByRole("checkbox", { name: /^Pizza/ }),
+    ).toHaveCount(0);
 
     // Put in « Sans magasin » by hand: it stays there, whatever the default.
     await press(
@@ -482,62 +512,6 @@ test(
     await expect(aside).toContainText("Déplacé depuis Supermarché");
   },
 );
-
-test("a dish without ingredient goes to its own store before the default one, without network (ticket #124)", async ({
-  page,
-  context,
-}) => {
-  const tomorrow = addDays(today, 1);
-  await visitAndWaitForServiceWorker(page);
-  await fillLocalDb(page, buildDemoData(today));
-  await context.setOffline(true);
-  await page.reload();
-
-  await page.goto("/courses/magasins");
-  const choice = page.getByRole("radiogroup", { name: "Magasin par défaut" });
-  await press(choice.getByRole("radio", { name: "Marché", exact: true }));
-  await expect(
-    choice.getByRole("radio", { name: "Marché", exact: true }),
-  ).toBeChecked();
-
-  // Its store, chosen in the form while it has no ingredient.
-  await page.goto("/");
-  await press(
-    page.getByRole("button", { name: addDishLabel(tomorrow, "lunch") }),
-  );
-  const picker = page.getByRole("dialog", { name: "Ajouter au déjeuner" });
-  await picker
-    .getByRole("searchbox", { name: "Rechercher un plat" })
-    .fill("pizza");
-  await press(picker.getByRole("button", { name: /^Créer le plat « Pizza »/ }));
-  const form = page.getByRole("dialog", { name: "Nouveau plat" });
-  await press(form.getByRole("button", { name: "Magasin du plat : aucun" }));
-  await press(
-    page
-      .getByRole("radiogroup", { name: "Magasin de Pizza" })
-      .getByRole("radio", { name: "Boulangerie", exact: true }),
-  );
-  await expect(
-    form.getByRole("button", { name: "Magasin du plat : Boulangerie" }),
-  ).toBeVisible();
-  await press(form.getByRole("button", { name: "Créer et ajouter" }));
-  await expect(picker.getByRole("checkbox", { name: /^Pizza/ })).toContainText(
-    "Déjà au déjeuner",
-  );
-  await press(picker.getByRole("button", { name: "Fermer" }));
-
-  await page.goto("/courses");
-  await expect(
-    page
-      .getByRole("list", { name: "À acheter · Boulangerie" })
-      .getByRole("checkbox", { name: /^Pizza/ }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("list", { name: "À acheter · Marché" })
-      .getByRole("checkbox", { name: /^Pizza/ }),
-  ).toHaveCount(0);
-});
 
 test("a list pasted as text goes to the store chosen, and « Annuler » takes it back, without network (ticket #136)", async ({
   page,
