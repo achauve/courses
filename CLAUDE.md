@@ -88,7 +88,7 @@ Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system
 - Les écrans doivent s'ouvrir sans réseau : pas de chargement de données dans les Server Components, chaque route d'écran reste un document statique.
 - Un nouvel écran s'ajoute à la liste `SCREENS` de `scripts/build-service-worker.mjs` (documents mis en cache à l'installation) et aux tests de `e2e/pwa.spec.ts`.
 - Le service worker est un fichier statique généré après `next build`, pas une route Next.js. Il n'est enregistré qu'en production : le mode hors ligne s'essaie avec `pnpm build && pnpm start`.
-- Le service worker ne met en cache aucune réponse d'API : seuls les fichiers du build et les charges RSC de navigation passent par lui.
+- Le service worker ne met en cache aucune réponse d'API : seuls les fichiers du build passent par lui. Les charges RSC de navigation sont intégrées à `sw.js` par le build (`scripts/build-service-worker.mjs`) et ne sont jamais demandées au réseau ; un nouvel écran y entre par la liste `SCREENS`.
 
 ## Modèle de données
 
