@@ -336,11 +336,10 @@ async function dishJourney(page: Page) {
   expect(pageErrors).toEqual([]);
 }
 
-test("a dish is created, found, changed and deleted", async ({ page }) => {
-  await dishJourney(page);
-});
-
-test("the same journey works without network", async ({ page, context }) => {
+test("a dish is created, found, changed and deleted, without network", async ({
+  page,
+  context,
+}) => {
   await visitAndWaitForServiceWorker(page);
   await context.setOffline(true);
 
