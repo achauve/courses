@@ -98,7 +98,7 @@ describe("stopUnlessComplete", () => {
 
     expect(exit).not.toHaveBeenCalled();
     expect(output).toEqual([
-      "Production environment: not checked, APP_URL is an http address of this machine.",
+      "Production environment: not checked, APP_URL is an http address of this machine, the only one served.",
     ]);
   });
 });

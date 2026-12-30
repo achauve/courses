@@ -16,7 +16,7 @@ type Env = Record<string, string | undefined>;
 export function stopUnlessComplete(env: Env): void {
   if (servesPlainHttpHere(env)) {
     console.log(
-      "Production environment: not checked, APP_URL is an http address of this machine.",
+      "Production environment: not checked, APP_URL is an http address of this machine, the only one served.",
     );
     return;
   }

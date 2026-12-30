@@ -181,9 +181,9 @@ Les règles sont celles du build de Vercel, base chiffrée comprise, à deux dif
 
 `pnpm db:migrate`, `pnpm db:import-menus` et `pnpm db:purge-journal` contrôlent eux-mêmes l'adresse qu'ils utilisent, où qu'ils soient lancés (`requireDirectDatabaseUrl`, `src/db/connection.ts`) : ils la refusent si la connexion n'est pas chiffrée avec certificat vérifié, avec la même règle que le build (étape 2). Seule une base sur la machine elle-même (`localhost`, `127.0.0.1`, `[::1]`, ou un socket) en est dispensée. Le refus nomme la variable, jamais l'adresse. Pour la purge, il reste un avertissement.
 
-Une seule exception : si `APP_URL` est une adresse `http` de la machine elle-même (`http://localhost:3000`), rien n'est contrôlé, et le journal le dit. C'est le cas de `pnpm start` sur un poste de développement et des tests de bout en bout. Ne donnez jamais cette valeur à un serveur que d'autres appareils utilisent.
+Une seule exception : si `APP_URL` est une adresse `http` de la machine elle-même (`http://localhost:3000`), rien n'est contrôlé, et le journal le dit. C'est le cas de `pnpm start` sur un poste de développement et des tests de bout en bout. Ce mode local ne sert que la machine elle-même : les routes refusent (`403`) les pages ouvertes depuis une autre adresse. Un serveur que d'autres appareils utilisent demande son adresse en `https`.
 
-`VERCEL_ENV` est posée par Vercel. Ne la définissez pas ailleurs : le contrôle au démarrage ne se ferait plus.
+`VERCEL_ENV` est posée par Vercel. Ne la définissez pas ailleurs.
 
 ## Étape 6 : réglages de Vercel à contrôler
 

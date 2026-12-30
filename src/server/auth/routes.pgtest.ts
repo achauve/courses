@@ -983,7 +983,7 @@ describe("the cookie of a production server off Vercel (ticket #325)", () => {
     },
   );
 
-  it.each(REQUESTS)(
+  it.each(REQUESTS.slice(0, 2))(
     "is neither when APP_URL is an http address of this machine, for a request %s",
     async (_name, url, headers) => {
       vi.stubEnv("APP_URL", "http://localhost:3000");
@@ -996,6 +996,41 @@ describe("the cookie of a production server off Vercel (ticket #325)", () => {
       }
     },
   );
+});
+
+describe("the local mode of a production build (ticket #325)", () => {
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "http://localhost:3000");
+  });
+
+  it("serves this machine only: every route refuses the page of another, and locks nothing", async () => {
+    const cookie = await signIn();
+    const elsewhere = {
+      cookie,
+      host: "courses.example.test",
+      origin: "https://courses.example.test",
+    };
+    const sent = outbox.length;
+
+    const refusals = [
+      await auth.request(post("/api/auth/request", { email: ALEX }, elsewhere)),
+      await auth.verify(post("/api/auth/verify", {}, elsewhere)),
+      await auth.signOut(post("/api/auth/logout", {}, elsewhere)),
+      await devices.list(post("/api/auth/devices", {}, elsewhere)),
+      await pull(cookie, elsewhere),
+      await sync.push(post("/api/sync/push", {}, elsewhere)),
+    ];
+
+    for (const refusal of refusals) {
+      expect(refusal.status).toBe(403);
+      expect(await refusal.json()).toEqual({ error: "forbidden_origin" });
+      expect(refusal.headers.getSetCookie()).toEqual([]);
+    }
+    expect(outbox).toHaveLength(sent);
+    // The session is untouched, and this machine is still answered.
+    expect((await pull(cookie)).status).toBe(200);
+  });
 });
 
 describe("the sessions of a member (ticket #220)", () => {
