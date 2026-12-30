@@ -69,12 +69,24 @@ describe("stopUnlessComplete", () => {
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  // The migrations are the only ones to use it: the rule of the build of
-  // Vercel, kept as it is for a server.
-  it("asks for DATABASE_URL_UNPOOLED too", () => {
-    stopUnlessComplete({ ...complete, DATABASE_URL_UNPOOLED: undefined });
+  it("does without DATABASE_URL_UNPOOLED, which only the migrations use", () => {
+    for (const DATABASE_URL_UNPOOLED of [undefined, ""]) {
+      stopUnlessComplete({ ...complete, DATABASE_URL_UNPOOLED });
+    }
 
-    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(exit).not.toHaveBeenCalled();
+    expect(output).toEqual(Array(2).fill("Production environment: complete."));
+  });
+
+  it("checks DATABASE_URL_UNPOOLED when it is given", () => {
+    for (const DATABASE_URL_UNPOOLED of [
+      "postgres://owner@db-pooler.example.test/courses?sslmode=require",
+      "postgres://owner@db.example.test/courses",
+    ]) {
+      stopUnlessComplete({ ...complete, DATABASE_URL_UNPOOLED });
+    }
+
+    expect(exit).toHaveBeenCalledTimes(2);
   });
 
   it("lets the server of the end-to-end tests start, and says why it is not checked", () => {

@@ -28,6 +28,59 @@ export function isPooledUrl(url: string): boolean {
   }
 }
 
+/** A connection string refused before it is used. The message holds no value. */
+export class DatabaseUrlError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DatabaseUrlError";
+  }
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/**
+ * Whether the database is on this machine, by its name or a socket: the host
+ * that `pg` finds, which a `host` parameter gives before the address does, and
+ * `PGHOST` when neither has one. A string that cannot be read is not.
+ */
+function isOnThisMachine(
+  url: string,
+  env: Record<string, string | undefined>,
+): boolean {
+  if (url.startsWith("/")) return true;
+  try {
+    // `user@/database`: no host, which only `pg` can read.
+    const hostless = !URL.canParse(url) && url.includes("@/");
+    const parsed = new URL(hostless ? url.replace("@/", "@none/") : url);
+    const host =
+      parsed.searchParams.getAll("host").at(-1) ||
+      (hostless ? "" : decodeURIComponent(parsed.hostname)) ||
+      env.PGHOST ||
+      "localhost";
+    return (
+      host.startsWith("/") ||
+      LOCAL_HOSTS.has(host.toLowerCase().replace(/^\[(.+)\]$/, "$1"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the connection is encrypted, with the certificate and the host name
+ * checked, once the code has written the strict mode out (`withStrictSsl`):
+ * the `sslmode=require` that Neon gives is.
+ */
+export function isStrictlyEncrypted(url: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const modes = new URL(withStrictSsl(url)).searchParams.getAll("sslmode");
+  return modes.length > 0 && modes.every((mode) => mode === "verify-full");
+}
+
+/** What is said of a variable whose address is not `isStrictlyEncrypted`. */
+export const notEncrypted = (name: string) =>
+  `${name} does not ask for an encrypted and checked connection: it must hold sslmode=require (as Neon gives it) or sslmode=verify-full`;
+
 /**
  * Connection string for work that needs one continuous session: the
  * migrations (they hold a session-level advisory lock) and the import of
@@ -36,7 +89,9 @@ export function isPooledUrl(url: string): boolean {
  *
  * The host gives it as `DATABASE_URL_UNPOOLED`; wherever there is no pooler
  * (a development machine, the CI), `DATABASE_URL` is the direct connection
- * already. A pooled URL is refused, and never echoed.
+ * already. A pooled URL is refused, and never echoed. So is one that is not
+ * encrypted and checked, as the production check asks, but for a database on
+ * this machine (ticket #325).
  */
 export function requireDirectDatabaseUrl(
   env: Record<string, string | undefined> = process.env,
@@ -49,10 +104,15 @@ export function requireDirectDatabaseUrl(
     return requireDatabaseUrl(env);
   }
   if (isPooledUrl(chosen)) {
-    throw new Error(
+    throw new DatabaseUrlError(
       url === undefined
         ? "DATABASE_URL_UNPOOLED is not set and DATABASE_URL points at a pooled endpoint (host ending in -pooler). Migrations need the direct connection string."
         : "DATABASE_URL_UNPOOLED points at a pooled endpoint (host ending in -pooler). Migrations need the direct connection string.",
+    );
+  }
+  if (!isStrictlyEncrypted(chosen) && !isOnThisMachine(chosen, env)) {
+    throw new DatabaseUrlError(
+      `${notEncrypted(url === undefined ? "DATABASE_URL" : "DATABASE_URL_UNPOOLED")}.`,
     );
   }
   return chosen;

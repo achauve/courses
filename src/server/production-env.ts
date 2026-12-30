@@ -8,7 +8,11 @@
  * The messages name variables and never quote a value: these logs are read by
  * people who must not see a secret or a connection string.
  */
-import { isPooledUrl, withStrictSsl } from "@/db/connection";
+import {
+  isPooledUrl,
+  isStrictlyEncrypted,
+  notEncrypted,
+} from "@/db/connection";
 import { userOfUrl } from "@/db/runtime-access";
 
 import {
@@ -52,16 +56,6 @@ function isPredictable(secret: string): boolean {
   return following > secret.length / 2;
 }
 
-/**
- * Whether the connection is encrypted, with the certificate and the host name
- * checked, once the code has written the strict mode out (`withStrictSsl`):
- * the `sslmode=require` that Neon gives is.
- */
-function isStrictlyEncrypted(url: string): boolean {
-  const modes = new URL(withStrictSsl(url)).searchParams.getAll("sslmode");
-  return modes.length > 0 && modes.every((mode) => mode === "verify-full");
-}
-
 function readUrl(env: Env, name: string, problems: string[]): URL | undefined {
   const value = env[name] ?? "";
   if (value === "") {
@@ -78,11 +72,7 @@ function readUrl(env: Env, name: string, problems: string[]): URL | undefined {
       problems.push(`${name} points at this machine, not at the database`);
       return undefined;
     }
-    if (!isStrictlyEncrypted(value)) {
-      problems.push(
-        `${name} does not ask for an encrypted and checked connection: it must hold sslmode=require (as Neon gives it) or sslmode=verify-full`,
-      );
-    }
+    if (!isStrictlyEncrypted(value)) problems.push(notEncrypted(name));
     return url;
   } catch {
     problems.push(`${name} is not a connection string`);
@@ -129,7 +119,12 @@ export function checkProductionEnvironment(env: Env): ProductionCheck {
       "DATABASE_URL does not point at the pooled endpoint (host ending in -pooler): every server instance will hold direct connections, which the database limits",
     );
   }
-  const direct = readUrl(env, "DATABASE_URL_UNPOOLED", problems);
+  // Only the migrations use it. The build of Vercel runs them; anywhere else
+  // they are a command of their own, and the server does without.
+  const direct =
+    env.VERCEL_ENV || env.DATABASE_URL_UNPOOLED
+      ? readUrl(env, "DATABASE_URL_UNPOOLED", problems)
+      : undefined;
   if (direct !== undefined && isPooledUrl(direct.href)) {
     problems.push(
       "DATABASE_URL_UNPOOLED points at the pooled endpoint (host ending in -pooler): migrations need the direct connection string",
