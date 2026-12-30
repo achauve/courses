@@ -393,10 +393,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
       return answer(
         200,
         { email: member.email, displayName: member.displayName },
-        setCookies([
-          sessionCookie(request, token),
-          ...clearedPreviousCookie(request),
-        ]),
+        setCookies([sessionCookie(token), ...clearedPreviousCookie()]),
       );
     };
 
@@ -462,7 +459,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}): AuthRoutes {
   async function signOut(request: Request): Promise<Response> {
     const foreign = refuseForeignRequest(request);
     if (foreign !== null) return foreign;
-    const cleared = setCookies(clearedSessionCookies(request));
+    const cleared = setCookies(clearedSessionCookies());
     const token = readSessionToken(request);
     if (token === null) return answer(200, {}, cleared);
     // The session is not checked here: an identifier of the device, no name.

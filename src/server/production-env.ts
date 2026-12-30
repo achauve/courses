@@ -1,10 +1,11 @@
 /**
- * What a production deployment must be given, checked by the build command
- * (scripts/vercel-build.ts) before anything is built or migrated: a missing
- * variable then fails the deployment, with the previous version still
- * serving, rather than showing up as an error at the first sign-in.
+ * What a production deployment must be given. On Vercel, checked by the build
+ * command (scripts/vercel-build.ts) before anything is built or migrated: a
+ * missing variable then fails the deployment, with the previous version still
+ * serving, rather than showing up as an error at the first sign-in. Anywhere
+ * else, checked by the server when it starts (`startup-check.ts`).
  *
- * The messages name variables and never quote a value: build logs are read by
+ * The messages name variables and never quote a value: these logs are read by
  * people who must not see a secret or a connection string.
  */
 import { isPooledUrl, withStrictSsl } from "@/db/connection";
@@ -122,7 +123,8 @@ export function checkProductionEnvironment(env: Env): ProductionCheck {
   }
 
   const pooled = readUrl(env, "DATABASE_URL", problems);
-  if (pooled !== undefined && !isPooledUrl(pooled.href)) {
+  // Off Vercel, one server holds one pool: no pooler is expected.
+  if (env.VERCEL_ENV && pooled !== undefined && !isPooledUrl(pooled.href)) {
     warnings.push(
       "DATABASE_URL does not point at the pooled endpoint (host ending in -pooler): every server instance will hold direct connections, which the database limits",
     );

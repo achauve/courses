@@ -1,4 +1,5 @@
 /** The session cookie: what it holds, its attributes, and how it is read. */
+import { servesPlainHttpHere } from "./config";
 
 /**
  * The name on plain HTTP on this machine, where a browser refuses the prefix
@@ -32,17 +33,20 @@ export function sessionEnd(signedInAt: Date, now: Date): Date {
   return new Date(Math.min(idle, last.getTime()));
 }
 
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 /**
- * Secure everywhere but plain HTTP on this machine: a browser refuses a
- * Secure cookie there (Safari does), and the tests run there. Always on a
- * hosting platform, whatever host a proxy forwards.
+ * Whether the cookie is Secure and held to this host: always, but on plain
+ * HTTP on this machine, where a browser refuses such a cookie (Safari does).
+ * That is the development server, and a production build whose `APP_URL` says
+ * so (the end-to-end tests). Decided on the configuration only, never on the
+ * request (ticket #325); always true on Vercel.
+ *
+ * `next build` writes NODE_ENV into the code: a build is in production
+ * whatever the environment says when it starts.
  */
-export function isSecureContext(request: Request): boolean {
+export function isSecureContext(): boolean {
   if (process.env.VERCEL_ENV) return true;
-  const url = new URL(request.url);
-  return url.protocol === "https:" || !LOCAL_HOSTS.has(url.hostname);
+  if (process.env.NODE_ENV !== "production") return false;
+  return !servesPlainHttpHere(process.env);
 }
 
 /** Value of a cookie of the request, or null. */
@@ -59,14 +63,13 @@ export function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-const nameFor = (request: Request) =>
-  isSecureContext(request) ? HOST_SESSION_COOKIE : SESSION_COOKIE;
+const currentName = () =>
+  isSecureContext() ? HOST_SESSION_COOKIE : SESSION_COOKIE;
 
 function cookieHeader(
-  request: Request,
   value: string,
   maxAge: number,
-  name = nameFor(request),
+  name = currentName(),
 ): string {
   return [
     `${name}=${value}`,
@@ -74,13 +77,13 @@ function cookieHeader(
     `Max-Age=${maxAge}`,
     "HttpOnly",
     "SameSite=Lax",
-    ...(isSecureContext(request) ? ["Secure"] : []),
+    ...(isSecureContext() ? ["Secure"] : []),
   ].join("; ");
 }
 
 /** Set-Cookie header that gives a session to the browser, for 90 days. */
-export function sessionCookie(request: Request, token: string): string {
-  return cookieHeader(request, token, SESSION_LIFETIME_SECONDS);
+export function sessionCookie(token: string): string {
+  return cookieHeader(token, SESSION_LIFETIME_SECONDS);
 }
 
 /**
@@ -88,15 +91,13 @@ export function sessionCookie(request: Request, token: string): string {
  * ticket #254. For a session that ends or is replaced, not for one renewed:
  * the version before this one still finds it if the deployment is rolled back.
  */
-export function clearedPreviousCookie(request: Request): string[] {
-  return isSecureContext(request)
-    ? [cookieHeader(request, "", 0, SESSION_COOKIE)]
-    : [];
+export function clearedPreviousCookie(): string[] {
+  return isSecureContext() ? [cookieHeader("", 0, SESSION_COOKIE)] : [];
 }
 
 /** Set-Cookie headers that take the session away from the browser. */
-export function clearedSessionCookies(request: Request): string[] {
-  return [cookieHeader(request, "", 0), ...clearedPreviousCookie(request)];
+export function clearedSessionCookies(): string[] {
+  return [cookieHeader("", 0), ...clearedPreviousCookie()];
 }
 
 /**
@@ -109,7 +110,6 @@ export function clearedSessionCookies(request: Request): string[] {
  */
 export function readSessionToken(request: Request): string | null {
   const value =
-    readCookie(request, nameFor(request)) ??
-    readCookie(request, SESSION_COOKIE);
+    readCookie(request, currentName()) ?? readCookie(request, SESSION_COOKIE);
   return value !== null && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null;
 }
