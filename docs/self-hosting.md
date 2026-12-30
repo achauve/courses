@@ -69,7 +69,7 @@ La liste complète, avec des valeurs factices, est dans `.env.example`. Pour l'i
 | `RESEND_API_KEY`, `AUTH_MAIL_FROM`               | L'envoi des e-mails de connexion. `AUTH_MAIL_TRANSPORT` garde sa valeur par défaut.                                                                                           |
 | `PORT` (3000), `HOSTNAME` (`0.0.0.0`)            | Où le serveur écoute dans le conteneur. Laisser `HOSTNAME` à sa valeur : une adresse de bouclage (`localhost`, `127.0.0.1`, `::1`) n'est pas permise.                         |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`                    | Adresse d'un récepteur de traces OTLP, facultative (voir plus bas).                                                                                                           |
-| `NEXT_PUBLIC_SENTRY_DSN`, `VERCEL_GIT_COMMIT_SHA` | Les mêmes valeurs que celles du build, si l'image a été construite avec elles.                                                                                                |
+| `NEXT_PUBLIC_SENTRY_DSN` | La même valeur que celle du build, si l'image a été construite avec elle. |
 
 Le serveur écrit ses journaux sur la sortie standard, une ligne JSON par appel. L'image a un contrôle de santé (`HEALTHCHECK`) qui interroge `/connexion`, page statique qui répond sans la base : il dit que le serveur répond, pas que la base est joignable.
 
@@ -103,7 +103,7 @@ Le workflow `.github/workflows/image.yml` le lance sur les PR qui touchent l'ima
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VERCEL_GIT_COMMIT_SHA`, `next.config.ts` (en-tête `Content-Security-Policy-Report-Only`)     | L'étiquette de release du rapport.                                          | Donnée par `--build-arg` ; sans elle, pas d'étiquette.                                                                                                              |
 | `VERCEL_GIT_COMMIT_SHA`, `next.config.ts` (`withSentryConfig`)                                | Le nom de la release du build, seulement avec `NEXT_PUBLIC_SENTRY_DSN`.     | Donnée par `--build-arg` ; sans elle, pas de nom de release.                                                                                                        |
-| `VERCEL_GIT_COMMIT_SHA`, `src/server/observability/sentry-spans.ts`                           | La release des spans du serveur, lue à chaque démarrage.                    | À donner au lancement, avec la même valeur que le build ; sans elle, l'attribut est omis.                                                                          |
+| `VERCEL_GIT_COMMIT_SHA`, `src/server/observability/sentry-spans.ts` | La release des spans du serveur, lue à chaque démarrage. | Celle du build : l'image la garde (variable `VERCEL_GIT_COMMIT_SHA`, vide sans `--build-arg`), et le lancement peut la remplacer ; vide, l'attribut est omis. |
 | `VERCEL_ENV`, `scripts/vercel-build.ts`                                                       | Les contrôles de production et les migrations pendant le build de Vercel.   | Non utilisé : l'image n'exécute pas ce script. Les migrations sont une commande à part ; le contrôle des variables n'est pas rejoué (voir « Reste à décider »).     |
 | `VERCEL_ENV`, `src/server/auth/cookies.ts` | Les attributs du cookie de session. | `Secure` sauf en HTTP sur la machine elle-même ; réglage à rendre explicite, ticket #325. |
 | `VERCEL_ENV`, `src/server/auth/config.ts` | Le transport `capture` des e-mails de connexion, refusé en production. | Accepté seulement s'il est écrit explicitement, avec une `APP_URL` sur la machine elle-même ; le défaut est `resend`. |
@@ -121,5 +121,5 @@ Le workflow `.github/workflows/image.yml` le lance sur les PR qui touchent l'ima
 
 ## Reste à décider
 
-- Le contrôle des variables de production (`checkProductionEnvironment`, `src/server/production-env.ts`) n'est lancé que par `pnpm build:vercel`. L'image ne le lance pas au démarrage. Son contrôle de la base chiffrée suppose une base jointe par TLS vérifié. Faut-il un contrôle équivalent avant le lancement, et quelles règles valent pour une base du même réseau que l'application ?
+- Le contrôle des variables de production (`checkProductionEnvironment`, `src/server/production-env.ts`) n'est lancé que par `pnpm build:vercel`. L'image ne le lance pas au démarrage : ce contrôle au démarrage est l'objet du ticket #325. Son contrôle de la base chiffrée suppose une base jointe par TLS vérifié : reste à décider quelles règles valent pour une base du même réseau que l'application.
 - La place de ces commandes dans une procédure de mise à jour (migrer, puis démarrer la nouvelle version), selon l'orchestrateur choisi.

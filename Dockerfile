@@ -14,7 +14,7 @@
 # The base image is pinned by digest and followed by Dependabot (docker
 # ecosystem, directory `/`), as the one of ci/postgres/Dockerfile is. Its
 # Node.js must stay on the major version of .nvmrc: a test of `pnpm test`
-# (scripts/check-dockerfile.test.mjs) says so.
+# (scripts/dockerfile.test.mjs) says so.
 FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS base
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
@@ -55,6 +55,9 @@ FROM base AS runtime
 ARG VERCEL_GIT_COMMIT_SHA
 LABEL org.opencontainers.image.title="courses" \
       org.opencontainers.image.revision="${VERCEL_GIT_COMMIT_SHA}"
+# The release of the server spans is the one of the build: same value, without
+# giving it twice. Empty without `--build-arg`, which leaves the release out.
+ENV VERCEL_GIT_COMMIT_SHA=${VERCEL_GIT_COMMIT_SHA}
 ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0
