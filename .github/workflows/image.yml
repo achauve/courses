@@ -1,0 +1,79 @@
+name: Docker image
+
+# Builds the Docker image of the application and checks that it starts, as
+# docs/self-hosting.md describes (ticket #324).
+#
+# THIS WORKFLOW IS INFORMATIVE. It is not a required check and the protection
+# of main does not know it: "Quality checks" and "E2E tests", in ci.yml, are
+# the ones that say whether a change can be merged. The production of the
+# application is on Vercel and does not use this image.
+#
+# It runs only when something that the image is made of changes (the
+# Dockerfile, what it reads, the commands of the database it carries), which
+# includes the pull requests that Dependabot opens to move the base image.
+# Once a week too: the base image is pinned by digest, and a rebuild with the
+# same inputs says whether the image still builds.
+#
+# It builds nothing for anyone else: the image stays on the runner, is never
+# pushed to a registry, and the workflow has no secret and no right but the
+# reading of the repository. Every value the check gives the application is
+# made up by scripts/verify-image.mjs.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/image.yml
+      - ci/postgres/Dockerfile
+      - next.config.ts
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - scripts/verify-image.mjs
+      - scripts/build-service-worker.mjs
+      - scripts/build-output.mjs
+      - src/db/**
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/image.yml
+      - ci/postgres/Dockerfile
+      - next.config.ts
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - scripts/verify-image.mjs
+      - scripts/build-service-worker.mjs
+      - scripts/build-output.mjs
+      - src/db/**
+  schedule:
+    - cron: "43 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The script needs Node.js and Docker only: no pnpm, no install.
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Build the image and check it
+        run: node scripts/verify-image.mjs

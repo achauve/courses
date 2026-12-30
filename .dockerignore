@@ -1,0 +1,22 @@
+# Deny by default: only what the image build reads goes into its context, so
+# that a file of this machine (an .env.local, a folder of captured emails, the
+# build of another run) can never end up in an image. Add a line here when the
+# Dockerfile needs another file.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!next.config.ts
+!src
+!public
+!scripts/build-service-worker.mjs
+!scripts/build-output.mjs
+
+# Generated, not sources: the build makes them again.
+public/sw.js
+public/sw.js.map
+**/*.test.ts
+**/*.test.tsx
+**/*.pgtest.ts

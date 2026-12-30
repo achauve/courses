@@ -92,6 +92,13 @@ const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "" },
   // The framework does not announce itself in a header.
   poweredByHeader: false,
+  // Only the Docker image asks for it (Dockerfile, docs/self-hosting.md): the
+  // build then also writes a standalone server, with the files it needs and
+  // nothing else. Without the variable the build is the same as ever, the one
+  // of Vercel, of `pnpm start` and of the end-to-end tests.
+  ...(process.env.NEXT_OUTPUT === "standalone"
+    ? { output: "standalone" as const }
+    : {}),
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
