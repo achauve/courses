@@ -184,5 +184,5 @@ async function checkSession(
  */
 export function renewedSessionCookie(request: Request): string | null {
   const token = readSessionToken(request);
-  return token === null ? null : sessionCookie(request, token);
+  return token === null ? null : sessionCookie(token);
 }

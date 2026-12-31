@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 
+import { DatabaseUrlError } from "./connection";
 import { runPurge } from "./purge-journal";
 
 /** A failure as the database may word it: with an address and a value. */
@@ -48,5 +49,16 @@ describe("the purge at deployment", () => {
       ]);
     }
     expect(end).toHaveBeenCalledOnce();
+  });
+
+  it("says which variable holds an address the code refused", async () => {
+    const said = deps();
+    const refusal = new DatabaseUrlError("DATABASE_URL is refused.");
+
+    await runPurge({ ...said, open: () => Promise.reject(refusal) });
+
+    expect(said.warnings).toEqual([
+      "Warning: the journal could not be purged. Nothing is lost, and the next deployment tries again. DATABASE_URL is refused.",
+    ]);
   });
 });

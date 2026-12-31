@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   clearedPreviousCookie,
@@ -15,40 +15,71 @@ const OTHER = "c".repeat(43);
 const at = (url: string, cookie?: string) =>
   new Request(url, cookie ? { headers: { cookie } } : {});
 
+const PREFIXED = `__Host-courses_session=${TOKEN}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure`;
+const PLAIN = `courses_session=${TOKEN}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax`;
+
+/** The environment of a server: a production build unless a test says. */
+function serverWith(env: Record<string, string | undefined>) {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("VERCEL_ENV", undefined);
+  vi.stubEnv("APP_URL", undefined);
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+}
+
+beforeEach(() => serverWith({ APP_URL: "https://courses.example.test" }));
+afterEach(() => vi.unstubAllEnvs());
+
 describe("session cookie", () => {
   it("is held to this host, HttpOnly, SameSite=Lax, Secure, for 90 days", () => {
-    expect(sessionCookie(at("https://courses.example/"), TOKEN)).toBe(
-      `__Host-courses_session=${TOKEN}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure`,
-    );
+    expect(sessionCookie(TOKEN)).toBe(PREFIXED);
   });
 
-  it("is not Secure, nor prefixed, on plain HTTP on this machine only", () => {
-    expect(sessionCookie(at("http://localhost:3000/"), TOKEN)).toBe(
-      `courses_session=${TOKEN}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax`,
-    );
-    expect(sessionCookie(at("http://courses.example/"), TOKEN)).toContain(
-      "Secure",
-    );
+  it.each([
+    ["localhost", { APP_URL: "http://localhost:3000" }],
+    ["127.0.0.1", { APP_URL: "http://127.0.0.1:3000" }],
+    ["[::1]", { APP_URL: "http://[::1]:3000" }],
+    ["the development server", { NODE_ENV: "development" }],
+    [
+      "the development server, whatever the address of the link",
+      { NODE_ENV: "development", APP_URL: "https://courses.example.test" },
+    ],
+  ])(
+    "is not Secure, nor prefixed, on plain HTTP on this machine: %s",
+    (_name, env) => {
+      serverWith(env);
+      expect(sessionCookie(TOKEN)).toBe(PLAIN);
+    },
+  );
+
+  it.each([
+    ["an http address of another machine", "http://courses.example.test"],
+    ["a name that only looks local", "http://localhost.example.test"],
+    ["https on this machine", "https://localhost:3000"],
+    ["an address that cannot be read", "localhost:3000/"],
+    ["an empty address", ""],
+    ["no address", undefined],
+  ])("is Secure in production with %s", (_name, APP_URL) => {
+    serverWith({ APP_URL });
+    expect(sessionCookie(TOKEN)).toBe(PREFIXED);
   });
 
-  it("is always Secure on a hosting platform, whatever host a proxy forwards", () => {
-    vi.stubEnv("VERCEL_ENV", "production");
-    expect(sessionCookie(at("http://localhost:3000/"), TOKEN)).toContain(
-      "Secure",
-    );
-    vi.unstubAllEnvs();
+  it("is always Secure on Vercel, whatever APP_URL says", () => {
+    for (const VERCEL_ENV of ["production", "preview", "development"]) {
+      serverWith({ VERCEL_ENV, APP_URL: "http://localhost:3000" });
+      expect(sessionCookie(TOKEN)).toBe(PREFIXED);
+    }
   });
 
   it("is taken away on sign out, under both names", () => {
-    expect(clearedSessionCookies(at("https://courses.example/"))).toEqual([
+    expect(clearedSessionCookies()).toEqual([
       "__Host-courses_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
       "courses_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
     ]);
-    const local = at("http://localhost:3000/");
-    expect(clearedSessionCookies(local)).toEqual([
+    serverWith({ APP_URL: "http://localhost:3000" });
+    expect(clearedSessionCookies()).toEqual([
       "courses_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
     ]);
-    expect(clearedPreviousCookie(local)).toEqual([]);
+    expect(clearedPreviousCookie()).toEqual([]);
   });
 
   it("is read under its previous name only without the new one (ticket #254)", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DatabaseUrlError,
   isPooledUrl,
   requireDatabaseUrl,
   requireDirectDatabaseUrl,
@@ -73,6 +74,83 @@ describe("requireDirectDatabaseUrl", () => {
       expect(message).not.toContain("fake-password");
       expect(message).not.toContain("ep-fake-123456");
     }
+  });
+
+  it.each([
+    LOCAL,
+    "postgres://courses:fake-password@127.0.0.1:5432/courses",
+    "postgresql://postgres@[::1]:5432/courses",
+    "postgres://postgres@LOCALHOST/courses",
+    "postgres:///courses",
+    "postgres://postgres@/courses",
+    "postgres:///courses?host=/tmp",
+    "postgres://postgres@%2Ftmp/courses",
+    "/tmp courses",
+  ])("takes a database on this machine without encryption: %s", (url) => {
+    expect(requireDirectDatabaseUrl({ DATABASE_URL: url })).toBe(url);
+  });
+
+  it.each(["sslmode=require", "sslmode=verify-full", "sslmode=verify-ca"])(
+    "takes any other database with %s",
+    (query) => {
+      const url = DIRECT.replace("sslmode=require", query);
+      expect(requireDirectDatabaseUrl({ DATABASE_URL: url })).toBe(url);
+    },
+  );
+
+  it.each([
+    ["no mode", "postgres://app:fake-password@db.example.test/courses"],
+    ["disable", DIRECT.replace("require", "disable")],
+    ["no-verify", DIRECT.replace("require", "no-verify")],
+    ["two modes", `${DIRECT}&sslmode=disable`],
+    ["the mode of libpq", `${DIRECT}&uselibpqcompat=true`],
+    ["a service name", "postgres://app:fake-password@db:5432/courses"],
+    [
+      "a host given as a parameter",
+      "postgres://app:fake-password@localhost/courses?host=db.example.test",
+    ],
+    ["something that is not an address", "fake-password"],
+  ])(
+    "refuses any other database without a checked encryption (%s), naming the variable only",
+    (_name, url) => {
+      for (const [name, env] of [
+        ["DATABASE_URL", { DATABASE_URL: url }],
+        [
+          "DATABASE_URL_UNPOOLED",
+          { DATABASE_URL: LOCAL, DATABASE_URL_UNPOOLED: url },
+        ],
+      ] as const) {
+        let refusal: unknown;
+        try {
+          requireDirectDatabaseUrl(env);
+        } catch (error) {
+          refusal = error;
+        }
+        expect(refusal).toBeInstanceOf(DatabaseUrlError);
+        // The whole message: no value of the address is in it.
+        expect((refusal as Error).message).toBe(
+          `${name} does not ask for an encrypted and checked connection: it must hold sslmode=require (as Neon gives it) or sslmode=verify-full.`,
+        );
+      }
+    },
+  );
+
+  it("looks at PGHOST for an address without a host, as pg does", () => {
+    for (const url of ["postgres:///courses", "postgres://app@/courses"]) {
+      expect(() =>
+        requireDirectDatabaseUrl({
+          DATABASE_URL: url,
+          PGHOST: "db.example.test",
+        }),
+      ).toThrow(DatabaseUrlError);
+    }
+    // An address that has one does not depend on it.
+    expect(
+      requireDirectDatabaseUrl({
+        DATABASE_URL: LOCAL,
+        PGHOST: "db.example.test",
+      }),
+    ).toBe(LOCAL);
   });
 
   it("fails when no URL is given", () => {

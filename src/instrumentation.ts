@@ -10,9 +10,17 @@
  * routes. There is one tracer provider, the one registered here; when the
  * environment gives a project address, it is given a second span processor,
  * next to the one of Vercel, that sends a cleaned copy of the spans to Sentry.
+ *
+ * Before all that, a production server off Vercel checks its variables, and
+ * stops when one is missing or wrong (ticket #325). On Vercel the build has
+ * done it, and nothing runs here.
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  if (process.env.NODE_ENV === "production" && !process.env.VERCEL_ENV) {
+    const { stopUnlessComplete } = await import("./server/startup-check");
+    stopUnlessComplete(process.env);
+  }
   try {
     const { registerOTel } = await import("@vercel/otel");
     const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;

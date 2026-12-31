@@ -905,6 +905,134 @@ describe("the name of the cookie (ticket #254)", () => {
   });
 });
 
+describe("the cookie of a production server off Vercel (ticket #325)", () => {
+  /** The same call, as it reaches the server through different paths. */
+  const REQUESTS: [string, string, Record<string, string>][] = [
+    ["on this machine", "http://localhost:3000", {}],
+    ["on the loopback address", "http://127.0.0.1:3000", {}],
+    ["on every address", "http://0.0.0.0:3000", {}],
+    [
+      "behind a proxy",
+      "http://127.0.0.1:3000",
+      {
+        "x-forwarded-host": "courses.example.test",
+        "x-forwarded-proto": "https",
+      },
+    ],
+    [
+      "behind a proxy that says http",
+      "http://127.0.0.1:3000",
+      {
+        "x-forwarded-host": "courses.example.test",
+        "x-forwarded-proto": "http",
+      },
+    ],
+  ];
+
+  /** A sign-in, then a sync, then a sign-out: every cookie they give. */
+  async function cookiesOf(url: string, headers: Record<string, string>) {
+    const send = (path: string, body: unknown, cookie?: string) =>
+      new Request(`${url}${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: `https://${headers["x-forwarded-host"] ?? new URL(url).host}`,
+          ...headers,
+          ...(cookie === undefined ? {} : { cookie }),
+        },
+        body: JSON.stringify(body),
+      });
+    const { body } = await ask(CAMILLE);
+    const opened = await auth.verify(
+      send("/api/auth/verify", {
+        challengeId: body.challengeId,
+        code: codeOf(outbox.at(-1)!),
+      }),
+    );
+    expect(opened.status).toBe(200);
+    const cookie = opened.headers.getSetCookie()[0]!.split(";")[0]!;
+    const pulled = await sync.pull(
+      send(
+        "/api/sync/pull",
+        { schemaVersion: SYNC_SCHEMA_VERSION, cursor: 0 },
+        cookie,
+      ),
+    );
+    expect(pulled.status).toBe(200);
+    const closed = await auth.signOut(send("/api/auth/logout", {}, cookie));
+    expect(closed.status).toBe(200);
+    return [opened, pulled, closed].flatMap((response) =>
+      response.headers.getSetCookie(),
+    );
+  }
+
+  beforeEach(() => vi.stubEnv("NODE_ENV", "production"));
+
+  it.each(REQUESTS)(
+    "is Secure and held to its host, for a request %s",
+    async (_name, url, headers) => {
+      vi.stubEnv("APP_URL", "https://courses.example.test");
+
+      const cookies = await cookiesOf(url, headers);
+
+      expect(cookies).toHaveLength(5);
+      for (const cookie of cookies) expect(cookie).toMatch(/; Secure$/);
+      expect(
+        cookies.filter((cookie) => cookie.startsWith("__Host-")),
+      ).toHaveLength(3);
+    },
+  );
+
+  it.each(REQUESTS.slice(0, 2))(
+    "is neither when APP_URL is an http address of this machine, for a request %s",
+    async (_name, url, headers) => {
+      vi.stubEnv("APP_URL", "http://localhost:3000");
+
+      const cookies = await cookiesOf(url, headers);
+
+      expect(cookies).toHaveLength(3);
+      for (const cookie of cookies) {
+        expect(cookie).toMatch(/^courses_session=.*; SameSite=Lax$/);
+      }
+    },
+  );
+});
+
+describe("the local mode of a production build (ticket #325)", () => {
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "http://localhost:3000");
+  });
+
+  it("serves this machine only: every route refuses the page of another, and locks nothing", async () => {
+    const cookie = await signIn();
+    const elsewhere = {
+      cookie,
+      host: "courses.example.test",
+      origin: "https://courses.example.test",
+    };
+    const sent = outbox.length;
+
+    const refusals = [
+      await auth.request(post("/api/auth/request", { email: ALEX }, elsewhere)),
+      await auth.verify(post("/api/auth/verify", {}, elsewhere)),
+      await auth.signOut(post("/api/auth/logout", {}, elsewhere)),
+      await devices.list(post("/api/auth/devices", {}, elsewhere)),
+      await pull(cookie, elsewhere),
+      await sync.push(post("/api/sync/push", {}, elsewhere)),
+    ];
+
+    for (const refusal of refusals) {
+      expect(refusal.status).toBe(403);
+      expect(await refusal.json()).toEqual({ error: "forbidden_origin" });
+      expect(refusal.headers.getSetCookie()).toEqual([]);
+    }
+    expect(outbox).toHaveLength(sent);
+    // The session is untouched, and this machine is still answered.
+    expect((await pull(cookie)).status).toBe(200);
+  });
+});
+
 describe("the sessions of a member (ticket #220)", () => {
   const IPHONE =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";

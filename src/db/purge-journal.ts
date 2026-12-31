@@ -14,7 +14,11 @@
 import type { Client } from "pg";
 
 import { inTransaction } from "./bounded";
-import { connect, requireDirectDatabaseUrl } from "./connection";
+import {
+  DatabaseUrlError,
+  connect,
+  requireDirectDatabaseUrl,
+} from "./connection";
 
 export const REFUSED_KEPT_DAYS = 90;
 
@@ -55,9 +59,11 @@ export async function runPurge(
     client = await deps.open();
     const count = await purgeJournal(client);
     deps.log(`Journal: ${count} old refused mutation(s) purged.`);
-  } catch {
+  } catch (error) {
+    // An address the code refused says why; anything else says nothing more.
+    const reason = error instanceof DatabaseUrlError ? ` ${error.message}` : "";
     deps.warn(
-      "Warning: the journal could not be purged. Nothing is lost, and the next deployment tries again.",
+      `Warning: the journal could not be purged. Nothing is lost, and the next deployment tries again.${reason}`,
     );
   } finally {
     await client?.end().catch(() => undefined);

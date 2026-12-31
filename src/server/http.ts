@@ -3,6 +3,8 @@ import { isIPv6 } from "node:net";
 
 import { AUTH_ERRORS } from "@/lib/auth/protocol";
 
+import { isLocalHost, servesPlainHttpHere } from "./auth/config";
+
 /**
  * A JSON answer that is never stored anywhere: it depends on who asks. The
  * headers as pairs when one of them comes twice (`Set-Cookie`).
@@ -20,7 +22,9 @@ export function answer(
 /**
  * Refuses a request the application did not make itself, or returns null:
  * every call of ours is a `POST` made by a page of this host, with a body
- * announced as JSON, and has been since the first version of the routes.
+ * announced as JSON, and has been since the first version of the routes. A
+ * production build in local mode (`servesPlainHttpHere`) serves this machine
+ * only: its pages are the only ones it answers (ticket #325).
  *
  * Never a 401: a request refused here says nothing of the session, and must
  * not lock the device. The codes are those of the sync routes too.
@@ -49,8 +53,12 @@ function isSameOrigin(request: Request): boolean {
     request.headers.get("x-forwarded-host") ??
     request.headers.get("host") ??
     new URL(request.url).host;
+  // `next build` writes NODE_ENV into the code: never the development server.
+  const localOnly =
+    process.env.NODE_ENV === "production" && servesPlainHttpHere(process.env);
   try {
-    return new URL(origin).host === host;
+    const url = new URL(origin);
+    return url.host === host && (!localOnly || isLocalHost(url.hostname));
   } catch {
     return false;
   }
