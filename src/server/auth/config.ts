@@ -249,14 +249,31 @@ export function readAdmin(
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** A production build serving this machine only: the end-to-end tests. */
-function servesThisMachineOnly(env: Env): boolean {
-  if (env.VERCEL_ENV) return false;
+/** Whether the host of a URL is this machine, by its names. */
+export const isLocalHost = (hostname: string) => LOCAL_HOSTS.has(hostname);
+
+/** `APP_URL` when it is on this machine: null for any other, or none. */
+function localAppUrl(env: Env): URL | null {
+  if (env.VERCEL_ENV) return null;
   try {
-    return LOCAL_HOSTS.has(new URL(env[AUTH_ENV.appUrl] ?? "").hostname);
+    const url = new URL(env[AUTH_ENV.appUrl] ?? "");
+    return isLocalHost(url.hostname) ? url : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** A production build serving this machine only: the end-to-end tests. */
+const servesThisMachineOnly = (env: Env) => localAppUrl(env) !== null;
+
+/**
+ * The same, over plain HTTP: `pnpm start` and the end-to-end tests, where a
+ * browser refuses a Secure cookie. `APP_URL` says it, never a request; without
+ * it, or with one that cannot be read, it is not the case. A production build
+ * then answers this machine only (`refuseForeignRequest`).
+ */
+export function servesPlainHttpHere(env: Env): boolean {
+  return localAppUrl(env)?.protocol === "http:";
 }
 
 function readTransport(env: Env, problems: string[]): MailTransportConfig {

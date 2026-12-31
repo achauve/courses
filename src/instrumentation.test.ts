@@ -19,6 +19,12 @@ vi.mock("./server/observability/sentry-server", () => {
   return {};
 });
 
+vi.mock("./server/startup-check", () => ({
+  stopUnlessComplete: () => {
+    order.push("check");
+  },
+}));
+
 afterEach(() => {
   order.length = 0;
   registered.length = 0;
@@ -57,6 +63,29 @@ describe("register", () => {
     expect(registered).toEqual([
       { serviceName: "courses", spanProcessors: ["auto", processor] },
     ]);
+  });
+
+  it("checks a production server off Vercel before anything else", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+
+    await register();
+
+    // Sentry comes after OpenTelemetry (above), hence after the check.
+    expect(order).toEqual(["check", "otel"]);
+  });
+
+  it.each([
+    ["on Vercel", { NODE_ENV: "production", VERCEL_ENV: "production" }],
+    ["in development", { NODE_ENV: "development", VERCEL_ENV: undefined }],
+  ])("checks nothing %s", async (_name, env) => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+
+    await register();
+
+    expect(order).toEqual(["otel"]);
   });
 
   it("does nothing outside the Node.js runtime", async () => {

@@ -8,9 +8,16 @@
  * people than the database is.
  */
 import { describeError } from "../server/observability/error-info";
+import { DatabaseUrlError } from "./connection";
 
-/** The heading, then the facts of the error one per line, indented. */
+/**
+ * The heading, then the facts of the error one per line, indented. An address
+ * the code refused says why: its message names the variable, and no value.
+ */
 export function formatFailure(heading: string, error: unknown): string {
+  if (error instanceof DatabaseUrlError) {
+    return `${heading}\n  ${error.message}`;
+  }
   const info = describeError(error);
   const lines = [heading, `  error: ${info.error}`];
   if (info.code !== undefined) lines.push(`  code: ${info.code}`);

@@ -39,7 +39,7 @@ Aucune adresse, aucune clé, aucun secret dans le dépôt : tout vient de l'envi
 | `AUTH_MAIL_TRANSPORT` | `resend` (par défaut en production) ou `capture` (par défaut ailleurs). | — |
 | `AUTH_MAIL_OUTBOX` | Dossier où `capture` écrit les e-mails (par défaut `.mail-outbox`, non versionné). | — |
 | `RESEND_API_KEY`, `AUTH_MAIL_FROM` | Clé de l'API de Resend et expéditeur. | Avec `resend`. |
-| `APP_URL` | Adresse de l'application vers laquelle pointe le lien de l'e-mail, en `https` avec `resend`. | En production et avec `resend`. |
+| `APP_URL` | Adresse de l'application vers laquelle pointe le lien de l'e-mail, en `https` avec `resend`. En production hors de Vercel, elle dit aussi si l'application n'est servie que sur la machine elle-même, en `http` (#325). | En production et avec `resend`. |
 
 **Les membres (#135).** `AUTH_MEMBERS` contient toute la famille : 50 adresses au plus (une borne de sécurité, pas une limite pour un foyer), un prénom de 1 à 60 caractères. Tous les membres ont les mêmes droits ; il n'y a ni rôle, ni invitation, ni compte en base. La configuration est refusée pour :
 
@@ -60,7 +60,7 @@ Le garde lit les membres et la clé, sans le reste de la configuration (`readMem
 
 **Rythme des demandes.** Les limites par adresse e-mail ne dépendent pas du nombre de membres. La limite par origine (20 demandes par heure depuis une même adresse réseau) vaut pour toute la famille connectée au même réseau, alors qu'une session dure 90 jours : elle reste telle quelle.
 
-Une configuration incomplète ne plante pas le serveur. Les routes de connexion répondent `503`, et le journal donne le nom des variables en cause, jamais leur valeur. Sur un build de production, `capture` n'est accepté que si `APP_URL` désigne la machine locale (`localhost`, hors de tout hébergeur) : c'est le cas des tests de bout en bout.
+Une configuration incomplète ne plante pas un serveur en marche. Les routes de connexion répondent `503`, et le journal donne le nom des variables en cause, jamais leur valeur. En production, elle est refusée avant : par le build sur Vercel, au démarrage du serveur ailleurs (`src/server/startup-check.ts`, #325 ; voir [`deployment.md`](deployment.md), « Hors de Vercel »). Sur un build de production, `capture` n'est accepté que si `APP_URL` désigne la machine locale (`localhost`, hors de tout hébergeur) : c'est le cas des tests de bout en bout.
 
 ## Parcours
 
@@ -90,10 +90,10 @@ Sur iPhone, le lien s'ouvre dans Safari et non dans l'application installée, qu
 | Rythme des demandes, par origine | 20 par heure, toutes adresses confondues | `DEFAULT_LIMITS` |
 | Échecs de `verify`, par origine (#253) | Un maximum par heure, codes et liens confondus. Au-delà, `429` avant de regarder le code : aucun essai n'est dépensé, et un code reste utilisable depuis une autre origine | `DEFAULT_LIMITS`, `failureWait` |
 | Stockage | Jeton du lien et jeton de session : SHA-256 (256 bits aléatoires). Code, adresse, adresse réseau et compte d'un membre : HMAC-SHA-256 avec `AUTH_SECRET`, chacun dans son propre contexte. Rien en clair, et aucune empreinte sans clé d'une adresse. | `tokens.ts` |
-| Cookie | Préfixe `__Host-` : le navigateur ne l'accepte que de cet hôte, en HTTPS et pour tout le site (#254). `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale, et toujours chez l'hébergeur (`VERCEL_ENV`) | `cookies.ts` |
+| Cookie | Préfixe `__Host-` : le navigateur ne l'accepte que de cet hôte, en HTTPS et pour tout le site (#254). `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` de 90 jours. `Secure` partout sauf en HTTP sur la machine locale. La configuration seule en décide, jamais la requête (#325) : voir « Le nom du cookie » | `isSecureContext` (`cookies.ts`) |
 | Taille des entrées | 4 096 octets de body au plus pour `request` et `verify` : au-delà, `400 invalid_request` sans lire la suite. `logout` ne lit aucun body. La longueur est vérifiée avant toute regex : adresse, 254 caractères au plus ; code, 6 ; identifiant de défi, 36 ; jeton, 43. La regex d'une adresse s'exécute en temps linéaire | `MAX_BODY_BYTES`, `readSmallJson`, `src/lib/auth/protocol.ts` |
 | Délais (#253) | Chaque requête SQL a 5 s au plus, attente d'un verrou comprise, et une route 60 s : au-delà, `503 unavailable`, ou l'arrêt de la fonction par l'hébergeur | `src/db/bounded.ts`, `maxDuration` des routes |
-| Requête | Toutes les routes, synchro comprise, ne prennent que ce que l'application envoie (#254) : un `Origin` égal à l'hôte, sinon `403 forbidden_origin` (absent compris), et un body annoncé en `application/json`, sinon `415 invalid_request`. Contrôlé avant de lire le body, et après le garde pour les routes qui en ont un. Jamais un `401` : un tel refus ne verrouille pas l'appareil et ne ferme pas la session | `refuseForeignRequest` (`src/server/http.ts`) |
+| Requête | Toutes les routes, synchro comprise, ne prennent que ce que l'application envoie (#254) : un `Origin` égal à l'hôte, sinon `403 forbidden_origin` (absent compris), et un body annoncé en `application/json`, sinon `415 invalid_request`. Un build de production en mode local (`APP_URL` en `http` sur la machine elle-même) ne sert que la machine elle-même : tout autre `Origin` y reçoit le même `403` (#325). Contrôlé avant de lire le body, et après le garde pour les routes qui en ont un. Jamais un `401` : un tel refus ne verrouille pas l'appareil et ne ferme pas la session | `refuseForeignRequest` (`src/server/http.ts`) |
 | Objet de l'e-mail | Ne contient jamais le code, qui n'est que dans le corps (décision du foyer, #254) | `signInMessage` |
 | Lien de l'e-mail | Construit sur `APP_URL`, obligatoire en production : jamais sur l'en-tête `Host` de la requête, sauf avec `capture` en développement | `readAppUrl` |
 | Journaux | Ni adresse, ni code, ni jeton : les erreurs nomment des variables, des statuts HTTP ou le nom de l'erreur. Un envoi raté se journalise « Sign-in: … », ce qui ne dit rien d'autre que l'échec d'un envoi | `routes.ts`, `mail.ts` |
@@ -139,6 +139,15 @@ Quand un appareil ouvre une session, par le code ou par le lien, un e-mail part 
 ### Le nom du cookie
 
 Le cookie s'appelle `__Host-courses_session` depuis #254, et `courses_session` en HTTP sur la machine locale, où le navigateur refuse ce préfixe (développement et tests de bout en bout).
+
+Le nom et l'attribut `Secure` vont ensemble, et viennent de la configuration seule, jamais de l'adresse ni des en-têtes de la requête (#325) :
+
+| Serveur | Cookie |
+|---|---|
+| Sur Vercel | `__Host-courses_session`, `Secure`, quelle que soit `APP_URL`. |
+| Build de production hors de Vercel | `__Host-courses_session`, `Secure`, y compris si `APP_URL` manque ou est illisible. |
+| Build de production hors de Vercel, `APP_URL` en `http` sur `localhost`, `127.0.0.1` ou `[::1]` | `courses_session`, sans `Secure`. |
+| Développement (`pnpm dev`) | `courses_session`, sans `Secure`. |
 
 Une session ouverte avant ce changement reste ouverte :
 

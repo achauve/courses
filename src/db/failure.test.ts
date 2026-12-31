@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
+import { DatabaseUrlError } from "./connection";
 import { formatSeedFailure } from "./failure";
 import {
   formatImportFailure,
   formatUnreadableFile,
 } from "./import-menus-failure";
+import { formatMigrationFailure } from "./migration-failure";
 
 /** A database error as `pg` raises it: the message and the detail hold values. */
 function databaseError(): Error {
@@ -52,6 +54,18 @@ describe("formatSeedFailure", () => {
     );
     expect(text).toContain("code: ENOTFOUND");
     expect(text).not.toContain("db.internal.example.test");
+  });
+});
+
+describe("an address the code refused", () => {
+  it("is explained by the commands that use it", () => {
+    const refusal = new DatabaseUrlError("DATABASE_URL is refused.");
+    for (const text of [
+      formatMigrationFailure(refusal),
+      formatImportFailure(refusal),
+    ]) {
+      expect(text).toMatch(/failed\.\n  DATABASE_URL is refused\.$/);
+    }
   });
 });
 

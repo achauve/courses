@@ -225,6 +225,30 @@ describe("checkProductionEnvironment", () => {
     expect(check.warnings).toHaveLength(1);
   });
 
+  it("applies the same rules off Vercel, where no pooler is expected", () => {
+    const direct = {
+      ...complete,
+      VERCEL_ENV: undefined,
+      DATABASE_URL: DIRECT.replace("owner:", "runtime:"),
+    };
+    expect(checkProductionEnvironment(direct)).toEqual({
+      problems: [],
+      warnings: [],
+    });
+    const wrong = {
+      AUTH_SECRET: "a".repeat(40),
+      AUTH_ADMIN: "Sam",
+      AUTH_MAIL_TRANSPORT: "capture",
+      DATABASE_URL: "postgres://app@db.example.test/courses",
+      DATABASE_URL_UNPOOLED: POOLED,
+    };
+    const { problems } = checkProductionEnvironment({ ...complete, ...wrong });
+    expect(problems.length).toBeGreaterThan(3);
+    expect(
+      checkProductionEnvironment({ ...direct, ...wrong }).problems,
+    ).toEqual(problems);
+  });
+
   it("warns when the two URLs point at different databases", () => {
     const check = checkProductionEnvironment({
       ...complete,

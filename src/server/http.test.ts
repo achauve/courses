@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   TOO_LARGE,
@@ -80,6 +80,8 @@ describe("clientOrigin", () => {
 });
 
 describe("refuseForeignRequest", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   const ours = {
     host: "courses.example",
     origin: "https://courses.example",
@@ -100,6 +102,58 @@ describe("refuseForeignRequest", () => {
     ]) {
       expect(refuseForeignRequest(post("{}", headers))).toBeNull();
     }
+  });
+
+  describe("in local mode, on a production build", () => {
+    const from = (origin: string, more: Record<string, string> = {}) =>
+      refuseForeignRequest(
+        post("{}", { ...ours, host: new URL(origin).host, origin, ...more }),
+      );
+    const LOCAL_MODE = {
+      NODE_ENV: "production",
+      VERCEL_ENV: undefined,
+      APP_URL: "http://localhost:3000",
+    };
+    const stub = (env: Record<string, string | undefined>) => {
+      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    };
+
+    it.each([
+      "http://localhost:3000",
+      // Another port: the end-to-end tests that release a second version.
+      "http://127.0.0.1:49152",
+      "http://[::1]:3000",
+    ])("answers a page of this machine: %s", (origin) => {
+      stub(LOCAL_MODE);
+      expect(from(origin)).toBeNull();
+    });
+
+    it.each([
+      "https://courses.example",
+      "http://192.0.2.10:3000",
+      "http://localhost.example:3000",
+    ])("answers no other page: %s", async (origin) => {
+      stub(LOCAL_MODE);
+      const forwarded: Record<string, string> = {
+        host: "localhost:3000",
+        "x-forwarded-host": new URL(origin).host,
+      };
+      for (const more of [{}, forwarded]) {
+        const refusal = from(origin, more);
+        // Never a 401, which could lock a device.
+        expect(refusal?.status).toBe(403);
+        expect(await refusal?.json()).toEqual({ error: "forbidden_origin" });
+      }
+    });
+
+    it.each([
+      ["in development", { NODE_ENV: "development" }],
+      ["with the address of the application", { APP_URL: ours.origin }],
+      ["on Vercel", { VERCEL_ENV: "production" }],
+    ])("changes nothing %s", (_name, env) => {
+      stub({ ...LOCAL_MODE, ...env });
+      expect(from(ours.origin)).toBeNull();
+    });
   });
 
   it.each([
