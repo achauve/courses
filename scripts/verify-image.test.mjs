@@ -7,6 +7,8 @@ import {
   headerProblems,
   isUnauthenticated,
   parseArgs,
+  sessionCookieProblems,
+  shownValues,
 } from "./verify-image.mjs";
 
 // scripts/verify-image.mjs builds and starts the image: that part needs
@@ -92,5 +94,54 @@ describe("parseArgs", () => {
     expect(parseArgs(["--image"])).toEqual({
       error: "Unknown argument: --image",
     });
+  });
+});
+
+describe("sessionCookieProblems", () => {
+  const GOOD =
+    "__Host-courses_session=abc; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure";
+
+  it("accepts the cookie of a production server", () => {
+    expect(
+      sessionCookieProblems([
+        GOOD,
+        "courses_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+      ]),
+    ).toEqual([]);
+  });
+
+  it("wants the __Host- name", () => {
+    expect(
+      sessionCookieProblems([
+        "courses_session=abc; Path=/; HttpOnly; SameSite=Lax; Secure",
+      ]),
+    ).toEqual(["no __Host-courses_session cookie"]);
+    expect(sessionCookieProblems([])).toEqual([
+      "no __Host-courses_session cookie",
+    ]);
+  });
+
+  it("names the attribute that is missing", () => {
+    expect(sessionCookieProblems([GOOD.replace("; Secure", "")])).toEqual([
+      "Secure",
+    ]);
+    expect(sessionCookieProblems([GOOD.replace("; HttpOnly", "")])).toEqual([
+      "HttpOnly",
+    ]);
+    expect(sessionCookieProblems([GOOD.replace("Path=/;", "")])).toEqual([
+      "Path=/",
+    ]);
+  });
+});
+
+describe("shownValues", () => {
+  it("gives the values that the text shows", () => {
+    expect(
+      shownValues("AUTH_SECRET is missing; db at secret-1", [
+        "secret-1",
+        "secret-2",
+      ]),
+    ).toEqual(["secret-1"]);
+    expect(shownValues("AUTH_SECRET is missing", ["secret-1"])).toEqual([]);
   });
 });

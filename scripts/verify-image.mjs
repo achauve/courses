@@ -3,13 +3,19 @@
 //   node scripts/verify-image.mjs [--no-build] [--image <name>] [--keep]
 //
 // It builds the image (unless `--no-build`), starts a throwaway Postgres on a
-// network of its own, applies the migrations with the image, starts the
-// application on a port of this machine only, and checks that:
-//   - the migrations apply, and a second run finds nothing to do;
-//   - `/connexion` is served, with the security headers of the application;
-//   - the synchronisation routes refuse a request that has no session;
-//   - the process runs as a user without privileges;
-//   - the image holds no setting of an environment (database, members, key).
+// network of its own, and checks, with the image:
+//   - the migrations: refused for an address that is not encrypted, applied
+//     for a database on the machine itself, and a second run finds nothing to
+//     do;
+//   - the application started for this machine only (`APP_URL` in `http` on
+//     the machine itself, a database on the machine itself): `/connexion` is
+//     served with the security headers, the synchronisation routes refuse a
+//     request that has no session, the process runs as a user without
+//     privileges, and the image holds no setting of an environment;
+//   - the application started as a production server (`APP_URL` in `https`):
+//     the session cookie leaves `Secure`, under its `__Host-` name;
+//   - the same server, with a variable missing, stops with code 1 and names
+//     the variable, with no value in what it prints.
 // Then it removes what it created. Every value it gives the application is
 // made up on the spot (nothing is read from a file of this machine), and
 // everything it starts is named `courses-verify-<random>`.
@@ -49,6 +55,26 @@ export function headerProblems(headers) {
   return problems;
 }
 
+/**
+ * What is wrong with the cookies a production server sends to end a session:
+ * one must carry the `__Host-` name, `Secure`, `HttpOnly` and `Path=/`.
+ */
+export function sessionCookieProblems(setCookies) {
+  const cookie = setCookies.find((line) =>
+    line.startsWith("__Host-courses_session="),
+  );
+  if (cookie === undefined) return ["no __Host-courses_session cookie"];
+  const attributes = cookie.split(";").map((part) => part.trim());
+  return ["Secure", "HttpOnly", "Path=/"].filter(
+    (wanted) => !attributes.includes(wanted),
+  );
+}
+
+/** The values, among those given, that a text shows. */
+export function shownValues(text, values) {
+  return values.filter((value) => text.includes(value));
+}
+
 /** What the answer of a sync route must be without a session. */
 export function isUnauthenticated(status, body) {
   return status === 401 && body?.error === "unauthenticated";
@@ -78,14 +104,16 @@ export function parseArgs(args) {
   return options;
 }
 
-function docker(args, { quiet = true, input } = {}) {
+function docker(args, { quiet = true, input, timeout } = {}) {
   const result = spawnSync("docker", args, {
     encoding: "utf8",
     cwd: ROOT,
     input,
+    timeout,
     stdio: quiet ? ["pipe", "pipe", "pipe"] : ["pipe", "inherit", "inherit"],
   });
   return {
+    status: result.status,
     ok: result.status === 0,
     out: (result.stdout ?? "").trim(),
     err: (result.stderr ?? "").trim(),
@@ -102,6 +130,27 @@ async function until(what, attempts, probe) {
   }
   throw new Error(`Timed out waiting for ${what}`);
 }
+
+/** The address of the port 3000 that a container publishes, on this machine. */
+async function baseOf(publisher, container) {
+  const published = docker(["port", publisher, "3000/tcp"]).out.split("\n")[0];
+  const base = `http://127.0.0.1:${published.split(":").pop()}`;
+  try {
+    await until("the application", 60, async () => {
+      try {
+        return await fetch(`${base}/connexion`);
+      } catch {
+        return undefined;
+      }
+    });
+  } catch (error) {
+    console.error(docker(["logs", container]).out);
+    throw error;
+  }
+  return base;
+}
+
+const get = (base, path) => fetch(`${base}${path}`);
 
 async function main(options) {
   if (!docker(["version", "--format", "{{.Server.Version}}"]).ok) {
@@ -132,7 +181,9 @@ async function main(options) {
     }
 
     // The same Postgres as the CI (ci/postgres/Dockerfile), with a password
-    // made up for this run.
+    // made up for this run. Its container also holds the port of the first
+    // application, which shares its network: it reaches the database as
+    // `localhost`, the only address that needs no encryption.
     const postgres = `courses-verify-postgres`;
     docker(["build", "--quiet", "--tag", postgres, "ci/postgres"]);
     const password = randomBytes(12).toString("hex");
@@ -144,6 +195,8 @@ async function main(options) {
       names.db,
       "--network",
       names.network,
+      "--publish",
+      "127.0.0.1::3000",
       "--env",
       `POSTGRES_PASSWORD=${password}`,
       "--env",
@@ -169,23 +222,41 @@ async function main(options) {
           "courses",
         ]).ok,
     );
-    const databaseUrl = `postgres://postgres:${password}@${names.db}:5432/courses`;
-
-    const migrate = () =>
+    const onTheMachine = `postgres://postgres:${password}@localhost:5432/courses`;
+    const elsewhere = `postgres://postgres:${password}@${names.db}:5432/courses`;
+    const run = (network, env, command) =>
       docker([
         "run",
         "--rm",
         "--network",
-        names.network,
-        "--env",
-        `DATABASE_URL=${databaseUrl}`,
+        network,
+        ...env,
         options.image,
-        "node",
-        "db/migrate.mjs",
+        ...command,
       ]);
+
+    // The migrations.
+    const refused = run(
+      names.network,
+      ["--env", `DATABASE_URL=${elsewhere}`],
+      ["node", "db/migrate.mjs"],
+    );
+    check(
+      "the migrations refuse an address that is not encrypted",
+      !refused.ok &&
+        (refused.out + refused.err).includes("DATABASE_URL") &&
+        shownValues(refused.out + refused.err, [password]).length === 0,
+      "exit " + refused.status,
+    );
+    const migrate = () =>
+      run(
+        `container:${names.db}`,
+        ["--env", `DATABASE_URL=${onTheMachine}`],
+        ["node", "db/migrate.mjs"],
+      );
     const first = migrate();
     check(
-      "the migrations apply",
+      "the migrations apply to a database on the machine itself",
       first.ok && /Applied \d+ migration/.test(first.out),
       first.err,
     );
@@ -196,50 +267,36 @@ async function main(options) {
       second.err,
     );
 
-    const run = docker([
+    // The application for this machine only.
+    const secret = randomBytes(32).toString("base64");
+    const variables = (databaseUrl, appUrl) => ({
+      DATABASE_URL: databaseUrl,
+      AUTH_MEMBERS: '{"camille@example.test":"Camille"}',
+      AUTH_SECRET: secret,
+      AUTH_MAIL_TRANSPORT: "resend",
+      RESEND_API_KEY: "re_fake_key",
+      AUTH_MAIL_FROM: "Courses <connexion@example.test>",
+      APP_URL: appUrl,
+    });
+    const settings = (values) =>
+      Object.entries(values).flatMap(([name, value]) => [
+        "--env",
+        `${name}=${value}`,
+      ]);
+    const local = docker([
       "run",
       "--detach",
       "--name",
       names.app,
       "--network",
-      names.network,
-      "--publish",
-      "127.0.0.1::3000",
-      "--env",
-      `DATABASE_URL=${databaseUrl}`,
-      "--env",
-      `AUTH_MEMBERS={"camille@example.test":"Camille"}`,
-      "--env",
-      `AUTH_SECRET=${randomBytes(32).toString("base64")}`,
-      "--env",
-      "AUTH_MAIL_TRANSPORT=resend",
-      "--env",
-      "RESEND_API_KEY=re_fake_key",
-      "--env",
-      "AUTH_MAIL_FROM=Courses <connexion@example.test>",
-      "--env",
-      "APP_URL=https://courses.example.test",
+      `container:${names.db}`,
+      ...settings(variables(onTheMachine, "http://localhost:3000")),
       options.image,
     ]);
-    if (!run.ok) throw new Error(`The image does not start: ${run.err}`);
-    const published = docker(["port", names.app, "3000/tcp"]).out.split(
-      "\n",
-    )[0];
-    const base = `http://127.0.0.1:${published.split(":").pop()}`;
+    if (!local.ok) throw new Error(`The image does not start: ${local.err}`);
+    const base = await baseOf(names.db, names.app);
 
-    let page;
-    try {
-      page = await until("the application", 60, async () => {
-        try {
-          return await fetch(`${base}/connexion`);
-        } catch {
-          return undefined;
-        }
-      });
-    } catch (error) {
-      console.error(docker(["logs", names.app]).out);
-      throw error;
-    }
+    const page = await get(base, "/connexion");
     check("/connexion is served", page.status === 200, `status ${page.status}`);
     const missing = headerProblems(page.headers);
     check(
@@ -247,7 +304,6 @@ async function main(options) {
       missing.length === 0,
       missing.join(", "),
     );
-
     for (const path of ["/api/sync/pull", "/api/sync/push"]) {
       const response = await fetch(`${base}${path}`, {
         method: "POST",
@@ -261,10 +317,8 @@ async function main(options) {
         `status ${response.status}`,
       );
     }
-
     const user = docker(["exec", names.app, "id", "-u"]);
     check("the process is not root", user.ok && user.out !== "0", user.out);
-
     const inspected = docker([
       "image",
       "inspect",
@@ -280,6 +334,75 @@ async function main(options) {
       baked.length === 0,
       baked.join(", "),
     );
+    docker(["rm", "--force", names.app]);
+
+    // The application as a production server: an address in https, and a
+    // database reached by an encrypted address (nothing connects to it here).
+    const production = variables(
+      `postgres://postgres:${password}@${names.db}:5432/courses?sslmode=require`,
+      "https://courses.example.test",
+    );
+    const server = docker([
+      "run",
+      "--detach",
+      "--name",
+      names.app,
+      "--network",
+      names.network,
+      "--publish",
+      "127.0.0.1::3000",
+      ...settings(production),
+      options.image,
+    ]);
+    if (!server.ok) throw new Error(`The image does not start: ${server.err}`);
+    const productionBase = await baseOf(names.app, names.app);
+    // Ending a session needs no database when there is none.
+    const out = await fetch(`${productionBase}/api/auth/logout`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: productionBase,
+      },
+      body: "{}",
+    });
+    const cookieProblems = sessionCookieProblems(out.headers.getSetCookie());
+    check(
+      "the session cookie leaves Secure, under its __Host- name",
+      out.status === 200 && cookieProblems.length === 0,
+      `status ${out.status} ${cookieProblems.join(", ")}`,
+    );
+    docker(["rm", "--force", names.app]);
+
+    // The same server, a variable short: it stops and says which.
+    const incomplete = Object.fromEntries(
+      Object.entries(production).filter(([name]) => name !== "AUTH_SECRET"),
+    );
+    const stopped = docker([
+      "run",
+      "--detach",
+      "--name",
+      names.app,
+      "--network",
+      names.network,
+      ...settings(incomplete),
+      options.image,
+    ]);
+    if (!stopped.ok)
+      throw new Error(`The image does not start: ${stopped.err}`);
+    const exit = docker(["wait", names.app], { timeout: 60_000 });
+    const logs = docker(["logs", names.app]);
+    const printed = `${logs.out}\n${logs.err}`;
+    check(
+      "a server short of a variable stops with code 1 and names it",
+      exit.out === "1" && printed.includes("AUTH_SECRET"),
+      `exit ${exit.out}`,
+    );
+    const shown = shownValues(printed, [
+      password,
+      "re_fake_key",
+      "camille@example.test",
+    ]);
+    check("and prints no value", shown.length === 0, `${shown.length} shown`);
   } catch (error) {
     check("the run goes to its end", false, error.message);
   } finally {
