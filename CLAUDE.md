@@ -29,6 +29,7 @@ Node.js est figé dans `.nvmrc`, pnpm dans le champ `packageManager` de `package
 - `pnpm db:migrate` / `pnpm db:seed` : migrations et données de démonstration sur la base `DATABASE_URL` (lue aussi dans `.env.local`) ; en production, `DATABASE_URL_UNPOOLED` pour les migrations.
 - `pnpm db:purge-journal` : supprime du journal de synchronisation les anciennes mutations refusées (`docs/sync.md`, « Journal ») ; lancée par `pnpm build:vercel` après les migrations, en production seulement et avec leur identité. Son échec n'est qu'un avertissement. Ne pas la renommer sans changer `scripts/vercel-build.ts`.
 - `pnpm db:import-menus <fichier> [--dry-run]` : import de repas passés comme historique (`docs/data-model.md`, « Import de menus »).
+- `node scripts/verify-image.mjs` : construit l'image Docker (`Dockerfile`), la lance contre un Postgres jetable et la vérifie (Docker requis ; `docs/self-hosting.md`). Elle tourne aussi dans le workflow informatif `.github/workflows/image.yml`.
 
 Les noms `dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `test:coverage`, `test:db:coverage`, `db:migrate`, `db:seed` et `test:e2e` sont appelés tels quels par la CI : ne pas les renommer.
 
@@ -69,7 +70,7 @@ src/service-worker/sw.ts    Source du service worker (Serwist), compilée dans p
 src/test/                   Initialisation de Vitest (setup.ts) et simulation d'un navigateur pour les tests (browser.ts)
 ```
 
-Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `vitest.pg.config.mts` (tests Postgres), `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm), `vercel.json` (déploiement), `sonar-project.properties` (SonarCloud).
+Fichiers de configuration à la racine : `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `.prettierrc.json`, `vitest.config.mts`, `vitest.pg.config.mts` (tests Postgres), `playwright.config.ts`, `components.json` (shadcn/ui), `pnpm-workspace.yaml` (réglages pnpm), `vercel.json` (déploiement), `sonar-project.properties` (SonarCloud), `Dockerfile` et `.dockerignore` (image Docker : un fichier lu par le build qui n'est pas dans `.dockerignore` n'entre pas dans l'image).
 
 Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system et maquettes), `docs/adr/` (décisions d'architecture).
 
@@ -87,7 +88,7 @@ Dossiers gérés par d'autres rôles : `.github/` (CI), `design/` (design system
 
 - Les écrans doivent s'ouvrir sans réseau : pas de chargement de données dans les Server Components, chaque route d'écran reste un document statique.
 - Un nouvel écran s'ajoute à la liste `SCREENS` de `scripts/build-service-worker.mjs` (documents mis en cache à l'installation) et aux tests de `e2e/pwa.spec.ts`.
-- Le service worker est un fichier statique généré après `next build`, pas une route Next.js. Il n'est enregistré qu'en production : le mode hors ligne s'essaie avec `pnpm build && pnpm start`.
+- Le service worker est un fichier statique généré après `next build`, pas une route Next.js. Il n'est enregistré qu'en production : le mode hors ligne s'essaie avec `pnpm build && pnpm start`, avec `APP_URL=http://localhost:3000` dans `.env.local` : sans une adresse de cette machine, `pnpm start` contrôle ses variables comme en production et refuse de démarrer.
 - Le service worker ne met en cache aucune réponse d'API : seuls les fichiers du build passent par lui. Les charges RSC de navigation sont intégrées à `sw.js` par le build (`scripts/build-service-worker.mjs`) et ne sont jamais demandées au réseau ; un nouvel écran y entre par la liste `SCREENS`.
 
 ## Modèle de données
@@ -121,6 +122,7 @@ Décrite dans `docs/auth.md`.
 - Aucune adresse réelle, aucune clé, aucun secret dans le dépôt, les tests ou les journaux : tout vient de l'environnement, documenté avec des valeurs factices dans `.env.example`.
 - Aucun e-mail réel en développement ni en test : transport `capture` (dossier `.mail-outbox/`). Aucun test n'appelle l'API de Resend.
 - Les jetons, codes et adresses ne sont stockés que hachés (`src/server/auth/tokens.ts`). Toute modification des règles de la connexion passe par `src/server/auth/routes.pgtest.ts`.
+- Le nom du cookie de session et son attribut `Secure` viennent de la configuration seule (`isSecureContext`, `src/server/auth/cookies.ts`), jamais de la requête.
 - L'application est verrouillée tant que l'appareil n'est pas connecté (`readDeviceLock`, `SignInGate`) : seule `/connexion` s'affiche. Seul un `401` de nos routes avec `{ "error": "unauthenticated" }` verrouille un appareil connecté ; une panne réseau, un `503` ou un `401` au corps inattendu ne verrouillent jamais. Le verrou ne vide rien et ne chiffre rien.
 - Se déconnecter vide l'appareil (`purgeDevice`), sur place ou depuis un autre appareil (`purgeDisconnectedDevice`). À distance, seul un `401` de nos routes avec `{ "error": "unauthenticated", "wipe": true }` vide l'appareil, et le serveur ne l'envoie que pour une session que le membre a lui-même déconnectée ; toute autre session refusée (expirée, remplacée, secret changé, personne retirée) verrouille sans rien vider. Toute nouvelle transaction qui écrit dans la base locale commence par `refuseIfLocked`, sur une portée qui inclut `meta`.
 - `pnpm test:e2e` a besoin de `DATABASE_URL` (base migrée) pour `e2e/auth.spec.ts` et `e2e/lock.spec.ts`, qui se connectent pour de vrai, un test à la fois (projets `-sign-in`). Tout autre fichier `e2e/*.spec.ts` importe `test` et `expect` de `./fixtures` : un appareil connecté dont la synchro est coupée.
@@ -134,5 +136,6 @@ Décrit dans `docs/deployment.md` (guide pas à pas pour créer le projet Vercel
 - Deux adresses de base : `DATABASE_URL` (exécution, avec pooler de Neon) et `DATABASE_URL_UNPOOLED` (migrations et import, session continue : une adresse `-pooler` est refusée). Le code serveur n'utilise que des verrous et transactions de transaction (`pg_advisory_xact_lock`) sur une connexion prise au pool : pas de `set` qui survive à sa transaction (`set local` seulement, `src/db/bounded.ts`), de `listen`, de requête nommée ni de verrou de session hors des migrations.
 - Un retour arrière ne défait pas les migrations : une migration doit rester compatible avec la version précédente de l'application (ajouter d'abord, supprimer dans une version suivante).
 - Le service worker ignore le paramètre `?dpl=` des ressources (protection contre le décalage de version de Vercel). Les en-têtes `X-Robots-Tag` et `robots.txt` interdisent l'indexation.
-- Une nouvelle variable de production obligatoire s'ajoute à `src/server/production-env.ts` (ou à la configuration de connexion) et à `docs/deployment.md`.
+- Une nouvelle variable de production obligatoire s'ajoute à `src/server/production-env.ts` (ou à la configuration de connexion), à `docs/deployment.md` et à `docs/self-hosting.md`.
+- Hors de Vercel : image Docker (`docs/self-hosting.md`), jamais publiée ; les migrations y sont une commande à part (`node db/migrate.mjs`), pas le démarrage. Un serveur de production y contrôle ses variables au démarrage (`src/server/startup-check.ts`) et s'arrête s'il en manque une.
 - Sauvegarde, copie à la demande et restauration de la base : `docs/backup-restore.md`.
