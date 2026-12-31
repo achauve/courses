@@ -124,3 +124,24 @@ updates:
       - dependency-name: postgres
         update-types:
           - version-update:semver-major
+
+  # Node.js image of the application, pinned by digest in the Dockerfile at the
+  # root (ticket #324, docs/self-hosting.md). Not under .github/ (ticket #304).
+  # A new release of the same major version only: its major version follows
+  # .nvmrc, and scripts/dockerfile.test.mjs fails when the two differ.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Paris
+    commit-message:
+      prefix: chore
+      include: scope
+    cooldown:
+      default-days: 3
+    ignore:
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
