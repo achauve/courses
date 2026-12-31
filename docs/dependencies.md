@@ -47,6 +47,16 @@ Premier cas réel (30 et 31 décembre 2026, `minimatch`, qui n'est amenée que p
 
 Cela se reproduit pour toute dépendance transitive dont une version a moins de 3 jours. La correction se fait à la main dans le fichier de verrouillage, sous le délai, sans exception ni `override` : `pnpm update --depth Infinity <paquet>` résout la version la plus récente qui a plus de 3 jours, et le fichier de verrouillage corrigé ferme l'alerte. Vérifier que cette version est au moins celle qui corrige l'avis (« Fixed in » de `pnpm audit`) ; sinon, voir la section précédente.
 
+### `glob` reste en version 14
+
+Deux avis sont ouverts sur `glob` 14.0.9 (corrigés à partir de la 15.0.14 ; aucune version 14.x n'a de correctif). Les deux paquets qui l'amènent demandent la version 14 : `@sentry/bundler-plugins` (`^14.0.6`, y compris sa version 11.30.0 du 29 décembre 2026) et `@serwist/build` (`~14.0.6`, version 9.6.0). `glob` 14 reste donc dans le fichier de verrouillage, sans `override`.
+
+Ce qui a été essayé (31 décembre 2026) : un `override` vers `glob` 15.0.17, sur un arbre d'essai qui ressemble à la sortie de `next build`, en appelant telles quelles les fonctions de recherche de fichiers du plugin Sentry (avec les motifs que `@sentry/nextjs` lui donne) et `getManifest` de `@serwist/build` (avec les options de `scripts/build-service-worker.mjs`). Les listes de fichiers sont identiques entre 14.0.9 et 15.0.17 (suppression des source maps après l'envoi : 15 fichiers ; fichiers à envoyer en webpack : 20 côté client, 14 côté serveur ; manifeste du _service worker_ : 23 entrées). Le filtre d'envoi du plugin Sentry 11.29.0 (`createUploadFilter`, `core/upload-filter.js`) ne fonctionne pas avec `glob` 15 : il lève `TypeError: e.isDirectory is not a function` pour chaque fichier testé.
+
+Où ces paquets s'exécutent : au build seulement (envoi des source maps, manifeste du _service worker_, lint, commande `shadcn`), d'après le code ; rien n'est importé par `src/`. Ce n'est pas vérifié sur une image construite. La comparaison ne remplace pas le build de Vercel, seul endroit où l'envoi des source maps a lieu.
+
+Quand cela se règle : une mise à jour de `@sentry/nextjs` et de `@serwist/build` qui amène un `glob` corrigé ferme les deux avis, sans autre changement. **Ne pas ajouter d'`override` de `glob` sans refaire cette comparaison** (listes de fichiers et filtre d'envoi du plugin, avec la version du plugin alors installée).
+
 ## L'audit en CI
 
 Le _workflow_ **Dependency audit** (`.github/workflows/audit.yml`) regarde chaque version du fichier de verrouillage dans la base d'avis du registre npm (`pnpm audit`). Il tourne à chaque PR, à chaque push sur `main` et **une fois par semaine** (le lundi : un avis nouveau sur une version déjà présente apparaît sans qu'aucune PR ne le déclenche).
