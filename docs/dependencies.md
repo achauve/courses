@@ -32,9 +32,20 @@ Cas : un correctif de sécurité, ou un correctif d'un défaut qui touche l'appl
 2. Mettre à jour le paquet (`pnpm update example-package@1.2.3`, ou la PR de Dependabot) : le fichier de verrouillage change, et la PR dit pourquoi l'exception existe.
 3. **Retirer la ligne** quand le délai est passé (une PR de nettoyage suffit). Une exception oubliée n'est pas dangereuse (elle ne vise qu'une version), mais elle cache que la règle a été contournée.
 
-Une PR de Dependabot pour un correctif de sécurité récent peut donc être **rouge** (`Quality checks`, étape d'installation) tant que cette exception n'est pas ajoutée : Dependabot ne la crée pas lui-même (à constater sur le premier cas réel). Le chef de projet décide de l'urgence ; ce n'est jamais un contournement silencieux.
+Une PR de Dependabot pour un correctif de sécurité récent peut donc être **rouge** (`Quality checks`, étape d'installation) tant que cette exception n'est pas ajoutée : Dependabot ne la crée pas lui-même (voir la section suivante pour le premier cas réel). Le chef de projet décide de l'urgence ; ce n'est jamais un contournement silencieux.
 
 **Ce qu'on ne fait pas** : mettre `minimumReleaseAge: 0`, ou une liste d'exceptions par motif (`*`) : cela supprime la protection pour tout le monde.
+
+### Dependabot et une dépendance transitive
+
+Premier cas réel (30 et 31 décembre 2026, `minimatch`, qui n'est amenée que par d'autres paquets) : la mise à jour de sécurité de Dependabot échoue sans ouvrir de PR. Ce que dit son journal :
+
+- une mise à jour **de sécurité** lève le délai de maturité (« `minimumReleaseAge` … is bypassed for this security update ») ;
+- Dependabot demande la version la plus récente qui a plus de 3 jours (son `cooldown`), ici `minimatch` 11.0.28 ;
+- pnpm ne fixe pas la version d'une dépendance transitive : il la met à ce qu'une installation neuve résoudrait, donc, le délai levé, à la toute dernière version (11.0.31, publiée deux jours plus tôt) ;
+- Dependabot refuse l'écart (`dependency_file_not_resolvable`), et notre délai strict aurait de toute façon refusé cette version à l'installation.
+
+Cela se reproduit pour toute dépendance transitive dont une version a moins de 3 jours. La correction se fait à la main dans le fichier de verrouillage, sous le délai, sans exception ni `override` : `pnpm update --depth Infinity <paquet>` résout la version la plus récente qui a plus de 3 jours, et le fichier de verrouillage corrigé ferme l'alerte. Vérifier que cette version est au moins celle qui corrige l'avis (« Fixed in » de `pnpm audit`) ; sinon, voir la section précédente.
 
 ## L'audit en CI
 
